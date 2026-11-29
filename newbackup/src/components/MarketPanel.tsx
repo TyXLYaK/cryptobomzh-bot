@@ -1,0 +1,1221 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Newspaper,
+  Search,
+  Archive,
+  Zap,
+  Briefcase,
+  Lock,
+  CandlestickChart,
+  TrendingUp,
+  History,
+  Share2,
+  ChevronDown,
+  X,
+} from 'lucide-react';
+import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
+import { ConfirmDialog } from './ConfirmDialog';
+import type {
+  ChartStyle,
+  Coin,
+  CoinId,
+  GameState,
+  MarketTradeTab,
+  SpotOrderMode,
+  SpotSide,
+  TradeHistoryEntry,
+} from '../types/game';
+import {
+  formatCoinQty,
+  formatMmSs,
+  formatUsd,
+  formatUsdUnit,
+  getAvailableLeverages,
+  getFuturesPnl,
+  getMaxLimitOrders,
+  getNetWorth,
+  getSpotExecutionPrices,
+  getSpotFeeRate,
+  getStatusModifiers,
+  getWhaleWaveState,
+} from '../utils/gameEngine';
+
+interface MarketPanelProps {
+  state: GameState;
+  coins: Coin[];
+  nowMs: number;
+  onSelectCoin: (id: CoinId) => void;
+  onSetMarketTab: (tab: MarketTradeTab) => void;
+  onSetChartStyle: (style: ChartStyle) => void;
+  onAnalyzeNews: () => void;
+  onOpenFutures: (side: 'long' | 'short', margin: number, tpPct: number | null, slPct: number | null) => void;
+  onCloseFutures: () => void;
+  onSetLeverage: (lev: number) => void;
+  onSpotTrade: (side: SpotSide, qty: number) => void;
+  onCreateLimitOrder: (side: SpotSide, qty: number, targetPrice: number) => void;
+  onCancelLimitOrder: (orderId: string) => void;
+  onShareTrade: (entry: TradeHistoryEntry) => void;
+}
+
+export const MarketPanel: React.FC<MarketPanelProps> = ({
+  state,
+  coins,
+  nowMs,
+  onSelectCoin,
+  onSetMarketTab,
+  onSetChartStyle,
+  onAnalyzeNews,
+  onOpenFutures,
+  onCloseFutures,
+  onSetLeverage,
+  onSpotTrade,
+  onCreateLimitOrder,
+  onCancelLimitOrder,
+  onShareTrade,
+}) => {
+  const t = I18N[state.lang];
+  const whale = getWhaleWaveState(nowMs);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
+  const [isNewsExpanded, setIsNewsExpanded] = useState(false);
+  const [coinPickerOpen, setCoinPickerOpen] = useState(false);
+  const [coinSearch, setCoinSearch] = useState('');
+  const [coinFilter, setCoinFilter] = useState<'all' | 'held'>('all');
+  const [showTradeHistory, setShowTradeHistory] = useState(false);
+  const [showTpSl, setShowTpSl] = useState(false);
+  const [futMargin, setFutMargin] = useState<number>(() => Math.min(50, Math.max(0, state.balance)));
+  const [tpInput, setTpInput] = useState('');
+  const [slInput, setSlInput] = useState('');
+  const [spotSide, setSpotSide] = useState<SpotSide>('buy');
+  const [spotOrderMode, setSpotOrderMode] = useState<SpotOrderMode>('market');
+  const [spotQty, setSpotQty] = useState<number>(0);
+  const [confirm, setConfirm] = useState<null | { title: string; body: string; action: () => void }>(
+    null
+  );
+
+  const activeCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
+  const [limitPriceInput, setLimitPriceInput] = useState<string>(() => String(activeCoin.price));
+
+  const pctChange =
+    activeCoin.prevPrice > 0 ? ((activeCoin.price - activeCoin.prevPrice) / activeCoin.prevPrice) * 100 : 0;
+  const heldQty = Number(state.holdings[activeCoin.id] || 0);
+  const avgEntry = state.avgEntryPrices[activeCoin.id];
+
+  const currentNews = NEWS_ITEMS[state.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
+  const newsUnlocked = state.newsAnalyzedIds.includes(currentNews.id);
+
+  const m = getStatusModifiers(state);
+  const netWorth = getNetWorth(state, coins);
+  const allowedLeverages = getAvailableLeverages(state.day, netWorth);
+  const spotFeeRate = getSpotFeeRate(state);
+  const maxLimitOrders = getMaxLimitOrders(state);
+  const execPrices = getSpotExecutionPrices(activeCoin.price, m.spotSlipRate, spotFeeRate);
+
+  const availBalance = Math.max(0, Number(state.balance.toFixed(2)));
+  const effectiveFutMargin = Math.min(availBalance, Math.max(0, futMargin));
+  const futPct = availBalance > 0 ? Math.min(100, Math.round((effectiveFutMargin / availBalance) * 100)) : 0;
+
+  const parsedLimitPrice = Math.max(0, Number(limitPriceInput) || 0);
+  const effectiveBuyPrice =
+    spotOrderMode === 'limit'
+      ? parsedLimitPrice > 0
+        ? parsedLimitPrice
+        : activeCoin.price
+      : execPrices.buyPrice;
+
+  const maxSpotQty =
+    spotSide === 'sell'
+      ? Math.max(0, heldQty)
+      : effectiveBuyPrice > 0
+        ? Math.max(0, Number((availBalance / effectiveBuyPrice).toFixed(6)))
+        : 0;
+  const clampedSpotQty = Math.min(maxSpotQty, Math.max(0, spotQty));
+  const spotEstUsd =
+    spotOrderMode === 'limit'
+      ? clampedSpotQty * parsedLimitPrice
+      : spotSide === 'buy'
+        ? clampedSpotQty * effectiveBuyPrice
+        : clampedSpotQty * execPrices.sellPrice;
+
+  useEffect(() => {
+    setSpotQty(0);
+    const mult = spotSide === 'buy' ? 0.97 : 1.03;
+    const suggested = Number((activeCoin.price * mult).toFixed(activeCoin.price < 1 ? 6 : 2));
+    setLimitPriceInput(String(suggested));
+  }, [state.selectedCoin, spotSide]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeCoinLimits = state.spotLimitOrders.filter((o) => o.coinId === activeCoin.id);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !canvas.parentElement) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.parentElement.clientWidth;
+    const h = canvas.parentElement.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    const series =
+      activeCoin.history.length > 1 ? activeCoin.history : [activeCoin.price * 0.98, activeCoin.price];
+
+    const refPrices: number[] = [];
+    if (state.futuresPos && state.futuresPos.coinId === activeCoin.id) {
+      refPrices.push(state.futuresPos.entryPrice);
+    }
+    activeCoinLimits.forEach((o) => refPrices.push(o.targetPrice));
+
+    const allVals = [...series, ...refPrices];
+    const minVal = Math.min(...allVals);
+    const maxVal = Math.max(...allVals);
+    const span = maxVal - minVal || Math.max(activeCoin.price * 0.02, 0.0001);
+
+    const padX = 10;
+    const padY = 16;
+    const plotW = Math.max(10, w - padX * 2);
+    const plotH = Math.max(10, h - padY * 2);
+    const toY = (val: number) => padY + (1 - (val - minVal) / span) * plotH;
+
+    // Subtle grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 3; i++) {
+      const y = (h / 4) * i;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    if (state.chartStyle === 'candles') {
+      // Group series into 12-18 OHLC-like synthetic candles for crisp readability
+      const chunkSize = Math.max(2, Math.floor(series.length / 14));
+      const candles: Array<{ open: number; high: number; low: number; close: number }> = [];
+      for (let i = 0; i < series.length; i += chunkSize) {
+        const slice = series.slice(i, i + chunkSize);
+        if (slice.length === 0) continue;
+        const open = i === 0 ? slice[0] : series[i - 1];
+        const close = slice[slice.length - 1];
+        const high = Math.max(open, ...slice);
+        const low = Math.min(open, ...slice);
+        candles.push({ open, high, low, close });
+      }
+      const stepW = plotW / Math.max(1, candles.length);
+      const bodyW = Math.max(4, Math.min(14, stepW * 0.58));
+
+      candles.forEach((cd, idx) => {
+        const cx = padX + idx * stepW + stepW / 2;
+        const up = cd.close >= cd.open;
+        const color = up ? '#34d399' : '#fb7185';
+        const yHigh = toY(cd.high);
+        const yLow = toY(cd.low);
+        const yOpen = toY(cd.open);
+        const yClose = toY(cd.close);
+        const top = Math.min(yOpen, yClose);
+        const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, yHigh);
+        ctx.lineTo(cx, yLow);
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        ctx.fillRect(cx - bodyW / 2, top, bodyW, bodyH);
+      });
+    } else {
+      const isUp = series[series.length - 1] >= series[0];
+      const strokeColor = isUp ? '#34d399' : '#fb7185';
+      const pts = series.map((val, idx) => ({
+        x: padX + (idx / (series.length - 1)) * plotW,
+        y: toY(val),
+      }));
+
+      const grad = ctx.createLinearGradient(0, padY, 0, h);
+      grad.addColorStop(0, isUp ? 'rgba(52, 211, 153, 0.26)' : 'rgba(251, 113, 133, 0.26)');
+      grad.addColorStop(1, 'rgba(7, 10, 18, 0)');
+
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, h);
+      pts.forEach((p) => ctx.lineTo(p.x, p.y));
+      ctx.lineTo(pts[pts.length - 1].x, h);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      const last = pts[pts.length - 1];
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = strokeColor;
+      ctx.fill();
+    }
+
+    // Reference lines: Futures Entry & Limit Orders
+    const drawRefLine = (price: number, color: string, label: string) => {
+      const y = toY(price);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(w - padX, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.fillStyle = color;
+      ctx.fillText(label, padX + 4, Math.max(12, y - 4));
+      ctx.restore();
+    };
+
+    if (state.futuresPos && state.futuresPos.coinId === activeCoin.id) {
+      drawRefLine(
+        state.futuresPos.entryPrice,
+        '#818cf8',
+        `${state.futuresPos.side.toUpperCase()} ${formatUsdUnit(state.futuresPos.entryPrice)}`
+      );
+    }
+    activeCoinLimits.slice(0, 3).forEach((ord) => {
+      drawRefLine(
+        ord.targetPrice,
+        ord.side === 'buy' ? '#34d399' : '#fbbf24',
+        `${ord.side === 'buy' ? 'BUY' : 'SELL'} ${formatUsdUnit(ord.targetPrice)}`
+      );
+    });
+
+    // Current price dashed line
+    const curY = toY(activeCoin.price);
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, curY);
+    ctx.lineTo(w - padX, curY);
+    ctx.stroke();
+    ctx.restore();
+
+    // Min / Max bounds text
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+    ctx.fillText(`H ${formatUsdUnit(maxVal)}`, padX, 13);
+    ctx.fillText(`L ${formatUsdUnit(minVal)}`, padX, h - 6);
+
+    ctx.restore();
+  }, [activeCoin, activeCoin.history, activeCoin.price, state.chartStyle, state.futuresPos, activeCoinLimits]);
+
+  const activePos = state.futuresPos;
+  const activePosPnl = getFuturesPnl(activePos, coins);
+  const activePosRoe = activePos ? (activePosPnl / activePos.margin) * 100 : 0;
+
+  return (
+    <div className="screen-enter space-y-2">
+      {/* Ultra-Compact Collapsible News + Whale Strip */}
+      <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-2.5 py-1.5 space-y-1">
+        <div className="flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsNewsExpanded((v) => !v)}
+            className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+          >
+            <Newspaper className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-100 leading-tight truncate">
+              {state.lang === 'en' ? currentNews.en : currentNews.ru}
+            </p>
+            <span className="text-[10px] text-slate-500 font-mono-num shrink-0">
+              {Math.max(0, state.newsSecLeft)}s
+            </span>
+            <ChevronDown
+              className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
+                isNewsExpanded ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onAnalyzeNews();
+              setIsNewsExpanded(true);
+            }}
+            title={t.analyzeBtn}
+            className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
+          >
+            <Search className="w-2.5 h-2.5" />
+            {!newsUnlocked ? <span className="font-mono-num">$15</span> : <span>{t.analyzeBtn}</span>}
+          </button>
+        </div>
+
+        {whale.isActive && (
+          <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-sky-200 truncate font-semibold">
+              🐋{' '}
+              {state.lang === 'en'
+                ? `${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+20% PnL)`
+                : `Киты: ${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+20% PnL)`}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>
+              {state.selectedCoin !== whale.coinId && (
+                <button
+                  type="button"
+                  onClick={() => onSelectCoin(whale.coinId)}
+                  className="px-1.5 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-[10px] font-bold transition whitespace-nowrap"
+                >
+                  {whale.coinId} →
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {(isNewsExpanded || newsUnlocked) && (
+          <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
+            {isNewsExpanded && (
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs text-slate-200 leading-snug flex-1">
+                  {state.lang === 'en' ? currentNews.en : currentNews.ru}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowArchive((v) => !v)}
+                  className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 shrink-0 transition ${
+                    showArchive
+                      ? 'bg-slate-800 border-slate-600 text-white'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
+                  }`}
+                >
+                  <Archive className="w-2.5 h-2.5" />
+                  <span>{t.historyBtn}</span>
+                </button>
+              </div>
+            )}
+            {newsUnlocked && (
+              <div className="rounded-lg bg-amber-950/30 border border-amber-500/35 px-2.5 py-1 text-xs text-amber-100">
+                {state.lang === 'en' ? currentNews.impactEn : currentNews.impactRu}
+              </div>
+            )}
+            {isNewsExpanded && showArchive && (
+              <div className="rounded-lg bg-[#070a12] border border-slate-800 p-2 text-xs text-slate-300 space-y-1 max-h-28 overflow-y-auto custom-scroll">
+                {state.newsHistory.length === 0 ? (
+                  <div className="text-slate-500">
+                    {state.lang === 'en' ? 'Archive is empty yet.' : 'Архив пока пуст.'}
+                  </div>
+                ) : (
+                  state.newsHistory.map((item, idx) => (
+                    <div key={idx}>
+                      <span className="text-slate-500 font-mono-num mr-1.5">[D{item.day}]</span>
+                      {item.text}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Price Chart + Clickable Coin Selector + Terminal */}
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 sm:p-3.5 space-y-2 sm:space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setCoinSearch('');
+                setCoinPickerOpen(true);
+              }}
+              aria-label={t.selectCoinTitle}
+              className="group inline-flex items-center gap-1.5 px-2.5 py-1.5 -ml-1 rounded-xl bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 hover:border-emerald-400/50 transition text-left min-h-[40px]"
+            >
+              <span className="text-lg sm:text-xl shrink-0">{activeCoin.icon}</span>
+              <span className="font-extrabold text-sm sm:text-base text-white">{activeCoin.name}</span>
+              <span className="text-xs text-slate-400 truncate max-w-[110px] sm:max-w-[160px]">
+                {activeCoin.full}
+              </span>
+              {whale.isActive && whale.coinId === activeCoin.id && (
+                <span className="text-xs shrink-0" aria-hidden="true">
+                  🐋
+                </span>
+              )}
+              <ChevronDown className="w-4 h-4 text-emerald-400 group-hover:translate-y-0.5 transition-transform shrink-0" />
+            </button>
+            <div className="flex items-baseline gap-2 mt-1.5 font-mono-num">
+              <span className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                {formatUsdUnit(activeCoin.price)}
+              </span>
+              <span
+                className={`text-xs sm:text-sm font-bold ${pctChange >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+              >
+                {pctChange >= 0 ? '+' : ''}
+                {pctChange.toFixed(2)}%
+              </span>
+            </div>
+          </div>
+
+          <div className="text-right font-mono-num shrink-0 pt-0.5">
+            <div className="text-[10px] sm:text-[11px] text-slate-400">{t.inPortfolio}</div>
+            <div className="text-xs font-bold text-sky-300">
+              {formatCoinQty(heldQty, activeCoin.id)} {activeCoin.name}
+            </div>
+            <div className="text-[11px] sm:text-xs text-slate-300">
+              {formatUsd(heldQty * activeCoin.price)}
+              {heldQty > 0 && avgEntry ? (
+                <span className="text-[10px] text-slate-400 ml-1">
+                  (@{formatUsdUnit(avgEntry)})
+                </span>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        {/* Chart Mode Toggle */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-400 font-mono-num">
+            {activeCoinLimits.length > 0
+              ? `${t.activeLimitsTitle}: ${activeCoinLimits.length}`
+              : state.lang === 'en'
+                ? 'Live 2s feed'
+                : 'Котировки каждые 2с'}
+          </span>
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#070a12] border border-slate-800">
+            <button
+              type="button"
+              onClick={() => onSetChartStyle('line')}
+              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 transition ${
+                state.chartStyle === 'line'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <TrendingUp className="w-3 h-3" />
+              <span>{t.chartLineLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSetChartStyle('candles')}
+              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 transition ${
+                state.chartStyle === 'candles'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <CandlestickChart className="w-3 h-3" />
+              <span>{t.chartCandlesLabel}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="relative w-full h-56 sm:h-72 lg:h-80 rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+          <canvas ref={canvasRef} className="w-full h-full block" />
+        </div>
+
+        {/* Trade Mode Segmented Switch */}
+        <div
+          data-tour="market-trade-tabs"
+          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
+        >
+          <button
+            type="button"
+            onClick={() => onSetMarketTab('futures')}
+            className={`min-h-[40px] rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              state.marketTradeTab === 'futures'
+                ? 'bg-indigo-600/30 border border-indigo-400/50 text-indigo-100'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span title={getGlossaryBody('futures', state.lang)}>{t.marketTabFutures}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetMarketTab('spot')}
+            className={`min-h-[40px] rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              state.marketTradeTab === 'spot'
+                ? 'bg-emerald-600/25 border border-emerald-400/50 text-emerald-100'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            <span title={getGlossaryBody('spot', state.lang)}>{t.marketTabSpot}</span>
+          </button>
+        </div>
+
+        {state.marketTradeTab === 'futures' ? (
+          <div className="space-y-3 pt-1">
+            <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+              <span className="text-slate-300">
+                {t.stakeAmountLabel}:{' '}
+                <strong className="text-white">{formatUsd(effectiveFutMargin)}</strong>{' '}
+                <span className="text-indigo-300">({futPct}%)</span>
+              </span>
+              <span className="text-slate-400">
+                {state.lang === 'en' ? 'Available:' : 'Доступно:'} {formatUsd(availBalance)}
+              </span>
+            </div>
+
+            <input
+              type="range"
+              min={0}
+              max={1000}
+              step={1}
+              value={availBalance > 0 ? Math.round((effectiveFutMargin / availBalance) * 1000) : 0}
+              onChange={(e) => {
+                const ratio = Number(e.target.value) / 1000;
+                setFutMargin(Number((availBalance * ratio).toFixed(2)));
+              }}
+              className="w-full accent-indigo-400 cursor-pointer h-2 rounded-lg bg-slate-800"
+            />
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {[50, 100, 250].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setFutMargin(Math.min(availBalance, preset))}
+                  className="h-9 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs font-bold text-slate-200 font-mono-num"
+                >
+                  ${preset}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirm({
+                    title: t.confirmAllInTitle,
+                    body: t.confirmAllInBody,
+                    action: () => setFutMargin(availBalance),
+                  })
+                }
+                className="h-9 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-xs font-bold text-indigo-200 font-mono-num"
+              >
+                ALL-IN
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span
+                  title={getGlossaryBody('leverage', state.lang)}
+                  className="border-b border-dashed border-slate-600/70 cursor-help"
+                >
+                  {t.leverageLabel}
+                </span>
+                <span className="text-indigo-300 font-bold font-mono-num">x{state.leverage}</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[2, 5, 10, 25, 50].map((lv) => {
+                  const unlocked = allowedLeverages.includes(lv);
+                  const active = state.leverage === lv;
+                  return (
+                    <button
+                      key={lv}
+                      type="button"
+                      onClick={() => onSetLeverage(lv)}
+                      className={`h-9 rounded-lg text-xs font-bold border font-mono-num flex items-center justify-center gap-1 transition ${
+                        active
+                          ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100'
+                          : unlocked
+                            ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                            : 'bg-slate-950 border-slate-800/70 text-slate-600'
+                      }`}
+                    >
+                      {!unlocked && <Lock className="w-3 h-3" />}
+                      <span>x{lv}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTpSl((v) => !v)}
+                className="text-[11px] font-bold text-slate-400 hover:text-slate-200 flex items-center gap-1 transition"
+              >
+                <span>{t.tpSlToggle}</span>
+                {(tpInput || slInput) && (
+                  <span className="text-indigo-300 font-mono-num">
+                    ({tpInput ? `+${tpInput}%` : '—'}/{slInput ? `-${slInput}%` : '—'})
+                  </span>
+                )}
+                <span>{showTpSl ? '▾' : '▸'}</span>
+              </button>
+              <span className="text-[11px] text-slate-400 font-mono-num">
+                🧠 +{m.getFuturesOpenStress(state.leverage)}%
+                {m.spotSlipRate > 0 ? ` · ${(m.spotSlipRate * 100).toFixed(1)}% slip` : ''}
+              </span>
+            </div>
+
+            {(showTpSl || Boolean(tpInput) || Boolean(slInput)) && (
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t.marginLabel}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={10}
+                    value={effectiveFutMargin}
+                    onChange={(e) => setFutMargin(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full h-10 rounded-xl bg-[#070a12] border border-slate-700 px-2.5 text-xs font-bold text-white focus:outline-none focus:border-indigo-400 font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">TP (%)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    placeholder="+25%"
+                    value={tpInput}
+                    onChange={(e) => setTpInput(e.target.value)}
+                    className="w-full h-10 rounded-xl bg-[#070a12] border border-slate-700 px-2.5 text-xs font-bold text-emerald-300 focus:outline-none focus:border-emerald-400 font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">SL (%)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={95}
+                    placeholder="-35%"
+                    value={slInput}
+                    onChange={(e) => setSlInput(e.target.value)}
+                    className="w-full h-10 rounded-xl bg-[#070a12] border border-slate-700 px-2.5 text-xs font-bold text-rose-300 focus:outline-none focus:border-rose-400 font-mono-num"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activePos ? (
+              <div className="rounded-xl bg-[#070a12] border border-indigo-500/40 p-3 flex items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-white">
+                    {activePos.side === 'long' ? '🟢 LONG' : '🔴 SHORT'} {activePos.coinId} x
+                    {activePos.leverage}
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono-num">
+                    {state.lang === 'en' ? 'Margin' : 'Маржа'}: ${activePos.margin} ·{' '}
+                    {state.lang === 'en' ? 'Entry' : 'Вход'}: {formatUsdUnit(activePos.entryPrice)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <div
+                    className={`text-right font-mono-num text-xs font-bold ${
+                      activePosPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    <div>
+                      {activePosPnl >= 0 ? '+' : ''}
+                      {formatUsd(activePosPnl)}
+                    </div>
+                    <div className="text-[11px]">
+                      ({activePosRoe >= 0 ? '+' : ''}
+                      {activePosRoe.toFixed(1)}%)
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onCloseFutures}
+                    className="h-10 px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold whitespace-nowrap"
+                  >
+                    {state.lang === 'en' ? 'Close' : 'Закрыть'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenFutures(
+                      'long',
+                      effectiveFutMargin,
+                      Number(tpInput) > 0 ? Number(tpInput) : null,
+                      Number(slInput) > 0 ? Number(slInput) : null
+                    )
+                  }
+                  className="min-h-[46px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 transition flex flex-col items-center justify-center font-mono-num"
+                >
+                  <span className="text-xs font-extrabold">{t.openLong}</span>
+                  <span className="text-[11px] text-emerald-300">{formatUsd(effectiveFutMargin)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenFutures(
+                      'short',
+                      effectiveFutMargin,
+                      Number(tpInput) > 0 ? Number(tpInput) : null,
+                      Number(slInput) > 0 ? Number(slInput) : null
+                    )
+                  }
+                  className="min-h-[46px] rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-100 transition flex flex-col items-center justify-center font-mono-num"
+                >
+                  <span className="text-xs font-extrabold">{t.openShort}</span>
+                  <span className="text-[11px] text-rose-300">{formatUsd(effectiveFutMargin)}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3 pt-1">
+            <div className="grid grid-cols-2 gap-1.5" data-tour="market-side">
+              <button
+                type="button"
+                onClick={() => setSpotSide('buy')}
+                className={`min-h-[44px] rounded-xl text-xs font-bold border transition ${
+                  spotSide === 'buy'
+                    ? 'bg-emerald-600/25 border-emerald-400/50 text-emerald-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t.spotBuyTab}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSpotSide('sell')}
+                className={`min-h-[44px] rounded-xl text-xs font-bold border transition ${
+                  spotSide === 'sell'
+                    ? 'bg-rose-600/25 border-rose-400/50 text-rose-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t.spotSellTab}
+              </button>
+            </div>
+
+            {/* Market vs Limit Order Toggle */}
+            <div
+              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
+              data-tour="market-mode"
+            >
+              <button
+                type="button"
+                onClick={() => setSpotOrderMode('market')}
+                className={`min-h-[38px] rounded-lg text-xs font-bold transition ${
+                  spotOrderMode === 'market'
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t.spotModeMarket}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSpotOrderMode('limit')}
+                className={`min-h-[38px] rounded-lg text-xs font-bold font-mono-num transition ${
+                  spotOrderMode === 'limit'
+                    ? 'bg-sky-600/30 border border-sky-400/40 text-sky-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t.spotModeLimit} ({state.spotLimitOrders.length}/{maxLimitOrders})
+              </button>
+            </div>
+
+            {spotOrderMode === 'limit' && (
+              <div className="rounded-xl bg-[#070a12] border border-sky-500/25 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-300 font-semibold">{t.limitPriceLabel}</span>
+                  <span className="text-slate-400 font-mono-num">
+                    {state.lang === 'en' ? 'Market' : 'Рынок'}: {formatUsdUnit(activeCoin.price)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0.000001}
+                    step="any"
+                    value={limitPriceInput}
+                    onChange={(e) => setLimitPriceInput(e.target.value)}
+                    className="flex-1 min-w-0 h-9 rounded-lg bg-slate-900 border border-slate-700 px-2.5 text-xs font-bold text-sky-200 focus:outline-none focus:border-sky-400 font-mono-num"
+                  />
+                  {[-0.05, -0.02, 0.02, 0.05].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => {
+                        const val = Number(
+                          (activeCoin.price * (1 + pct)).toFixed(activeCoin.price < 1 ? 6 : 2)
+                        );
+                        setLimitPriceInput(String(val));
+                      }}
+                      className="h-9 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 font-mono-num shrink-0"
+                    >
+                      {pct > 0 ? `+${pct * 100}%` : `${pct * 100}%`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-400">
+                {state.lang === 'en'
+                  ? spotSide === 'buy'
+                    ? 'Buy quantity'
+                    : 'Sell quantity'
+                  : spotSide === 'buy'
+                    ? 'Количество для покупки'
+                    : 'Количество для продажи'}
+              </span>
+              <span className="text-slate-400 font-mono-num">
+                {state.lang === 'en' ? 'Max:' : 'Макс:'} {formatCoinQty(maxSpotQty, activeCoin.id)}{' '}
+                {activeCoin.name}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={clampedSpotQty}
+                onChange={(e) => setSpotQty(Math.max(0, Number(e.target.value) || 0))}
+                className="flex-1 min-w-0 h-10 rounded-xl bg-[#070a12] border border-slate-700 px-3 text-xs font-bold text-white focus:outline-none focus:border-emerald-400 font-mono-num"
+              />
+              <span className="text-xs font-bold text-sky-300 px-2 shrink-0">{activeCoin.name}</span>
+            </div>
+
+            <input
+              type="range"
+              min={0}
+              max={1000}
+              step={1}
+              value={maxSpotQty > 0 ? Math.round((clampedSpotQty / maxSpotQty) * 1000) : 0}
+              onChange={(e) => {
+                const ratio = Number(e.target.value) / 1000;
+                setSpotQty(Number((maxSpotQty * ratio).toFixed(6)));
+              }}
+              className="w-full accent-emerald-400 cursor-pointer h-2 rounded-lg bg-slate-800"
+            />
+
+            <div className="grid grid-cols-4 gap-1.5" data-tour="market-pct">
+              {[0.25, 0.5, 0.75, 1].map((frac) => (
+                <button
+                  key={frac}
+                  type="button"
+                  onClick={() => {
+                    const next = Number((maxSpotQty * frac).toFixed(6));
+                    if (frac === 1) {
+                      setConfirm({
+                        title: t.confirmAllInTitle,
+                        body: t.confirmAllInBody,
+                        action: () => setSpotQty(next),
+                      });
+                    } else {
+                      setSpotQty(next);
+                    }
+                  }}
+                  className={`h-9 rounded-lg border text-xs font-bold font-mono-num ${
+                    frac === 1
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-200'
+                  }`}
+                >
+                  {frac === 1 ? 'ALL-IN' : `${frac * 100}%`}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="text-xs font-bold text-slate-300 font-mono-num min-w-0">
+                <div>
+                  {state.lang === 'en' ? 'Est. value:' : 'Сумма:'} {formatUsd(spotEstUsd)}
+                </div>
+                <div className="text-[11px] font-normal text-slate-400">
+                  {spotOrderMode === 'market'
+                    ? `${t.spotFeeLabel}: ${(spotFeeRate * 100).toFixed(2)}%${
+                        m.spotSlipRate > 0 ? ` · +${(m.spotSlipRate * 100).toFixed(1)}% slip` : ''
+                      }`
+                    : `${t.limitSlotsLabel}: ${state.spotLimitOrders.length}/${maxLimitOrders}`}
+                </div>
+              </div>
+              <button
+                type="button"
+                data-tour="market-confirm"
+                onClick={() => {
+                  if (spotOrderMode === 'limit') {
+                    onCreateLimitOrder(spotSide, clampedSpotQty, parsedLimitPrice);
+                  } else {
+                    onSpotTrade(spotSide, clampedSpotQty);
+                  }
+                  setSpotQty(0);
+                }}
+                className={`min-h-[44px] px-5 rounded-xl border text-xs font-bold transition whitespace-nowrap ${
+                  spotOrderMode === 'limit'
+                    ? 'bg-sky-600/30 hover:bg-sky-600/40 border-sky-400/50 text-sky-100'
+                    : spotSide === 'buy'
+                      ? 'bg-emerald-600/30 hover:bg-emerald-600/40 border-emerald-400/50 text-emerald-100'
+                      : 'bg-rose-600/30 hover:bg-rose-600/40 border-rose-400/50 text-rose-100'
+                }`}
+              >
+                {spotOrderMode === 'limit'
+                  ? t.placeLimitBtn
+                  : spotSide === 'buy'
+                    ? t.spotConfirmBuy
+                    : t.spotConfirmSell}
+              </button>
+            </div>
+
+            {state.spotLimitOrders.length > 0 && (
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold text-sky-200">
+                  <span>{t.activeLimitsTitle}</span>
+                  <span className="font-mono-num">
+                    {state.spotLimitOrders.length}/{maxLimitOrders}
+                  </span>
+                </div>
+                {state.spotLimitOrders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="rounded-xl bg-[#070a12] border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
+                  >
+                    <div className="min-w-0 truncate">
+                      <span className={ord.side === 'buy' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                        {ord.side === 'buy' ? t.p2pBuy : t.p2pSell}
+                      </span>{' '}
+                      <span className="text-white font-bold">
+                        {formatCoinQty(ord.qty, ord.coinId)} {ord.coinId}
+                      </span>{' '}
+                      <span className="text-slate-400">@ {formatUsdUnit(ord.targetPrice)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onCancelLimitOrder(ord.id)}
+                      aria-label={t.p2pCancel}
+                      className="h-7 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center gap-1 shrink-0 text-[11px]"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>{t.p2pCancel}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Trade History with Realized PnL */}
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
+        <button
+          type="button"
+          onClick={() => setShowTradeHistory((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left"
+        >
+          <div className="flex items-center gap-2 text-sm font-bold text-white">
+            <History className="w-4 h-4 text-sky-300" />
+            <span>{t.tradeHistoryTitle}</span>
+            <span className="text-xs text-slate-400 font-mono-num">({state.tradeHistory.length})</span>
+          </div>
+          <span className="text-xs text-slate-400">{showTradeHistory ? '▾' : '▸'}</span>
+        </button>
+
+        {showTradeHistory && (
+          <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scroll">
+            {state.tradeHistory.length === 0 ? (
+              <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-xs text-slate-400 text-center">
+                {t.emptyHistory}
+              </div>
+            ) : (
+              state.tradeHistory.slice(0, 12).map((entry) => {
+                const hasPnl = typeof entry.pnlUsd === 'number';
+                const isProfit = (entry.pnlUsd ?? 0) >= 0;
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-white font-bold truncate">
+                        {entry.kind === 'futures'
+                          ? `${entry.side.toUpperCase()} ${entry.coinId} x${entry.leverage ?? 1}`
+                          : `${entry.kind === 'limit' ? 'LIMIT ' : ''}${entry.side.toUpperCase()} ${formatCoinQty(entry.qty, entry.coinId)} ${entry.coinId}`}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        D{entry.day} · {entry.time} · @{formatUsdUnit(entry.price)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {hasPnl ? (
+                        <span className={`font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {isProfit ? '+' : ''}
+                          {formatUsd(entry.pnlUsd ?? 0)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">{formatUsd(entry.qty * entry.price)}</span>
+                      )}
+                      {hasPnl && isProfit && (
+                        <button
+                          type="button"
+                          onClick={() => onShareTrade(entry)}
+                          title={t.shareBtn}
+                          className="w-7 h-7 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-400/40 text-indigo-200 flex items-center justify-center transition"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(confirm)}
+        title={confirm?.title ?? ''}
+        body={confirm?.body}
+        confirmLabel={t.confirmYes}
+        cancelLabel={t.cancelBtn}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          confirm?.action();
+          setConfirm(null);
+        }}
+      />
+
+      {/* Overlay Coin Picker Modal (20 Coins) */}
+      {coinPickerOpen && (
+        <div
+          onClick={(e) => e.target === e.currentTarget && setCoinPickerOpen(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm text-white">{t.selectCoinTitle}</span>
+                <span className="text-xs font-mono-num text-slate-400">({coins.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCoinPickerOpen(false)}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 border-b border-slate-800/80 space-y-2 bg-[#0c101b]">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={coinSearch}
+                  onChange={(e) => setCoinSearch(e.target.value)}
+                  placeholder={t.coinSearchPh}
+                  className="w-full h-9 rounded-xl bg-[#070a12] border border-slate-700 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => setCoinFilter('all')}
+                  className={`h-8 rounded-lg text-xs font-bold transition ${
+                    coinFilter === 'all'
+                      ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.allCoinsFilter} ({coins.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCoinFilter('held')}
+                  className={`h-8 rounded-lg text-xs font-bold transition ${
+                    coinFilter === 'held'
+                      ? 'bg-sky-500/20 border border-sky-400/45 text-sky-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.heldCoinsFilter} (
+                  {coins.filter((c) => Number(state.holdings[c.id] || 0) > 0).length})
+                </button>
+              </div>
+            </div>
+
+            <div className="p-2.5 space-y-1.5 overflow-y-auto custom-scroll">
+              {coins
+                .filter((c) => {
+                  if (coinFilter === 'held' && Number(state.holdings[c.id] || 0) <= 0) return false;
+                  const q = coinSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return c.name.toLowerCase().includes(q) || c.full.toLowerCase().includes(q);
+                })
+                .map((c) => {
+                  const active = c.id === state.selectedCoin;
+                  const isWhale = whale.isActive && whale.coinId === c.id;
+                  const pct = c.prevPrice > 0 ? ((c.price - c.prevPrice) / c.prevPrice) * 100 : 0;
+                  const qty = Number(state.holdings[c.id] || 0);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCoin(c.id);
+                        setCoinPickerOpen(false);
+                      }}
+                      className={`w-full min-h-[52px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                        active
+                          ? 'bg-emerald-500/15 border-emerald-400/60'
+                          : isWhale
+                            ? 'bg-sky-950/30 border-sky-400/45 hover:border-sky-300/70'
+                            : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700/80 flex items-center justify-center text-lg shrink-0">
+                          {c.icon}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-white">{c.name}</span>
+                            <span className="text-[11px] text-slate-400 truncate">{c.full}</span>
+                            {isWhale && <span className="text-xs shrink-0">🐋</span>}
+                          </div>
+                          {qty > 0 && (
+                            <div className="text-[10px] text-sky-300 font-mono-num">
+                              {formatCoinQty(qty, c.id)} {c.name} · {formatUsd(qty * c.price)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-right font-mono-num shrink-0">
+                        <div className="text-xs font-bold text-white">{formatUsdUnit(c.price)}</div>
+                        <div
+                          className={`text-[11px] font-bold ${
+                            pct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {pct >= 0 ? '+' : ''}
+                          {pct.toFixed(2)}%
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
