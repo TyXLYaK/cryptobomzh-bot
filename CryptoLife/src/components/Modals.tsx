@@ -1366,6 +1366,7 @@ interface ChatModalProps {
   state: GameState;
   nowMs?: number;
   initialChannel?: 'global' | 'clan';
+  onChannelChange?: (ch: 'global' | 'clan') => void;
   onClearUnread?: (ch: 'global' | 'clan') => void;
   onOpenClan?: () => void;
   onSend: (text: string, channel: 'global' | 'clan') => void;
@@ -1377,6 +1378,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   state,
   nowMs = Date.now(),
   initialChannel = 'global',
+  onChannelChange,
   onClearUnread,
   onOpenClan,
   onSend,
@@ -1412,6 +1414,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   const switchChannel = (next: 'global' | 'clan') => {
     setChannel(next);
+    onChannelChange?.(next);
     onClearUnread?.(next);
   };
 

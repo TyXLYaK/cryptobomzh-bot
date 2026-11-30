@@ -55,6 +55,7 @@ import {
 import type {
   CasinoMode,
   ChartStyle,
+  ChatMessage,
   CitySubtab,
   Coin,
   CoinId,
@@ -110,13 +111,16 @@ import {
   auth,
   bindReferralRemote,
   createStarsInvoice,
+  fetchChatMessages,
   fetchLeaderboard,
   fetchReferralStatus,
   fetchSavedState,
   getServerReferralCode,
   hasSession,
   queueSync,
+  sendChatMessage,
   type LeaderRow,
+  type RemoteChatMessage,
   type SyncPayload,
 } from './utils/api';
 import type { DonateSkuDef } from './core/donate';
@@ -168,6 +172,38 @@ function buildSyncPayload(s: GameState, c: Coin[]): SyncPayload {
       history: x.history.slice(-PRICE_HISTORY_LIMIT),
     })),
   };
+}
+
+function formatRemoteChatMessage(m: RemoteChatMessage): ChatMessage {
+  const d = new Date(m.createdAt);
+  const hh = Number.isNaN(d.getTime()) ? '00' : String(d.getHours()).padStart(2, '0');
+  const mm = Number.isNaN(d.getTime()) ? '00' : String(d.getMinutes()).padStart(2, '0');
+  return {
+    id: m.id,
+    sender: m.sender,
+    avatar: m.avatar,
+    role: m.role,
+    text: m.text,
+    time: `${hh}:${mm}`,
+  };
+}
+
+function mergeRemoteChatList(prev: ChatMessage[], remote: RemoteChatMessage[]): ChatMessage[] {
+  const mapped = remote.map(formatRemoteChatMessage);
+  const seen = new Set(mapped.map((m) => m.id));
+  const pendingOptimistic = prev.filter((m) => {
+    if (!m.id.startsWith('tmp_')) return false;
+    // Drop optimistic placeholder once a matching server message has arrived
+    return !mapped.some((rm) => rm.sender === m.sender && rm.text === m.text);
+  });
+  const combined = [...mapped];
+  for (const opt of pendingOptimistic) {
+    if (!seen.has(opt.id)) {
+      seen.add(opt.id);
+      combined.push(opt);
+    }
+  }
+  return combined.slice(-40);
 }
 
 function evaluateAchievements(
@@ -320,6 +356,7 @@ export default function App() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
   const [floaters, setFloaters] = useState<
     Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
   >([]);
@@ -346,6 +383,12 @@ export default function App() {
   const lastCrashTickStepRef = useRef(0);
   const lastCrashPhaseRef = useRef(crashRound.phase);
   const simSubTickRef = useRef(0);
+  const lastSeenServerChatIdRef = useRef<{ global: string | null; clan: string | null }>({
+    global: null,
+    clan: null,
+  });
+  const chatChannelRef = useRef(chatChannel);
+  chatChannelRef.current = chatChannel;
 
   stateRef.current = state;
   coinsRef.current = coins;
@@ -433,6 +476,7 @@ export default function App() {
       // Refresh the cloud save only when it is newer than the local snapshot.
       const authenticated = await auth(telegram.getInitData(), telegram.getUserInfo()?.displayName);
       if (!authenticated && !hasSession()) return;
+      setSessionReady(true);
 
       const serverRefCode = getServerReferralCode();
       const remote = await fetchSavedState();
@@ -542,6 +586,69 @@ export default function App() {
       window.clearInterval(id);
     };
   }, [state.activeTab, state.socialSubtab]);
+
+  // Живой онлайн-чат (общий + клановый): быстрый опрос при открытом окне и редкий в фоне для индикатора непрочитанных.
+  const refreshRemoteChat = useCallback(async (channels: Array<'global' | 'clan'>) => {
+    if (!hasSession()) return;
+    for (const ch of channels) {
+      if (ch === 'clan' && !hasClan(stateRef.current)) continue;
+      const remote = await fetchChatMessages(ch, 40);
+      if (!remote) continue;
+
+      const latest = remote[remote.length - 1] ?? null;
+      const prevSeenId = lastSeenServerChatIdRef.current[ch];
+      const isViewingChannel = modalOpenRef.current.chatOpen && chatChannelRef.current === ch;
+      const hasNewFromOther =
+        Boolean(latest) &&
+        prevSeenId !== null &&
+        latest!.id !== prevSeenId &&
+        !latest!.isSelf &&
+        !isViewingChannel;
+
+      if (latest) {
+        lastSeenServerChatIdRef.current[ch] = latest.id;
+      }
+
+      setState((prev) => {
+        if (ch === 'clan') {
+          const nextMsgs = mergeRemoteChatList(prev.clanChatMessages, remote);
+          const updated: GameState = {
+            ...prev,
+            clanChatMessages: nextMsgs,
+            unreadClanChat: hasNewFromOther ? true : prev.unreadClanChat,
+          };
+          stateRef.current = updated;
+          return updated;
+        }
+        const nextMsgs = mergeRemoteChatList(prev.chatMessages, remote);
+        const updated: GameState = {
+          ...prev,
+          chatMessages: nextMsgs,
+          unreadChat: hasNewFromOther ? true : prev.unreadChat,
+        };
+        stateRef.current = updated;
+        return updated;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const channels: Array<'global' | 'clan'> = chatOpen
+        ? [chatChannel]
+        : hasClan(stateRef.current)
+          ? ['global', 'clan']
+          : ['global'];
+      void refreshRemoteChat(channels);
+    };
+
+    poll();
+    const intervalMs = chatOpen ? 2500 : 15000;
+    const id = window.setInterval(poll, intervalMs);
+    return () => window.clearInterval(id);
+  }, [sessionReady, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat]);
 
   useEffect(() => {
     const anyModal =
@@ -1465,39 +1572,81 @@ export default function App() {
 
   const handleSendChat = (text: string, channel: 'global' | 'clan' = 'global') => {
     if (channel === 'clan' && !hasClan(stateRef.current)) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
+    const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const role =
+      channel === 'clan'
+        ? stateRef.current.lang === 'en'
+          ? getPlayerClanRole(stateRef.current).en
+          : getPlayerClanRole(stateRef.current).ru
+        : undefined;
     playSfx('chat');
 
-    if (channel === 'clan') {
-      updateAndSave((s) => {
-        const role = getPlayerClanRole(s);
-        return {
-          ...s,
-          clanChatMessages: [
-            ...s.clanChatMessages,
-            {
-              id: `cc_${Date.now()}`,
-              sender: playerName,
-              avatar: s.avatar,
-              role: s.lang === 'en' ? role.en : role.ru,
-              text,
-              time: `${hh}:${mm}`,
-            },
-          ].slice(-40),
-        };
-      });
+    const optimisticMsg: ChatMessage = {
+      id: tempId,
+      sender: playerName,
+      avatar: stateRef.current.avatar,
+      ...(role ? { role } : {}),
+      text: trimmed,
+      time: `${hh}:${mm}`,
+    };
+
+    setState((s) => {
+      const updated: GameState =
+        channel === 'clan'
+          ? { ...s, clanChatMessages: [...s.clanChatMessages, optimisticMsg].slice(-40) }
+          : { ...s, chatMessages: [...s.chatMessages, optimisticMsg].slice(-40) };
+      stateRef.current = updated;
+      return updated;
+    });
+
+    if (!hasSession()) {
+      persist(stateRef.current, coinsRef.current);
       return;
     }
 
-    updateAndSave((s) => ({
-      ...s,
-      chatMessages: [
-        ...s.chatMessages,
-        { id: `c_${Date.now()}`, sender: playerName, avatar: s.avatar, text, time: `${hh}:${mm}` },
-      ].slice(-40),
-    }));
+    void sendChatMessage(channel, trimmed, role).then((res) => {
+      if (res.ok && res.message) {
+        const confirmed = formatRemoteChatMessage(res.message);
+        lastSeenServerChatIdRef.current[channel] = confirmed.id;
+        setState((s) => {
+          const list = channel === 'clan' ? s.clanChatMessages : s.chatMessages;
+          const withoutTempAndDup = list.filter((m) => m.id !== tempId && m.id !== confirmed.id);
+          const nextList = [...withoutTempAndDup, confirmed].slice(-40);
+          const updated: GameState =
+            channel === 'clan'
+              ? { ...s, clanChatMessages: nextList }
+              : { ...s, chatMessages: nextList };
+          stateRef.current = updated;
+          return updated;
+        });
+        return;
+      }
+
+      if (res.error === 'rate_limited') {
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Wait a second before sending another message'
+            : 'Подожди секунду перед следующим сообщением'
+        );
+        setState((s) => {
+          const list = (channel === 'clan' ? s.clanChatMessages : s.chatMessages).filter(
+            (m) => m.id !== tempId
+          );
+          const updated: GameState =
+            channel === 'clan' ? { ...s, clanChatMessages: list } : { ...s, chatMessages: list };
+          stateRef.current = updated;
+          return updated;
+        });
+      } else if (res.error === 'not_in_clan') {
+        queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+      }
+    });
   };
 
   const handleClaimStreak = () => {
@@ -1599,15 +1748,18 @@ export default function App() {
   };
 
   const handleJoinSyndicate = (syndicateId: string) => {
-    dispatch({ type: 'joinSyndicate', syndicateId, nowMs: Date.now() });
+    const res = dispatch({ type: 'joinSyndicate', syndicateId, nowMs: Date.now() });
+    if (res.ok) queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
   };
 
   const handleLeaveSyndicate = () => {
-    dispatch({ type: 'leaveSyndicate', nowMs: Date.now() });
+    const res = dispatch({ type: 'leaveSyndicate', nowMs: Date.now() });
+    if (res.ok) queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
   };
 
   const handleCreateCustomSyndicate = (tagRaw: string, nameRaw: string, icon: string) => {
-    dispatch({ type: 'createCustomSyndicate', tag: tagRaw, name: nameRaw, icon, nowMs: Date.now() });
+    const res = dispatch({ type: 'createCustomSyndicate', tag: tagRaw, name: nameRaw, icon, nowMs: Date.now() });
+    if (res.ok) queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
   };
 
   const handleContributeClan = (amountUsd: number) => {
@@ -2521,6 +2673,9 @@ export default function App() {
         state={state}
         nowMs={nowMs}
         initialChannel={chatChannel}
+        onChannelChange={(ch) => {
+          setChatChannel(ch);
+        }}
         onClearUnread={(ch) => {
           updateAndSave((s) =>
             ch === 'clan' ? { ...s, unreadClanChat: false } : { ...s, unreadChat: false }

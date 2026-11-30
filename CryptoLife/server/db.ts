@@ -48,11 +48,27 @@ const SCHEMA_STAR_PURCHASES = `
   );
 `;
 
+const SCHEMA_CHAT_MESSAGES = `
+  create table if not exists chat_messages (
+    id          serial primary key,
+    channel     text not null check (channel in ('global', 'clan')),
+    clan_tag    text not null default '',
+    user_id     bigint not null references players(user_id) on delete cascade,
+    sender_name text not null,
+    avatar      text not null default '👤',
+    role        text,
+    text        text not null,
+    created_at  timestamptz not null default now()
+  );
+`;
+
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
   create index if not exists star_purchases_user_idx
     on star_purchases (user_id, created_at desc);
+  create index if not exists chat_messages_channel_idx
+    on chat_messages (channel, clan_tag, id desc);
 `;
 
 export async function initSchema(): Promise<void> {
@@ -60,5 +76,6 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists score_verified boolean not null default false;`);
   await db.exec(SCHEMA_SAVES);
   await db.exec(SCHEMA_STAR_PURCHASES);
+  await db.exec(SCHEMA_CHAT_MESSAGES);
   await db.exec(SCHEMA_INDEX);
 }

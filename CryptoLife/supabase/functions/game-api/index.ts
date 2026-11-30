@@ -546,9 +546,11 @@ Deno.serve(async (request) => {
       const debt = Math.max(0, Math.min(1_000_000_000, Number(snapshotState.debt) || 0));
       let portfolioValue = 0;
       const portfolio =
-        snapshotState.portfolio && typeof snapshotState.portfolio === 'object'
-          ? (snapshotState.portfolio as Record<string, unknown>)
-          : {};
+        snapshotState.holdings && typeof snapshotState.holdings === 'object'
+          ? (snapshotState.holdings as Record<string, unknown>)
+          : snapshotState.portfolio && typeof snapshotState.portfolio === 'object'
+            ? (snapshotState.portfolio as Record<string, unknown>)
+            : {};
       for (const c of coins) {
         if (!c || typeof c !== 'object') continue;
         const cid = String((c as Record<string, unknown>).id || '');
@@ -558,13 +560,17 @@ Deno.serve(async (request) => {
           portfolioValue += price * qty;
         }
       }
-      const futuresMargin = Array.isArray(snapshotState.futures)
-        ? snapshotState.futures.reduce((sum: number, pos: unknown) => {
-            if (!pos || typeof pos !== 'object') return sum;
-            const margin = Math.max(0, Number((pos as Record<string, unknown>).margin) || 0);
-            return Number.isFinite(margin) ? sum + margin : sum;
-          }, 0)
-        : 0;
+      let futuresMargin = 0;
+      if (snapshotState.futuresPos && typeof snapshotState.futuresPos === 'object') {
+        const margin = Math.max(0, Number((snapshotState.futuresPos as Record<string, unknown>).margin) || 0);
+        if (Number.isFinite(margin)) futuresMargin += margin;
+      } else if (Array.isArray(snapshotState.futures)) {
+        futuresMargin = snapshotState.futures.reduce((sum: number, pos: unknown) => {
+          if (!pos || typeof pos !== 'object') return sum;
+          const margin = Math.max(0, Number((pos as Record<string, unknown>).margin) || 0);
+          return Number.isFinite(margin) ? sum + margin : sum;
+        }, 0);
+      }
       const netWorth = Math.max(
         0,
         Math.min(1_000_000_000, Math.round((balance + portfolioValue + futuresMargin - debt) * 100) / 100)
@@ -580,7 +586,7 @@ Deno.serve(async (request) => {
       );
       const seasonNumber = Math.max(
         1,
-        Math.min(1_000_000, Math.trunc(Number(snapshotState.seasonNumber) || 1))
+        Math.min(1_000_000, Math.trunc(Number(snapshotState.activeSeasonNumber || snapshotState.seasonNumber) || 1))
       );
       const syndicateMap: Record<string, string> = {
         syn_moon: 'MOON',
@@ -806,6 +812,129 @@ Deno.serve(async (request) => {
               rewardClaimed: Boolean(row.inviter_reward_claimed),
             };
           }),
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Live Multiplayer Chat (Global & Clan) ------------------------------
+    if (action === 'chat' && request.method === 'GET') {
+      const channel = url.searchParams.get('channel') === 'clan' ? 'clan' : 'global';
+      const rawLimit = Number(url.searchParams.get('limit') || 40);
+      const limit = Math.max(1, Math.min(50, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 40));
+
+      let clanTag = '';
+      if (channel === 'clan') {
+        const { data: me } = await db
+          .from('players')
+          .select('syndicate_tag')
+          .eq('user_id', userId)
+          .maybeSingle();
+        clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 6) : '';
+        if (!clanTag) {
+          return json({ channel, clanTag: '', messages: [] }, 200, origin);
+        }
+      }
+
+      const { data: rows, error: chatErr } = await db
+        .from('chat_messages')
+        .select('id, user_id, sender_name, avatar, role, text, created_at')
+        .eq('channel', channel)
+        .eq('clan_tag', clanTag)
+        .order('id', { ascending: false })
+        .limit(limit);
+      if (chatErr) throw chatErr;
+
+      const messages = (rows || []).reverse().map((row) => ({
+        id: `srv_${row.id}`,
+        sender: row.sender_name || 'CryptoBum',
+        avatar: row.avatar || '👤',
+        role: row.role || undefined,
+        text: row.text,
+        createdAt: row.created_at,
+        isSelf: String(row.user_id) === String(userId),
+      }));
+
+      return json({ channel, clanTag, messages }, 200, origin);
+    }
+
+    if (action === 'chat' && request.method === 'POST') {
+      const body = await readBody(request, 2_048);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const channel = body.channel === 'clan' ? 'clan' : 'global';
+      const rawText = typeof body.text === 'string' ? body.text : '';
+      const cleanText = rawText
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 140);
+      if (!cleanText) {
+        return json({ ok: false, error: 'empty_message' }, 400, origin);
+      }
+
+      const rawRole = typeof body.role === 'string' ? body.role : '';
+      const cleanRole =
+        channel === 'clan'
+          ? rawRole
+              .replace(/[\u0000-\u001F\u007F]/g, '')
+              .trim()
+              .slice(0, 24) || null
+          : null;
+
+      const { data: me } = await db
+        .from('players')
+        .select('display_name, avatar, syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      const clanTag =
+        channel === 'clan' && typeof me?.syndicate_tag === 'string'
+          ? me.syndicate_tag.trim().toUpperCase().slice(0, 6)
+          : '';
+      if (channel === 'clan' && !clanTag) {
+        return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+      }
+
+      const { data: latestMsg } = await db
+        .from('chat_messages')
+        .select('created_at')
+        .eq('user_id', userId)
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestMsg?.created_at && Date.now() - Date.parse(latestMsg.created_at) < 1000) {
+        return json({ ok: false, error: 'rate_limited' }, 429, origin);
+      }
+
+      const { data: inserted, error: insErr } = await db
+        .from('chat_messages')
+        .insert({
+          channel,
+          clan_tag: clanTag,
+          user_id: userId,
+          sender_name: (me?.display_name || 'CryptoBum').slice(0, 48),
+          avatar: (me?.avatar || '👤').slice(0, 64),
+          role: cleanRole,
+          text: cleanText,
+        })
+        .select('id, user_id, sender_name, avatar, role, text, created_at')
+        .single();
+      if (insErr) throw insErr;
+
+      return json(
+        {
+          ok: true,
+          message: {
+            id: `srv_${inserted.id}`,
+            sender: inserted.sender_name || 'CryptoBum',
+            avatar: inserted.avatar || '👤',
+            role: inserted.role || undefined,
+            text: inserted.text,
+            createdAt: inserted.created_at,
+            isSelf: true,
+          },
         },
         200,
         origin

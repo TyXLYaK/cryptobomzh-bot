@@ -109,9 +109,17 @@ function flush(): void {
 }
 
 /** Ставит свежий снимок в очередь; отправка не чаще раз в 5 секунд, всегда последний. */
-export function queueSync(payload: SyncPayload): void {
+export function queueSync(payload: SyncPayload, immediate = false): void {
   if (!token) return;
   pending = payload;
+  if (immediate) {
+    if (flushTimer != null) {
+      window.clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    flush();
+    return;
+  }
   if (flushTimer != null) return;
   const since = Date.now() - lastFlushAt;
   // Всегда отправляем асинхронно, чтобы не выполнять сеть во время рендера.
@@ -188,5 +196,58 @@ export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceRes
     return { ok: false, error: data?.error || 'stars_not_configured' };
   } catch {
     return { ok: false, error: 'stars_not_configured' };
+  }
+}
+
+export interface RemoteChatMessage {
+  id: string;
+  sender: string;
+  avatar: string;
+  role?: string;
+  text: string;
+  createdAt: string;
+  isSelf?: boolean;
+}
+
+export interface SendChatResponse {
+  ok: boolean;
+  message?: RemoteChatMessage;
+  error?: string;
+}
+
+/** Fetches latest real multiplayer chat messages for global or clan channel. */
+export async function fetchChatMessages(
+  channel: 'global' | 'clan',
+  limit = 40
+): Promise<RemoteChatMessage[] | null> {
+  if (!token) return null;
+  const res = await request(`/chat?channel=${channel}&limit=${limit}`);
+  return res && Array.isArray(res.messages) ? (res.messages as RemoteChatMessage[]) : null;
+}
+
+/** Sends a real multiplayer chat message through the authenticated backend. */
+export async function sendChatMessage(
+  channel: 'global' | 'clan',
+  text: string,
+  role?: string
+): Promise<SendChatResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/chat'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ channel, text, ...(role ? { role } : {}) }),
+    });
+    const data = (await res.json().catch(() => null)) as SendChatResponse | null;
+    if (res.ok && data?.ok && data.message) {
+      return { ok: true, message: data.message };
+    }
+    return { ok: false, error: data?.error || 'send_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
   }
 }

@@ -399,6 +399,129 @@ const server = Bun.serve({
         return sendJson({ ok: true });
       }
 
+      // --- multiplayer chat (global & clan) ---------------------------------
+      if (path === '/api/chat' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const channel = url.searchParams.get('channel') === 'clan' ? 'clan' : 'global';
+        const rawLimit = Number(url.searchParams.get('limit') || 40);
+        const limit = Math.max(1, Math.min(50, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 40));
+
+        let clanTag = '';
+        if (channel === 'clan') {
+          const meRes = await db.query<{ syndicate_tag: string | null }>(
+            `select syndicate_tag from players where user_id = $1`,
+            [uid]
+          );
+          clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 6);
+          if (!clanTag) return sendJson({ channel, clanTag: '', messages: [] });
+        }
+
+        const msgRes = await db.query<{
+          id: number;
+          user_id: string;
+          sender_name: string;
+          avatar: string;
+          role: string | null;
+          text: string;
+          created_at: string;
+        }>(
+          `select id, user_id, sender_name, avatar, role, text, created_at
+           from chat_messages
+           where channel = $1 and clan_tag = $2
+           order by id desc
+           limit $3`,
+          [channel, clanTag, limit]
+        );
+
+        return sendJson({
+          channel,
+          clanTag,
+          messages: msgRes.rows.reverse().map((row) => ({
+            id: `srv_${row.id}`,
+            sender: row.sender_name || 'CryptoBum',
+            avatar: row.avatar || '👤',
+            role: row.role || undefined,
+            text: row.text,
+            createdAt: row.created_at,
+            isSelf: String(row.user_id) === String(uid),
+          })),
+        });
+      }
+
+      if (path === '/api/chat' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const body = await readJson(req, 2_048);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const channel = body.channel === 'clan' ? 'clan' : 'global';
+        const rawText = typeof body.text === 'string' ? body.text : '';
+        const cleanText = rawText
+          .replace(/[\u0000-\u001F\u007F]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 140);
+        if (!cleanText) return sendJson({ ok: false, error: 'empty_message' }, 400);
+
+        const rawRole = typeof body.role === 'string' ? body.role : '';
+        const cleanRole =
+          channel === 'clan'
+            ? rawRole
+                .replace(/[\u0000-\u001F\u007F]/g, '')
+                .trim()
+                .slice(0, 24) || null
+            : null;
+
+        const meRes = await db.query<{
+          display_name: string;
+          avatar: string | null;
+          syndicate_tag: string | null;
+        }>(`select display_name, avatar, syndicate_tag from players where user_id = $1`, [uid]);
+        const me = meRes.rows[0];
+        const clanTag = channel === 'clan' ? (me?.syndicate_tag || '').trim().toUpperCase().slice(0, 6) : '';
+        if (channel === 'clan' && !clanTag) {
+          return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+        }
+
+        const inserted = await db.query<{
+          id: number;
+          sender_name: string;
+          avatar: string;
+          role: string | null;
+          text: string;
+          created_at: string;
+        }>(
+          `insert into chat_messages (channel, clan_tag, user_id, sender_name, avatar, role, text)
+           values ($1, $2, $3, $4, $5, $6, $7)
+           returning id, sender_name, avatar, role, text, created_at`,
+          [
+            channel,
+            clanTag,
+            uid,
+            (me?.display_name || 'CryptoBum').slice(0, 48),
+            (me?.avatar || '👤').slice(0, 64),
+            cleanRole,
+            cleanText,
+          ]
+        );
+        const row = inserted.rows[0];
+        return sendJson({
+          ok: true,
+          message: {
+            id: `srv_${row.id}`,
+            sender: row.sender_name,
+            avatar: row.avatar,
+            role: row.role || undefined,
+            text: row.text,
+            createdAt: row.created_at,
+            isSelf: true,
+          },
+        });
+      }
+
       return sendJson({ error: 'not_found' }, 404);
     } catch (err) {
       console.error('[api] error', err);
