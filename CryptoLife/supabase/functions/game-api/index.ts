@@ -34,12 +34,19 @@ const db = createClient(supabaseUrl, serviceRoleKey, {
 const REF_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REF_CODE_PATTERN = /^CB-[A-Z0-9]{6}$/;
 
-function generateReferralCode(seed: number): string {
-  let s = Math.abs(Math.floor(seed)) || 1337;
+function generateReferralCode(seed: number, attempt = 0): string {
+  const n = Math.abs(Math.floor(seed)) || 1337;
+  const hi = Math.floor(n / 0x100000000) >>> 0;
+  const lo = ((n >>> 0) ^ Math.imul((attempt + 1) >>> 0, 0x9e3779b1)) >>> 0;
+  let h1 = (lo ^ Math.imul(hi ^ 0x85ebca6b, 0xc2b2ae35)) >>> 0;
+  let h2 = (hi ^ Math.imul(lo ^ 0x27d4eb2f, 0x165667b1)) >>> 0;
   let body = '';
   for (let i = 0; i < 6; i++) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    body += REF_CODE_ALPHABET[s % REF_CODE_ALPHABET.length];
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 0x85ebca6b) >>> 0;
+    h1 = Math.imul(h1 ^ (h1 >>> 13), 0xc2b2ae35) >>> 0;
+    h1 = ((h1 ^ (h1 >>> 16)) + h2 + 0x9e3779b9) >>> 0;
+    h2 = (Math.imul(h2, 1664525) + 1013904223) >>> 0;
+    body += REF_CODE_ALPHABET[(h1 >>> 27) & 31];
   }
   return `CB-${body}`;
 }
@@ -433,18 +440,35 @@ Deno.serve(async (request) => {
       const identity = body && typeof body.initData === 'string' ? await validateInitData(body.initData) : null;
       if (!identity) return json({ error: 'invalid_init_data' }, 401, origin);
 
-      const referralCode = generateReferralCode(identity.id);
-      const { error } = await db.from('players').upsert(
-        {
-          user_id: identity.id,
-          username: identity.username || null,
-          display_name: identity.displayName,
-          referral_code: referralCode,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id' }
-      );
-      if (error) throw error;
+      const { data: existingPlayer } = await db
+        .from('players')
+        .select('referral_code')
+        .eq('user_id', identity.id)
+        .maybeSingle();
+
+      let referralCode =
+        typeof existingPlayer?.referral_code === 'string' && existingPlayer.referral_code
+          ? existingPlayer.referral_code
+          : generateReferralCode(identity.id, 0);
+
+      let upsertError: { code?: string } | null = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        if (attempt > 0) referralCode = generateReferralCode(identity.id, attempt);
+        const { error } = await db.from('players').upsert(
+          {
+            user_id: identity.id,
+            username: identity.username || null,
+            display_name: identity.displayName,
+            referral_code: referralCode,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' }
+        );
+        upsertError = error;
+        if (!error) break;
+        if (error.code !== '23505') break;
+      }
+      if (upsertError) throw upsertError;
 
       return json(
         {
@@ -511,26 +535,15 @@ Deno.serve(async (request) => {
       );
       if (error) throw error;
 
-      // Update safe public profile fields (never touch score_verified)
-      const nick = typeof snapshotState.nick === 'string' ? snapshotState.nick.trim().slice(0, 32) : '';
-      const avatar = typeof snapshotState.avatar === 'string' ? snapshotState.avatar.slice(0, 64) : null;
-      const lang = snapshotState.lang === 'en' ? 'en' : 'ru';
-      const profileUpdate: Record<string, unknown> = {
-        lang,
-        updated_at: nowIso,
-      };
-      if (nick) profileUpdate.display_name = nick;
-      if (avatar) profileUpdate.avatar = avatar;
-      await db.from('players').update(profileUpdate).eq('user_id', userId);
-
-      // Mark referral qualified if invitee crossed day >= 2, trades >= 3, netWorth >= 150
+      // Compute net worth and bounded season stats for live leaderboard
       const day = Number(snapshotState.day || 1);
       const stats =
         snapshotState.stats && typeof snapshotState.stats === 'object'
           ? (snapshotState.stats as Record<string, unknown>)
           : {};
       const tradesCount = Number(stats.tradesCount || 0);
-      const balance = Math.max(0, Number(snapshotState.balance) || 0);
+      const balance = Math.max(0, Math.min(1_000_000_000, Number(snapshotState.balance) || 0));
+      const debt = Math.max(0, Math.min(1_000_000_000, Number(snapshotState.debt) || 0));
       let portfolioValue = 0;
       const portfolio =
         snapshotState.portfolio && typeof snapshotState.portfolio === 'object'
@@ -545,6 +558,64 @@ Deno.serve(async (request) => {
           portfolioValue += price * qty;
         }
       }
+      const futuresMargin = Array.isArray(snapshotState.futures)
+        ? snapshotState.futures.reduce((sum: number, pos: unknown) => {
+            if (!pos || typeof pos !== 'object') return sum;
+            const margin = Math.max(0, Number((pos as Record<string, unknown>).margin) || 0);
+            return Number.isFinite(margin) ? sum + margin : sum;
+          }, 0)
+        : 0;
+      const netWorth = Math.max(
+        0,
+        Math.min(1_000_000_000, Math.round((balance + portfolioValue + futuresMargin - debt) * 100) / 100)
+      );
+      const seasonStartNetWorth = Math.max(1, Number(snapshotState.seasonStartNetWorth) || 100);
+      const seasonBonusPoints = Math.max(
+        0,
+        Math.min(100_000, Math.round(Number(snapshotState.seasonBonusPoints) || 0))
+      );
+      const seasonPoints = Math.max(
+        0,
+        Math.min(10_000_000, Math.max(0, Math.round(netWorth - seasonStartNetWorth)) + seasonBonusPoints)
+      );
+      const seasonNumber = Math.max(
+        1,
+        Math.min(1_000_000, Math.trunc(Number(snapshotState.seasonNumber) || 1))
+      );
+      const syndicateMap: Record<string, string> = {
+        syn_moon: 'MOON',
+        syn_p2p: 'P2P',
+        syn_degen: 'DGNS',
+        syn_whale: 'WHLE',
+      };
+      const rawSynId = typeof snapshotState.syndicateId === 'string' ? snapshotState.syndicateId : '';
+      const customSyn =
+        snapshotState.customSyndicate && typeof snapshotState.customSyndicate === 'object'
+          ? (snapshotState.customSyndicate as Record<string, unknown>)
+          : null;
+      const syndicateTag =
+        rawSynId === 'syn_custom' && typeof customSyn?.tag === 'string'
+          ? customSyn.tag.trim().toUpperCase().slice(0, 4)
+          : syndicateMap[rawSynId] || '';
+
+      // Update safe public profile & live leaderboard fields
+      const nick = typeof snapshotState.nick === 'string' ? snapshotState.nick.trim().slice(0, 32) : '';
+      const avatar = typeof snapshotState.avatar === 'string' ? snapshotState.avatar.slice(0, 64) : null;
+      const lang = snapshotState.lang === 'en' ? 'en' : 'ru';
+      const profileUpdate: Record<string, unknown> = {
+        lang,
+        balance,
+        net_worth: netWorth,
+        season_points: seasonPoints,
+        season_number: seasonNumber,
+        syndicate_tag: syndicateTag || null,
+        updated_at: nowIso,
+      };
+      if (nick) profileUpdate.display_name = nick;
+      if (avatar) profileUpdate.avatar = avatar;
+      await db.from('players').update(profileUpdate).eq('user_id', userId);
+
+      // Mark referral qualified if invitee crossed day >= 2, trades >= 3, netWorth >= 150
       if (day >= 2 && tradesCount >= 3 && balance + portfolioValue >= 150) {
         await db
           .from('referrals')
@@ -567,7 +638,7 @@ Deno.serve(async (request) => {
       return json({ save: data || null }, 200, origin);
     }
 
-    // --- Verified leaderboard -----------------------------------------------
+    // --- Live season leaderboard --------------------------------------------
     if (action === 'leaderboard' && request.method === 'GET') {
       const rawSeason = Number(url.searchParams.get('season') || 1);
       const rawLimit = Number(url.searchParams.get('limit') || 50);
@@ -575,10 +646,11 @@ Deno.serve(async (request) => {
       const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
       const { data: scores, error } = await db
         .from('players')
-        .select('user_id, season_number, season_points, display_name, avatar, syndicate_tag')
+        .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag')
         .eq('season_number', season)
-        .eq('score_verified', true)
         .order('season_points', { ascending: false })
+        .order('net_worth', { ascending: false })
+        .order('updated_at', { ascending: true })
         .limit(limit);
       if (error) throw error;
 
@@ -589,8 +661,8 @@ Deno.serve(async (request) => {
             id: String(score.user_id),
             nick: score.display_name || 'CryptoBum',
             avatar: score.avatar || '👤',
-            tag: score.syndicate_tag || '—',
-            points: Number(score.season_points),
+            tag: score.syndicate_tag || '',
+            points: Number(score.season_points || 0),
             isPlayer: String(score.user_id) === String(userId),
           })),
         },

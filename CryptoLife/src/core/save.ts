@@ -153,7 +153,9 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     userP2pOrders: Array.isArray(parsed.state.userP2pOrders) ? parsed.state.userP2pOrders : [],
     p2pActivityLog: Array.isArray(parsed.state.p2pActivityLog) ? parsed.state.p2pActivityLog : [],
     chatMessages: Array.isArray(parsed.state.chatMessages)
-      ? parsed.state.chatMessages
+      ? parsed.state.chatMessages.filter(
+          (m) => m && m.id !== 'm1' && m.id !== 'm2' && !String(m.id || '').startsWith('r_')
+        )
       : baseState.chatMessages,
     newsAnalyzedIds: Array.isArray(parsed.state.newsAnalyzedIds) ? parsed.state.newsAnalyzedIds : [],
     newsHistory: Array.isArray(parsed.state.newsHistory) ? parsed.state.newsHistory : [],
@@ -186,7 +188,9 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     clanContribTotal: Math.max(0, Number(parsed.state.clanContribTotal) || 0),
     clanUpgrades: { ...(parsed.state.clanUpgrades || {}) },
     clanChatMessages: Array.isArray(parsed.state.clanChatMessages)
-      ? parsed.state.clanChatMessages
+      ? parsed.state.clanChatMessages.filter(
+          (m) => m && m.id !== 'cm1' && m.id !== 'cm2' && !String(m.id || '').startsWith('cr_')
+        )
       : baseState.clanChatMessages,
     unreadClanChat: Boolean(parsed.state.unreadClanChat),
     profileHidden: Boolean(parsed.state.profileHidden),

@@ -27,6 +27,7 @@ interface HeaderBarProps {
   coins: Coin[];
   playerName: string;
   tgActive: boolean;
+  forceExpanded?: boolean;
   onOpenProfile: () => void;
   onOpenTour: () => void;
   onOpenChat: () => void;
@@ -39,6 +40,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   coins,
   playerName,
   tgActive,
+  forceExpanded = false,
   onOpenProfile,
   onOpenTour,
   onOpenChat,
@@ -46,9 +48,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenRoadmap,
 }) => {
   const t = I18N[state.lang];
+  const [expanded, setExpanded] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
   const prevBalanceRef = useRef(state.balance);
+  const isExpanded = expanded || forceExpanded;
 
   useEffect(() => {
     const diff = state.balance - prevBalanceRef.current;
@@ -125,22 +129,39 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     statusTone = 'text-amber-300';
   }
 
+  const hasWarningState =
+    m.severeStress || m.exhaustedFocus || state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65;
+  const hasCautionState = !hasWarningState && (m.highStress || m.lowFocus || state.debt > 0);
+  const toggleLabel = isExpanded
+    ? state.lang === 'en'
+      ? 'Collapse header stats'
+      : 'Свернуть верхнюю панель'
+    : state.lang === 'en'
+      ? 'Expand header stats'
+      : 'Развернуть верхнюю панель';
+
   return (
-    <header className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 sm:p-3 space-y-2">
-      {/* Row 1: Character + housing/day + quick actions */}
-      <div className="flex items-center gap-2 min-w-0">
+    <header className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2 sm:p-3 space-y-2">
+      {/* Row 1: Character + day/time + quick actions + expand toggle */}
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         <button
           type="button"
           onClick={onOpenProfile}
           title={state.lang === 'en' ? 'Player profile' : 'Профиль игрока'}
           aria-label={state.lang === 'en' ? 'Player profile' : 'Профиль игрока'}
-          className={`relative w-10 h-10 rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center shrink-0 hover:border-amber-400/60 active:scale-95 transition ${cosmetic.ringClass}`}
+          className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center shrink-0 hover:border-amber-400/60 active:scale-95 transition ${cosmetic.ringClass}`}
         >
           <AvatarDisplay avatar={state.avatar} emojiClassName="text-xl" alt={playerName} />
         </button>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 min-w-0">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={isExpanded}
+          title={toggleLabel}
+          className="min-w-0 flex-1 text-left rounded-lg py-0.5 px-1 -mx-1 hover:bg-slate-800/40 active:bg-slate-800/60 transition"
+        >
+          <div className="flex items-center gap-1 min-w-0">
             <span className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
               {playerName}
             </span>
@@ -159,7 +180,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             )}
             {tgActive && <span className="hidden sm:inline text-[11px] font-medium text-sky-400 shrink-0">· TMA</span>}
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+          <div className="flex items-center gap-1 text-[11px] text-slate-400 whitespace-nowrap">
             <span className="font-mono-num shrink-0">
               {t.dayLabel} <strong className="text-slate-100">{state.day}</strong>
             </span>
@@ -167,72 +188,96 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <span className="text-amber-300 font-bold font-mono-num shrink-0">
               {mins}:{secs}
             </span>
-            <span aria-hidden="true" className="hidden xs:inline">·</span>
-            <span className="truncate text-slate-300 hidden xs:inline">
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span className="truncate text-slate-300 hidden sm:inline">
               {activeHome.icon} {homeLabel}
             </span>
           </div>
-        </div>
-
-        <button
-          type="button"
-          data-tour="header-tour"
-          onClick={onOpenTour}
-          title={t.tourBtn}
-          aria-label={t.tourBtn}
-          className="h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
-        >
-          <GraduationCap className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">{t.tourBtn}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenChat}
-          title={t.chatTitle}
-          aria-label={t.chatTitle}
-          className="relative h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-xs font-bold text-indigo-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
-        >
-          <MessageSquare className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">{state.lang === 'en' ? 'Chat' : 'Чат'}</span>
-          {(state.unreadChat || (hasClan(state) && state.unreadClanChat)) && (
-            <span
-              className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400"
-              aria-label={state.lang === 'en' ? 'Unread messages' : 'Новые сообщения'}
-            />
-          )}
-        </button>
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-tour="header-tour"
+            onClick={onOpenTour}
+            title={t.tourBtn}
+            aria-label={t.tourBtn}
+            className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+          >
+            <GraduationCap className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">{t.tourBtn}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onSleep}
-          disabled={state.sleepSecLeft > 0 || state.sleptToday || Boolean(state.activeSideJob)}
-          title={
-            state.activeSideJob
-              ? state.lang === 'en'
-                ? 'Finish your shift first'
-                : 'Сначала доработай смену'
-              : state.sleepSecLeft > 0
-                ? t.sleepSleepingLabel
-                : state.sleptToday
-                  ? t.sleepDoneLabel
-                  : t.sleepAction
-          }
-          aria-label={t.sleepAction}
-          className="h-9 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap"
-        >
-          <Moon className="w-3.5 h-3.5" />
-          <span className="font-mono-num">
-            {state.sleepSecLeft > 0
-              ? `${state.sleepSecLeft}s`
-              : state.sleptToday
+          <button
+            type="button"
+            onClick={onOpenChat}
+            title={t.chatTitle}
+            aria-label={t.chatTitle}
+            className="relative h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-xs font-bold text-indigo-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+          >
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">{state.lang === 'en' ? 'Chat' : 'Чат'}</span>
+            {(state.unreadChat || (hasClan(state) && state.unreadClanChat)) && (
+              <span
+                className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-emerald-400"
+                aria-label={state.lang === 'en' ? 'Unread messages' : 'Новые сообщения'}
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onSleep}
+            disabled={state.sleepSecLeft > 0 || state.sleptToday || Boolean(state.activeSideJob)}
+            title={
+              state.activeSideJob
                 ? state.lang === 'en'
-                  ? 'Done'
-                  : 'Был'
-                : '10s'}
-          </span>
-        </button>
+                  ? 'Finish your shift first'
+                  : 'Сначала доработай смену'
+                : state.sleepSecLeft > 0
+                  ? t.sleepSleepingLabel
+                  : state.sleptToday
+                    ? t.sleepDoneLabel
+                    : t.sleepAction
+            }
+            aria-label={t.sleepAction}
+            className="h-8 px-2 sm:h-9 sm:px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-[11px] sm:text-xs font-bold text-sky-200 flex items-center justify-center gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap"
+          >
+            <Moon className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-mono-num">
+              {state.sleepSecLeft > 0
+                ? `${state.sleepSecLeft}s`
+                : state.sleptToday
+                  ? state.lang === 'en'
+                    ? 'Done'
+                    : 'Был'
+                  : '10s'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={isExpanded}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            className={`h-8 w-8 sm:h-9 sm:w-9 rounded-xl border flex items-center justify-center shrink-0 transition active:scale-95 ${
+              !isExpanded && hasWarningState
+                ? 'bg-rose-500/15 border-rose-400/45 text-rose-300 hover:bg-rose-500/25'
+                : !isExpanded && hasCautionState
+                  ? 'bg-amber-500/15 border-amber-400/40 text-amber-300 hover:bg-amber-500/25'
+                  : 'bg-slate-900/90 border-slate-700/80 text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+            />
+          </button>
+        </div>
       </div>
+
+      {isExpanded && (
+        <div className="space-y-2 pt-0.5">
 
       {/* Row 2: Game-feel 3-stat strip with visual bars */}
       <div
@@ -388,6 +433,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               {m.jobMult !== 1 ? ` · x${m.jobMult.toFixed(2)}` : ''}
             </div>
           </div>
+        </div>
+      )}
         </div>
       )}
     </header>

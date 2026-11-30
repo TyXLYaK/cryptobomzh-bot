@@ -11,7 +11,6 @@ import {
   LEAGUES,
   NEWS_INTERVAL_SEC,
   SCAM_P2P_TEMPLATES,
-  SEASON_BOT_RIVALS,
   SEASON_DAYS,
   SEASON_EPOCH_MS,
   SIDE_JOB_MAX_GROSS_ASSETS,
@@ -174,40 +173,8 @@ export function createInitialState(): GameState {
     dailyTournamentPnl: 0,
     dailyTournamentWins: 0,
     gameOverReason: null,
-    chatMessages: [
-      {
-        id: 'm1',
-        sender: 'Ашот',
-        avatar: '🧔‍♂️',
-        text: 'Монеты завезли в P2P! Только смотри, где эскроу, а где кидалы.',
-        time: '09:12',
-      },
-      {
-        id: 'm2',
-        sender: 'VovaKripto',
-        avatar: '🦊',
-        text: 'Взял немного SOL и TON в P2P — курс приятный.',
-        time: '09:15',
-      },
-    ],
-    clanChatMessages: [
-      {
-        id: 'cm1',
-        sender: 'MoonCaptain',
-        avatar: '🚀',
-        role: 'Лидер',
-        text: 'Добро пожаловать в Туземун-Картель! Сдаём в казну и забираем турнир дня.',
-        time: '09:10',
-      },
-      {
-        id: 'cm2',
-        sender: 'LenaMoon',
-        avatar: '👑',
-        role: 'Офицер',
-        text: 'На споте сегодня хорошие откаты — ловим зелёные свечи.',
-        time: '09:18',
-      },
-    ],
+    chatMessages: [],
+    clanChatMessages: [],
     unreadChat: false,
     unreadClanChat: false,
     profileHidden: false,
@@ -796,69 +763,22 @@ export function getPlayerClanRole(state: GameState): { ru: string; en: string } 
   return { ru: 'Новобранец', en: 'Recruit' };
 }
 
-export function getClanRoster(state: GameState, playerName: string, nowMs = Date.now()) {
+export function getClanRoster(state: GameState, playerName: string, _nowMs = Date.now()) {
   if (!hasClan(state)) return [];
-  const syn = getPlayerSyndicateInfo(state);
   const role = getPlayerClanRole(state);
-  const utc = getUtcDayCountdown(nowMs);
-  const daySeed = Number(utc.dateKey.replace(/-/g, '')) || 20261128;
 
-  const presetsByClan: Record<string, Array<{ id: string; nick: string; avatar: string; roleRu: string; roleEn: string; contrib: number; basePnl: number }>> = {
-    syn_moon: [
-      { id: 'cm_1', nick: 'MoonCaptain', avatar: '🚀', roleRu: 'Лидер', roleEn: 'Leader', contrib: 920, basePnl: 460 },
-      { id: 'cm_2', nick: 'LenaMoon', avatar: '👑', roleRu: 'Офицер', roleEn: 'Officer', contrib: 540, basePnl: 310 },
-      { id: 'cm_3', nick: 'SpotRunner', avatar: '🦊', roleRu: 'Ветеран', roleEn: 'Veteran', contrib: 260, basePnl: 195 },
-      { id: 'cm_4', nick: 'TonBag', avatar: '💎', roleRu: 'Трейдер', roleEn: 'Trader', contrib: 110, basePnl: 120 },
-    ],
-    syn_p2p: [
-      { id: 'cm_1', nick: 'EscrowBoss', avatar: '🤝', roleRu: 'Лидер', roleEn: 'Leader', contrib: 880, basePnl: 410 },
-      { id: 'cm_2', nick: 'SpreadWolf', avatar: '🐺', roleRu: 'Офицер', roleEn: 'Officer', contrib: 490, basePnl: 290 },
-      { id: 'cm_3', nick: 'CashDesk', avatar: '🤖', roleRu: 'Ветеран', roleEn: 'Veteran', contrib: 215, basePnl: 170 },
-    ],
-    syn_degen: [
-      { id: 'cm_1', nick: 'x50King', avatar: '⚡', roleRu: 'Лидер', roleEn: 'Leader', contrib: 1120, basePnl: 590 },
-      { id: 'cm_2', nick: 'ShortSqueeze', avatar: '🤡', roleRu: 'Офицер', roleEn: 'Officer', contrib: 630, basePnl: 340 },
-      { id: 'cm_3', nick: 'MarginCall', avatar: '😎', roleRu: 'Трейдер', roleEn: 'Trader', contrib: 185, basePnl: 145 },
-    ],
-    syn_whale: [
-      { id: 'cm_1', nick: 'MobyDick', avatar: '🐋', roleRu: 'Лидер', roleEn: 'Leader', contrib: 1050, basePnl: 510 },
-      { id: 'cm_2', nick: 'DeepOrder', avatar: '🥷', roleRu: 'Офицер', roleEn: 'Officer', contrib: 560, basePnl: 330 },
-      { id: 'cm_3', nick: 'WaveCatcher', avatar: '🐸', roleRu: 'Ветеран', roleEn: 'Veteran', contrib: 240, basePnl: 190 },
-    ],
-  };
-
-  const botPool =
-    presetsByClan[syn.id] || [
-      { id: 'cm_c1', nick: 'FoundingTrader', avatar: '🦊', roleRu: 'Офицер', roleEn: 'Officer', contrib: 180, basePnl: 220 },
-      { id: 'cm_c2', nick: 'BlockScout', avatar: '🤖', roleRu: 'Трейдер', roleEn: 'Trader', contrib: 95, basePnl: 135 },
-    ];
-
-  const rows = botPool.map((m, idx) => {
-    const mod = 0.78 + seededRandom(daySeed * 13 + idx * 29) * 0.48;
-    return {
-      id: m.id,
-      nick: m.nick,
-      avatar: m.avatar,
-      roleRu: m.roleRu,
-      roleEn: m.roleEn,
-      contrib: m.contrib,
-      dailyPnl: Math.round(m.basePnl * utc.progressRatio * mod),
-      isPlayer: false,
-    };
-  });
-
-  rows.push({
-    id: 'player',
-    nick: playerName,
-    avatar: state.avatar,
-    roleRu: role.ru,
-    roleEn: role.en,
-    contrib: Math.round(state.clanContribTotal || 0),
-    dailyPnl: Number(state.dailyTournamentPnl || 0),
-    isPlayer: true,
-  });
-
-  return rows.sort((a, b) => b.contrib - a.contrib || b.dailyPnl - a.dailyPnl);
+  return [
+    {
+      id: 'player',
+      nick: playerName,
+      avatar: state.avatar,
+      roleRu: role.ru,
+      roleEn: role.en,
+      contrib: Math.round(state.clanContribTotal || 0),
+      dailyPnl: Number(state.dailyTournamentPnl || 0),
+      isPlayer: true,
+    },
+  ];
 }
 
 export function getTournamentBonusMult(
@@ -966,32 +886,13 @@ export function getSeasonLeaderboard(
   state: GameState,
   netWorth: number,
   playerName: string,
-  nowMs = Date.now()
+  _nowMs = Date.now()
 ) {
-  const clock = getSeasonClockState(nowMs);
-  const progressFactor = Math.max(0.18, clock.progressPct / 100);
   const playerPoints = getSeasonPoints(state, netWorth);
   const playerRoi = getSeasonRoiPct(state, netWorth);
   const playerSyn = getPlayerSyndicateInfo(state);
 
-  const rivals = SEASON_BOT_RIVALS.map((b, idx) => {
-    const jitter = 0.9 + seededRandom(clock.seasonNumber * 701 + idx * 53) * 0.2;
-    const pts = Math.round(b.maxEndPoints * progressFactor * jitter);
-    const roiPct = Math.round((pts / Math.max(1, STARTING_BALANCE)) * 45);
-    return {
-      id: b.id,
-      nick: b.nick,
-      avatar: b.avatar,
-      cosmeticId: b.cosmeticId,
-      tag: b.tag,
-      points: pts,
-      roiPct,
-      isPlayer: false,
-    };
-  });
-
   return [
-    ...rivals,
     {
       id: 'player',
       nick: playerName,
@@ -1002,31 +903,26 @@ export function getSeasonLeaderboard(
       roiPct: playerRoi,
       isPlayer: true,
     },
-  ].sort((a, b) => b.points - a.points);
+  ];
 }
 
-export function getSyndicateLeaderboard(state: GameState, nowMs = Date.now()) {
-  const utc = getUtcDayCountdown(nowMs);
-  const daySeed = Number(utc.dateKey.replace(/-/g, '')) || 20261128;
-  const rows = SYNDICATES.map((syn, idx) => {
-    const waveMod = 0.72 + seededRandom(daySeed * 19 + idx * 41) * 0.56;
-    const botPnl = Math.round(syn.baseDailyPnl * utc.progressRatio * waveMod);
+export function getSyndicateLeaderboard(state: GameState, _nowMs = Date.now()) {
+  const rows = SYNDICATES.map((syn) => {
     const isMine = state.syndicateId === syn.id;
-    const totalPnl = Number((botPnl + (isMine ? state.dailyTournamentPnl : 0)).toFixed(2));
+    const totalPnl = isMine ? Number(state.dailyTournamentPnl.toFixed(2)) : 0;
     return {
       id: syn.id,
       tag: syn.tag,
       icon: syn.icon,
       ruName: syn.ruName,
       enName: syn.enName,
-      members: syn.memberCount + (isMine ? 1 : 0),
+      members: isMine ? 1 : 0,
       teamPnl: totalPnl,
       isPlayerSyndicate: isMine,
     };
   });
 
   if (state.syndicateId === 'syn_custom' && state.customSyndicate) {
-    const customBase = Math.round(920 * utc.progressRatio);
     rows.push({
       id: 'syn_custom',
       tag: state.customSyndicate.tag,
@@ -1034,10 +930,10 @@ export function getSyndicateLeaderboard(state: GameState, nowMs = Date.now()) {
       ruName: state.customSyndicate.name,
       enName: state.customSyndicate.name,
       members: 1,
-      teamPnl: Number((customBase + state.dailyTournamentPnl).toFixed(2)),
+      teamPnl: Number(state.dailyTournamentPnl.toFixed(2)),
       isPlayerSyndicate: true,
     });
   }
 
-  return rows.sort((a, b) => b.teamPnl - a.teamPnl);
+  return rows.sort((a, b) => b.teamPnl - a.teamPnl || b.members - a.members);
 }

@@ -81,7 +81,6 @@ import {
   formatUsdUnit,
   getCareerProgress,
   getClanLevelProgress,
-  getClanRoster,
   getFuturesPnl,
   getLeagueProgress,
   getNetWorth,
@@ -1489,47 +1488,6 @@ export default function App() {
           ].slice(-40),
         };
       });
-
-      window.setTimeout(() => {
-        const cur = stateRef.current;
-        if (!hasClan(cur)) return;
-        const roster = getClanRoster(cur, playerName, Date.now()).filter((m) => !m.isPlayer);
-        const mate = roster[Math.floor(Math.random() * roster.length)] || {
-          nick: 'LenaMoon',
-          avatar: '👑',
-          roleRu: 'Офицер',
-          roleEn: 'Officer',
-        };
-        const syn = getPlayerSyndicateInfo(cur);
-        const replies =
-          cur.lang === 'en'
-            ? [
-                `[${syn.tag}] squad is pushing daily PnL today!`,
-                'Drop any spare $ into treasury for the next perk.',
-                'Watch the Whale Wave timer before opening size.',
-              ]
-            : [
-                `[${syn.tag}] сегодня плотно тащим турнир дня!`,
-                'Подкидываем в казну, скоро откроем следующий бафф клана.',
-                'Следите за волной китов — там жирный бонус к очкам.',
-              ];
-        playSfx('chat');
-        updateAndSave((s) => ({
-          ...s,
-          unreadClanChat: !modalOpenRef.current.chatOpen,
-          clanChatMessages: [
-            ...s.clanChatMessages,
-            {
-              id: `cr_${Date.now()}`,
-              sender: mate.nick,
-              avatar: mate.avatar,
-              role: s.lang === 'en' ? mate.roleEn : mate.roleRu,
-              text: replies[Math.floor(Math.random() * replies.length)],
-              time: `${hh}:${mm}`,
-            },
-          ].slice(-40),
-        }));
-      }, 900);
       return;
     }
 
@@ -1540,28 +1498,6 @@ export default function App() {
         { id: `c_${Date.now()}`, sender: playerName, avatar: s.avatar, text, time: `${hh}:${mm}` },
       ].slice(-40),
     }));
-
-    window.setTimeout(() => {
-      const replies =
-        stateRef.current.lang === 'en'
-          ? ['BTC looks spicy right now', 'Watch out for risky P2P offers', 'Trade safely!']
-          : ['По BTC сейчас интересно двигают', 'В рисковых P2P аккуратнее', 'Удачных сделок!'];
-      playSfx('chat');
-      updateAndSave((s) => ({
-        ...s,
-        unreadChat: !modalOpenRef.current.chatOpen,
-        chatMessages: [
-          ...s.chatMessages,
-          {
-            id: `r_${Date.now()}`,
-            sender: 'LenaMoon',
-            avatar: '👑',
-            text: replies[Math.floor(Math.random() * replies.length)],
-            time: `${hh}:${mm}`,
-          },
-        ].slice(-40),
-      }));
-    }, 900);
   };
 
   const handleClaimStreak = () => {
@@ -2067,6 +2003,7 @@ export default function App() {
           coins={coins}
           playerName={playerName}
           tgActive={telegram.isActive()}
+          forceExpanded={Boolean(tourTab)}
           onOpenProfile={() => {
             playSfx('click');
             setProfileOpen(true);

@@ -121,7 +121,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
               {state.lang === 'en' ? 'Available:' : 'Доступно:'} {formatUsd(availLoan, 0)}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input
               type="number"
               min={0}
@@ -129,7 +129,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
               step={10}
               value={Math.floor(clampedBorrow)}
               onChange={(e) => setBorrowAmt(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 h-10 rounded-xl bg-slate-900 border border-slate-700 px-2.5 text-xs font-bold text-white focus:outline-none focus:border-amber-400 font-mono-num"
+              className="w-[72px] sm:w-20 h-10 shrink-0 rounded-xl bg-slate-900 border border-slate-700 px-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400 font-mono-num"
             />
             <input
               type="range"
@@ -138,13 +138,13 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
               step={10}
               value={Math.floor(clampedBorrow)}
               onChange={(e) => setBorrowAmt(Number(e.target.value))}
-              className="flex-1 accent-amber-400 cursor-pointer h-2 rounded-lg bg-slate-800"
+              className="flex-1 min-w-0 w-full accent-amber-400 cursor-pointer h-2 rounded-lg bg-slate-800"
             />
             <button
               type="button"
               data-tour="bank-loan"
               onClick={() => onBorrow(clampedBorrow)}
-              className="min-h-[44px] px-3.5 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-bold shrink-0 transition"
+              className="h-10 w-[92px] px-3 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-bold shrink-0 whitespace-nowrap flex items-center justify-center transition active:scale-95"
             >
               {t.loanTakeBtn}
             </button>
@@ -179,7 +179,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
               {state.lang === 'en' ? 'Max:' : 'Макс:'} {formatUsd(maxRepay, maxRepay > 0 && maxRepay < 10 ? 2 : 0)}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input
               type="number"
               min={0}
@@ -187,7 +187,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
               step="any"
               value={Number(clampedRepay.toFixed(2))}
               onChange={(e) => setRepayAmt(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 h-10 rounded-xl bg-slate-900 border border-slate-700 px-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-400 font-mono-num"
+              className="w-[72px] sm:w-20 h-10 shrink-0 rounded-xl bg-slate-900 border border-slate-700 px-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-400 font-mono-num"
             />
             <input
               type="range"
@@ -196,12 +196,12 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
               step={maxRepay < 10 ? 0.01 : 1}
               value={Number(clampedRepay.toFixed(2))}
               onChange={(e) => setRepayAmt(Number(e.target.value))}
-              className="flex-1 accent-emerald-400 cursor-pointer h-2 rounded-lg bg-slate-800"
+              className="flex-1 min-w-0 w-full accent-emerald-400 cursor-pointer h-2 rounded-lg bg-slate-800"
             />
             <button
               type="button"
               onClick={() => onRepay(Number(clampedRepay.toFixed(2)))}
-              className="min-h-[40px] px-3.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold shrink-0 transition"
+              className="h-10 w-[92px] px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold shrink-0 whitespace-nowrap flex items-center justify-center transition active:scale-95"
             >
               {t.repayBtn}
             </button>

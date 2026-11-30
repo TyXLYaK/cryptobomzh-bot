@@ -124,4 +124,15 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     const fourth = applyStarPurchaseToSnapshot(snap, cashSku, 'chg_cash_4', now);
     expect(fourth.ok).toBe(false);
   });
+
+  test('generateReferralCode has no mod-32 LCG degeneracy across large Telegram IDs', async () => {
+    const { generateReferralCode } = await import('../src/core/referral');
+    const seen = new Set<string>();
+    for (let i = 0; i < 500; i++) {
+      // Test both small IDs spaced by 32 and >2^32 Telegram IDs spaced by 32
+      seen.add(generateReferralCode(100000 + i * 32));
+      seen.add(generateReferralCode(5_000_000_000 + i * 32));
+    }
+    expect(seen.size).toBe(1000);
+  });
 });

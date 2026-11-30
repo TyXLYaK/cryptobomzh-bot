@@ -73,15 +73,22 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_PATTERN = /^CB-[A-Z0-9]{6}$/;
 const DEVICE_FP_KEY = 'cryptobum_device_fp_v1';
 
-export function generateReferralCode(seed?: number): string {
-  let s =
+export function generateReferralCode(seed?: number, attempt = 0): string {
+  const n =
     typeof seed === 'number' && Number.isFinite(seed)
       ? Math.abs(Math.floor(seed)) || 1337
       : Math.floor(Math.random() * 0x7fffffff) || 1337;
+  const hi = Math.floor(n / 0x100000000) >>> 0;
+  const lo = ((n >>> 0) ^ Math.imul((attempt + 1) >>> 0, 0x9e3779b1)) >>> 0;
+  let h1 = (lo ^ Math.imul(hi ^ 0x85ebca6b, 0xc2b2ae35)) >>> 0;
+  let h2 = (hi ^ Math.imul(lo ^ 0x27d4eb2f, 0x165667b1)) >>> 0;
   let body = '';
   for (let i = 0; i < REFERRAL_CONFIG.codeLength; i++) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    body += CODE_ALPHABET[s % CODE_ALPHABET.length];
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 0x85ebca6b) >>> 0;
+    h1 = Math.imul(h1 ^ (h1 >>> 13), 0xc2b2ae35) >>> 0;
+    h1 = ((h1 ^ (h1 >>> 16)) + h2 + 0x9e3779b9) >>> 0;
+    h2 = (Math.imul(h2, 1664525) + 1013904223) >>> 0;
+    body += CODE_ALPHABET[(h1 >>> 27) & 31];
   }
   return `${REFERRAL_CONFIG.codePrefix}${body}`;
 }

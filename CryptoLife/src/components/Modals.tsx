@@ -1529,6 +1529,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   : 'Вступи в клан или создай свой, чтобы общаться в клановом чате.'}
               </p>
             </div>
+          ) : activeMessages.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-1.5 text-slate-400">
+              <MessageSquare className="w-7 h-7 text-slate-600" />
+              <div className="font-bold text-slate-200">
+                {state.lang === 'en' ? 'No messages yet' : 'Сообщений пока нет'}
+              </div>
+              <p className="text-[11px] leading-relaxed">
+                {state.lang === 'en'
+                  ? 'Start the conversation below.'
+                  : 'Напиши первое сообщение внизу.'}
+              </p>
+            </div>
           ) : (
             activeMessages.map((m) => (
               <div
