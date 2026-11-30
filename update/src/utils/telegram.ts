@@ -1,0 +1,281 @@
+interface TgWebApp {
+  version?: string;
+  isVersionAtLeast?: (version: string) => boolean;
+  ready?: () => void;
+  expand?: () => void;
+  disableVerticalSwipes?: () => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  viewportStableHeight?: number;
+  initData?: string;
+  initDataUnsafe?: {
+    start_param?: string;
+    user?: {
+      id: number;
+      username?: string;
+      first_name?: string;
+      last_name?: string;
+    };
+  };
+  onEvent?: (event: string, cb: () => void) => void;
+  offEvent?: (event: string, cb: () => void) => void;
+  openTelegramLink?: (url: string) => void;
+  openInvoice?: (
+    url: string,
+    cb?: (status: 'paid' | 'cancelled' | 'failed' | 'pending') => void
+  ) => void;
+  BackButton?: {
+    show: () => void;
+    hide: () => void;
+  };
+  HapticFeedback?: {
+    notificationOccurred: (kind: 'success' | 'error' | 'warning') => void;
+    impactOccurred: (style: 'light' | 'medium' | 'heavy') => void;
+  };
+  CloudStorage?: {
+    setItem: (key: string, val: string, cb?: (err: unknown, ok?: boolean) => void) => void;
+    getItem: (key: string, cb: (err: unknown, val?: string) => void) => void;
+  };
+}
+
+function getTg(): TgWebApp | null {
+  const w = window as unknown as { Telegram?: { WebApp?: TgWebApp } };
+  return w.Telegram?.WebApp ?? null;
+}
+
+function isVersionAtLeast(tg: TgWebApp | null, minVersion: string): boolean {
+  if (!tg) return false;
+  try {
+    if (typeof tg.isVersionAtLeast === 'function') {
+      return tg.isVersionAtLeast(minVersion);
+    }
+    const cur = (tg.version || '6.0').split('.').map((n) => Number(n) || 0);
+    const req = minVersion.split('.').map((n) => Number(n) || 0);
+    for (let i = 0; i < Math.max(cur.length, req.length); i++) {
+      const a = cur[i] || 0;
+      const b = req[i] || 0;
+      if (a > b) return true;
+      if (a < b) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+class TelegramMiniAppBridge {
+  private active = false;
+  private backHandler: (() => void) | null = null;
+  private viewportHandler: (() => void) | null = null;
+
+  init(onBack: () => void) {
+    const tg = getTg();
+    if (!tg) return;
+    try {
+      tg.ready?.();
+      tg.expand?.();
+      if (isVersionAtLeast(tg, '7.7')) {
+        tg.disableVerticalSwipes?.();
+      }
+      if (isVersionAtLeast(tg, '6.1')) {
+        tg.setHeaderColor?.('#070910');
+        tg.setBackgroundColor?.('#070910');
+      }
+      this.active = Boolean(tg.initData || tg.initDataUnsafe?.user);
+      this.applyViewportHeight();
+      this.viewportHandler = () => this.applyViewportHeight();
+      this.backHandler = onBack;
+      tg.onEvent?.('viewportChanged', this.viewportHandler);
+      if (isVersionAtLeast(tg, '6.1')) {
+        tg.onEvent?.('backButtonClicked', this.backHandler);
+      }
+    } catch {
+      // Ignore outside Telegram
+    }
+  }
+
+  cleanup() {
+    const tg = getTg();
+    if (!tg) return;
+    try {
+      if (this.viewportHandler) tg.offEvent?.('viewportChanged', this.viewportHandler);
+      if (this.backHandler && isVersionAtLeast(tg, '6.1')) {
+        tg.offEvent?.('backButtonClicked', this.backHandler);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  applyViewportHeight() {
+    const tg = getTg();
+    try {
+      const h = tg?.viewportStableHeight ?? window.innerHeight;
+      if (h && h > 200) {
+        document.documentElement.style.setProperty('--tg-viewport-height', `${h}px`);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  isActive() {
+    return this.active;
+  }
+
+  syncBackButton(shouldShow: boolean) {
+    const tg = getTg();
+    if (!tg?.BackButton || !isVersionAtLeast(tg, '6.1')) return;
+    try {
+      if (shouldShow) tg.BackButton.show();
+      else tg.BackButton.hide();
+    } catch {
+      // Ignore
+    }
+  }
+
+  /** Сырая строка initData — нужна серверу для проверки подписи игрока. */
+  getInitData(): string {
+    return getTg()?.initData || '';
+  }
+
+  /** Параметр startapp из диплинка Telegram Mini App (например ref_CB-XXXXXX). */
+  getStartParam(): string {
+    return getTg()?.initDataUnsafe?.start_param || '';
+  }
+
+  getUserInfo(): { id: number; username: string; displayName: string } | null {
+    const u = getTg()?.initDataUnsafe?.user;
+    if (!u) return null;
+    const fullName = [u.first_name, u.last_name].filter(Boolean).join(' ').trim();
+    return {
+      id: u.id,
+      username: u.username || '',
+      displayName: fullName || u.username || 'CryptoBum',
+    };
+  }
+
+  haptic(kind: 'success' | 'error' | 'warning' | 'light') {
+    const tg = getTg();
+    if (!tg?.HapticFeedback || !isVersionAtLeast(tg, '6.1')) return;
+    try {
+      if (kind === 'light') tg.HapticFeedback.impactOccurred('light');
+      else tg.HapticFeedback.notificationOccurred(kind);
+    } catch {
+      // Ignore
+    }
+  }
+
+  saveCloud(key: string, valueStr: string) {
+    const tg = getTg();
+    if (!this.active || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.setItem) return;
+    try {
+      const chunkSize = 3800;
+      const chunks: string[] = [];
+      for (let i = 0; i < valueStr.length; i += chunkSize) {
+        chunks.push(valueStr.slice(i, i + chunkSize));
+      }
+      if (chunks.length > 4) return;
+      tg.CloudStorage.setItem(`${key}_meta`, JSON.stringify({ n: chunks.length, ts: Date.now() }));
+      chunks.forEach((chunk, idx) => {
+        tg.CloudStorage?.setItem(`${key}_${idx}`, chunk);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  loadCloud(key: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      const tg = getTg();
+      if (!this.active || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.getItem) {
+        resolve(null);
+        return;
+      }
+      try {
+        tg.CloudStorage.getItem(`${key}_meta`, (err, metaRaw) => {
+          if (err || !metaRaw) {
+            resolve(null);
+            return;
+          }
+          try {
+            const meta = JSON.parse(metaRaw) as { n?: number };
+            const total = Math.min(4, Math.max(0, Number(meta.n || 0)));
+            if (!total) {
+              resolve(null);
+              return;
+            }
+            const parts: string[] = new Array(total).fill('');
+            let loaded = 0;
+            for (let i = 0; i < total; i++) {
+              tg.CloudStorage?.getItem(`${key}_${i}`, (partErr, partVal) => {
+                if (!partErr && typeof partVal === 'string') {
+                  parts[i] = partVal;
+                }
+                loaded += 1;
+                if (loaded === total) {
+                  const joined = parts.join('');
+                  resolve(joined.length > 0 ? joined : null);
+                }
+              });
+            }
+          } catch {
+            resolve(null);
+          }
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async shareResult(text: string): Promise<'telegram' | 'copied'> {
+    const tg = getTg();
+    if (this.active && tg?.openTelegramLink) {
+      try {
+        const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodeURIComponent(text)}`;
+        tg.openTelegramLink(shareUrl);
+        this.haptic('success');
+        return 'telegram';
+      } catch {
+        // Fallback below
+      }
+    }
+    try {
+      if (navigator.share) {
+        await navigator.share({ text });
+        return 'telegram';
+      }
+    } catch {
+      // User cancelled or unsupported — try clipboard
+    }
+    try {
+      await navigator.clipboard?.writeText(text);
+    } catch {
+      // Ignore clipboard failure
+    }
+    return 'copied';
+  }
+
+  /** Открывает нативный платёжный экран Telegram Stars (XTR). */
+  openInvoice(url: string): Promise<'paid' | 'cancelled' | 'failed' | 'pending' | 'unsupported'> {
+    return new Promise((resolve) => {
+      const tg = getTg();
+      if (!this.active || !tg?.openInvoice || !isVersionAtLeast(tg, '6.1')) {
+        resolve('unsupported');
+        return;
+      }
+      try {
+        tg.openInvoice(url, (status) => {
+          if (status === 'paid') this.haptic('success');
+          else if (status === 'failed') this.haptic('error');
+          resolve(status);
+        });
+      } catch {
+        resolve('failed');
+      }
+    });
+  }
+}
+
+export const telegram = new TelegramMiniAppBridge();

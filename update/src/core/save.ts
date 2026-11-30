@@ -1,0 +1,431 @@
+import { CARS, HOUSING, STORAGE_KEY } from '../data/gameData';
+import type { Coin, CoinId, GameState } from '../types/game';
+import { createInitialCoins, createInitialState } from '../utils/gameEngine';
+import { randomSeed } from './rng';
+import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures, isFeatureUnlocked } from './unlocks';
+import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
+
+/**
+ * Версия формата сохранения. Увеличивай на 1 каждый раз, когда меняется
+ * структура GameState так, что простого «слияния с дефолтами» недостаточно
+ * (переименование поля, смена единиц, перенос данных), и добавляй миграцию
+ * в MIGRATIONS ниже.
+ */
+export const SAVE_VERSION = 3;
+
+export interface SavedCoin {
+  id: CoinId;
+  price: number;
+  prevPrice: number;
+  history: number[];
+}
+
+export interface SavedBundle {
+  version?: number;
+  state: Partial<GameState>;
+  coins?: SavedCoin[];
+  savedAtMs?: number;
+}
+
+const VALID_TABS = new Set(['market', 'p2p', 'casino', 'city', 'social', 'clans']);
+
+export function hydrateState(parsed: SavedBundle | null): { state: GameState; coins: Coin[] } {
+  const baseState = createInitialState();
+  const baseCoins = createInitialCoins();
+  if (!parsed?.state) return { state: baseState, coins: baseCoins };
+
+  const rawTab = parsed.state.activeTab as string | undefined;
+  const migratedTab =
+    rawTab === 'shop' || rawTab === 'loan'
+      ? 'city'
+      : rawTab && VALID_TABS.has(rawTab)
+        ? (rawTab as GameState['activeTab'])
+        : baseState.activeTab;
+
+  const migratedCitySubtab: GameState['citySubtab'] =
+    rawTab === 'loan'
+      ? 'money'
+      : rawTab === 'shop'
+        ? 'shop'
+        : parsed.state.citySubtab === 'money' ||
+            parsed.state.citySubtab === 'shop' ||
+            parsed.state.citySubtab === 'donate'
+          ? parsed.state.citySubtab
+          : baseState.citySubtab;
+
+  const merged: GameState = {
+    ...baseState,
+    ...parsed.state,
+    activeTab: migratedTab,
+    citySubtab: migratedCitySubtab,
+    balance: Math.max(0, Number(parsed.state.balance ?? baseState.balance) || 0),
+    debt: Math.max(0, Number(parsed.state.debt ?? baseState.debt) || 0),
+    holdings: { ...baseState.holdings, ...(parsed.state.holdings || {}) },
+    avgEntryPrices: { ...(parsed.state.avgEntryPrices || {}) },
+    spotLimitOrders: Array.isArray(parsed.state.spotLimitOrders) ? parsed.state.spotLimitOrders : [],
+    tradeHistory: Array.isArray(parsed.state.tradeHistory) ? parsed.state.tradeHistory : [],
+    upgrades: { ...baseState.upgrades, ...(parsed.state.upgrades || {}) },
+    stats: { ...baseState.stats, ...(parsed.state.stats || {}) },
+    dailyStats: {
+      ...baseState.dailyStats,
+      ...(parsed.state.dailyStats || {}),
+      p2pUserOrdersToday: Number(parsed.state.dailyStats?.p2pUserOrdersToday) || 0,
+    },
+    p2pSellerUsedToday: { ...(parsed.state.p2pSellerUsedToday || {}) },
+    claimedDailyTaskIds: Array.isArray(parsed.state.claimedDailyTaskIds)
+      ? parsed.state.claimedDailyTaskIds
+      : [],
+    claimedCareerTierIds:
+      Array.isArray(parsed.state.claimedCareerTierIds) && parsed.state.claimedCareerTierIds.length
+        ? parsed.state.claimedCareerTierIds
+        : ['tier_1'],
+    userP2pOrders: Array.isArray(parsed.state.userP2pOrders) ? parsed.state.userP2pOrders : [],
+    p2pActivityLog: Array.isArray(parsed.state.p2pActivityLog) ? parsed.state.p2pActivityLog : [],
+    chatMessages: Array.isArray(parsed.state.chatMessages)
+      ? parsed.state.chatMessages
+      : baseState.chatMessages,
+    newsAnalyzedIds: Array.isArray(parsed.state.newsAnalyzedIds) ? parsed.state.newsAnalyzedIds : [],
+    newsHistory: Array.isArray(parsed.state.newsHistory) ? parsed.state.newsHistory : [],
+    crashHistory:
+      Array.isArray(parsed.state.crashHistory) && parsed.state.crashHistory.length
+        ? parsed.state.crashHistory
+        : baseState.crashHistory,
+    crashBetHistory: Array.isArray(parsed.state.crashBetHistory)
+      ? parsed.state.crashBetHistory.slice(0, 25)
+      : [],
+    socialSubtab:
+      parsed.state.socialSubtab === 'season' ||
+      parsed.state.socialSubtab === 'medals' ||
+      parsed.state.socialSubtab === 'friends'
+        ? parsed.state.socialSubtab
+        : 'top',
+    seasonMedals: Array.isArray(parsed.state.seasonMedals) ? parsed.state.seasonMedals : [],
+    unlockedCosmetics:
+      Array.isArray(parsed.state.unlockedCosmetics) && parsed.state.unlockedCosmetics.length
+        ? parsed.state.unlockedCosmetics
+        : baseState.unlockedCosmetics,
+    equippedCosmeticId: parsed.state.equippedCosmeticId || 'cos_default',
+    syndicateId:
+      typeof parsed.state.syndicateId === 'string' ? parsed.state.syndicateId : baseState.syndicateId,
+    customSyndicate: parsed.state.customSyndicate || null,
+    clanCooldownUntilMs: Math.max(0, Number(parsed.state.clanCooldownUntilMs) || 0),
+    clanXp: Math.max(0, Number(parsed.state.clanXp ?? baseState.clanXp) || 0),
+    clanTreasury: Math.max(0, Number(parsed.state.clanTreasury ?? baseState.clanTreasury) || 0),
+    clanContribTotal: Math.max(0, Number(parsed.state.clanContribTotal) || 0),
+    clanUpgrades: { ...(parsed.state.clanUpgrades || {}) },
+    clanChatMessages: Array.isArray(parsed.state.clanChatMessages)
+      ? parsed.state.clanChatMessages
+      : baseState.clanChatMessages,
+    unreadClanChat: Boolean(parsed.state.unreadClanChat),
+    profileHidden: Boolean(parsed.state.profileHidden),
+    referral: {
+      ...baseState.referral,
+      ...(parsed.state.referral || {}),
+      myCode:
+        typeof parsed.state.referral?.myCode === 'string' && parsed.state.referral.myCode.trim()
+          ? parsed.state.referral.myCode.trim().toUpperCase()
+          : baseState.referral.myCode,
+      referredByCode:
+        typeof parsed.state.referral?.referredByCode === 'string' &&
+        parsed.state.referral.referredByCode.trim()
+          ? parsed.state.referral.referredByCode.trim().toUpperCase()
+          : null,
+      referredAtMs: Number.isFinite(parsed.state.referral?.referredAtMs)
+        ? Number(parsed.state.referral?.referredAtMs)
+        : null,
+      inviteeBonusClaimed: Boolean(parsed.state.referral?.inviteeBonusClaimed),
+      invitees: Array.isArray(parsed.state.referral?.invitees) ? parsed.state.referral.invitees : [],
+      claimedMilestoneIds: Array.isArray(parsed.state.referral?.claimedMilestoneIds)
+        ? parsed.state.referral.claimedMilestoneIds
+        : [],
+      dailyClaimsDate:
+        typeof parsed.state.referral?.dailyClaimsDate === 'string' &&
+        parsed.state.referral.dailyClaimsDate
+          ? parsed.state.referral.dailyClaimsDate
+          : baseState.referral.dailyClaimsDate,
+      dailyClaimsCount: Math.max(0, Number(parsed.state.referral?.dailyClaimsCount) || 0),
+      totalClaimedInvitees: Math.max(0, Number(parsed.state.referral?.totalClaimedInvitees) || 0),
+      lastClaimAtMs: Math.max(0, Number(parsed.state.referral?.lastClaimAtMs) || 0),
+      deviceFingerprint:
+        typeof parsed.state.referral?.deviceFingerprint === 'string' &&
+        parsed.state.referral.deviceFingerprint
+          ? parsed.state.referral.deviceFingerprint
+          : baseState.referral.deviceFingerprint,
+    },
+    donate: {
+      activeBoosts:
+        parsed.state.donate?.activeBoosts && typeof parsed.state.donate.activeBoosts === 'object'
+          ? {
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_focus_24h)
+                ? { boost_focus_24h: Number(parsed.state.donate.activeBoosts.boost_focus_24h) }
+                : {}),
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_job_24h)
+                ? { boost_job_24h: Number(parsed.state.donate.activeBoosts.boost_job_24h) }
+                : {}),
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_vip_7d)
+                ? { boost_vip_7d: Number(parsed.state.donate.activeBoosts.boost_vip_7d) }
+                : {}),
+            }
+          : {},
+      dailyCashPacksDate:
+        typeof parsed.state.donate?.dailyCashPacksDate === 'string' &&
+        parsed.state.donate.dailyCashPacksDate
+          ? parsed.state.donate.dailyCashPacksDate
+          : baseState.donate.dailyCashPacksDate,
+      dailyCashPacksCount: Math.max(0, Number(parsed.state.donate?.dailyCashPacksCount) || 0),
+      totalStarsSpent: Math.max(0, Number(parsed.state.donate?.totalStarsSpent) || 0),
+      claimedChargeIds: Array.isArray(parsed.state.donate?.claimedChargeIds)
+        ? parsed.state.donate.claimedChargeIds.filter((x): x is string => typeof x === 'string').slice(-50)
+        : [],
+    },
+    dailyTournamentDate: parsed.state.dailyTournamentDate || baseState.dailyTournamentDate,
+    dailyTournamentPnl: Number(parsed.state.dailyTournamentPnl) || 0,
+    dailyTournamentWins: Number(parsed.state.dailyTournamentWins) || 0,
+    activeSeasonNumber: Number(parsed.state.activeSeasonNumber) || baseState.activeSeasonNumber,
+    seasonStartNetWorth: Number(parsed.state.seasonStartNetWorth) || baseState.seasonStartNetWorth,
+    seasonBonusPoints: Number(parsed.state.seasonBonusPoints) || 0,
+    seasonPeakPoints: Number(parsed.state.seasonPeakPoints) || 0,
+    rngSeed: Number.isInteger(parsed.state.rngSeed) ? (parsed.state.rngSeed as number) : baseState.rngSeed,
+    rngCounter: Number.isInteger(parsed.state.rngCounter) ? (parsed.state.rngCounter as number) : 0,
+    seenFeatureTutorials: Array.isArray(parsed.state.seenFeatureTutorials)
+      ? parsed.state.seenFeatureTutorials
+      : [],
+    activeSideJob:
+      parsed.state.activeSideJob &&
+      (parsed.state.activeSideJob.job === 'courier' || parsed.state.activeSideJob.job === 'promo') &&
+      Number.isFinite(parsed.state.activeSideJob.endsAtMs) &&
+      Number.isFinite(parsed.state.activeSideJob.startedAtMs)
+        ? parsed.state.activeSideJob
+        : null,
+    spinning: false,
+  };
+
+  if (!HOUSING.some((h) => h.id === merged.housingId)) merged.housingId = 'home_box';
+  if (!CARS.some((c) => c.id === merged.carId)) merged.carId = 'car_none';
+  if (!baseCoins.some((c) => c.id === merged.selectedCoin)) merged.selectedCoin = 'BTC';
+
+  const mergedCoins = baseCoins.map((c) => {
+    const saved = parsed.coins?.find((sc) => sc.id === c.id);
+    if (!saved) return c;
+    const { floor, ceiling } = getCoinPriceBounds(c.id);
+    const clampBound = (v: number) => Math.max(floor, Math.min(ceiling, v));
+    const safePrice = clampBound(Number(saved.price) || c.price);
+    const safePrev = clampBound(Number(saved.prevPrice) || safePrice);
+    const safeHistory =
+      Array.isArray(saved.history) && saved.history.length
+        ? saved.history.map((h) => clampBound(Number(h) || safePrice))
+        : c.history;
+    return {
+      ...c,
+      price: safePrice,
+      prevPrice: safePrev,
+      history: safeHistory,
+    };
+  });
+
+  if (!Array.isArray(parsed.state.seenFeatureTutorials) && merged.tutorialDone) {
+    const unlocked = getUnlockedFeatures(merged, mergedCoins);
+    merged.seenFeatureTutorials = FEATURE_UNLOCK_ORDER.filter((id) => unlocked[id]);
+  }
+  if (!isFeatureUnlocked('futures', merged, mergedCoins) && merged.marketTradeTab === 'futures') {
+    merged.marketTradeTab = 'spot';
+  }
+
+  return { state: merged, coins: mergedCoins };
+}
+
+/**
+ * Миграции: ключ N — функция, которая переводит сохранение версии N в N+1.
+ * Сохранения без поля version (всё, что было до введения версионирования)
+ * считаются версией 0.
+ */
+const MIGRATIONS: Record<number, (bundle: SavedBundle) => SavedBundle> = {
+  // 0 -> 1: версионирование. Структура не менялась, только штампуем версию;
+  // недостающие поля добирает hydrateState.
+  0: (bundle) => bundle,
+  // 1 -> 2: сид и счётчик детерминированного RNG (рулетка, события, скам в P2P).
+  1: (bundle) => ({
+    ...bundle,
+    state: {
+      ...bundle.state,
+      rngSeed: Number.isInteger(bundle.state.rngSeed) ? bundle.state.rngSeed : randomSeed(),
+      rngCounter: Number.isInteger(bundle.state.rngCounter) ? bundle.state.rngCounter : 0,
+    },
+  }),
+  // 2 -> 3: объединение Магазина и Банка во вкладку «Город», лимит P2P-заявок в день.
+  2: (bundle) => {
+    const prevTab = bundle.state.activeTab as string | undefined;
+    return {
+      ...bundle,
+      state: {
+        ...bundle.state,
+        activeTab: prevTab === 'shop' || prevTab === 'loan' ? 'city' : bundle.state.activeTab,
+        citySubtab: prevTab === 'loan' ? 'money' : bundle.state.citySubtab || 'shop',
+        dailyStats: {
+          tradesToday: bundle.state.dailyStats?.tradesToday ?? 0,
+          jobsToday: bundle.state.dailyStats?.jobsToday ?? 0,
+          p2pDealsToday: bundle.state.dailyStats?.p2pDealsToday ?? 0,
+          p2pUserOrdersToday: bundle.state.dailyStats?.p2pUserOrdersToday ?? 0,
+        },
+      },
+    };
+  },
+};
+
+export type LoadStatus = 'empty' | 'ok' | 'migrated' | 'corrupt' | 'from_future';
+
+export interface LoadResult {
+  status: LoadStatus;
+  bundle: SavedBundle | null;
+  fromVersion: number;
+}
+
+function isBundle(value: unknown): value is SavedBundle {
+  if (!value || typeof value !== 'object') return false;
+  const s = (value as SavedBundle).state;
+  return !!s && typeof s === 'object' && !Array.isArray(s);
+}
+
+/** Разбирает сырую строку сохранения и прогоняет её через миграции. Ничего не пишет в storage. */
+export function parseSave(raw: string | null): LoadResult {
+  if (!raw) return { status: 'empty', bundle: null, fromVersion: SAVE_VERSION };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { status: 'corrupt', bundle: null, fromVersion: 0 };
+  }
+  if (!isBundle(parsed)) return { status: 'corrupt', bundle: null, fromVersion: 0 };
+
+  const fromVersion = Number.isInteger(parsed.version) ? (parsed.version as number) : 0;
+  if (fromVersion > SAVE_VERSION) {
+    return { status: 'from_future', bundle: null, fromVersion };
+  }
+
+  let bundle: SavedBundle = parsed;
+  for (let v = fromVersion; v < SAVE_VERSION; v++) {
+    const migrate = MIGRATIONS[v];
+    if (!migrate) return { status: 'corrupt', bundle: null, fromVersion };
+    bundle = { ...migrate(bundle), version: v + 1 };
+  }
+  return {
+    status: fromVersion === SAVE_VERSION ? 'ok' : 'migrated',
+    bundle,
+    fromVersion,
+  };
+}
+
+export function buildBundle(state: GameState, coins: Coin[], nowMs = Date.now()): SavedBundle {
+  return {
+    version: SAVE_VERSION,
+    savedAtMs: nowMs,
+    state,
+    coins: coins.map((c) => ({
+      id: c.id,
+      price: c.price,
+      prevPrice: c.prevPrice,
+      history: c.history.slice(-PRICE_HISTORY_LIMIT),
+    })),
+  };
+}
+
+export function serializeSave(state: GameState, coins: Coin[], nowMs = Date.now()): string {
+  return JSON.stringify(buildBundle(state, coins, nowMs));
+}
+
+const BACKUP_PREFIX = `${STORAGE_KEY}__backup__`;
+const MAX_BACKUPS = 3;
+
+export interface BackupInfo {
+  key: string;
+  reason: string;
+  atMs: number;
+  bytes: number;
+}
+
+/** Откладывает сырое сохранение в сторону, чтобы миграция/ошибка никогда не стёрла прогресс игрока. */
+export function backupRawSave(raw: string, reason: string): void {
+  try {
+    const key = `${BACKUP_PREFIX}${Date.now()}__${reason}`;
+    localStorage.setItem(key, raw);
+    const keys = listBackups();
+    keys.slice(MAX_BACKUPS).forEach((b) => localStorage.removeItem(b.key));
+  } catch {
+    // Квота localStorage — бэкап не критичен
+  }
+}
+
+export function listBackups(): BackupInfo[] {
+  const out: BackupInfo[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(BACKUP_PREFIX)) continue;
+      const [ts, reason = ''] = key.slice(BACKUP_PREFIX.length).split('__');
+      out.push({
+        key,
+        reason,
+        atMs: Number(ts) || 0,
+        bytes: (localStorage.getItem(key) || '').length,
+      });
+    }
+  } catch {
+    // ignore
+  }
+  return out.sort((a, b) => b.atMs - a.atMs);
+}
+
+export function restoreBackup(key: string): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return false;
+    localStorage.setItem(STORAGE_KEY, raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface LoadedGame {
+  state: GameState;
+  coins: Coin[];
+  status: LoadStatus;
+  fromVersion: number;
+}
+
+/**
+ * Полный путь загрузки: читает localStorage, мигрирует, при необходимости
+ * делает бэкап исходной строки, возвращает готовое состояние.
+ */
+export function loadGame(): LoadedGame {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    raw = null;
+  }
+  const result = parseSave(raw);
+  if (raw && result.status !== 'ok' && result.status !== 'empty') {
+    backupRawSave(raw, result.status === 'migrated' ? `pre_v${result.fromVersion}` : result.status);
+  }
+  const hydrated = hydrateState(result.bundle);
+  return { ...hydrated, status: result.status, fromVersion: result.fromVersion };
+}
+
+/** Для облачных/серверных снимков: тот же конвейер миграций, но без работы с localStorage. */
+export function hydrateFromRaw(raw: string): { state: GameState; coins: Coin[] } | null {
+  const result = parseSave(raw);
+  if (!result.bundle) return null;
+  return hydrateState(result.bundle);
+}
+
+let savingFrozen = false;
+
+/** Dev-инструменты пишут сейв напрямую и перезагружают страницу: автосохранение не должно его затереть. */
+export function freezeSaving(): void {
+  savingFrozen = true;
+}
+
+export function isSavingFrozen(): boolean {
+  return savingFrozen;
+}
