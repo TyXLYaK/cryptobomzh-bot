@@ -9,6 +9,7 @@ interface TgWebApp {
   viewportStableHeight?: number;
   initData?: string;
   initDataUnsafe?: {
+    start_param?: string;
     user?: {
       id: number;
       username?: string;
@@ -19,6 +20,10 @@ interface TgWebApp {
   onEvent?: (event: string, cb: () => void) => void;
   offEvent?: (event: string, cb: () => void) => void;
   openTelegramLink?: (url: string) => void;
+  openInvoice?: (
+    url: string,
+    cb?: (status: 'paid' | 'cancelled' | 'failed' | 'pending') => void
+  ) => void;
   BackButton?: {
     show: () => void;
     hide: () => void;
@@ -134,6 +139,11 @@ class TelegramMiniAppBridge {
     return getTg()?.initData || '';
   }
 
+  /** Параметр startapp из диплинка Telegram Mini App (например ref_CB-XXXXXX). */
+  getStartParam(): string {
+    return getTg()?.initDataUnsafe?.start_param || '';
+  }
+
   getUserInfo(): { id: number; username: string; displayName: string } | null {
     const u = getTg()?.initDataUnsafe?.user;
     if (!u) return null;
@@ -245,6 +255,26 @@ class TelegramMiniAppBridge {
       // Ignore clipboard failure
     }
     return 'copied';
+  }
+
+  /** Открывает нативный платёжный экран Telegram Stars (XTR). */
+  openInvoice(url: string): Promise<'paid' | 'cancelled' | 'failed' | 'pending' | 'unsupported'> {
+    return new Promise((resolve) => {
+      const tg = getTg();
+      if (!this.active || !tg?.openInvoice || !isVersionAtLeast(tg, '6.1')) {
+        resolve('unsupported');
+        return;
+      }
+      try {
+        tg.openInvoice(url, (status) => {
+          if (status === 'paid') this.haptic('success');
+          else if (status === 'failed') this.haptic('error');
+          resolve(status);
+        });
+      } catch {
+        resolve('failed');
+      }
+    });
   }
 }
 

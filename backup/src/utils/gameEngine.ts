@@ -36,6 +36,8 @@ import type {
 } from '../types/game';
 
 import { BALANCE } from '../core/balance';
+import { createInitialDonateState, DONATE_CONFIG, isBoostActive } from '../core/donate';
+import { createInitialReferralState } from '../core/referral';
 import { defaultRng, pickIndex, randomSeed, type Rng } from '../core/rng';
 import { PRICE_STEP_SCALE } from '../core/world';
 
@@ -111,6 +113,7 @@ export function createInitialState(): GameState {
     crashBet: null,
     crashLastSettledRoundId: 0,
     crashHistory: [1.42, 2.85, 1.19, 4.12, 1.64],
+    crashBetHistory: [],
     selectedCoin: 'BTC',
     spotSide: 'buy',
     spotQty: 0,
@@ -207,6 +210,8 @@ export function createInitialState(): GameState {
     unreadChat: false,
     unreadClanChat: false,
     profileHidden: false,
+    referral: createInitialReferralState(),
+    donate: createInitialDonateState(),
     tutorialDone: false,
     tutorialStep: 0,
     seenFeatureTutorials: [],
@@ -343,7 +348,7 @@ export function getSlotBetAmount(value: number): number {
   return Number.isFinite(value) ? Math.round(Math.max(minBet, Math.min(maxBet, value))) : defaultBet;
 }
 
-export function getShopBonuses(state: GameState): Required<ShopBonus> {
+export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<ShopBonus> {
   const b: Required<ShopBonus> = {
     foodFocusBonus: 0,
     foodStressRelief: 0,
@@ -391,11 +396,26 @@ export function getShopBonuses(state: GameState): Required<ShopBonus> {
     }
   }
 
-  b.jobMult = Math.min(1.25, Number(b.jobMult.toFixed(4)));
+  // Soft Telegram Stars boosts (bounded by caps below to avoid pay-to-win)
+  if (isBoostActive(state.donate, 'boost_focus_24h', nowMs)) {
+    b.foodFocusBonus += DONATE_CONFIG.focusBoost.foodFocusBonus;
+    b.sleepFocusBonus += DONATE_CONFIG.focusBoost.sleepFocusBonus;
+    b.stressMult *= DONATE_CONFIG.focusBoost.stressMult;
+  }
+  if (isBoostActive(state.donate, 'boost_job_24h', nowMs)) {
+    b.jobMult *= DONATE_CONFIG.jobBoost.jobMult;
+  }
+  if (isBoostActive(state.donate, 'boost_vip_7d', nowMs)) {
+    b.dayFocusBonus += DONATE_CONFIG.vipBoost.dayFocusBonus;
+    b.jobMult *= DONATE_CONFIG.vipBoost.jobMult;
+    b.stressMult *= DONATE_CONFIG.vipBoost.stressMult;
+  }
+
+  b.jobMult = Math.min(1.3, Number(b.jobMult.toFixed(4)));
   b.jobFocusMult = Math.max(0.75, Math.min(1, Number(b.jobFocusMult.toFixed(4))));
   b.tradeEdge = Math.min(0.1, Number(b.tradeEdge.toFixed(4)));
   b.p2pEdge = Math.min(0.04, Number(b.p2pEdge.toFixed(4)));
-  b.stressMult = Math.max(0.6, Math.min(1.15, Number(b.stressMult.toFixed(4))));
+  b.stressMult = Math.max(0.55, Math.min(1.15, Number(b.stressMult.toFixed(4))));
   return b;
 }
 

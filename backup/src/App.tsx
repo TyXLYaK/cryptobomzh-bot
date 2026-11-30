@@ -9,6 +9,13 @@ import {
   getFeatureUnlockHint,
   getUnlockedFeatures,
 } from './core/unlocks';
+import {
+  buildReferralLink,
+  canBindReferralCode,
+  extractIncomingReferralCode,
+  getClaimableReferralCount,
+  REFERRAL_CONFIG,
+} from './core/referral';
 import { PRICE_HISTORY_LIMIT, PRICE_TICK_MS, rollStreetEvent, stepPrices } from './core/world';
 import {
   TrendingUp,
@@ -24,6 +31,7 @@ import {
   Compass,
   Settings,
   Shield,
+  Star,
   Lock,
   X,
 } from 'lucide-react';
@@ -49,6 +57,7 @@ import type {
   CitySubtab,
   Coin,
   CoinId,
+  CrashBetHistoryEntry,
   CrashRoundState,
   FeatureUnlockId,
   GameState,
@@ -68,6 +77,7 @@ import {
   formatDurationHhMmSs,
   formatShortTime,
   formatUsd,
+  formatUsdUnit,
   getCareerProgress,
   getClanLevelProgress,
   getClanRoster,
@@ -97,6 +107,7 @@ import { soundFx, type SoundKind } from './utils/soundFx';
 import { telegram } from './utils/telegram';
 import {
   auth,
+  createStarsInvoice,
   fetchLeaderboard,
   fetchSavedState,
   hasSession,
@@ -104,6 +115,7 @@ import {
   type LeaderRow,
   type SyncPayload,
 } from './utils/api';
+import type { DonateSkuDef } from './core/donate';
 import {
   buildBundle,
   hydrateFromRaw,
@@ -120,6 +132,7 @@ import { CasinoPanel } from './components/CasinoPanel';
 import { P2PPanel } from './components/P2PPanel';
 import { ShopPanel } from './components/ShopPanel';
 import { MoneyPanel } from './components/MoneyPanel';
+import { DonatePanel } from './components/DonatePanel';
 import { SocialPanel } from './components/SocialPanel';
 import { ClanPanel } from './components/ClanPanel';
 import { PortfolioSidebar } from './components/PortfolioSidebar';
@@ -301,6 +314,7 @@ export default function App() {
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [streetEventOpen, setStreetEventOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
   const [floaters, setFloaters] = useState<
     Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
@@ -950,12 +964,25 @@ export default function App() {
             const lostStake = s.crashBet.stake;
             const stressGain = Math.max(2, getStatusModifiers(s).casinoLossStress || 2);
             setState((prev) => {
+              const lossEntry: CrashBetHistoryEntry = {
+                id: `cb_${nextRound.roundId}_${Date.now()}`,
+                roundId: nextRound.roundId,
+                stake: lostStake,
+                outcome: 'loss',
+                cashoutMult: null,
+                crashPoint: nextRound.crashPoint,
+                payout: 0,
+                pnlUsd: Number((-lostStake).toFixed(2)),
+                day: prev.day,
+                time: formatShortTime(),
+              };
               const updated: GameState = {
                 ...prev,
                 stress: Math.min(100, Number((prev.stress + stressGain).toFixed(1))),
                 crashBet: null,
                 crashLastSettledRoundId: nextRound.roundId,
                 crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
+                crashBetHistory: [lossEntry, ...prev.crashBetHistory].slice(0, 25),
               };
               stateRef.current = updated;
               persist(updated, coinsRef.current);
@@ -971,13 +998,25 @@ export default function App() {
           } else {
             if (inCrashTab) playSfx('crash_dump');
             setState((prev) => {
+              const hasBackfill = prev.crashBetHistory.some(
+                (entry) => entry.roundId === nextRound.roundId && entry.crashPoint === null
+              );
+              const nextBetHistory = hasBackfill
+                ? prev.crashBetHistory.map((entry) =>
+                    entry.roundId === nextRound.roundId && entry.crashPoint === null
+                      ? { ...entry, crashPoint: nextRound.crashPoint }
+                      : entry
+                  )
+                : prev.crashBetHistory;
               const updated: GameState = {
                 ...prev,
                 crashBet: prev.crashBet && prev.crashBet.cashedOut ? null : prev.crashBet,
                 crashLastSettledRoundId: nextRound.roundId,
                 crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
+                crashBetHistory: nextBetHistory,
               };
               stateRef.current = updated;
+              if (hasBackfill) persist(updated, coinsRef.current);
               return updated;
             });
           }
@@ -1057,6 +1096,17 @@ export default function App() {
       lastAnnouncedUnlockRef.current = null;
     }
   }, [pendingUnlockId, playSfx]);
+
+  // Auto-bind incoming referral code (?ref= or Telegram start_param) for eligible new accounts
+  useEffect(() => {
+    const incoming = extractIncomingReferralCode(telegram.getStartParam());
+    if (!incoming) return;
+    const cur = stateRef.current;
+    if (incoming === cur.referral.myCode) return;
+    if (!canBindReferralCode(cur).allowed) return;
+    dispatch({ type: 'bindReferralCode', code: incoming, nowMs: Date.now() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleLockedFeature = (id: FeatureUnlockId) => {
     playSfx('click');
@@ -1209,18 +1259,35 @@ export default function App() {
       !state.crashBet.cashedOut
     ) {
       const mult = Math.max(1.0, Math.min(crashRound.multiplier, crashRound.crashPoint));
-      const payout = Number((state.crashBet.stake * mult).toFixed(2));
+      const stake = state.crashBet.stake;
+      const payout = Number((stake * mult).toFixed(2));
+      const pnlUsd = Number((payout - stake).toFixed(2));
       const stressDrop = mult >= 3.0 ? 4 : mult >= 1.8 ? 3 : 2;
       playSfx('crash_cashout');
       telegram.haptic('success');
-      updateAndSave((s) => ({
-        ...s,
-        balance: Number((s.balance + payout).toFixed(2)),
-        stress: Math.max(0, Number((s.stress - stressDrop).toFixed(1))),
-        crashBet: s.crashBet
-          ? { ...s.crashBet, cashedOut: true, cashoutMult: mult, payout }
-          : null,
-      }));
+      updateAndSave((s) => {
+        const winEntry: CrashBetHistoryEntry = {
+          id: `cb_${crashRound.roundId}_${Date.now()}`,
+          roundId: crashRound.roundId,
+          stake,
+          outcome: 'win',
+          cashoutMult: Number(mult.toFixed(2)),
+          crashPoint: null,
+          payout,
+          pnlUsd,
+          day: s.day,
+          time: formatShortTime(),
+        };
+        return {
+          ...s,
+          balance: Number((s.balance + payout).toFixed(2)),
+          stress: Math.max(0, Number((s.stress - stressDrop).toFixed(1))),
+          crashBet: s.crashBet
+            ? { ...s.crashBet, cashedOut: true, cashoutMult: mult, payout }
+            : null,
+          crashBetHistory: [winEntry, ...s.crashBetHistory].slice(0, 25),
+        };
+      });
       spawnFloater(`+${formatUsd(payout)}`, 'emerald');
       notify(`${mult.toFixed(2)}x → +${formatUsd(payout)}`);
     }
@@ -1405,11 +1472,76 @@ export default function App() {
   };
 
   const handleShareTrade = async (entry: TradeHistoryEntry) => {
-    const pnlText = typeof entry.pnlUsd === 'number' ? `+${formatUsd(entry.pnlUsd)}` : '';
+    const pnl = typeof entry.pnlUsd === 'number' ? entry.pnlUsd : 0;
+    const isProfit = pnl >= 0;
+    const pnlText = `${isProfit ? '+' : '-'}${formatUsd(Math.abs(pnl))}`;
+    const label =
+      entry.kind === 'futures'
+        ? `${entry.side.toUpperCase()} ${entry.coinId} x${entry.leverage ?? 1}`
+        : `${entry.kind === 'limit' ? 'LIMIT ' : ''}${entry.side.toUpperCase()} ${entry.coinId}`;
     const text =
       state.lang === 'en'
-        ? `🚀 CryptoBum · Closed ${entry.side.toUpperCase()} ${entry.coinId}${entry.leverage ? ` x${entry.leverage}` : ''} for ${pnlText}!`
-        : `🚀 КриптоБомж · Закрыл ${entry.side.toUpperCase()} ${entry.coinId}${entry.leverage ? ` x${entry.leverage}` : ''} в плюс ${pnlText}!`;
+        ? isProfit
+          ? `🚀 CryptoBum · Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}!`
+          : `📉 CryptoBum · Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText} — rebounding next trade!`
+        : isProfit
+          ? `🚀 КриптоБомж · Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
+          : `📉 КриптоБомж · Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
+    const res = await telegram.shareResult(text);
+    if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
+  };
+
+  const handleShareCrashBet = async (entry: CrashBetHistoryEntry) => {
+    const isWin = entry.outcome === 'win';
+    const text =
+      state.lang === 'en'
+        ? isWin
+          ? `🚀 CryptoBum Crash #${entry.roundId} · Bet $${entry.stake} → cashed out at ${(entry.cashoutMult ?? 1).toFixed(2)}x (+${formatUsd(entry.pnlUsd)} net, payout ${formatUsd(entry.payout)})!`
+          : `💥 CryptoBum Crash #${entry.roundId} · Bet $${entry.stake} crashed at ${(entry.crashPoint ?? 1).toFixed(2)}x (-${formatUsd(entry.stake)})!`
+        : isWin
+          ? `🚀 КриптоБомж Краш #${entry.roundId} · Ставка $${entry.stake} → забрал на ${(entry.cashoutMult ?? 1).toFixed(2)}x (чистыми +${formatUsd(entry.pnlUsd)}, выплата ${formatUsd(entry.payout)})!`
+          : `💥 КриптоБомж Краш #${entry.roundId} · Ставка $${entry.stake} сгорела на дампе ${(entry.crashPoint ?? 1).toFixed(2)}x (-${formatUsd(entry.stake)})!`;
+    const res = await telegram.shareResult(text);
+    if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
+  };
+
+  const handleBindReferralCode = (code: string) => {
+    dispatch({ type: 'bindReferralCode', code, nowMs: Date.now() });
+  };
+
+  const handleClaimInviteeBonus = () => {
+    dispatch({ type: 'claimInviteeBonus', nowMs: Date.now() });
+  };
+
+  const handleClaimInviterReward = (inviteeId: string) => {
+    dispatch({ type: 'claimInviterReward', inviteeId, nowMs: Date.now() });
+  };
+
+  const handleClaimReferralMilestone = (milestoneId: string) => {
+    dispatch({ type: 'claimReferralMilestone', milestoneId });
+  };
+
+  const handleCopyReferralLink = async () => {
+    const link = buildReferralLink(state.referral.myCode);
+    try {
+      await navigator.clipboard?.writeText(link);
+      playSfx('click');
+      notify(
+        state.lang === 'en'
+          ? `Referral link copied (${state.referral.myCode})`
+          : `Реферальная ссылка скопирована (${state.referral.myCode})`
+      );
+    } catch {
+      notify(link);
+    }
+  };
+
+  const handleShareReferralLink = async () => {
+    const link = buildReferralLink(state.referral.myCode);
+    const text =
+      state.lang === 'en'
+        ? `💸 Join me in CryptoBum! Use code ${state.referral.myCode} to get +$${REFERRAL_CONFIG.inviteeRewardCash} & ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}% after activation:\n${link}`
+        : `💸 Залетай в КриптоБомж! Вводи мой код ${state.referral.myCode} и забирай +$${REFERRAL_CONFIG.inviteeRewardCash} и ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}% после активации:\n${link}`;
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
@@ -1443,6 +1575,52 @@ export default function App() {
 
   const handleEquipCosmetic = (cosmeticId: string) => {
     dispatch({ type: 'equipCosmetic', cosmeticId });
+  };
+
+  const handleBuyDonateSku = async (sku: DonateSkuDef) => {
+    if (busyDonateSkuId) return;
+    playSfx('click');
+    setBusyDonateSkuId(sku.id);
+    try {
+      const res = await createStarsInvoice(sku.id);
+      if (res.ok && res.invoiceUrl) {
+        const payStatus = await telegram.openInvoice(res.invoiceUrl);
+        if (payStatus === 'paid') {
+          notify(
+            state.lang === 'en'
+              ? 'Payment received! Syncing your Telegram Stars reward...'
+              : 'Оплата прошла! Синхронизируем покупку с сервером...'
+          );
+          const remote = await fetchSavedState();
+          if (remote?.state) {
+            const hydrated = hydrateState({ state: remote.state as Partial<GameState>, coins: remote.coins });
+            setState(hydrated.state);
+            setCoins(hydrated.coins);
+            persist(hydrated.state, hydrated.coins);
+          }
+        } else if (payStatus === 'cancelled') {
+          notify(state.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
+        } else if (payStatus === 'unsupported') {
+          notify(
+            state.lang === 'en'
+              ? 'Open the game inside Telegram to pay with Telegram Stars.'
+              : 'Открой игру внутри Telegram, чтобы оплатить через Stars.'
+          );
+        } else if (payStatus === 'failed') {
+          playSfx('loss');
+          notify(state.lang === 'en' ? 'Telegram Stars payment failed.' : 'Ошибка оплаты Telegram Stars.');
+        }
+        return;
+      }
+
+      notify(
+        state.lang === 'en'
+          ? `Telegram Stars payments (${sku.stars} ⭐) will go live once the bot & backend are connected.`
+          : `Оплата за ${sku.stars} ⭐ заработает сразу после подключения Telegram-бота и сервера.`
+      );
+    } finally {
+      setBusyDonateSkuId(null);
+    }
   };
 
   const handleJumpToWhale = (coinId: CoinId) => {
@@ -1496,6 +1674,8 @@ export default function App() {
       dailyTournamentWins: state.dailyTournamentWins,
       loginStreak: state.loginStreak,
       lastStreakClaimDate: state.lastStreakClaimDate,
+      referral: state.referral,
+      donate: state.donate,
     };
     const freshCoins = createInitialCoins();
     setState(freshState);
@@ -1519,6 +1699,7 @@ export default function App() {
     (task) => !state.claimedDailyTaskIds.includes(task.id) && state.dailyStats[task.statKey] >= task.target
   ).length;
   const readyTotalCount = readyTasksCount + (canClaimStreakToday(state) ? 1 : 0);
+  const claimableReferralCount = getClaimableReferralCount(state, getNetWorth(state, coins), nowMs);
   const mySyn = getPlayerSyndicateInfo(state);
   const clanLv = getClanLevelProgress(state.clanXp || 0);
   const hasMoreAlert = readyTotalCount > 0 || (hasClan(state) && state.unreadClanChat);
@@ -1732,7 +1913,7 @@ export default function App() {
                     type="button"
                     data-tour={`nav-${item.id}`}
                     onClick={() => handleSwitchTab(item.id)}
-                    className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
+                    className={`relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
                       active
                         ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
                         : locked
@@ -1742,6 +1923,9 @@ export default function App() {
                   >
                     {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
                     <span>{item.label}</span>
+                    {item.id === 'social' && claimableReferralCount > 0 && (
+                      <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                    )}
                   </button>
                 );
               })}
@@ -1853,6 +2037,7 @@ export default function App() {
                   updateAndSave((s) => ({ ...s, crashBetAmount: Math.max(1, Math.min(100, amt)) }));
                 }}
                 onCrashAction={handleCrashAction}
+                onShareCrashBet={handleShareCrashBet}
               />
             )}
 
@@ -1870,7 +2055,7 @@ export default function App() {
             {state.activeTab === 'city' && (
               <div className="space-y-3">
                 <div
-                  className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-2 gap-1.5"
+                  className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-3 gap-1.5"
                   data-tour="city-tabs"
                 >
                   <button
@@ -1879,7 +2064,7 @@ export default function App() {
                       playSfx('click');
                       updateAndSave((s) => ({ ...s, citySubtab: 'shop' }));
                     }}
-                    className={`min-h-[42px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                    className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                       state.citySubtab === 'shop'
                         ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
                         : 'text-slate-400 hover:text-slate-200'
@@ -1894,7 +2079,7 @@ export default function App() {
                       playSfx('click');
                       updateAndSave((s) => ({ ...s, citySubtab: 'money' }));
                     }}
-                    className={`min-h-[42px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                    className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                       state.citySubtab === 'money'
                         ? 'bg-sky-500/20 border border-sky-400/45 text-sky-200'
                         : 'text-slate-400 hover:text-slate-200'
@@ -1902,6 +2087,21 @@ export default function App() {
                   >
                     <Banknote className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{t.cityMoneyTab}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      updateAndSave((s) => ({ ...s, citySubtab: 'donate' }));
+                    }}
+                    className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                      state.citySubtab === 'donate'
+                        ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Star className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{state.lang === 'en' ? 'Stars' : 'Донат'}</span>
                   </button>
                 </div>
 
@@ -1913,7 +2113,7 @@ export default function App() {
                     onBuyHousing={handleBuyHousing}
                     onBuyCar={handleBuyCar}
                   />
-                ) : (
+                ) : state.citySubtab === 'money' ? (
                   <MoneyPanel
                     state={state}
                     coins={coins}
@@ -1921,6 +2121,15 @@ export default function App() {
                     onBorrow={handleBorrow}
                     onRepay={handleRepay}
                     onSideJob={handleSideJob}
+                  />
+                ) : (
+                  <DonatePanel
+                    state={state}
+                    playerName={playerName}
+                    nowMs={nowMs}
+                    busySkuId={busyDonateSkuId}
+                    onBuySku={handleBuyDonateSku}
+                    onEquipCosmetic={handleEquipCosmetic}
                   />
                 )}
               </div>
@@ -1939,6 +2148,12 @@ export default function App() {
                 }}
                 onShare={handleShareProfile}
                 onEquipCosmetic={handleEquipCosmetic}
+                onBindReferralCode={handleBindReferralCode}
+                onClaimInviteeBonus={handleClaimInviteeBonus}
+                onClaimInviterReward={handleClaimInviterReward}
+                onClaimReferralMilestone={handleClaimReferralMilestone}
+                onCopyReferralLink={handleCopyReferralLink}
+                onShareReferralLink={handleShareReferralLink}
               />
             )}
 
@@ -2023,6 +2238,9 @@ export default function App() {
                 {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
                 {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
                 <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
+                {item.id === 'social' && claimableReferralCount > 0 && (
+                  <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-amber-400" />
+                )}
               </button>
             );
           })}

@@ -19,6 +19,7 @@ import {
   getWeeklyUpkeep,
   hasClan,
 } from '../utils/gameEngine';
+import { hasVipActive } from '../core/donate';
 
 interface HeaderBarProps {
   state: GameState;
@@ -142,6 +143,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <span className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
               {playerName}
             </span>
+            {hasVipActive(state) && (
+              <span
+                className="text-[11px] font-bold text-amber-300 shrink-0"
+                title={state.lang === 'en' ? 'VIP Comfort active' : 'VIP-комфорт активен'}
+              >
+                ★
+              </span>
+            )}
             {syndicate.tag && (
               <span className={`text-[10px] sm:text-[11px] font-bold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
                 [{syndicate.tag}]

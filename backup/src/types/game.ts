@@ -21,8 +21,9 @@ export type CoinId =
   | 'SHIB'
   | 'WIF';
 export type TabId = 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans';
-export type CitySubtab = 'shop' | 'money';
-export type SocialSubtab = 'top' | 'season' | 'medals';
+export type CitySubtab = 'shop' | 'money' | 'donate';
+export type SocialSubtab = 'top' | 'season' | 'friends' | 'medals';
+export type DonateTab = 'cosmetics' | 'boosts' | 'cash';
 export type MarketTradeTab = 'futures' | 'spot';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
@@ -49,6 +50,15 @@ export interface CosmeticDef {
   enDesc: string;
   ringClass: string;
   accentTextClass: string;
+  donateOnly?: boolean;
+}
+
+export interface DonateState {
+  activeBoosts: Partial<Record<'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d', number>>;
+  dailyCashPacksDate: string;
+  dailyCashPacksCount: number;
+  totalStarsSpent: number;
+  claimedChargeIds: string[];
 }
 
 export interface SeasonMedal {
@@ -366,6 +376,55 @@ export interface CrashBet {
   payout: number;
 }
 
+export interface CrashBetHistoryEntry {
+  id: string;
+  roundId: number;
+  stake: number;
+  outcome: 'win' | 'loss';
+  cashoutMult: number | null;
+  crashPoint: number | null;
+  payout: number;
+  pnlUsd: number;
+  day: number;
+  time: string;
+}
+
+export interface ReferralInvitee {
+  id: string;
+  nick: string;
+  avatar: string;
+  joinedAtMs: number;
+  tradesCount: number;
+  day: number;
+  netWorth: number;
+  qualified: boolean;
+  rewardClaimed: boolean;
+}
+
+export interface ReferralMilestoneDef {
+  id: string;
+  requiredQualified: number;
+  rewardCash: number;
+  rewardFocus: number;
+  cosmeticId?: string;
+  ruTitle: string;
+  enTitle: string;
+}
+
+export interface ReferralState {
+  myCode: string;
+  referredByCode: string | null;
+  referredAtMs: number | null;
+  inviteeBonusClaimed: boolean;
+  invitees: ReferralInvitee[];
+  claimedMilestoneIds: string[];
+  dailyClaimsDate: string;
+  dailyClaimsCount: number;
+  totalClaimedInvitees: number;
+  lastClaimAtMs: number;
+  deviceFingerprint: string;
+}
+
 export interface CrashRoundState {
   roundId: number;
   phase: 'betting' | 'flying' | 'crashed';
@@ -416,6 +475,7 @@ export interface GameState {
   crashBet: CrashBet | null;
   crashLastSettledRoundId: number;
   crashHistory: number[];
+  crashBetHistory: CrashBetHistoryEntry[];
   selectedCoin: CoinId;
   spotSide: SpotSide;
   spotQty: number;
@@ -490,6 +550,8 @@ export interface GameState {
   unreadChat: boolean;
   unreadClanChat: boolean;
   profileHidden: boolean;
+  referral: ReferralState;
+  donate: DonateState;
   tutorialDone: boolean;
   tutorialStep: number;
   seenFeatureTutorials: FeatureUnlockId[];

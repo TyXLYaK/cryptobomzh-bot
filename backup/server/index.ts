@@ -1,12 +1,23 @@
+import { timingSafeEqual } from 'node:crypto';
 import { db, initSchema } from './db';
 import { assertAuthConfig, DEV_MODE, signToken, validateInitData, verifyToken } from './auth';
+import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 
 const PORT = Number(process.env.PORT || 8787);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+function secretMatches(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 function corsHeaders(origin: string | null): Record<string, string> {
   const isLocalDevOrigin = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
@@ -191,6 +202,129 @@ const server = Bun.serve({
             isPlayer: uid != null && String(r.user_id) === String(uid),
           })),
         });
+      }
+
+      // --- telegram stars catalog -------------------------------------------
+      if (path === '/api/stars/catalog' && req.method === 'GET') {
+        return sendJson({
+          paymentsEnabled: Boolean(BOT_TOKEN && !DEV_MODE),
+          items: DONATE_CATALOG,
+        });
+      }
+
+      // --- telegram stars invoice creation ----------------------------------
+      if (path === '/api/stars/create-invoice' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const body = await readJson(req, 4_000);
+        const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
+        const sku = getDonateSku(skuId);
+        if (!sku) return sendJson({ ok: false, error: 'invalid_sku' }, 400);
+
+        if (!BOT_TOKEN) {
+          return sendJson({ ok: false, error: 'stars_not_configured' }, 503);
+        }
+
+        const payload = JSON.stringify({ skuId: sku.id, userId: uid });
+        const tgRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/createInvoiceLink`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: sku.ruTitle,
+            description: sku.ruDesc,
+            payload,
+            currency: 'XTR',
+            prices: [{ label: sku.ruTitle, amount: sku.stars }],
+          }),
+        });
+        const tgData = (await tgRes.json().catch(() => null)) as { ok?: boolean; result?: string } | null;
+        if (!tgRes.ok || !tgData?.ok || typeof tgData.result !== 'string') {
+          return sendJson({ ok: false, error: 'telegram_invoice_failed' }, 502);
+        }
+
+        return sendJson({ ok: true, invoiceUrl: tgData.result });
+      }
+
+      // --- telegram bot webhook (pre_checkout_query & successful_payment) ---
+      if (path === '/api/telegram/webhook' && req.method === 'POST') {
+        const providedSecret = req.headers.get('x-telegram-bot-api-secret-token') || '';
+        if (!BOT_TOKEN || !WEBHOOK_SECRET || !secretMatches(providedSecret, WEBHOOK_SECRET)) {
+          return sendJson({ error: 'forbidden' }, 403);
+        }
+
+        const update = await readJson(req, 64_000);
+        if (!update) return sendJson({ error: 'invalid_update' }, 400);
+
+        const preCheckout = update.pre_checkout_query as Record<string, unknown> | undefined;
+        if (preCheckout && typeof preCheckout.id === 'string') {
+          let valid = false;
+          try {
+            const meta = JSON.parse(String(preCheckout.invoice_payload || '{}')) as {
+              skuId?: string;
+              userId?: number;
+            };
+            const payerId = Number((preCheckout.from as Record<string, unknown> | undefined)?.id);
+            const sku = typeof meta.skuId === 'string' ? getDonateSku(meta.skuId) : null;
+            valid =
+              Boolean(sku) &&
+              preCheckout.currency === 'XTR' &&
+              Number(preCheckout.total_amount) === sku?.stars &&
+              Number.isSafeInteger(meta.userId) &&
+              payerId === meta.userId;
+          } catch {
+            valid = false;
+          }
+          await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/answerPreCheckoutQuery`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(
+              valid
+                ? { pre_checkout_query_id: preCheckout.id, ok: true }
+                : {
+                    pre_checkout_query_id: preCheckout.id,
+                    ok: false,
+                    error_message: 'Invalid order item or amount.',
+                  }
+            ),
+          });
+          return sendJson({ ok: true });
+        }
+
+        const message = update.message as Record<string, unknown> | undefined;
+        const payment = message?.successful_payment as Record<string, unknown> | undefined;
+        if (payment && payment.currency === 'XTR') {
+          const chargeId = String(payment.telegram_payment_charge_id || '').trim();
+          let meta: { skuId?: string; userId?: number } = {};
+          try {
+            meta = JSON.parse(String(payment.invoice_payload || '{}')) as {
+              skuId?: string;
+              userId?: number;
+            };
+          } catch {
+            return sendJson({ error: 'invalid_payload' }, 400);
+          }
+          const payerId = Number((message?.from as Record<string, unknown> | undefined)?.id);
+          const sku = typeof meta.skuId === 'string' ? getDonateSku(meta.skuId) : null;
+          const userId = Number(meta.userId);
+          if (
+            chargeId &&
+            sku &&
+            Number.isSafeInteger(userId) &&
+            userId > 0 &&
+            payerId === userId &&
+            Number(payment.total_amount) === sku.stars
+          ) {
+            await db.query(
+              `insert into star_purchases (charge_id, user_id, sku_id, stars_amount)
+               values ($1, $2, $3, $4)
+               on conflict (charge_id) do nothing`,
+              [chargeId, userId, sku.id, sku.stars]
+            );
+          }
+        }
+
+        return sendJson({ ok: true });
       }
 
       return sendJson({ error: 'not_found' }, 404);

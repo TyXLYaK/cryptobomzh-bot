@@ -1192,12 +1192,16 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       ) : (
                         <span className="text-slate-400">{formatUsd(entry.qty * entry.price)}</span>
                       )}
-                      {hasPnl && isProfit && (
+                      {hasPnl && (
                         <button
                           type="button"
                           onClick={() => onShareTrade(entry)}
                           title={t.shareBtn}
-                          className="w-7 h-7 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-400/40 text-indigo-200 flex items-center justify-center transition"
+                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                            isProfit
+                              ? 'bg-indigo-600/20 hover:bg-indigo-600/35 border-indigo-400/40 text-indigo-200'
+                              : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-200'
+                          }`}
                         >
                           <Share2 className="w-3.5 h-3.5" />
                         </button>

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Dices, TrendingUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, Dices, History, Share2, TrendingUp } from 'lucide-react';
 import { I18N } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
-import type { CasinoMode, CrashRoundState, GameState } from '../types/game';
+import type { CasinoMode, CrashBetHistoryEntry, CrashRoundState, GameState } from '../types/game';
 import { formatUsd, getStatusModifiers } from '../utils/gameEngine';
 
 const BIG_BET = 50;
@@ -17,6 +17,7 @@ interface CasinoPanelProps {
   onSpinSlots: () => void;
   onSetCrashBetAmount: (amt: number) => void;
   onCrashAction: () => void;
+  onShareCrashBet: (entry: CrashBetHistoryEntry) => void;
 }
 
 export const CasinoPanel: React.FC<CasinoPanelProps> = ({
@@ -29,10 +30,12 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   onSpinSlots,
   onSetCrashBetAmount,
   onCrashAction,
+  onShareCrashBet,
 }) => {
   const t = I18N[state.lang];
   const crashCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [confirm, setConfirm] = useState<null | { title: string; body: string; action: () => void }>(null);
+  const [showCrashHistory, setShowCrashHistory] = useState(true);
   const m = getStatusModifiers(state);
   const isCrash = state.casinoMode === 'crash';
 
@@ -116,6 +119,10 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   const betLocked = !isBettingPhase || Boolean(activeBet);
   const baseStake = activeBet ? activeBet.stake : state.crashBetAmount;
   const estPayout = baseStake * (crashRound.phase === 'flying' ? crashRound.multiplier : 1.0);
+  const latestRoundEntry =
+    state.crashBetHistory.find((entry) => entry.roundId === crashRound.roundId) ?? null;
+  const crashWinsCount = state.crashBetHistory.filter((e) => e.outcome === 'win').length;
+  const crashLossesCount = state.crashBetHistory.length - crashWinsCount;
 
   return (
     <div className="screen-enter space-y-3">
@@ -273,17 +280,43 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
               >
                 {crashRound.multiplier.toFixed(2)}x
               </div>
-              <div className="text-xs font-bold text-slate-300 text-right">
-                {activeBet && activeBet.cashedOut ? (
-                  <>
-                    {state.lang === 'en' ? 'Cashed:' : 'Забрано:'}{' '}
-                    <strong className="text-emerald-300">+{formatUsd(activeBet.payout)}</strong>
-                  </>
-                ) : (
-                  <>
-                    {state.lang === 'en' ? 'Est. payout:' : 'К выплате:'}{' '}
-                    <strong className="text-emerald-300">{formatUsd(estPayout)}</strong>
-                  </>
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-300 text-right">
+                <div>
+                  {activeBet && activeBet.cashedOut ? (
+                    <>
+                      {state.lang === 'en' ? 'Cashed:' : 'Забрано:'}{' '}
+                      <strong className="text-emerald-300">+{formatUsd(activeBet.payout)}</strong>
+                    </>
+                  ) : latestRoundEntry && latestRoundEntry.outcome === 'loss' ? (
+                    <>
+                      {state.lang === 'en' ? 'Lost:' : 'Потеряно:'}{' '}
+                      <strong className="text-rose-400">-{formatUsd(latestRoundEntry.stake)}</strong>
+                    </>
+                  ) : latestRoundEntry && latestRoundEntry.outcome === 'win' ? (
+                    <>
+                      {state.lang === 'en' ? 'Won:' : 'Выигрыш:'}{' '}
+                      <strong className="text-emerald-300">+{formatUsd(latestRoundEntry.pnlUsd)}</strong>
+                    </>
+                  ) : (
+                    <>
+                      {state.lang === 'en' ? 'Est. payout:' : 'К выплате:'}{' '}
+                      <strong className="text-emerald-300">{formatUsd(estPayout)}</strong>
+                    </>
+                  )}
+                </div>
+                {latestRoundEntry && (
+                  <button
+                    type="button"
+                    onClick={() => onShareCrashBet(latestRoundEntry)}
+                    title={t.shareBtn}
+                    className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
+                      latestRoundEntry.outcome === 'win'
+                        ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
+                        : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/40 text-rose-200'
+                    }`}
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                  </button>
                 )}
               </div>
             </div>
@@ -413,6 +446,113 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                   ? `Crashed at ${crashRound.crashPoint.toFixed(2)}x · Next in ${crashRound.secLeft.toFixed(1)}s`
                   : `Дамп ${crashRound.crashPoint.toFixed(2)}x · Новый раунд через ${crashRound.secLeft.toFixed(1)}с`}
           </button>
+
+          {/* Personal Crash Bet History */}
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowCrashHistory((v) => !v)}
+              className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-800/35 transition"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <History className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span className="text-xs font-bold text-white truncate">
+                  {state.lang === 'en' ? 'My Crash Bets' : 'История моих ставок'}
+                </span>
+                <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
+                  ({state.crashBetHistory.length})
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 font-mono-num">
+                {state.crashBetHistory.length > 0 && (
+                  <span className="text-[11px] font-bold">
+                    <span className="text-emerald-400">{crashWinsCount}W</span>
+                    <span className="text-slate-600 mx-1">·</span>
+                    <span className="text-rose-400">{crashLossesCount}L</span>
+                  </span>
+                )}
+                {showCrashHistory ? (
+                  <ChevronDown className="w-4 h-4 text-slate-400" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                )}
+              </div>
+            </button>
+
+            {showCrashHistory && (
+              <div className="px-2.5 pb-2.5 pt-1.5 border-t border-slate-800/80 space-y-1.5 max-h-56 overflow-y-auto custom-scroll">
+                {state.crashBetHistory.length === 0 ? (
+                  <div className="py-3 text-center text-xs text-slate-500">
+                    {state.lang === 'en'
+                      ? 'No bets yet. Place a Crash bet to record your wins & losses.'
+                      : 'Ставок пока нет. Сделай ставку в Краше, чтобы видеть историю и делиться результатами.'}
+                  </div>
+                ) : (
+                  state.crashBetHistory.slice(0, 20).map((entry) => {
+                    const isWin = entry.outcome === 'win';
+                    return (
+                      <div
+                        key={entry.id}
+                        className="rounded-lg bg-[#0c101b] border border-slate-800/85 px-2.5 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-300">#{entry.roundId}</span>
+                            <span className="text-slate-600">·</span>
+                            <span className="text-slate-200 font-semibold">${entry.stake}</span>
+                            <span className="text-slate-600">·</span>
+                            {isWin ? (
+                              <span className="font-extrabold text-emerald-400">
+                                {(entry.cashoutMult ?? 1).toFixed(2)}x
+                              </span>
+                            ) : (
+                              <span className="font-extrabold text-rose-400">
+                                💥 {(entry.crashPoint ?? 1).toFixed(2)}x
+                              </span>
+                            )}
+                            {isWin && entry.crashPoint !== null && (
+                              <span className="text-[10px] text-slate-500">
+                                (💥 {entry.crashPoint.toFixed(2)}x)
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            D{entry.day} · {entry.time}
+                            {isWin
+                              ? state.lang === 'en'
+                                ? ` · Payout ${formatUsd(entry.payout)}`
+                                : ` · Выплата ${formatUsd(entry.payout)}`
+                              : state.lang === 'en'
+                                ? ' · Crashed'
+                                : ' · Обвал'}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`font-extrabold ${isWin ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {isWin ? '+' : ''}
+                            {formatUsd(entry.pnlUsd)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onShareCrashBet(entry)}
+                            title={t.shareBtn}
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                              isWin
+                                ? 'bg-indigo-600/20 hover:bg-indigo-600/35 border-indigo-400/40 text-indigo-200'
+                                : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-200'
+                            }`}
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

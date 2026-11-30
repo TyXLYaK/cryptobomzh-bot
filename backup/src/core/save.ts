@@ -47,7 +47,9 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       ? 'money'
       : rawTab === 'shop'
         ? 'shop'
-        : parsed.state.citySubtab === 'money' || parsed.state.citySubtab === 'shop'
+        : parsed.state.citySubtab === 'money' ||
+            parsed.state.citySubtab === 'shop' ||
+            parsed.state.citySubtab === 'donate'
           ? parsed.state.citySubtab
           : baseState.citySubtab;
 
@@ -88,8 +90,13 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       Array.isArray(parsed.state.crashHistory) && parsed.state.crashHistory.length
         ? parsed.state.crashHistory
         : baseState.crashHistory,
+    crashBetHistory: Array.isArray(parsed.state.crashBetHistory)
+      ? parsed.state.crashBetHistory.slice(0, 25)
+      : [],
     socialSubtab:
-      parsed.state.socialSubtab === 'season' || parsed.state.socialSubtab === 'medals'
+      parsed.state.socialSubtab === 'season' ||
+      parsed.state.socialSubtab === 'medals' ||
+      parsed.state.socialSubtab === 'friends'
         ? parsed.state.socialSubtab
         : 'top',
     seasonMedals: Array.isArray(parsed.state.seasonMedals) ? parsed.state.seasonMedals : [],
@@ -111,6 +118,66 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       : baseState.clanChatMessages,
     unreadClanChat: Boolean(parsed.state.unreadClanChat),
     profileHidden: Boolean(parsed.state.profileHidden),
+    referral: {
+      ...baseState.referral,
+      ...(parsed.state.referral || {}),
+      myCode:
+        typeof parsed.state.referral?.myCode === 'string' && parsed.state.referral.myCode.trim()
+          ? parsed.state.referral.myCode.trim().toUpperCase()
+          : baseState.referral.myCode,
+      referredByCode:
+        typeof parsed.state.referral?.referredByCode === 'string' &&
+        parsed.state.referral.referredByCode.trim()
+          ? parsed.state.referral.referredByCode.trim().toUpperCase()
+          : null,
+      referredAtMs: Number.isFinite(parsed.state.referral?.referredAtMs)
+        ? Number(parsed.state.referral?.referredAtMs)
+        : null,
+      inviteeBonusClaimed: Boolean(parsed.state.referral?.inviteeBonusClaimed),
+      invitees: Array.isArray(parsed.state.referral?.invitees) ? parsed.state.referral.invitees : [],
+      claimedMilestoneIds: Array.isArray(parsed.state.referral?.claimedMilestoneIds)
+        ? parsed.state.referral.claimedMilestoneIds
+        : [],
+      dailyClaimsDate:
+        typeof parsed.state.referral?.dailyClaimsDate === 'string' &&
+        parsed.state.referral.dailyClaimsDate
+          ? parsed.state.referral.dailyClaimsDate
+          : baseState.referral.dailyClaimsDate,
+      dailyClaimsCount: Math.max(0, Number(parsed.state.referral?.dailyClaimsCount) || 0),
+      totalClaimedInvitees: Math.max(0, Number(parsed.state.referral?.totalClaimedInvitees) || 0),
+      lastClaimAtMs: Math.max(0, Number(parsed.state.referral?.lastClaimAtMs) || 0),
+      deviceFingerprint:
+        typeof parsed.state.referral?.deviceFingerprint === 'string' &&
+        parsed.state.referral.deviceFingerprint
+          ? parsed.state.referral.deviceFingerprint
+          : baseState.referral.deviceFingerprint,
+    },
+    donate: {
+      activeBoosts:
+        parsed.state.donate?.activeBoosts && typeof parsed.state.donate.activeBoosts === 'object'
+          ? {
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_focus_24h)
+                ? { boost_focus_24h: Number(parsed.state.donate.activeBoosts.boost_focus_24h) }
+                : {}),
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_job_24h)
+                ? { boost_job_24h: Number(parsed.state.donate.activeBoosts.boost_job_24h) }
+                : {}),
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_vip_7d)
+                ? { boost_vip_7d: Number(parsed.state.donate.activeBoosts.boost_vip_7d) }
+                : {}),
+            }
+          : {},
+      dailyCashPacksDate:
+        typeof parsed.state.donate?.dailyCashPacksDate === 'string' &&
+        parsed.state.donate.dailyCashPacksDate
+          ? parsed.state.donate.dailyCashPacksDate
+          : baseState.donate.dailyCashPacksDate,
+      dailyCashPacksCount: Math.max(0, Number(parsed.state.donate?.dailyCashPacksCount) || 0),
+      totalStarsSpent: Math.max(0, Number(parsed.state.donate?.totalStarsSpent) || 0),
+      claimedChargeIds: Array.isArray(parsed.state.donate?.claimedChargeIds)
+        ? parsed.state.donate.claimedChargeIds.filter((x): x is string => typeof x === 'string').slice(-50)
+        : [],
+    },
     dailyTournamentDate: parsed.state.dailyTournamentDate || baseState.dailyTournamentDate,
     dailyTournamentPnl: Number(parsed.state.dailyTournamentPnl) || 0,
     dailyTournamentWins: Number(parsed.state.dailyTournamentWins) || 0,

@@ -131,3 +131,32 @@ export async function fetchSavedState(): Promise<RemoteSave | null> {
   if (!save || typeof save.state !== 'object' || !Array.isArray(save.coins)) return null;
   return save as RemoteSave;
 }
+
+export interface StarsInvoiceResponse {
+  ok: boolean;
+  invoiceUrl?: string;
+  error?: string;
+}
+
+/** Requests a server-signed Telegram Stars (XTR) invoice link for a catalog SKU. */
+export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceResponse> {
+  try {
+    const res = await fetch(endpoint('/stars/create-invoice'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ skuId }),
+    });
+    const data = (await res.json().catch(() => null)) as StarsInvoiceResponse | null;
+    if (res.ok && data?.ok && data.invoiceUrl) {
+      return { ok: true, invoiceUrl: String(data.invoiceUrl) };
+    }
+    return { ok: false, error: data?.error || 'stars_not_configured' };
+  } catch {
+    return { ok: false, error: 'stars_not_configured' };
+  }
+}
+

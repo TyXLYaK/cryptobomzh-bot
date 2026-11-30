@@ -41,12 +41,29 @@ import {
   getTodayDateKey,
   getTournamentBonusMult,
   getUpdatedAvgEntry,
+  getUtcDateKey,
   hasClan,
   isUserOrderFillable,
   pickSlotOutcome,
 } from '../utils/gameEngine';
 import type { Coin, CoinId, GameState, SpotSide } from '../types/game';
 import { BALANCE } from './balance';
+import {
+  DONATE_CONFIG,
+  getDailyCashPacksUsed,
+  getDonateSku,
+  getSideJobDurationMultiplier,
+} from './donate';
+import {
+  canBindReferralCode,
+  getDailyReferralClaimsUsed,
+  getQualifiedInviteeCount,
+  getReferralQualification,
+  isValidReferralCode,
+  normalizeReferralCode,
+  REFERRAL_CONFIG,
+  REFERRAL_MILESTONES,
+} from './referral';
 import { createCounterRng, type Rng } from './rng';
 import { rollP2pFillDelayMs } from './world';
 
@@ -80,7 +97,12 @@ export type GameCommand =
   | { type: 'contributeClan'; amountUsd: number }
   | { type: 'buyClanUpgrade'; upgradeId: string }
   | { type: 'equipCosmetic'; cosmeticId: string }
-  | { type: 'claimStreak'; nowMs: number };
+  | { type: 'claimStreak'; nowMs: number }
+  | { type: 'bindReferralCode'; code: string; nowMs: number }
+  | { type: 'claimInviteeBonus'; nowMs: number }
+  | { type: 'claimInviterReward'; inviteeId: string; nowMs: number }
+  | { type: 'claimReferralMilestone'; milestoneId: string }
+  | { type: 'applyVerifiedStarPurchase'; skuId: string; chargeId: string; nowMs: number };
 
 export type CommandSfx = 'click' | 'loss' | 'trade' | 'win' | 'sleep' | 'spin';
 
@@ -321,21 +343,25 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
       const cfg = BALANCE.sideJob[cmd.job];
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       const m = getStatusModifiers(state);
-      const sb = getShopBonuses(state);
+      const sb = getShopBonuses(state, nowMs);
       const focusCost = Math.max(BALANCE.sideJob.minFocusCost, Math.round(cfg.focusCost * sb.jobFocusMult));
       const stressGain = round1(cfg.stressGain * sb.stressMult);
       if (state.focus < focusCost) {
         return fail(state, 'noFocus', { ru: 'Не хватает фокуса!', en: 'Not enough focus!' });
       }
       const payout = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
-      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const durationSec = Math.max(
+        5,
+        Math.round(cfg.timeCostSec * getSideJobDurationMultiplier(state, nowMs))
+      );
       return {
         ok: true,
         sfx: 'click',
         msg: {
-          ru: `Смена началась (${cfg.timeCostSec}с) · +$${payout} по завершении`,
-          en: `Shift started (${cfg.timeCostSec}s) · +$${payout} on finish`,
+          ru: `Смена началась (${durationSec}с) · +$${payout} по завершении`,
+          en: `Shift started (${durationSec}s) · +$${payout} on finish`,
         },
         state: {
           ...state,
@@ -343,8 +369,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           activeSideJob: {
             job: cmd.job,
             startedAtMs: nowMs,
-            endsAtMs: nowMs + cfg.timeCostSec * 1000,
-            durationSec: cfg.timeCostSec,
+            endsAtMs: nowMs + durationSec * 1000,
+            durationSec,
             payout,
             stressGain,
           },
@@ -1374,6 +1400,293 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           stats: { ...state.stats, streetEventsResolved: state.stats.streetEventsResolved + 1 },
         },
       };
+    }
+
+    case 'bindReferralCode': {
+      const check = canBindReferralCode(state);
+      if (!check.allowed) {
+        if (check.reason === 'already_bound') {
+          return fail(state, 'already', {
+            ru: 'Код пригласившего уже привязан к аккаунту',
+            en: 'Inviter code is already bound to this account',
+          });
+        }
+        return fail(state, 'locked', {
+          ru: `Анти-абуз: код можно ввести только новым игрокам (до Дня ${REFERRAL_CONFIG.bindMaxDay} и менее ${REFERRAL_CONFIG.bindMaxTrades} сделок)`,
+          en: `Anti-abuse: code can only be entered by new accounts (Day ≤ ${REFERRAL_CONFIG.bindMaxDay} & < ${REFERRAL_CONFIG.bindMaxTrades} trades)`,
+        });
+      }
+      const norm = normalizeReferralCode(cmd.code);
+      if (!isValidReferralCode(norm)) {
+        return fail(state, 'invalid', {
+          ru: 'Неверный формат кода (пример: CB-7K4M9P)',
+          en: 'Invalid referral code format (e.g. CB-7K4M9P)',
+        });
+      }
+      if (norm === state.referral.myCode) {
+        return fail(state, 'locked', {
+          ru: 'Анти-абуз: нельзя ввести собственный реферальный код!',
+          en: 'Anti-abuse: you cannot use your own referral code!',
+        });
+      }
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `Код ${norm} привязан! Выполни условия квалификации для бонуса +$${REFERRAL_CONFIG.inviteeRewardCash}`,
+          en: `Code ${norm} bound! Complete qualification to claim +$${REFERRAL_CONFIG.inviteeRewardCash}`,
+        },
+        state: {
+          ...state,
+          referral: {
+            ...state.referral,
+            referredByCode: norm,
+            referredAtMs: nowMs,
+          },
+        },
+      };
+    }
+
+    case 'claimInviteeBonus': {
+      if (!state.referral.referredByCode) {
+        return fail(state, 'locked', {
+          ru: 'Сначала привяжи реферальный код друга',
+          en: 'Bind a friend referral code first',
+        });
+      }
+      if (state.referral.inviteeBonusClaimed) {
+        return fail(state, 'already', {
+          ru: 'Стартовый реферальный бонус уже получен',
+          en: 'Welcome referral bonus already claimed',
+        });
+      }
+      const nw = getNetWorth(state, ctx.coins);
+      const q = getReferralQualification(state, nw);
+      if (!q.qualified) {
+        return fail(state, 'locked', {
+          ru: `Нужна квалификация: ${q.tradesCurrent}/${q.tradesTarget} сделок · День ${q.dayCurrent}/${q.dayTarget} · $${q.netWorthCurrent}/$${q.netWorthTarget}`,
+          en: `Qualification required: ${q.tradesCurrent}/${q.tradesTarget} trades · Day ${q.dayCurrent}/${q.dayTarget} · $${q.netWorthCurrent}/$${q.netWorthTarget}`,
+        });
+      }
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `Бонус за приглашение получен: +$${REFERRAL_CONFIG.inviteeRewardCash} и ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}%`,
+          en: `Referral bonus claimed: +$${REFERRAL_CONFIG.inviteeRewardCash} & ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}%`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance + REFERRAL_CONFIG.inviteeRewardCash),
+          focus: clamp100(state.focus + REFERRAL_CONFIG.inviteeRewardFocus),
+          referral: {
+            ...state.referral,
+            inviteeBonusClaimed: true,
+          },
+        },
+      };
+    }
+
+    case 'claimInviterReward': {
+      const ref = state.referral;
+      const invitee = ref.invitees.find((i) => i.id === cmd.inviteeId);
+      if (!invitee) return fail(state, 'invalid');
+      if (invitee.rewardClaimed) {
+        return fail(state, 'already', {
+          ru: 'Награда за этого друга уже получена',
+          en: 'Reward for this friend already claimed',
+        });
+      }
+      if (!invitee.qualified) {
+        return fail(state, 'locked', {
+          ru: 'Друг ещё не прошёл квалификацию (3 сделки, День 2+, $150+)',
+          en: 'Friend has not qualified yet (3 trades, Day 2+, $150+)',
+        });
+      }
+      if (ref.totalClaimedInvitees >= REFERRAL_CONFIG.maxLifetimeClaims) {
+        return fail(state, 'limit', {
+          ru: `Достигнут лимит аккаунта (${REFERRAL_CONFIG.maxLifetimeClaims} наград)`,
+          en: `Account cap reached (${REFERRAL_CONFIG.maxLifetimeClaims} referral rewards)`,
+        });
+      }
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const todayUtc = getUtcDateKey(nowMs);
+      const usedToday = getDailyReferralClaimsUsed(ref, nowMs);
+      if (usedToday >= REFERRAL_CONFIG.maxClaimsPerUtcDay) {
+        return fail(state, 'limit', {
+          ru: `Анти-абуз: максимум ${REFERRAL_CONFIG.maxClaimsPerUtcDay} выплаты за друзей в сутки`,
+          en: `Anti-abuse: max ${REFERRAL_CONFIG.maxClaimsPerUtcDay} referral payouts per UTC day`,
+        });
+      }
+      const cdLeftMs = Math.max(0, (ref.lastClaimAtMs || 0) + REFERRAL_CONFIG.claimCooldownMs - nowMs);
+      if (cdLeftMs > 0) {
+        return fail(state, 'busy', {
+          ru: `Пауза между выплатами: подожди ${formatDurationHhMmSs(cdLeftMs, 'ru')}`,
+          en: `Payout cooldown: wait ${formatDurationHhMmSs(cdLeftMs, 'en')}`,
+        });
+      }
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `Награда за ${invitee.nick}: +$${REFERRAL_CONFIG.inviterPerFriendCash} и +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts`,
+          en: `Reward for ${invitee.nick}: +$${REFERRAL_CONFIG.inviterPerFriendCash} & +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance + REFERRAL_CONFIG.inviterPerFriendCash),
+          seasonBonusPoints: state.seasonBonusPoints + REFERRAL_CONFIG.inviterPerFriendSeasonPts,
+          referral: {
+            ...ref,
+            invitees: ref.invitees.map((i) =>
+              i.id === invitee.id ? { ...i, rewardClaimed: true } : i
+            ),
+            dailyClaimsDate: todayUtc,
+            dailyClaimsCount: usedToday + 1,
+            totalClaimedInvitees: ref.totalClaimedInvitees + 1,
+            lastClaimAtMs: nowMs,
+          },
+        },
+      };
+    }
+
+    case 'claimReferralMilestone': {
+      const milestone = REFERRAL_MILESTONES.find((m) => m.id === cmd.milestoneId);
+      if (!milestone) return fail(state, 'invalid');
+      if (state.referral.claimedMilestoneIds.includes(milestone.id)) {
+        return fail(state, 'already', {
+          ru: 'Эта веха уже получена',
+          en: 'Milestone already claimed',
+        });
+      }
+      const qualifiedCount = getQualifiedInviteeCount(state.referral);
+      if (qualifiedCount < milestone.requiredQualified) {
+        return fail(state, 'locked', {
+          ru: `Нужно активных друзей: ${qualifiedCount}/${milestone.requiredQualified}`,
+          en: `Need qualified friends: ${qualifiedCount}/${milestone.requiredQualified}`,
+        });
+      }
+      const nextCosmetics = [...state.unlockedCosmetics];
+      if (milestone.cosmeticId && !nextCosmetics.includes(milestone.cosmeticId)) {
+        nextCosmetics.push(milestone.cosmeticId);
+      }
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}%`,
+          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}%`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance + milestone.rewardCash),
+          focus: clamp100(state.focus + milestone.rewardFocus),
+          unlockedCosmetics: nextCosmetics,
+          referral: {
+            ...state.referral,
+            claimedMilestoneIds: [...state.referral.claimedMilestoneIds, milestone.id],
+          },
+        },
+      };
+    }
+
+    case 'applyVerifiedStarPurchase': {
+      const sku = getDonateSku(cmd.skuId);
+      const chargeId = String(cmd.chargeId || '').trim();
+      if (!sku || !chargeId) return fail(state, 'invalid');
+      if (state.donate.claimedChargeIds.includes(chargeId)) {
+        return fail(state, 'already', {
+          ru: 'Эта покупка уже зачислена',
+          en: 'Purchase already credited',
+        });
+      }
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const todayUtc = getUtcDateKey(nowMs);
+      const nextChargeIds = [...state.donate.claimedChargeIds, chargeId].slice(-50);
+
+      if (sku.category === 'cosmetics' && sku.cosmeticId) {
+        if (state.unlockedCosmetics.includes(sku.cosmeticId)) {
+          return fail(state, 'already', {
+            ru: 'Эта рамка уже открыта',
+            en: 'Cosmetic already owned',
+          });
+        }
+        return {
+          ok: true,
+          sfx: 'win',
+          msg: {
+            ru: `Открыта рамка «${sku.ruTitle}»!`,
+            en: `Unlocked "${sku.enTitle}" frame!`,
+          },
+          state: {
+            ...state,
+            unlockedCosmetics: [...state.unlockedCosmetics, sku.cosmeticId],
+            equippedCosmeticId: sku.cosmeticId,
+            donate: {
+              ...state.donate,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.category === 'boosts' && sku.boostId && sku.durationHours) {
+        const currentUntil = Math.max(nowMs, state.donate.activeBoosts[sku.boostId] ?? 0);
+        const nextUntil = currentUntil + sku.durationHours * 60 * 60 * 1000;
+        return {
+          ok: true,
+          sfx: 'win',
+          msg: {
+            ru: `Активирован буст «${sku.ruTitle}»!`,
+            en: `Activated "${sku.enTitle}"!`,
+          },
+          state: {
+            ...state,
+            donate: {
+              ...state.donate,
+              activeBoosts: {
+                ...state.donate.activeBoosts,
+                [sku.boostId]: nextUntil,
+              },
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.category === 'cash' && sku.cashAmount) {
+        const usedToday = getDailyCashPacksUsed(state.donate, nowMs);
+        if (usedToday >= DONATE_CONFIG.maxCashPacksPerUtcDay) {
+          return fail(state, 'limit', {
+            ru: `Дневной лимит кэш-паков (${DONATE_CONFIG.maxCashPacksPerUtcDay}/день) исчерпан`,
+            en: `Daily cash pack limit (${DONATE_CONFIG.maxCashPacksPerUtcDay}/day) reached`,
+          });
+        }
+        return {
+          ok: true,
+          sfx: 'win',
+          msg: {
+            ru: `Зачислено +$${sku.cashAmount.toLocaleString('en-US')}!`,
+            en: `Credited +$${sku.cashAmount.toLocaleString('en-US')}!`,
+          },
+          state: {
+            ...state,
+            balance: round2(state.balance + sku.cashAmount),
+            donate: {
+              ...state.donate,
+              dailyCashPacksDate: todayUtc,
+              dailyCashPacksCount: usedToday + 1,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      return fail(state, 'invalid');
     }
   }
 }
