@@ -1,6 +1,0 @@
-{
-  "name": "КриптоБомж: Путь на Туземун",
-  "description": "Симулятор уличного криптотрейдера: спот, фьючерсы, P2P-эскроу, подпольный краш и слоты, апгрейды и выживание на районе.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
