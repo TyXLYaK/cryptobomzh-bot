@@ -1,0 +1,365 @@
+import { describe, expect, test } from 'bun:test';
+import { applyCommand } from '../src/core/commands';
+import { DONATE_CONFIG } from '../src/core/donate';
+import { REFERRAL_CONFIG } from '../src/core/referral';
+import { hydrateState, parseSave, serializeSave } from '../src/core/save';
+import {
+  canWorkSideJob,
+  createCrashRound,
+  createInitialCoins,
+  createInitialState,
+  getGrossAssets,
+  getNetWorth,
+  getSpotFeeRate,
+  stepCrashRound,
+} from '../src/utils/gameEngine';
+
+describe('crash round integrity & zero-leak', () => {
+  test('never leaks remaining flight time or progress during flying phase', () => {
+    const startMs = 1_700_000_000_000;
+    const round = createCrashRound(42, startMs);
+    const flyingStart = stepCrashRound(round, startMs + 5_000);
+    expect(flyingStart.phase).toBe('flying');
+    expect(flyingStart.secLeft).toBe(0);
+    expect(flyingStart.progress).toBe(0);
+
+    const midFly = stepCrashRound(flyingStart, flyingStart.phaseStartMs + Math.floor(round.flightMs / 2));
+    if (midFly.phase === 'flying') {
+      expect(midFly.secLeft).toBe(0);
+      expect(midFly.progress).toBe(0);
+      expect(midFly.flightElapsedMs).toBeGreaterThan(0);
+      expect(midFly.multiplier).toBeGreaterThanOrEqual(1.0);
+      expect(midFly.multiplier).toBeLessThanOrEqual(round.crashPoint);
+    }
+
+    const crashed = stepCrashRound(flyingStart, flyingStart.phaseStartMs + round.flightMs + 10);
+    expect(crashed.phase).toBe('crashed');
+    expect(crashed.multiplier).toBe(round.crashPoint);
+  });
+});
+
+describe('gross assets & anti-hiding invariants', () => {
+  test('locking cash in limit orders or P2P orders cannot hide wealth to farm side jobs', () => {
+    const coins = createInitialCoins();
+    const base = { ...createInitialState(), balance: 1200, selectedCoin: 'SOL' as const };
+    const beforeAssets = getGrossAssets(base, coins);
+    expect(canWorkSideJob(base, coins)).toBe(false);
+
+    // Park $1,000 in a far-away buy limit order
+    const solPrice = coins.find((c) => c.id === 'SOL')!.price;
+    const targetPrice = Number((solPrice * 0.5).toFixed(2));
+    const qty = Number((900 / targetPrice).toFixed(4));
+    const placed = applyCommand(
+      base,
+      { type: 'createLimitOrder', side: 'buy', qty, targetPrice, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(placed.ok).toBe(true);
+    expect(placed.state.balance).toBeLessThan(350);
+    expect(getGrossAssets(placed.state, coins)).toBeCloseTo(beforeAssets, 1);
+    expect(getNetWorth(placed.state, coins)).toBeCloseTo(beforeAssets, 1);
+    expect(canWorkSideJob(placed.state, coins)).toBe(false);
+
+    // Cancelling refunds locked cash cleanly
+    const orderId = placed.state.spotLimitOrders[0].id;
+    const cancelled = applyCommand(placed.state, { type: 'cancelLimitOrder', orderId }, { coins });
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.state.balance).toBeCloseTo(base.balance, 2);
+  });
+});
+
+describe('spot, limit, futures & casino anti-abuse', () => {
+  test('dust spot sells cannot farm daily trades or clan XP', () => {
+    const coins = createInitialCoins();
+    const state = {
+      ...createInitialState(),
+      selectedCoin: 'TON' as const,
+      holdings: { ...createInitialState().holdings, TON: 1 },
+      clanXp: 60,
+    };
+
+    const dustSell = applyCommand(
+      state,
+      { type: 'spotTrade', side: 'sell', qty: 0.001, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(dustSell.ok).toBe(true);
+    expect(dustSell.state.dailyStats.tradesToday).toBe(0);
+    expect(dustSell.state.stats.tradesCount).toBe(0);
+    expect(dustSell.state.clanXp).toBe(60);
+
+    // Real sell (>= $1) counts properly
+    const realSell = applyCommand(
+      dustSell.state,
+      { type: 'spotTrade', side: 'sell', qty: 0.5, nowMs: 1_700_000_001_000 },
+      { coins }
+    );
+    expect(realSell.ok).toBe(true);
+    expect(realSell.state.dailyStats.tradesToday).toBe(1);
+    expect(realSell.state.stats.tradesCount).toBe(1);
+    expect(realSell.state.clanXp).toBeGreaterThan(60);
+  });
+
+  test('buy limit order locks fee-inclusive USD and rejects dust orders', () => {
+    const coins = createInitialCoins();
+    const state = { ...createInitialState(), balance: 500, selectedCoin: 'TON' as const };
+    const feeRate = getSpotFeeRate(state);
+
+    const dust = applyCommand(
+      state,
+      { type: 'createLimitOrder', side: 'buy', qty: 0.0001, targetPrice: 1, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(dust.ok).toBe(false);
+
+    const placed = applyCommand(
+      state,
+      { type: 'createLimitOrder', side: 'buy', qty: 10, targetPrice: 6, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(placed.ok).toBe(true);
+    const expectedLock = Number((60 * (1 + feeRate)).toFixed(2));
+    expect(placed.state.spotLimitOrders[0].lockedUsd).toBe(expectedLock);
+  });
+
+  test('futures rejects invalid TP/SL and blocks zero-PnL XP/task farming', () => {
+    const coins = createInitialCoins();
+    const state = { ...createInitialState(), balance: 500, selectedCoin: 'BTC' as const, leverage: 10 };
+
+    const badTp = applyCommand(
+      state,
+      { type: 'openFutures', side: 'long', margin: 50, tpPct: -10, slPct: null },
+      { coins }
+    );
+    expect(badTp.ok).toBe(false);
+
+    const badSl = applyCommand(
+      state,
+      { type: 'openFutures', side: 'long', margin: 50, tpPct: null, slPct: 120 },
+      { coins }
+    );
+    expect(badSl.ok).toBe(false);
+
+    const opened = applyCommand(
+      state,
+      { type: 'openFutures', side: 'long', margin: 50, tpPct: 50, slPct: 30 },
+      { coins }
+    );
+    expect(opened.ok).toBe(true);
+    expect(opened.state.dailyStats.tradesToday).toBe(0);
+
+    // Immediate close at same price -> 0 PnL -> no XP or trade-task farming
+    const zeroClose = applyCommand(
+      opened.state,
+      { type: 'closeFutures', nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(zeroClose.ok).toBe(true);
+    expect(zeroClose.state.clanXp).toBe(state.clanXp);
+    expect(zeroClose.state.dailyStats.tradesToday).toBe(0);
+
+    // Real price move -> awards trade & clan XP
+    const movedCoins = coins.map((c) => (c.id === 'BTC' ? { ...c, price: c.price * 1.03 } : c));
+    const profitClose = applyCommand(
+      opened.state,
+      { type: 'closeFutures', nowMs: 1_700_000_010_000 },
+      { coins: movedCoins }
+    );
+    expect(profitClose.ok).toBe(true);
+    expect(profitClose.state.clanXp).toBeGreaterThan(state.clanXp);
+    expect(profitClose.state.dailyStats.tradesToday).toBe(1);
+    expect(profitClose.state.stats.tradesCount).toBe(1);
+  });
+
+  test('slotsSettle rejects forged multipliers and calls when not spinning', () => {
+    const coins = createInitialCoins();
+    const idle = createInitialState();
+
+    const notSpinning = applyCommand(idle, { type: 'slotsSettle', bet: 25, mult: 10 }, { coins });
+    expect(notSpinning.ok).toBe(false);
+
+    const started = applyCommand(idle, { type: 'slotsStart', bet: 25 }, { coins });
+    expect(started.ok).toBe(true);
+    expect(started.state.spinning).toBe(true);
+
+    const forgedMult = applyCommand(started.state, { type: 'slotsSettle', bet: 25, mult: 999 }, { coins });
+    expect(forgedMult.ok).toBe(false);
+
+    const validSettle = applyCommand(started.state, { type: 'slotsSettle', bet: 25, mult: 4 }, { coins });
+    expect(validSettle.ok).toBe(true);
+    expect(validSettle.state.spinning).toBe(false);
+    expect(validSettle.state.balance).toBe(idle.balance - 25 + 100);
+  });
+
+  test('bank borrow/repay reject invalid amounts and enforce credit cap', () => {
+    const coins = createInitialCoins();
+    const state = createInitialState();
+
+    expect(applyCommand(state, { type: 'borrow', amount: -50 }, { coins }).ok).toBe(false);
+    expect(applyCommand(state, { type: 'borrow', amount: Number.NaN }, { coins }).ok).toBe(false);
+    expect(applyCommand(state, { type: 'repay', amount: -10 }, { coins }).ok).toBe(false);
+
+    const borrowed = applyCommand(state, { type: 'borrow', amount: 500 }, { coins });
+    expect(borrowed.ok).toBe(true);
+    expect(borrowed.state.debt).toBe(150); // home_box credit cap
+  });
+});
+
+describe('telegram stars & referral rules', () => {
+  test('enforces idempotency, duplicate ownership protection, and 3/day cash pack cap', () => {
+    const coins = createInitialCoins();
+    const day1 = Date.UTC(2026, 10, 30, 10, 0, 0);
+    const day2 = Date.UTC(2026, 11, 1, 10, 0, 0);
+    let state = createInitialState();
+
+    // Buy avatar once -> ok; replay same chargeId -> rejected; buy same avatar with new chargeId -> rejected
+    const av1 = applyCommand(
+      state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_av_star_street_hacker', chargeId: 'chg_1', nowMs: day1 },
+      { coins }
+    );
+    expect(av1.ok).toBe(true);
+    expect(av1.state.unlockedAvatars).toContain('av_star_street_hacker');
+    expect(av1.state.avatar).toBe('av_star_street_hacker');
+
+    const replay = applyCommand(
+      av1.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_av_star_street_hacker', chargeId: 'chg_1', nowMs: day1 },
+      { coins }
+    );
+    expect(replay.ok).toBe(false);
+
+    const duplicateOwned = applyCommand(
+      av1.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_av_star_street_hacker', chargeId: 'chg_2', nowMs: day1 },
+      { coins }
+    );
+    expect(duplicateOwned.ok).toBe(false);
+
+    // Daily cash pack cap is 3 per UTC day
+    expect(DONATE_CONFIG.maxCashPacksPerUtcDay).toBe(3);
+    state = av1.state;
+    for (let i = 1; i <= 3; i++) {
+      const pack = applyCommand(
+        state,
+        { type: 'applyVerifiedStarPurchase', skuId: 'sku_cash_small', chargeId: `cash_${i}`, nowMs: day1 },
+        { coins }
+      );
+      expect(pack.ok).toBe(true);
+      state = pack.state;
+    }
+
+    const fourthSameDay = applyCommand(
+      state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_cash_small', chargeId: 'cash_4', nowMs: day1 },
+      { coins }
+    );
+    expect(fourthSameDay.ok).toBe(false);
+    expect(fourthSameDay.error).toBe('limit');
+
+    const nextDayPack = applyCommand(
+      state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_cash_small', chargeId: 'cash_5', nowMs: day2 },
+      { coins }
+    );
+    expect(nextDayPack.ok).toBe(true);
+  });
+
+  test('referral blocks self-referral, old accounts, and unqualified bonus claims', () => {
+    const coins = createInitialCoins();
+    const base = createInitialState();
+    const nowMs = 1_700_000_000_000;
+
+    // Self-referral rejected
+    const selfRef = applyCommand(
+      base,
+      { type: 'bindReferralCode', code: base.referral.myCode, nowMs },
+      { coins }
+    );
+    expect(selfRef.ok).toBe(false);
+
+    // Old account rejected
+    const oldAcc = { ...base, day: REFERRAL_CONFIG.bindMaxDay + 1 };
+    const lateBind = applyCommand(
+      oldAcc,
+      { type: 'bindReferralCode', code: 'CB-7K4M9P', nowMs },
+      { coins }
+    );
+    expect(lateBind.ok).toBe(false);
+
+    // Fresh account binds validly, cannot claim until qualified
+    const bound = applyCommand(base, { type: 'bindReferralCode', code: 'CB-7K4M9P', nowMs }, { coins });
+    expect(bound.ok).toBe(true);
+    const earlyClaim = applyCommand(bound.state, { type: 'claimInviteeBonus', nowMs }, { coins });
+    expect(earlyClaim.ok).toBe(false);
+
+    // Once qualified -> claims once, second claim blocked
+    const qualifiedState = {
+      ...bound.state,
+      day: 2,
+      balance: 200,
+      stats: { ...bound.state.stats, tradesCount: 3 },
+    };
+    const claimed = applyCommand(qualifiedState, { type: 'claimInviteeBonus', nowMs }, { coins });
+    expect(claimed.ok).toBe(true);
+    expect(claimed.state.balance).toBe(200 + REFERRAL_CONFIG.inviteeRewardCash);
+
+    const doubleClaim = applyCommand(claimed.state, { type: 'claimInviteeBonus', nowMs }, { coins });
+    expect(doubleClaim.ok).toBe(false);
+  });
+});
+
+describe('save hydration & migration hardening', () => {
+  test('sanitizes NaN/negative values and migrates legacy donate/friends tabs', () => {
+    const corrupted = hydrateState({
+      version: 3,
+      state: {
+        activeTab: 'city',
+        citySubtab: 'donate' as unknown as 'shop',
+        balance: -999,
+        debt: Number.NaN,
+        focus: 250,
+        stress: -40,
+        day: 0,
+        leverage: 999,
+        holdings: { BTC: -5, ETH: Number.NaN, SOL: 2.5 } as unknown as ReturnType<typeof createInitialState>['holdings'],
+        futuresPos: {
+          coinId: 'BTC',
+          side: 'long',
+          entryPrice: -100,
+          margin: 50,
+          leverage: 10,
+          tpPct: null,
+          slPct: null,
+        },
+      },
+    });
+
+    expect(corrupted.state.activeTab).toBe('donate');
+    expect(corrupted.state.balance).toBe(0);
+    expect(corrupted.state.debt).toBe(0);
+    expect(corrupted.state.focus).toBe(100);
+    expect(corrupted.state.stress).toBe(0);
+    expect(corrupted.state.day).toBe(1);
+    expect(corrupted.state.leverage).toBe(10);
+    expect(corrupted.state.holdings.BTC).toBe(0);
+    expect(corrupted.state.holdings.ETH).toBe(0);
+    expect(corrupted.state.holdings.SOL).toBe(2.5);
+    expect(corrupted.state.futuresPos).toBeNull();
+
+    // Legacy social/friends migrates to referral tab
+    const migratedFriends = hydrateState({
+      version: 3,
+      state: {
+        activeTab: 'social',
+        socialSubtab: 'friends' as unknown as 'top',
+      },
+    });
+    expect(migratedFriends.state.activeTab).toBe('referral');
+
+    // Roundtrip serialization preserves state cleanly
+    const raw = serializeSave(corrupted.state, corrupted.coins);
+    const parsed = parseSave(raw);
+    expect(parsed.status).toBe('ok');
+  });
+});

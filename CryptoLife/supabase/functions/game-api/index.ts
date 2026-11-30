@@ -1,0 +1,748 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  SERVER_STAR_CATALOG,
+  applyStarPurchaseToSnapshot,
+  getServerStarSku,
+} from './starsCatalog.ts';
+
+type Identity = { id: number; username: string; displayName: string };
+
+const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN') || '';
+const webhookSecret = Deno.env.get('TELEGRAM_WEBHOOK_SECRET') || '';
+const sessionSecret = Deno.env.get('SESSION_SECRET') || '';
+const miniAppUrl = (Deno.env.get('MINI_APP_URL') || '').trim().replace(/\/+$/, '');
+const allowedOrigins = (Deno.env.get('ALLOWED_ORIGINS') || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const maxInitDataAgeSec = 60 * 60 * 24;
+const maxBodyBytes = 256_000;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+if (!supabaseUrl || !serviceRoleKey || !botToken || sessionSecret.length < 32 || !allowedOrigins.length) {
+  throw new Error('Missing required Supabase Edge Function secrets or allowed origin');
+}
+
+const db = createClient(supabaseUrl, serviceRoleKey, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+const REF_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const REF_CODE_PATTERN = /^CB-[A-Z0-9]{6}$/;
+
+function generateReferralCode(seed: number): string {
+  let s = Math.abs(Math.floor(seed)) || 1337;
+  let body = '';
+  for (let i = 0; i < 6; i++) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    body += REF_CODE_ALPHABET[s % REF_CODE_ALPHABET.length];
+  }
+  return `CB-${body}`;
+}
+
+function normalizeReferralCode(raw: string): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/^REF[_-]?/, '')
+    .replace(/[^A-Z0-9-]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('CB-')) return cleaned;
+  if (cleaned.startsWith('CB') && cleaned.length === 8) return `CB-${cleaned.slice(2)}`;
+  if (cleaned.length === 6 && !cleaned.includes('-')) return `CB-${cleaned}`;
+  return cleaned;
+}
+
+function corsHeaders(origin: string | null): HeadersInit {
+  const permitted = origin && allowedOrigins.includes(origin) ? origin : 'null';
+  return {
+    'Access-Control-Allow-Origin': permitted,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey',
+    Vary: 'Origin',
+  };
+}
+
+function json(data: unknown, status: number, origin: string | null): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...corsHeaders(origin), 'Content-Type': 'application/json' },
+  });
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!/^[a-f0-9]+$/i.test(hex) || hex.length % 2 !== 0) return null;
+  return new Uint8Array(hex.match(/.{2}/g)!.map((value) => Number.parseInt(value, 16)));
+}
+
+function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function secretMatches(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  return constantTimeEqual(encoder.encode(provided), encoder.encode(expected));
+}
+
+async function hmac(keyBytes: Uint8Array, message: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
+}
+
+function base64UrlEncode(value: string): string {
+  const bytes = encoder.encode(value);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+function base64UrlDecode(value: string): string | null {
+  try {
+    const padded = value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (value.length % 4)) % 4);
+    const binary = atob(padded);
+    return decoder.decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+
+async function validateInitData(initData: string): Promise<Identity | null> {
+  if (!initData || initData.length > 16_384) return null;
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash') || '';
+  const providedHash = hexToBytes(hash);
+  if (!providedHash || providedHash.length !== 32) return null;
+
+  const authDate = Number(params.get('auth_date') || 0);
+  const nowSec = Date.now() / 1000;
+  if (!authDate || authDate > nowSec + 30 || nowSec - authDate > maxInitDataAgeSec) return null;
+
+  const pairs: string[] = [];
+  params.forEach((value, key) => {
+    if (key !== 'hash') pairs.push(`${key}=${value}`);
+  });
+  pairs.sort();
+  const secret = await hmac(encoder.encode('WebAppData'), botToken);
+  const expected = await hmac(secret, pairs.join('\n'));
+  if (!constantTimeEqual(expected, providedHash)) return null;
+
+  try {
+    const user = JSON.parse(params.get('user') || '') as {
+      id?: number;
+      username?: string;
+      first_name?: string;
+      last_name?: string;
+    };
+    if (!Number.isSafeInteger(user.id) || !user.id || user.id <= 0) return null;
+    const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+    return {
+      id: user.id,
+      username: (user.username || '').slice(0, 64),
+      displayName: (name || user.username || 'CryptoBum').slice(0, 128),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function issueSession(userId: number): Promise<string> {
+  const payload = base64UrlEncode(
+    JSON.stringify({ uid: userId, exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30 })
+  );
+  const signature = await hmac(encoder.encode(sessionSecret), payload);
+  return `${payload}.${bytesToHex(signature)}`;
+}
+
+async function readSession(request: Request): Promise<number | null> {
+  const header = request.headers.get('authorization') || '';
+  if (!header.startsWith('Bearer ')) return null;
+  const token = header.slice(7);
+  const separator = token.lastIndexOf('.');
+  if (separator < 1) return null;
+  const payload = token.slice(0, separator);
+  const supplied = hexToBytes(token.slice(separator + 1));
+  if (!supplied) return null;
+  const expected = await hmac(encoder.encode(sessionSecret), payload);
+  if (!constantTimeEqual(expected, supplied)) return null;
+  const raw = base64UrlDecode(payload);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as { uid?: number; exp?: number };
+    if (!Number.isSafeInteger(value.uid) || !value.uid || !value.exp || value.exp < Date.now() / 1000) return null;
+    return value.uid;
+  } catch {
+    return null;
+  }
+}
+
+async function readBody(request: Request, limit = maxBodyBytes): Promise<Record<string, unknown> | null> {
+  const declaredSize = Number(request.headers.get('content-length') || 0);
+  if (declaredSize > limit) return null;
+  const text = await request.text();
+  if (encoder.encode(text).byteLength > limit) return null;
+  try {
+    const body = JSON.parse(text);
+    return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveAction(url: URL): string {
+  const fromQuery = url.searchParams.get('action');
+  if (fromQuery) return fromQuery.replace(/^\/+|\/+$/g, '');
+  const parts = url.pathname.split('/').filter(Boolean);
+  const fnIdx = parts.lastIndexOf('game-api');
+  if (fnIdx >= 0 && fnIdx + 1 < parts.length) {
+    return parts.slice(fnIdx + 1).join('/');
+  }
+  return parts.at(-1) || '';
+}
+
+async function callTelegramApi(method: string, payload: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || !data?.ok) return null;
+  return data;
+}
+
+Deno.serve(async (request) => {
+  const origin = request.headers.get('origin');
+  const headers = corsHeaders(origin);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (origin && !allowedOrigins.includes(origin)) return json({ error: 'origin_not_allowed' }, 403, origin);
+
+  const url = new URL(request.url);
+  const action = resolveAction(url);
+
+  try {
+    // --- Health check -------------------------------------------------------
+    if (action === 'health' && request.method === 'GET') {
+      return json(
+        {
+          ok: true,
+          mode: 'prod',
+          paymentsEnabled: Boolean(botToken && webhookSecret),
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Telegram Stars catalog (public read) -------------------------------
+    if (action === 'stars/catalog' && request.method === 'GET') {
+      return json(
+        {
+          paymentsEnabled: Boolean(botToken && webhookSecret),
+          items: SERVER_STAR_CATALOG,
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Telegram Bot Webhook (/start, pre_checkout_query, successful_payment)
+    if (action === 'telegram/webhook' && request.method === 'POST') {
+      const providedSecret = request.headers.get('x-telegram-bot-api-secret-token') || '';
+      if (!webhookSecret || !secretMatches(providedSecret, webhookSecret)) {
+        return json({ error: 'forbidden' }, 403, origin);
+      }
+
+      const update = await readBody(request, 64_000);
+      if (!update) return json({ error: 'invalid_update' }, 400, origin);
+
+      // 1) Pre-checkout validation before Telegram debits user's Stars
+      const preCheckout = update.pre_checkout_query as Record<string, unknown> | undefined;
+      if (preCheckout && typeof preCheckout.id === 'string') {
+        let valid = false;
+        let errorMessage = 'Некорректный товар или сумма платежа.';
+        try {
+          const meta = JSON.parse(String(preCheckout.invoice_payload || '{}')) as {
+            skuId?: string;
+            userId?: number;
+          };
+          const payerId = Number((preCheckout.from as Record<string, unknown> | undefined)?.id);
+          const sku = typeof meta.skuId === 'string' ? getServerStarSku(meta.skuId) : null;
+          const userId = Number(meta.userId);
+          const baseValid =
+            Boolean(sku) &&
+            preCheckout.currency === 'XTR' &&
+            Number(preCheckout.total_amount) === sku?.stars &&
+            Number.isSafeInteger(userId) &&
+            userId > 0 &&
+            payerId === userId;
+
+          if (baseValid && sku) {
+            const { data: saveRow } = await db
+              .from('saves')
+              .select('state')
+              .eq('user_id', userId)
+              .maybeSingle();
+            const dryRun = applyStarPurchaseToSnapshot(
+              (saveRow?.state as Record<string, unknown> | null) ?? null,
+              sku,
+              `precheck_${preCheckout.id}`,
+              Date.now()
+            );
+            if (dryRun.ok) {
+              valid = true;
+            } else {
+              errorMessage = dryRun.error || 'Товар уже куплен или достигнут дневной лимит.';
+            }
+          }
+        } catch {
+          valid = false;
+        }
+
+        await callTelegramApi(
+          'answerPreCheckoutQuery',
+          valid
+            ? { pre_checkout_query_id: preCheckout.id, ok: true }
+            : { pre_checkout_query_id: preCheckout.id, ok: false, error_message: errorMessage }
+        );
+        return json({ ok: true }, 200, origin);
+      }
+
+      // 2) Successful Telegram Stars payment -> idempotent credit in Supabase
+      const message = update.message as Record<string, unknown> | undefined;
+      const payment = message?.successful_payment as Record<string, unknown> | undefined;
+      if (payment && payment.currency === 'XTR') {
+        const chargeId = String(payment.telegram_payment_charge_id || '').trim();
+        let meta: { skuId?: string; userId?: number } = {};
+        try {
+          meta = JSON.parse(String(payment.invoice_payload || '{}')) as {
+            skuId?: string;
+            userId?: number;
+          };
+        } catch {
+          return json({ error: 'invalid_payload' }, 400, origin);
+        }
+
+        const payerId = Number((message?.from as Record<string, unknown> | undefined)?.id);
+        const sku = typeof meta.skuId === 'string' ? getServerStarSku(meta.skuId) : null;
+        const userId = Number(meta.userId);
+
+        if (
+          chargeId &&
+          sku &&
+          Number.isSafeInteger(userId) &&
+          userId > 0 &&
+          payerId === userId &&
+          Number(payment.total_amount) === sku.stars
+        ) {
+          await db.from('players').upsert(
+            {
+              user_id: userId,
+              referral_code: generateReferralCode(userId),
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'user_id', ignoreDuplicates: true }
+          );
+
+          const { data: insertedCharge, error: chargeErr } = await db
+            .from('star_purchases')
+            .upsert(
+              {
+                charge_id: chargeId,
+                user_id: userId,
+                sku_id: sku.id,
+                stars_amount: sku.stars,
+              },
+              { onConflict: 'charge_id', ignoreDuplicates: true }
+            )
+            .select('charge_id');
+
+          if (!chargeErr && Array.isArray(insertedCharge) && insertedCharge.length > 0) {
+            const { data: saveRow } = await db
+              .from('saves')
+              .select('state, coins')
+              .eq('user_id', userId)
+              .maybeSingle();
+
+            const applied = applyStarPurchaseToSnapshot(
+              (saveRow?.state as Record<string, unknown> | null) ?? null,
+              sku,
+              chargeId,
+              Date.now()
+            );
+
+            if (applied.ok) {
+              await db.from('saves').upsert(
+                {
+                  user_id: userId,
+                  state: applied.state,
+                  coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'user_id' }
+              );
+            }
+          }
+        }
+        return json({ ok: true }, 200, origin);
+      }
+
+      // 3) Bot /start command -> welcome message + Launch Mini App button
+      const text = typeof message?.text === 'string' ? message.text.trim() : '';
+      const chatId = Number((message?.chat as Record<string, unknown> | undefined)?.id);
+      if (text.startsWith('/start') && Number.isSafeInteger(chatId) && chatId > 0) {
+        const startArg = text.slice('/start'.length).trim();
+        const refCode = normalizeReferralCode(startArg);
+        const targetBase = miniAppUrl || allowedOrigins[0] || '';
+        const launchUrl =
+          targetBase && REF_CODE_PATTERN.test(refCode)
+            ? `${targetBase}/?ref=${encodeURIComponent(refCode)}`
+            : targetBase;
+
+        if (launchUrl) {
+          await callTelegramApi('sendMessage', {
+            chat_id: chatId,
+            text:
+              '📉 Добро пожаловать в «КриптоБомж»!\n\n' +
+              'Поднимись с $100 на споте, фьючерсах, P2P и городских подработках до собственного крипто-олимпа.\n\n' +
+              'Жми кнопку ниже, чтобы запустить игру 👇',
+            reply_markup: {
+              inline_keyboard: [[{ text: '🚀 Играть в КриптоБомж', web_app: { url: launchUrl } }]],
+            },
+          });
+        }
+        return json({ ok: true }, 200, origin);
+      }
+
+      return json({ ok: true }, 200, origin);
+    }
+
+    // --- Telegram Mini App Auth (initData -> signed Bearer session) ---------
+    if (action === 'auth' && request.method === 'POST') {
+      const body = await readBody(request, 20_000);
+      const identity = body && typeof body.initData === 'string' ? await validateInitData(body.initData) : null;
+      if (!identity) return json({ error: 'invalid_init_data' }, 401, origin);
+
+      const referralCode = generateReferralCode(identity.id);
+      const { error } = await db.from('players').upsert(
+        {
+          user_id: identity.id,
+          username: identity.username || null,
+          display_name: identity.displayName,
+          referral_code: referralCode,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+      if (error) throw error;
+
+      return json(
+        {
+          token: await issueSession(identity.id),
+          user: identity,
+          referralCode,
+          mode: 'prod',
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Authenticated routes below -----------------------------------------
+    const userId = await readSession(request);
+    if (!userId) return json({ error: 'unauthorized' }, 401, origin);
+
+    // --- Cloud save sync (recovery snapshot + referral qualification check) -
+    if (action === 'sync' && request.method === 'POST') {
+      const body = await readBody(request);
+      if (!body || !body.state || typeof body.state !== 'object' || Array.isArray(body.state)) {
+        return json({ error: 'invalid_snapshot' }, 400, origin);
+      }
+      const snapshotState = body.state as Record<string, unknown>;
+      const coins = Array.isArray(body.coins) ? body.coins.slice(0, 20) : [];
+      const nowIso = new Date().toISOString();
+
+      // Never let a stale queued client sync overwrite a freshly credited Telegram Stars purchase
+      const { data: existingSave } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const existingDonate =
+        existingSave?.state &&
+        typeof existingSave.state === 'object' &&
+        typeof (existingSave.state as Record<string, unknown>).donate === 'object'
+          ? ((existingSave.state as Record<string, unknown>).donate as Record<string, unknown>)
+          : null;
+      const serverChargeIds = Array.isArray(existingDonate?.claimedChargeIds)
+        ? existingDonate.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+        : [];
+      const clientDonate =
+        snapshotState.donate && typeof snapshotState.donate === 'object'
+          ? (snapshotState.donate as Record<string, unknown>)
+          : null;
+      const clientChargeSet = new Set(
+        Array.isArray(clientDonate?.claimedChargeIds)
+          ? clientDonate.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+          : []
+      );
+      if (serverChargeIds.some((cid) => !clientChargeSet.has(cid))) {
+        return json({ ok: true, authoritative: false, skippedStale: true }, 200, origin);
+      }
+
+      const { error } = await db.from('saves').upsert(
+        {
+          user_id: userId,
+          state: snapshotState,
+          coins,
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      );
+      if (error) throw error;
+
+      // Update safe public profile fields (never touch score_verified)
+      const nick = typeof snapshotState.nick === 'string' ? snapshotState.nick.trim().slice(0, 32) : '';
+      const avatar = typeof snapshotState.avatar === 'string' ? snapshotState.avatar.slice(0, 64) : null;
+      const lang = snapshotState.lang === 'en' ? 'en' : 'ru';
+      const profileUpdate: Record<string, unknown> = {
+        lang,
+        updated_at: nowIso,
+      };
+      if (nick) profileUpdate.display_name = nick;
+      if (avatar) profileUpdate.avatar = avatar;
+      await db.from('players').update(profileUpdate).eq('user_id', userId);
+
+      // Mark referral qualified if invitee crossed day >= 2, trades >= 3, netWorth >= 150
+      const day = Number(snapshotState.day || 1);
+      const stats =
+        snapshotState.stats && typeof snapshotState.stats === 'object'
+          ? (snapshotState.stats as Record<string, unknown>)
+          : {};
+      const tradesCount = Number(stats.tradesCount || 0);
+      const balance = Math.max(0, Number(snapshotState.balance) || 0);
+      let portfolioValue = 0;
+      const portfolio =
+        snapshotState.portfolio && typeof snapshotState.portfolio === 'object'
+          ? (snapshotState.portfolio as Record<string, unknown>)
+          : {};
+      for (const c of coins) {
+        if (!c || typeof c !== 'object') continue;
+        const cid = String((c as Record<string, unknown>).id || '');
+        const price = Number((c as Record<string, unknown>).price) || 0;
+        const qty = Number(portfolio[cid]) || 0;
+        if (price > 0 && qty > 0 && Number.isFinite(price * qty)) {
+          portfolioValue += price * qty;
+        }
+      }
+      if (day >= 2 && tradesCount >= 3 && balance + portfolioValue >= 150) {
+        await db
+          .from('referrals')
+          .update({ qualified: true, qualified_at: nowIso })
+          .eq('invitee_user_id', userId)
+          .eq('qualified', false);
+      }
+
+      return json({ ok: true, authoritative: false }, 200, origin);
+    }
+
+    // --- Cloud save fetch ---------------------------------------------------
+    if (action === 'state' && request.method === 'GET') {
+      const { data, error } = await db
+        .from('saves')
+        .select('state, coins, updated_at')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) throw error;
+      return json({ save: data || null }, 200, origin);
+    }
+
+    // --- Verified leaderboard -----------------------------------------------
+    if (action === 'leaderboard' && request.method === 'GET') {
+      const rawSeason = Number(url.searchParams.get('season') || 1);
+      const rawLimit = Number(url.searchParams.get('limit') || 50);
+      const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
+      const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
+      const { data: scores, error } = await db
+        .from('players')
+        .select('user_id, season_number, season_points, display_name, avatar, syndicate_tag')
+        .eq('season_number', season)
+        .eq('score_verified', true)
+        .order('season_points', { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+
+      return json(
+        {
+          season,
+          rows: (scores || []).map((score) => ({
+            id: String(score.user_id),
+            nick: score.display_name || 'CryptoBum',
+            avatar: score.avatar || '👤',
+            tag: score.syndicate_tag || '—',
+            points: Number(score.season_points),
+            isPlayer: String(score.user_id) === String(userId),
+          })),
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Telegram Stars invoice creation ------------------------------------
+    if (action === 'stars/create-invoice' && request.method === 'POST') {
+      if (!botToken || !webhookSecret) {
+        return json({ ok: false, error: 'stars_not_configured' }, 503, origin);
+      }
+
+      const body = await readBody(request, 4_000);
+      const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
+      const sku = getServerStarSku(skuId);
+      if (!sku) return json({ ok: false, error: 'invalid_sku' }, 400, origin);
+
+      // Dry-run ownership & daily cap check before creating a Telegram invoice
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const dryRun = applyStarPurchaseToSnapshot(
+        (saveRow?.state as Record<string, unknown> | null) ?? null,
+        sku,
+        `invoice_check_${Date.now()}`,
+        Date.now()
+      );
+      if (!dryRun.ok) {
+        return json({ ok: false, error: dryRun.error || 'sku_not_eligible' }, 400, origin);
+      }
+
+      const payload = JSON.stringify({ skuId: sku.id, userId });
+      const tgData = await callTelegramApi('createInvoiceLink', {
+        title: sku.ruTitle,
+        description: sku.ruDesc,
+        payload,
+        currency: 'XTR',
+        prices: [{ label: sku.ruTitle, amount: sku.stars }],
+      });
+      if (!tgData || typeof tgData.result !== 'string') {
+        return json({ ok: false, error: 'telegram_invoice_failed' }, 502, origin);
+      }
+
+      return json({ ok: true, invoiceUrl: tgData.result }, 200, origin);
+    }
+
+    // --- Server-backed Referrals: bind inviter code -------------------------
+    if (action === 'referral/bind' && request.method === 'POST') {
+      const body = await readBody(request, 4_000);
+      const normalized = normalizeReferralCode(typeof body?.code === 'string' ? body.code : '');
+      if (!REF_CODE_PATTERN.test(normalized)) {
+        return json({ ok: false, error: 'invalid_code' }, 400, origin);
+      }
+
+      const { data: existingRef } = await db
+        .from('referrals')
+        .select('inviter_user_id')
+        .eq('invitee_user_id', userId)
+        .maybeSingle();
+      if (existingRef) {
+        return json({ ok: false, error: 'already_bound' }, 409, origin);
+      }
+
+      const { data: inviter } = await db
+        .from('players')
+        .select('user_id, referral_code')
+        .eq('referral_code', normalized)
+        .maybeSingle();
+      if (!inviter) {
+        return json({ ok: false, error: 'inviter_not_found' }, 404, origin);
+      }
+      if (Number(inviter.user_id) === userId) {
+        return json({ ok: false, error: 'self_referral' }, 400, origin);
+      }
+
+      const { error: insErr } = await db.from('referrals').insert({
+        invitee_user_id: userId,
+        inviter_user_id: inviter.user_id,
+        referral_code: normalized,
+      });
+      if (insErr) {
+        return json({ ok: false, error: 'already_bound' }, 409, origin);
+      }
+
+      return json({ ok: true, code: normalized }, 200, origin);
+    }
+
+    // --- Server-backed Referrals: fetch real invited friends ----------------
+    if (action === 'referral/status' && request.method === 'GET') {
+      const { data: me } = await db
+        .from('players')
+        .select('referral_code')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      const { data: myBind } = await db
+        .from('referrals')
+        .select('referral_code, qualified, created_at')
+        .eq('invitee_user_id', userId)
+        .maybeSingle();
+
+      const { data: invitedRows, error: invErr } = await db
+        .from('referrals')
+        .select('invitee_user_id, qualified, inviter_reward_claimed, created_at')
+        .eq('inviter_user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (invErr) throw invErr;
+
+      const inviteeIds = (invitedRows || []).map((r) => r.invitee_user_id);
+      const playerMap = new Map<number, { display_name: string; avatar: string | null }>();
+      if (inviteeIds.length > 0) {
+        const { data: profiles } = await db
+          .from('players')
+          .select('user_id, display_name, avatar')
+          .in('user_id', inviteeIds);
+        for (const p of profiles || []) {
+          playerMap.set(Number(p.user_id), {
+            display_name: p.display_name || 'CryptoBum',
+            avatar: p.avatar,
+          });
+        }
+      }
+
+      return json(
+        {
+          myCode: me?.referral_code || generateReferralCode(userId),
+          referredByCode: myBind?.referral_code || null,
+          invitees: (invitedRows || []).map((row) => {
+            const prof = playerMap.get(Number(row.invitee_user_id));
+            return {
+              id: `tg_${row.invitee_user_id}`,
+              nick: prof?.display_name || 'CryptoBum',
+              avatar: prof?.avatar || '👤',
+              joinedAtMs: Date.parse(row.created_at) || Date.now(),
+              qualified: Boolean(row.qualified),
+              rewardClaimed: Boolean(row.inviter_reward_claimed),
+            };
+          }),
+        },
+        200,
+        origin
+      );
+    }
+
+    return json({ error: 'not_found' }, 404, origin);
+  } catch (error) {
+    console.error('[game-api]', error);
+    return json({ error: 'internal_error' }, 500, origin);
+  }
+});

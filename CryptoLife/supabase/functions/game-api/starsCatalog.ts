@@ -1,0 +1,354 @@
+// Authoritative server-side Telegram Stars (XTR) catalog & reward application logic.
+// Kept self-contained inside supabase/functions/game-api so Deno deploys cleanly,
+// and verified against src/core/donate.ts by automated tests in server/schema.test.ts.
+
+export type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
+export type StarBoostId = 'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d';
+
+export interface ServerStarSku {
+  id: string;
+  category: StarSkuCategory;
+  stars: number;
+  ruTitle: string;
+  ruDesc: string;
+  avatarId?: string;
+  cosmeticId?: string;
+  boostId?: StarBoostId;
+  durationHours?: number;
+  cashAmount?: number;
+}
+
+export const MAX_CASH_PACKS_PER_UTC_DAY = 3;
+
+export const SERVER_STAR_CATALOG: ServerStarSku[] = [
+  // Exclusive Collector Avatars
+  {
+    id: 'sku_av_star_street_hacker',
+    category: 'avatars',
+    stars: 55,
+    ruTitle: 'Кибер-Хакер',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_street_hacker',
+  },
+  {
+    id: 'sku_av_star_shiba_ronin',
+    category: 'avatars',
+    stars: 65,
+    ruTitle: 'Шиба-Ронин',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_shiba_ronin',
+  },
+  {
+    id: 'sku_av_star_abyss_whale',
+    category: 'avatars',
+    stars: 120,
+    ruTitle: 'Глубинный Кит',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_abyss_whale',
+  },
+  {
+    id: 'sku_av_star_golden_bull',
+    category: 'avatars',
+    stars: 150,
+    ruTitle: 'Золотой Бык',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_golden_bull',
+  },
+  {
+    id: 'sku_av_star_moon_cosmonaut',
+    category: 'avatars',
+    stars: 180,
+    ruTitle: 'Туземун-Пилот',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_moon_cosmonaut',
+  },
+  {
+    id: 'sku_av_star_satoshi_ghost',
+    category: 'avatars',
+    stars: 250,
+    ruTitle: 'Призрак Сатоши',
+    ruDesc: 'Мифический коллекционный аватар профиля.',
+    avatarId: 'av_star_satoshi_ghost',
+  },
+  {
+    id: 'sku_av_star_diamond_hands',
+    category: 'avatars',
+    stars: 20,
+    ruTitle: 'Алмазные Руки',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_diamond_hands',
+  },
+  {
+    id: 'sku_av_star_street_wolf',
+    category: 'avatars',
+    stars: 25,
+    ruTitle: 'Волк Района',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_street_wolf',
+  },
+  {
+    id: 'sku_av_star_bull_fire',
+    category: 'avatars',
+    stars: 30,
+    ruTitle: 'Пиро-Ликвидатор',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_bull_fire',
+  },
+  {
+    id: 'sku_av_star_degen_ape',
+    category: 'avatars',
+    stars: 35,
+    ruTitle: 'Альфа-Обезьяна',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_degen_ape',
+  },
+  {
+    id: 'sku_av_star_vip_cat',
+    category: 'avatars',
+    stars: 75,
+    ruTitle: 'Кот-Миллионер',
+    ruDesc: 'Эпическая эмблема-аватар профиля.',
+    avatarId: 'av_star_vip_cat',
+  },
+  {
+    id: 'sku_av_star_cyber_dragon',
+    category: 'avatars',
+    stars: 90,
+    ruTitle: 'Дракон Биржи',
+    ruDesc: 'Эпическая эмблема-аватар профиля.',
+    avatarId: 'av_star_cyber_dragon',
+  },
+
+  // Exclusive Cosmetics / Frames
+  {
+    id: 'sku_cos_cyber',
+    category: 'cosmetics',
+    stars: 50,
+    ruTitle: 'Неоновый контур',
+    ruDesc: 'Эксклюзивная фиолетово-индиго рамка профиля.',
+    cosmeticId: 'cos_star_cyber',
+  },
+  {
+    id: 'sku_cos_crimson',
+    category: 'cosmetics',
+    stars: 80,
+    ruTitle: 'Пламя Ликвидатора',
+    ruDesc: 'Огненно-рубиновая рамка профиля.',
+    cosmeticId: 'cos_star_crimson',
+  },
+  {
+    id: 'sku_cos_oligarch',
+    category: 'cosmetics',
+    stars: 100,
+    ruTitle: 'Аура Олигарха',
+    ruDesc: 'Премиальная золотая рамка и акцент тега.',
+    cosmeticId: 'cos_star_oligarch',
+  },
+  {
+    id: 'sku_cos_obsidian',
+    category: 'cosmetics',
+    stars: 150,
+    ruTitle: 'Обсидиановый Кит',
+    ruDesc: 'Глубокая обсидиановая оправа с бирюзовым отливом.',
+    cosmeticId: 'cos_star_obsidian',
+  },
+  {
+    id: 'sku_cos_prism',
+    category: 'cosmetics',
+    stars: 190,
+    ruTitle: 'Квантовый Спектр',
+    ruDesc: 'Сапфирово-индиговый ореол профиля.',
+    cosmeticId: 'cos_star_prism',
+  },
+  {
+    id: 'sku_cos_satoshi',
+    category: 'cosmetics',
+    stars: 250,
+    ruTitle: 'Печать Сатоши',
+    ruDesc: 'Коллекционная платиново-изумрудная рамка.',
+    cosmeticId: 'cos_star_satoshi',
+  },
+
+  // Soft Boosts
+  {
+    id: 'sku_boost_focus_24h',
+    category: 'boosts',
+    stars: 35,
+    ruTitle: 'Антистресс-пропуск (24ч)',
+    ruDesc: '+8 к сну, +4 от еды и -15% к росту стресса на 24 часа.',
+    boostId: 'boost_focus_24h',
+    durationHours: 24,
+  },
+  {
+    id: 'sku_boost_job_24h',
+    category: 'boosts',
+    stars: 50,
+    ruTitle: 'Турбо-смены (24ч)',
+    ruDesc: 'Подработки на 20% быстрее и на +12% выгоднее на 24 часа.',
+    boostId: 'boost_job_24h',
+    durationHours: 24,
+  },
+  {
+    id: 'sku_boost_vip_7d',
+    category: 'boosts',
+    stars: 140,
+    ruTitle: 'VIP-комфорт (7 дней)',
+    ruDesc: '+8 каждое утро, -15% стресса, +10% к подработкам и VIP-значок.',
+    boostId: 'boost_vip_7d',
+    durationHours: 168,
+  },
+
+  // Cash Packs
+  {
+    id: 'sku_cash_small',
+    category: 'cash',
+    stars: 25,
+    ruTitle: 'Карманный старт',
+    ruDesc: 'Мгновенно +$150 на игровой баланс.',
+    cashAmount: 150,
+  },
+  {
+    id: 'sku_cash_medium',
+    category: 'cash',
+    stars: 75,
+    ruTitle: 'Рабочий депозит',
+    ruDesc: 'Мгновенно +$500 на игровой баланс (+10% бонуса).',
+    cashAmount: 500,
+  },
+  {
+    id: 'sku_cash_large',
+    category: 'cash',
+    stars: 150,
+    ruTitle: 'Кейс трейдера',
+    ruDesc: 'Мгновенно +$1,150 на игровой баланс (+15% бонуса).',
+    cashAmount: 1150,
+  },
+  {
+    id: 'sku_cash_whale',
+    category: 'cash',
+    stars: 300,
+    ruTitle: 'Чемодан кита',
+    ruDesc: 'Мгновенно +$2,600 на игровой баланс (+20% выгоды).',
+    cashAmount: 2600,
+  },
+];
+
+export const SERVER_STAR_MAP: Record<string, ServerStarSku> = Object.fromEntries(
+  SERVER_STAR_CATALOG.map((item) => [item.id, item])
+);
+
+export function getServerStarSku(skuId: string): ServerStarSku | null {
+  return SERVER_STAR_MAP[skuId] ?? null;
+}
+
+export function utcDateKey(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export interface StarApplyResult {
+  ok: boolean;
+  error?: string;
+  state: Record<string, unknown>;
+}
+
+/**
+ * Validates and applies a verified Telegram Stars purchase onto a player's saved JSON state.
+ * Mirrors `applyVerifiedStarPurchase` in `src/core/commands.ts`.
+ */
+export function applyStarPurchaseToSnapshot(
+  rawState: Record<string, unknown> | null | undefined,
+  sku: ServerStarSku,
+  chargeId: string,
+  nowMs = Date.now()
+): StarApplyResult {
+  const base: Record<string, unknown> =
+    rawState && typeof rawState === 'object' && !Array.isArray(rawState)
+      ? structuredClone(rawState)
+      : {};
+
+  const donateRaw =
+    base.donate && typeof base.donate === 'object' && !Array.isArray(base.donate)
+      ? (base.donate as Record<string, unknown>)
+      : {};
+
+  const claimedChargeIds = Array.isArray(donateRaw.claimedChargeIds)
+    ? donateRaw.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+    : [];
+
+  if (claimedChargeIds.includes(chargeId)) {
+    return { ok: false, error: 'Покупка уже начислена.', state: base };
+  }
+
+  const ownedAvatars = Array.isArray(base.ownedAvatars)
+    ? base.ownedAvatars.filter((x): x is string => typeof x === 'string')
+    : [];
+  const ownedCosmetics = Array.isArray(base.ownedCosmetics)
+    ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
+    : [];
+
+  const activeBoostsRaw =
+    donateRaw.activeBoosts &&
+    typeof donateRaw.activeBoosts === 'object' &&
+    !Array.isArray(donateRaw.activeBoosts)
+      ? { ...(donateRaw.activeBoosts as Record<string, number>) }
+      : {};
+
+  const todayUtc = utcDateKey(nowMs);
+  const dailyDate = typeof donateRaw.dailyCashPacksDate === 'string' ? donateRaw.dailyCashPacksDate : todayUtc;
+  let dailyCount =
+    dailyDate === todayUtc && typeof donateRaw.dailyCashPacksCount === 'number'
+      ? Math.max(0, Math.floor(donateRaw.dailyCashPacksCount))
+      : 0;
+
+  if (sku.category === 'avatars' && sku.avatarId) {
+    if (ownedAvatars.includes(sku.avatarId)) {
+      return { ok: false, error: 'Этот аватар уже открыт в твоём профиле.', state: base };
+    }
+    ownedAvatars.push(sku.avatarId);
+    base.ownedAvatars = ownedAvatars;
+    base.avatar = sku.avatarId;
+  } else if (sku.category === 'cosmetics' && sku.cosmeticId) {
+    if (ownedCosmetics.includes(sku.cosmeticId)) {
+      return { ok: false, error: 'Эта рамка уже открыта в твоём профиле.', state: base };
+    }
+    ownedCosmetics.push(sku.cosmeticId);
+    base.ownedCosmetics = ownedCosmetics;
+    base.equippedCosmetic = sku.cosmeticId;
+  } else if (sku.category === 'boosts' && sku.boostId && sku.durationHours) {
+    const curExpiry = Number(activeBoostsRaw[sku.boostId] || 0);
+    const startFrom = curExpiry > nowMs ? curExpiry : nowMs;
+    activeBoostsRaw[sku.boostId] = startFrom + sku.durationHours * 3_600_000;
+  } else if (sku.category === 'cash' && sku.cashAmount) {
+    if (dailyCount >= MAX_CASH_PACKS_PER_UTC_DAY) {
+      return {
+        ok: false,
+        error: `Достигнут дневной лимит пакетов валюты (${MAX_CASH_PACKS_PER_UTC_DAY}/день).`,
+        state: base,
+      };
+    }
+    dailyCount += 1;
+    const prevBalance = typeof base.balance === 'number' && Number.isFinite(base.balance) ? base.balance : 100;
+    base.balance = Number((prevBalance + sku.cashAmount).toFixed(2));
+  } else {
+    return { ok: false, error: 'Некорректный товар.', state: base };
+  }
+
+  const prevStars =
+    typeof donateRaw.totalStarsSpent === 'number' && Number.isFinite(donateRaw.totalStarsSpent)
+      ? donateRaw.totalStarsSpent
+      : 0;
+
+  base.donate = {
+    activeBoosts: activeBoostsRaw,
+    dailyCashPacksDate: todayUtc,
+    dailyCashPacksCount: dailyCount,
+    totalStarsSpent: prevStars + sku.stars,
+    claimedChargeIds: [...claimedChargeIds, chargeId].slice(-50),
+  };
+
+  return { ok: true, state: base };
+}

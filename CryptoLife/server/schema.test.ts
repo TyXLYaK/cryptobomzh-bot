@@ -1,0 +1,127 @@
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { describe, expect, test } from 'bun:test';
+import { DONATE_CATALOG, DONATE_CONFIG } from '../src/core/donate';
+import {
+  applyStarPurchaseToSnapshot,
+  getServerStarSku,
+  MAX_CASH_PACKS_PER_UTC_DAY,
+  SERVER_STAR_CATALOG,
+} from '../supabase/functions/game-api/starsCatalog';
+
+const coreMigrationUrl = new URL(
+  '../supabase/migrations/202611290001_online_game_core.sql',
+  import.meta.url
+);
+const starsRefMigrationUrl = new URL(
+  '../supabase/migrations/202611300002_telegram_stars_and_referrals.sql',
+  import.meta.url
+);
+
+describe('Supabase SQL migrations & Edge Function parity', () => {
+  test('applies all migrations cleanly with RLS and constraints enforced', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec('create role anon; create role authenticated; create role service_role;');
+      await db.exec(await readFile(coreMigrationUrl, 'utf8'));
+      await db.exec(await readFile(starsRefMigrationUrl, 'utf8'));
+
+      const columns = await db.query<{ table_name: string; column_name: string }>(
+        `select table_name, column_name from information_schema.columns
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals')`
+      );
+      const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('players.score_verified')).toBe(true);
+      expect(names.has('players.referral_code')).toBe(true);
+      expect(names.has('saves.state')).toBe(true);
+      expect(names.has('saves.coins')).toBe(true);
+      expect(names.has('star_purchases.charge_id')).toBe(true);
+      expect(names.has('star_purchases.stars_amount')).toBe(true);
+      expect(names.has('referrals.invitee_user_id')).toBe(true);
+      expect(names.has('referrals.inviter_user_id')).toBe(true);
+
+      const grants = await db.query<{
+        anon_saves: boolean;
+        anon_stars: boolean;
+        anon_refs: boolean;
+        service_saves: boolean;
+        service_stars: boolean;
+        service_refs: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.saves', 'SELECT') as anon_saves,
+                has_table_privilege('anon', 'public.star_purchases', 'SELECT') as anon_stars,
+                has_table_privilege('anon', 'public.referrals', 'SELECT') as anon_refs,
+                has_table_privilege('service_role', 'public.saves', 'SELECT') as service_saves,
+                has_table_privilege('service_role', 'public.star_purchases', 'INSERT') as service_stars,
+                has_table_privilege('service_role', 'public.referrals', 'INSERT') as service_refs`
+      );
+      expect(grants.rows[0]?.anon_saves).toBe(false);
+      expect(grants.rows[0]?.anon_stars).toBe(false);
+      expect(grants.rows[0]?.anon_refs).toBe(false);
+      expect(grants.rows[0]?.service_saves).toBe(true);
+      expect(grants.rows[0]?.service_stars).toBe(true);
+      expect(grants.rows[0]?.service_refs).toBe(true);
+
+      // Constraint check: self-referral must be rejected by Postgres
+      await db.query(`insert into public.players (user_id, referral_code) values (1001, 'CB-AAA111')`);
+      let selfRefBlocked = false;
+      try {
+        await db.query(
+          `insert into public.referrals (invitee_user_id, inviter_user_id, referral_code)
+           values (1001, 1001, 'CB-AAA111')`
+        );
+      } catch {
+        selfRefBlocked = true;
+      }
+      expect(selfRefBlocked).toBe(true);
+    } finally {
+      await db.close();
+    }
+  }, 15_000);
+
+  test('Edge Function Stars catalog stays in 100% parity with client DONATE_CATALOG', () => {
+    expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
+    expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
+
+    for (const clientSku of DONATE_CATALOG) {
+      const serverSku = getServerStarSku(clientSku.id);
+      expect(serverSku).not.toBeNull();
+      expect(serverSku?.category).toBe(clientSku.category);
+      expect(serverSku?.stars).toBe(clientSku.stars);
+      expect(serverSku?.avatarId).toBe(clientSku.avatarId);
+      expect(serverSku?.cosmeticId).toBe(clientSku.cosmeticId);
+      expect(serverSku?.boostId).toBe(clientSku.boostId);
+      expect(serverSku?.durationHours).toBe(clientSku.durationHours);
+      expect(serverSku?.cashAmount).toBe(clientSku.cashAmount);
+    }
+  });
+
+  test('Edge Function Stars applier enforces idempotency, ownership, and 3/day cash pack cap', () => {
+    const now = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const avatarSku = getServerStarSku('sku_av_star_golden_bull')!;
+    const cashSku = getServerStarSku('sku_cash_small')!;
+
+    // 1. Avatar purchase succeeds once, rejects duplicate chargeId AND duplicate ownership
+    const r1 = applyStarPurchaseToSnapshot({ balance: 100 }, avatarSku, 'chg_1', now);
+    expect(r1.ok).toBe(true);
+    expect((r1.state.ownedAvatars as string[]).includes('av_star_golden_bull')).toBe(true);
+
+    const dupCharge = applyStarPurchaseToSnapshot(r1.state, avatarSku, 'chg_1', now);
+    expect(dupCharge.ok).toBe(false);
+
+    const dupAvatar = applyStarPurchaseToSnapshot(r1.state, avatarSku, 'chg_2', now);
+    expect(dupAvatar.ok).toBe(false);
+
+    // 2. Cash packs allowed 3 times per UTC day, 4th rejected
+    let snap = r1.state;
+    for (let i = 1; i <= 3; i++) {
+      const res = applyStarPurchaseToSnapshot(snap, cashSku, `chg_cash_${i}`, now);
+      expect(res.ok).toBe(true);
+      snap = res.state;
+    }
+    expect(snap.balance).toBe(100 + 150 * 3);
+
+    const fourth = applyStarPurchaseToSnapshot(snap, cashSku, 'chg_cash_4', now);
+    expect(fourth.ok).toBe(false);
+  });
+});
