@@ -30,7 +30,14 @@ create index if not exists players_verified_season_idx
   where score_verified = true;
 
 create table if not exists public.market_prices (
-  coin_id text primary key check (coin_id in ('BTC', 'ETH', 'SOL', 'TON', 'PEPE')),
+  coin_id text primary key check (
+    coin_id in (
+      'BTC', 'ETH', 'SOL', 'TON', 'PEPE',
+      'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX',
+      'LINK', 'DOT', 'TRX', 'LTC', 'NEAR',
+      'APT', 'SUI', 'ARB', 'SHIB', 'WIF'
+    )
+  ),
   price numeric(20, 8) not null check (price > 0),
   revision bigint not null default 1,
   updated_at timestamptz not null default now()

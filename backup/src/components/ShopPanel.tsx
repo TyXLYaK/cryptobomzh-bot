@@ -194,6 +194,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {HOUSING.map((home) => {
               const isCurrent = activeHome.id === home.id;
+              const wkLabel = state.lang === 'en' ? 'wk' : 'нед';
               return (
                 <div
                   key={home.id}
@@ -208,6 +209,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                       {state.lang === 'en' ? home.enDesc : home.ruDesc}
                     </div>
+                    <div className="text-[10px] font-mono-num text-sky-300/90 mt-1">
+                      -${home.weeklyUpkeep}/{wkLabel} · 💳 ${home.bankLoanLimit.toLocaleString('en-US')} · 📋{' '}
+                      {home.maxLimitOrders}
+                    </div>
                   </div>
                   {isCurrent ? (
                     <span className="text-xs text-sky-300 font-bold shrink-0">✓ {t.ownedBadge}</span>
@@ -216,7 +221,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyHousing(home.id)}
-                      className="min-h-[40px] px-3 rounded-xl bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/45 text-sky-100 text-xs font-bold shrink-0 font-mono-num transition"
+                      className="min-h-[44px] px-3 rounded-xl bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/45 text-sky-100 text-xs font-bold shrink-0 font-mono-num transition"
                     >
                       {home.price > 0 ? `$${home.price}` : t.selectBtn}
                     </button>
@@ -240,6 +245,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {CARS.map((car) => {
               const isCurrent = activeCar.id === car.id;
+              const wkLabel = state.lang === 'en' ? 'wk' : 'нед';
               return (
                 <div
                   key={car.id}
@@ -254,6 +260,11 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                       {state.lang === 'en' ? car.enDesc : car.ruDesc}
                     </div>
+                    {car.weeklyUpkeep > 0 && (
+                      <div className="text-[10px] font-mono-num text-amber-300/90 mt-1">
+                        -${car.weeklyUpkeep}/{wkLabel}
+                      </div>
+                    )}
                   </div>
                   {isCurrent ? (
                     <span className="text-xs text-amber-300 font-bold shrink-0">✓ {t.ownedBadge}</span>
@@ -262,7 +273,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyCar(car.id)}
-                      className="min-h-[40px] px-3 rounded-xl bg-amber-600/25 hover:bg-amber-600/35 border border-amber-400/45 text-amber-100 text-xs font-bold shrink-0 font-mono-num transition"
+                      className="min-h-[44px] px-3 rounded-xl bg-amber-600/25 hover:bg-amber-600/35 border border-amber-400/45 text-amber-100 text-xs font-bold shrink-0 font-mono-num transition"
                     >
                       {car.price > 0 ? `$${car.price}` : t.selectBtn}
                     </button>

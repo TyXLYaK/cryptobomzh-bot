@@ -14,13 +14,13 @@ const maxInitDataAgeSec = 60 * 60 * 24;
 const maxBodyBytes = 256_000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const db = createClient(supabaseUrl, serviceRoleKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
 if (!supabaseUrl || !serviceRoleKey || !botToken || sessionSecret.length < 32 || !allowedOrigins.length) {
   throw new Error('Missing required Supabase Edge Function secrets or allowed origin');
 }
+
+const db = createClient(supabaseUrl, serviceRoleKey, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
 
 function corsHeaders(origin: string | null): HeadersInit {
   const permitted = origin && allowedOrigins.includes(origin) ? origin : 'null';
@@ -93,7 +93,7 @@ async function validateInitData(initData: string): Promise<Identity | null> {
     if (key !== 'hash') pairs.push(`${key}=${value}`);
   });
   pairs.sort();
-  const secret = await hmac(encoder.encode(botToken), 'WebAppData');
+  const secret = await hmac(encoder.encode('WebAppData'), botToken);
   const expected = await hmac(secret, pairs.join('\n'));
   if (!constantTimeEqual(expected, providedHash)) return null;
 
@@ -169,6 +169,10 @@ Deno.serve(async (request) => {
   const action = url.searchParams.get('action') || url.pathname.split('/').filter(Boolean).at(-1) || '';
 
   try {
+    if (action === 'health' && request.method === 'GET') {
+      return json({ ok: true, mode: 'prod' }, 200, origin);
+    }
+
     if (action === 'auth' && request.method === 'POST') {
       const body = await readBody(request);
       const identity = body && typeof body.initData === 'string' ? await validateInitData(body.initData) : null;
@@ -204,7 +208,7 @@ Deno.serve(async (request) => {
       if (!body || !body.state || typeof body.state !== 'object' || Array.isArray(body.state)) {
         return json({ error: 'invalid_snapshot' }, 400, origin);
       }
-      const coins = Array.isArray(body.coins) ? body.coins.slice(0, 5) : [];
+      const coins = Array.isArray(body.coins) ? body.coins.slice(0, 20) : [];
       const { error } = await db.from('saves').upsert(
         {
           user_id: userId,
@@ -229,8 +233,10 @@ Deno.serve(async (request) => {
     }
 
     if (action === 'leaderboard' && request.method === 'GET') {
-      const season = Math.max(1, Math.min(1_000_000, Number(url.searchParams.get('season') || 1)));
-      const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 50)));
+      const rawSeason = Number(url.searchParams.get('season') || 1);
+      const rawLimit = Number(url.searchParams.get('limit') || 50);
+      const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
+      const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
       const { data: scores, error } = await db
         .from('players')
         .select('user_id, season_number, season_points, display_name, avatar, syndicate_tag')
@@ -250,7 +256,7 @@ Deno.serve(async (request) => {
               avatar: score.avatar || '👤',
               tag: score.syndicate_tag || '—',
               points: Number(score.season_points),
-              isPlayer: score.user_id === userId,
+              isPlayer: String(score.user_id) === String(userId),
             };
           }),
         },

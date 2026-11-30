@@ -16,7 +16,7 @@ function signedInitData(authDate: number): string {
     .map(([key, value]) => `${key}=${value}`)
     .sort()
     .join('\n');
-  const secret = createHmac('sha256', BOT_TOKEN).update('WebAppData').digest();
+  const secret = createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
   const hash = createHmac('sha256', secret).update(dataCheckString).digest('hex');
   params.set('hash', hash);
   return params.toString();

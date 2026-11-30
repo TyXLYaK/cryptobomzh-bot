@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, X } from 'lucide-react';
 import { I18N, STREET_EVENTS, STREET_EVENT_DURATION_SEC } from '../data/gameData';
-import type { GameState } from '../types/game';
+import type { Coin, GameState } from '../types/game';
+import { getStreetEventScale } from '../utils/gameEngine';
 
 const useEventCountdown = (state: GameState) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -65,9 +66,109 @@ export const StreetEventBadge: React.FC<StreetEventBadgeProps> = ({ state, onOpe
 
 interface StreetEventSheetProps {
   state: GameState;
+  coins: Coin[];
   open: boolean;
   onResolve: (choiceId: 'a' | 'b') => void;
   onDismiss: () => void;
+}
+
+function getScaledEventCopy(
+  eventId: string,
+  scale: number,
+  lang: 'ru' | 'en'
+): {
+  desc?: string;
+  choices: Partial<Record<'a' | 'b', { label?: string; hint?: string; minCash?: number }>>;
+} {
+  const en = lang === 'en';
+  switch (eventId) {
+    case 'se_insider': {
+      const stake = Math.round(40 * scale);
+      const winAmt = Math.round(56 * scale);
+      const payout = stake + winAmt;
+      return {
+        desc: en
+          ? `A local OTC syndicate invites you into a fast pool for $${stake}.`
+          : `Знакомый из OTC-чата зовёт зайти в быстрый пул на $${stake}.`,
+        choices: {
+          a: {
+            label: en
+              ? `Drop $${stake} (62% → $${payout})`
+              : `Зайти на $${stake} (62% → $${payout})`,
+            minCash: stake,
+          },
+        },
+      };
+    }
+    case 'se_patrol': {
+      const fine = Math.round(35 * scale);
+      return {
+        choices: {
+          a: {
+            label: en ? `Settle quietly (-$${fine}, -2🧠)` : `Решить тихо (-$${fine}, -2🧠)`,
+            minCash: fine,
+          },
+        },
+      };
+    }
+    case 'se_vip_drop': {
+      const reward = Math.round(55 * scale);
+      return {
+        choices: {
+          a: {
+            label: en ? `Take gig (+$${reward}, -18⚡, +6🧠)` : `Взять заказ (+$${reward}, -18⚡, +6🧠)`,
+          },
+        },
+      };
+    }
+    case 'se_flash_dip': {
+      const cost = Math.round(50 * scale);
+      return {
+        desc: en
+          ? `An urgent seller offers $${cost} worth of coins at a 16% OTC discount.`
+          : `Срочный продавец сбрасывает монеты на $${cost} со скидкой 16% к рынку.`,
+        choices: {
+          a: {
+            label: en ? `Buy $${cost} (+16% bonus)` : `Забрать на $${cost} (+16% монет)`,
+            minCash: cost,
+          },
+        },
+      };
+    }
+    case 'se_duel': {
+      const stake = Math.round(30 * scale);
+      const winAmt = Math.round(35 * scale);
+      const total = stake + winAmt;
+      return {
+        desc: en
+          ? `A neighborhood regular challenges you to a fair 50/50 $${stake} coin flip.`
+          : `Местный завсегдатай предлагает бросок монеты на $${stake}. Всё по-честному 50/50.`,
+        choices: {
+          a: {
+            label: en ? `Flip $${stake} (50/50 -> $${total})` : `Бросить на $${stake} (50/50 -> $${total})`,
+            minCash: stake,
+          },
+        },
+      };
+    }
+    case 'se_phishing': {
+      const proxyCost = Math.round(18 * scale);
+      const breachLoss = Math.round(35 * scale);
+      return {
+        choices: {
+          a: {
+            label: en ? `Buy eSIM proxy (-$${proxyCost}, -8🧠)` : `Включить eSIM-прокси (-$${proxyCost}, -8🧠)`,
+            minCash: proxyCost,
+          },
+          b: {
+            label: en ? `Risk it (30% lose $${breachLoss})` : `Рискнуть (30% потерять $${breachLoss})`,
+          },
+        },
+      };
+    }
+    default:
+      return { choices: {} };
+  }
 }
 
 /**
@@ -76,6 +177,7 @@ interface StreetEventSheetProps {
  */
 export const StreetEventSheet: React.FC<StreetEventSheetProps> = ({
   state,
+  coins,
   open,
   onResolve,
   onDismiss,
@@ -85,6 +187,8 @@ export const StreetEventSheet: React.FC<StreetEventSheetProps> = ({
   const { def, secsLeft } = live;
   const pct = Math.max(0, Math.min(100, (secsLeft / STREET_EVENT_DURATION_SEC) * 100));
   const t = I18N[state.lang];
+  const scale = getStreetEventScale(state, coins);
+  const scaled = getScaledEventCopy(def.id, scale, state.lang);
 
   return (
     <div
@@ -123,7 +227,7 @@ export const StreetEventSheet: React.FC<StreetEventSheetProps> = ({
 
         <div className="p-3.5 space-y-2.5">
           <p className="text-xs text-slate-300 leading-relaxed">
-            {state.lang === 'en' ? def.enDesc : def.ruDesc}
+            {scaled.desc ?? (state.lang === 'en' ? def.enDesc : def.ruDesc)}
           </p>
 
           <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
@@ -135,7 +239,9 @@ export const StreetEventSheet: React.FC<StreetEventSheetProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-1">
             {def.choices.map((ch) => {
-              const lacksCash = typeof ch.minCash === 'number' && state.balance < ch.minCash;
+              const override = scaled.choices[ch.id];
+              const reqCash = override?.minCash ?? ch.minCash;
+              const lacksCash = typeof reqCash === 'number' && state.balance < reqCash;
               const lacksFocus = typeof ch.minFocus === 'number' && state.focus < ch.minFocus;
               const disabled = lacksCash || lacksFocus;
               return (
@@ -151,20 +257,18 @@ export const StreetEventSheet: React.FC<StreetEventSheetProps> = ({
                   }`}
                 >
                   <span className="text-xs font-bold leading-tight">
-                    {state.lang === 'en' ? ch.enLabel : ch.ruLabel}
+                    {override?.label ?? (state.lang === 'en' ? ch.enLabel : ch.ruLabel)}
                   </span>
                   <span className="text-[11px] text-slate-400 font-mono-num mt-0.5">
                     {disabled
                       ? lacksCash
                         ? state.lang === 'en'
-                          ? `Need $${ch.minCash}`
-                          : `Нужно $${ch.minCash}`
+                          ? `Need $${reqCash}`
+                          : `Нужно $${reqCash}`
                         : state.lang === 'en'
                           ? `Need ${ch.minFocus}% ⚡`
                           : `Нужно ${ch.minFocus}% ⚡`
-                      : state.lang === 'en'
-                        ? ch.enHint
-                        : ch.ruHint}
+                      : override?.hint ?? (state.lang === 'en' ? ch.enHint : ch.ruHint)}
                   </span>
                 </button>
               );

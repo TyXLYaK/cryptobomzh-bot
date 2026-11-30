@@ -33,7 +33,7 @@ function hmac(key: string | Buffer, data: string): Buffer {
 /**
  * Проверка подписи Telegram WebApp initData (HMAC-SHA256).
  * Схема из официальных доков:
- *   secret = HMAC_SHA256(key=botToken, msg="WebAppData")
+ *   secret = HMAC_SHA256(key="WebAppData", msg=botToken)
  *   hash   = HMAC_SHA256(key=secret,       msg=dataCheckString)
  */
 export function validateInitData(
@@ -66,7 +66,7 @@ export function validateInitData(
   pairs.sort();
   const dataCheckString = pairs.join('\n');
 
-  const secretKey = hmac(botToken, 'WebAppData');
+  const secretKey = hmac('WebAppData', botToken);
   const calculated = hmac(secretKey, dataCheckString).toString('hex');
 
   if (!/^[a-f0-9]{64}$/i.test(providedHash)) return null;

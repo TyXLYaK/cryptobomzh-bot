@@ -2,6 +2,8 @@ import { CARS, HOUSING, STORAGE_KEY } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
 import { createInitialCoins, createInitialState } from '../utils/gameEngine';
 import { randomSeed } from './rng';
+import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures, isFeatureUnlocked } from './unlocks';
+import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
 /**
  * Версия формата сохранения. Увеличивай на 1 каждый раз, когда меняется
@@ -9,7 +11,7 @@ import { randomSeed } from './rng';
  * (переименование поля, смена единиц, перенос данных), и добавляй миграцию
  * в MIGRATIONS ниже.
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface SavedCoin {
   id: CoinId;
@@ -25,21 +27,48 @@ export interface SavedBundle {
   savedAtMs?: number;
 }
 
+const VALID_TABS = new Set(['market', 'p2p', 'casino', 'city', 'social', 'clans']);
+
 export function hydrateState(parsed: SavedBundle | null): { state: GameState; coins: Coin[] } {
   const baseState = createInitialState();
   const baseCoins = createInitialCoins();
   if (!parsed?.state) return { state: baseState, coins: baseCoins };
 
+  const rawTab = parsed.state.activeTab as string | undefined;
+  const migratedTab =
+    rawTab === 'shop' || rawTab === 'loan'
+      ? 'city'
+      : rawTab && VALID_TABS.has(rawTab)
+        ? (rawTab as GameState['activeTab'])
+        : baseState.activeTab;
+
+  const migratedCitySubtab: GameState['citySubtab'] =
+    rawTab === 'loan'
+      ? 'money'
+      : rawTab === 'shop'
+        ? 'shop'
+        : parsed.state.citySubtab === 'money' || parsed.state.citySubtab === 'shop'
+          ? parsed.state.citySubtab
+          : baseState.citySubtab;
+
   const merged: GameState = {
     ...baseState,
     ...parsed.state,
+    activeTab: migratedTab,
+    citySubtab: migratedCitySubtab,
+    balance: Math.max(0, Number(parsed.state.balance ?? baseState.balance) || 0),
+    debt: Math.max(0, Number(parsed.state.debt ?? baseState.debt) || 0),
     holdings: { ...baseState.holdings, ...(parsed.state.holdings || {}) },
     avgEntryPrices: { ...(parsed.state.avgEntryPrices || {}) },
     spotLimitOrders: Array.isArray(parsed.state.spotLimitOrders) ? parsed.state.spotLimitOrders : [],
     tradeHistory: Array.isArray(parsed.state.tradeHistory) ? parsed.state.tradeHistory : [],
     upgrades: { ...baseState.upgrades, ...(parsed.state.upgrades || {}) },
     stats: { ...baseState.stats, ...(parsed.state.stats || {}) },
-    dailyStats: { ...baseState.dailyStats, ...(parsed.state.dailyStats || {}) },
+    dailyStats: {
+      ...baseState.dailyStats,
+      ...(parsed.state.dailyStats || {}),
+      p2pUserOrdersToday: Number(parsed.state.dailyStats?.p2pUserOrdersToday) || 0,
+    },
     p2pSellerUsedToday: { ...(parsed.state.p2pSellerUsedToday || {}) },
     claimedDailyTaskIds: Array.isArray(parsed.state.claimedDailyTaskIds)
       ? parsed.state.claimedDailyTaskIds
@@ -60,19 +89,28 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
         ? parsed.state.crashHistory
         : baseState.crashHistory,
     socialSubtab:
-      (parsed.state.socialSubtab as string) === 'achievements'
-        ? 'medals'
-        : parsed.state.socialSubtab === 'syndicates' || parsed.state.socialSubtab === 'medals'
-          ? parsed.state.socialSubtab
-          : 'top',
+      parsed.state.socialSubtab === 'season' || parsed.state.socialSubtab === 'medals'
+        ? parsed.state.socialSubtab
+        : 'top',
     seasonMedals: Array.isArray(parsed.state.seasonMedals) ? parsed.state.seasonMedals : [],
     unlockedCosmetics:
       Array.isArray(parsed.state.unlockedCosmetics) && parsed.state.unlockedCosmetics.length
         ? parsed.state.unlockedCosmetics
         : baseState.unlockedCosmetics,
     equippedCosmeticId: parsed.state.equippedCosmeticId || 'cos_default',
-    syndicateId: parsed.state.syndicateId || 'syn_moon',
+    syndicateId:
+      typeof parsed.state.syndicateId === 'string' ? parsed.state.syndicateId : baseState.syndicateId,
     customSyndicate: parsed.state.customSyndicate || null,
+    clanCooldownUntilMs: Math.max(0, Number(parsed.state.clanCooldownUntilMs) || 0),
+    clanXp: Math.max(0, Number(parsed.state.clanXp ?? baseState.clanXp) || 0),
+    clanTreasury: Math.max(0, Number(parsed.state.clanTreasury ?? baseState.clanTreasury) || 0),
+    clanContribTotal: Math.max(0, Number(parsed.state.clanContribTotal) || 0),
+    clanUpgrades: { ...(parsed.state.clanUpgrades || {}) },
+    clanChatMessages: Array.isArray(parsed.state.clanChatMessages)
+      ? parsed.state.clanChatMessages
+      : baseState.clanChatMessages,
+    unreadClanChat: Boolean(parsed.state.unreadClanChat),
+    profileHidden: Boolean(parsed.state.profileHidden),
     dailyTournamentDate: parsed.state.dailyTournamentDate || baseState.dailyTournamentDate,
     dailyTournamentPnl: Number(parsed.state.dailyTournamentPnl) || 0,
     dailyTournamentWins: Number(parsed.state.dailyTournamentWins) || 0,
@@ -82,22 +120,49 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     seasonPeakPoints: Number(parsed.state.seasonPeakPoints) || 0,
     rngSeed: Number.isInteger(parsed.state.rngSeed) ? (parsed.state.rngSeed as number) : baseState.rngSeed,
     rngCounter: Number.isInteger(parsed.state.rngCounter) ? (parsed.state.rngCounter as number) : 0,
+    seenFeatureTutorials: Array.isArray(parsed.state.seenFeatureTutorials)
+      ? parsed.state.seenFeatureTutorials
+      : [],
+    activeSideJob:
+      parsed.state.activeSideJob &&
+      (parsed.state.activeSideJob.job === 'courier' || parsed.state.activeSideJob.job === 'promo') &&
+      Number.isFinite(parsed.state.activeSideJob.endsAtMs) &&
+      Number.isFinite(parsed.state.activeSideJob.startedAtMs)
+        ? parsed.state.activeSideJob
+        : null,
     spinning: false,
   };
 
   if (!HOUSING.some((h) => h.id === merged.housingId)) merged.housingId = 'home_box';
   if (!CARS.some((c) => c.id === merged.carId)) merged.carId = 'car_none';
+  if (!baseCoins.some((c) => c.id === merged.selectedCoin)) merged.selectedCoin = 'BTC';
 
   const mergedCoins = baseCoins.map((c) => {
     const saved = parsed.coins?.find((sc) => sc.id === c.id);
     if (!saved) return c;
+    const { floor, ceiling } = getCoinPriceBounds(c.id);
+    const clampBound = (v: number) => Math.max(floor, Math.min(ceiling, v));
+    const safePrice = clampBound(Number(saved.price) || c.price);
+    const safePrev = clampBound(Number(saved.prevPrice) || safePrice);
+    const safeHistory =
+      Array.isArray(saved.history) && saved.history.length
+        ? saved.history.map((h) => clampBound(Number(h) || safePrice))
+        : c.history;
     return {
       ...c,
-      price: Number(saved.price) || c.price,
-      prevPrice: Number(saved.prevPrice) || c.price,
-      history: Array.isArray(saved.history) && saved.history.length ? saved.history : c.history,
+      price: safePrice,
+      prevPrice: safePrev,
+      history: safeHistory,
     };
   });
+
+  if (!Array.isArray(parsed.state.seenFeatureTutorials) && merged.tutorialDone) {
+    const unlocked = getUnlockedFeatures(merged, mergedCoins);
+    merged.seenFeatureTutorials = FEATURE_UNLOCK_ORDER.filter((id) => unlocked[id]);
+  }
+  if (!isFeatureUnlocked('futures', merged, mergedCoins) && merged.marketTradeTab === 'futures') {
+    merged.marketTradeTab = 'spot';
+  }
 
   return { state: merged, coins: mergedCoins };
 }
@@ -120,6 +185,24 @@ const MIGRATIONS: Record<number, (bundle: SavedBundle) => SavedBundle> = {
       rngCounter: Number.isInteger(bundle.state.rngCounter) ? bundle.state.rngCounter : 0,
     },
   }),
+  // 2 -> 3: объединение Магазина и Банка во вкладку «Город», лимит P2P-заявок в день.
+  2: (bundle) => {
+    const prevTab = bundle.state.activeTab as string | undefined;
+    return {
+      ...bundle,
+      state: {
+        ...bundle.state,
+        activeTab: prevTab === 'shop' || prevTab === 'loan' ? 'city' : bundle.state.activeTab,
+        citySubtab: prevTab === 'loan' ? 'money' : bundle.state.citySubtab || 'shop',
+        dailyStats: {
+          tradesToday: bundle.state.dailyStats?.tradesToday ?? 0,
+          jobsToday: bundle.state.dailyStats?.jobsToday ?? 0,
+          p2pDealsToday: bundle.state.dailyStats?.p2pDealsToday ?? 0,
+          p2pUserOrdersToday: bundle.state.dailyStats?.p2pUserOrdersToday ?? 0,
+        },
+      },
+    };
+  },
 };
 
 export type LoadStatus = 'empty' | 'ok' | 'migrated' | 'corrupt' | 'from_future';
@@ -174,7 +257,7 @@ export function buildBundle(state: GameState, coins: Coin[], nowMs = Date.now())
       id: c.id,
       price: c.price,
       prevPrice: c.prevPrice,
-      history: c.history.slice(-48),
+      history: c.history.slice(-PRICE_HISTORY_LIMIT),
     })),
   };
 }

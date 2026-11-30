@@ -18,6 +18,16 @@ import {
   VolumeX,
   Flame,
   Target,
+  Compass,
+  Download,
+  Shield,
+  MessageSquare,
+  User,
+  Eye,
+  EyeOff,
+  Pencil,
+  Briefcase,
+  Trophy,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -34,7 +44,9 @@ import {
   UPGRADES,
 } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
-import type { Coin, GameState, TabId } from '../types/game';
+import { RoadmapPanel } from './NextStepCard';
+import { FEATURE_UNLOCKS } from '../core/unlocks';
+import type { CitySubtab, Coin, FeatureUnlockId, GameState, SocialSubtab, TabId } from '../types/game';
 import {
   canClaimStreakToday,
   formatCoinQty,
@@ -46,84 +58,338 @@ import {
   getLeagueProgress,
   getNetWorth,
   getNextStreakDay,
+  getPlayerClanRole,
   getPlayerSyndicateInfo,
+  getSeasonClockState,
+  getSeasonLeaderboard,
   getSeasonPoints,
+  getSeasonRoiPct,
   getShopBonuses,
+  hasClan,
 } from '../utils/gameEngine';
+
+interface SpotlightRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+function findVisibleTourElement(tourKey: string): HTMLElement | null {
+  const els = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${tourKey}"]`));
+  return (
+    els.find((candidate) => {
+      const r = candidate.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }) || null
+  );
+}
+
+function isFixedPositioned(el: HTMLElement): boolean {
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== document.body) {
+    if (window.getComputedStyle(cur).position === 'fixed') return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function useTourSpotlight(active: boolean, tourKey?: string, deps: unknown[] = []): SpotlightRect | null {
+  const [rect, setRect] = useState<SpotlightRect | null>(null);
+  const scrolledForRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!active) {
+      scrolledForRef.current = null;
+      setRect(null);
+      return;
+    }
+
+    if (!tourKey) {
+      scrolledForRef.current = null;
+      setRect(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const measureAndScroll = () => {
+      const el = findVisibleTourElement(tourKey);
+      if (!el) {
+        setRect(null);
+        return;
+      }
+      if (scrolledForRef.current !== tourKey) {
+        scrolledForRef.current = tourKey;
+        if (!isFixedPositioned(el)) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        }
+      }
+      const r = el.getBoundingClientRect();
+      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+    };
+
+    const raf = window.requestAnimationFrame(measureAndScroll);
+    const timers = [50, 140, 260, 420, 650, 950].map((delay) =>
+      window.setTimeout(measureAndScroll, delay)
+    );
+    window.addEventListener('resize', measureAndScroll);
+    window.addEventListener('scroll', measureAndScroll, true);
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      timers.forEach((id) => window.clearTimeout(id));
+      window.removeEventListener('resize', measureAndScroll);
+      window.removeEventListener('scroll', measureAndScroll, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, tourKey, ...deps]);
+
+  return rect;
+}
+
+function getSpotlightStyles(rect: SpotlightRect) {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const left = Math.max(4, rect.left - 5);
+  const width = Math.min(vw - left - 4, rect.width + 10);
+  const top = Math.max(4, rect.top - 5);
+  const height = rect.height + 10;
+  const centerY = rect.top + rect.height / 2;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const placeTop = centerY > vh * 0.5;
+  return { box: { top, left, width, height }, placeTop };
+}
 
 interface TutorialModalProps {
   state: GameState;
   onAdvance: () => void;
+  onBack: () => void;
   onSkip: () => void;
 }
 
-export const TutorialModal: React.FC<TutorialModalProps> = ({ state, onAdvance, onSkip }) => {
-  if (state.tutorialDone) return null;
+export const TutorialModal: React.FC<TutorialModalProps> = ({
+  state,
+  onAdvance,
+  onBack,
+  onSkip,
+}) => {
+  const active = !state.tutorialDone;
   const t = I18N[state.lang];
   const step = Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep));
   const item = TUTORIAL_CONTENT[step] || TUTORIAL_CONTENT[0];
+  const rect = useTourSpotlight(active, item.tour, [step, state.activeTab, state.citySubtab]);
+
+  if (!active) return null;
+
   const tabLabelKey: Record<TabId, string> = {
     market: t.navMarket,
     casino: t.navCasino,
     p2p: t.navP2P,
-    shop: t.navShop,
-    loan: t.navMoney,
+    city: t.navCity,
     social: t.navTop,
+    clans: t.navClan,
   };
   const tabLabel = item.tab ? tabLabelKey[item.tab] : null;
+  const spotlight = rect ? getSpotlightStyles(rect) : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-gradient-to-b from-black/55 via-black/65 to-black/85 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-emerald-500/35 flex flex-col overflow-hidden shadow-2xl">
-        <div className="px-4 py-3 bg-emerald-950/35 border-b border-emerald-500/25 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-              <GraduationCap className="w-4 h-4" />
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
+      {spotlight ? (
+        <div
+          className="absolute rounded-2xl border-2 border-emerald-400/85 pointer-events-none tour-pulse transition-all duration-200"
+          style={{
+            top: spotlight.box.top,
+            left: spotlight.box.left,
+            width: spotlight.box.width,
+            height: spotlight.box.height,
+            boxShadow: '0 0 0 9999px rgba(4,7,14,0.86)',
+          }}
+        />
+      ) : (
+        <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
+      )}
+
+      <div
+        className={`absolute inset-x-0 px-3 flex justify-center transition-all duration-200 ${
+          spotlight
+            ? spotlight.placeTop
+              ? 'top-4 sm:top-6'
+              : 'bottom-4 sm:bottom-6'
+            : 'top-1/2 -translate-y-1/2'
+        }`}
+      >
+        <div className="w-full sm:max-w-md rounded-2xl bg-[#0c101b] border border-emerald-500/35 flex flex-col overflow-hidden shadow-2xl unlock-enter">
+          <div className="px-4 py-3 bg-emerald-950/35 border-b border-emerald-500/25 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="font-bold text-sm text-white truncate">
+                  {state.lang === 'en' ? item.enTitle : item.ruTitle}
+                </div>
+                <div className="text-[11px] text-emerald-300/90 font-mono-num flex items-center gap-1.5">
+                  <span>
+                    {step + 1} / {TUTORIAL_STEPS}
+                  </span>
+                  {tabLabel && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-slate-300 font-sans font-semibold">{tabLabel}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onSkip}
+              className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold shrink-0"
+            >
+              {t.skipBtn}
+            </button>
+          </div>
+
+          <div className="p-4 space-y-3">
+            <p className="text-xs sm:text-[13px] text-slate-200 leading-relaxed">
+              {state.lang === 'en' ? item.enBody : item.ruBody}
+            </p>
+
+            <div className="rounded-xl bg-[#070a12] border border-emerald-500/25 px-3 py-2.5 space-y-0.5">
+              <div className="text-[11px] font-bold text-emerald-300">
+                {state.lang === 'en' ? 'Your move' : 'Твой ход'}
+              </div>
+              <p className="text-xs text-slate-300 leading-snug">
+                {state.lang === 'en' ? item.enAction : item.ruAction}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-1.5 flex-1">
+                {TUTORIAL_CONTENT.map((_, i) => (
+                  <span
+                    key={i}
+                    className={`h-1.5 rounded-full transition-all ${
+                      i === step ? 'w-5 bg-emerald-400' : i < step ? 'w-2 bg-emerald-500/50' : 'w-2 bg-slate-700'
+                    }`}
+                  />
+                ))}
+              </div>
+              {step > 0 && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition shrink-0"
+                >
+                  {t.tourBack}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onAdvance}
+                className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-[0.98] shrink-0"
+              >
+                {step >= TUTORIAL_STEPS - 1 ? t.tutorialFinishBtn : t.nextBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface FeatureUnlockModalProps {
+  featureId: FeatureUnlockId | null;
+  lang: 'ru' | 'en';
+  onDismiss: (goToFeature: boolean) => void;
+}
+
+export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
+  featureId,
+  lang,
+  onDismiss,
+}) => {
+  if (!featureId) return null;
+  const def = FEATURE_UNLOCKS[featureId];
+  const en = lang === 'en';
+  const steps = en ? def.enSteps : def.ruSteps;
+
+  return (
+    <div
+      className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-amber-400/45 flex flex-col overflow-hidden shadow-2xl unlock-enter">
+        <div className="px-4 py-3.5 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-transparent border-b border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-2xl shrink-0">
+              {def.icon}
             </span>
             <div className="min-w-0">
-              <div className="font-bold text-sm text-white truncate">
-                {state.lang === 'en' ? item.enTitle : item.ruTitle}
+              <div className="text-[11px] font-bold text-amber-300">
+                {en ? `Unlocked · ${def.enBadge}` : `Открыто · ${def.ruBadge}`}
               </div>
-              <div className="text-[11px] text-emerald-300/90 font-mono-num flex items-center gap-2">
-                <span>
-                  {step + 1} / {TUTORIAL_STEPS}
-                </span>
-                {tabLabel && (
-                  <span className="normal-case font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-200/90">
-                    {tabLabel}
-                  </span>
-                )}
+              <div className="font-extrabold text-base text-white truncate">
+                {en ? def.enName : def.ruName}
               </div>
             </div>
           </div>
           <button
             type="button"
-            onClick={onSkip}
-            className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold shrink-0"
+            onClick={() => onDismiss(false)}
+            aria-label="Close"
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
           >
-            {t.skipBtn}
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 space-y-4">
-          <p className="text-xs text-slate-200 leading-relaxed min-h-[4.5rem]">
-            {state.lang === 'en' ? item.enBody : item.ruBody}
+        <div className="p-4 space-y-3.5 overflow-y-auto custom-scroll">
+          <p className="text-xs sm:text-[13px] text-slate-100 leading-relaxed font-medium">
+            {en ? def.enSummary : def.ruSummary}
           </p>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 flex-1 flex-wrap">
-              {TUTORIAL_CONTENT.map((_, i) => (
-                <span
-                  key={i}
-                  className={`w-2 h-2 rounded-full ${i === step ? 'bg-emerald-400' : 'bg-slate-700'}`}
-                />
+
+          <div className="space-y-2">
+            <div className="text-[11px] font-bold text-slate-400">
+              {en ? 'How it works' : 'Как это работает'}
+            </div>
+            <div className="space-y-2">
+              {steps.map((line, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2.5 flex items-start gap-2.5"
+                >
+                  <span className="w-5 h-5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-extrabold font-mono-num flex items-center justify-center shrink-0 mt-0.5">
+                    {idx + 1}
+                  </span>
+                  <p className="text-xs text-slate-200 leading-relaxed">{line}</p>
+                </div>
               ))}
             </div>
+          </div>
+
+          <div className="rounded-xl bg-amber-950/25 border border-amber-500/30 px-3 py-2.5 space-y-0.5">
+            <div className="text-[11px] font-bold text-amber-300">
+              {en ? 'Pro tip' : 'Совет'}
+            </div>
+            <p className="text-xs text-amber-100/90 leading-snug">{en ? def.enTip : def.ruTip}</p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               type="button"
-              onClick={onAdvance}
-              className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shrink-0"
+              onClick={() => onDismiss(false)}
+              className="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
             >
-              {step >= TUTORIAL_STEPS - 1 ? t.tutorialFinishBtn : t.nextBtn}
+              {en ? 'Got it' : 'Понятно'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDismiss(true)}
+              className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-[0.98]"
+            >
+              {en ? def.enCta : def.ruCta} →
             </button>
           </div>
         </div>
@@ -142,9 +408,6 @@ interface TabTourProps {
 export const TabTour: React.FC<TabTourProps> = ({ state, tab, onClose, onPrepare }) => {
   const t = I18N[state.lang];
   const [step, setStep] = useState(0);
-  const [rect, setRect] = useState<{ top: number; left: number; width: number; height: number } | null>(
-    null
-  );
 
   useEffect(() => {
     setStep(0);
@@ -154,54 +417,28 @@ export const TabTour: React.FC<TabTourProps> = ({ state, tab, onClose, onPrepare
   const current = steps ? steps[Math.min(step, steps.length - 1)] : null;
   const tourKey = current?.tour;
 
-  // Keep the latest onPrepare without re-running the reveal effect on every render.
   const onPrepareRef = useRef(onPrepare);
   useEffect(() => {
     onPrepareRef.current = onPrepare;
   });
 
-  // Ensure the app shows the sub-screen that contains the current step's target
-  // (e.g. market defaults to Futures, but the tour highlights the Spot form).
   useEffect(() => {
     if (tab && tourKey) onPrepareRef.current?.(tab, tourKey);
   }, [tab, tourKey]);
 
-  // Measure the highlighted element (prefer the visible one across mobile/desktop).
-  useEffect(() => {
-    if (!tab || !tourKey) {
-      setRect(null);
-      return;
-    }
-    const measure = () => {
-      const els = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${tourKey}"]`));
-      const el = els.find((candidate) => {
-        const r = candidate.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      });
-      if (!el) {
-        setRect(null);
-        return;
-      }
-      const r = el.getBoundingClientRect();
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-    };
-    const raf = window.requestAnimationFrame(measure);
-    // Re-measure a few times so late-rendered targets (after a sub-mode switch) are caught.
-    const timers = [80, 180, 320, 600, 1000].map((delay) => window.setTimeout(measure, delay));
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      timers.forEach((id) => window.clearTimeout(id));
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
-    };
-  }, [tab, tourKey, step, state.marketTradeTab, state.casinoMode, state.socialSubtab]);
+  const rect = useTourSpotlight(Boolean(tab && tourKey), tourKey, [
+    tab,
+    step,
+    state.marketTradeTab,
+    state.casinoMode,
+    state.citySubtab,
+    state.socialSubtab,
+  ]);
 
   if (!tab || !steps || !current) return null;
 
   const isLast = step >= steps.length - 1;
-  const hasSpotlight = Boolean(rect);
+  const spotlight = rect ? getSpotlightStyles(rect) : null;
 
   const card = (
     <div className="w-full rounded-2xl bg-[#0c101b] border border-emerald-500/35 flex flex-col overflow-hidden shadow-2xl">
@@ -264,14 +501,14 @@ export const TabTour: React.FC<TabTourProps> = ({ state, tab, onClose, onPrepare
 
   return (
     <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
-      {hasSpotlight && rect ? (
+      {spotlight ? (
         <div
-          className="absolute rounded-2xl border-2 border-emerald-400/85 pointer-events-none tour-pulse"
+          className="absolute rounded-2xl border-2 border-emerald-400/85 pointer-events-none tour-pulse transition-all duration-200"
           style={{
-            top: rect.top - 6,
-            left: rect.left - 6,
-            width: rect.width + 12,
-            height: rect.height + 12,
+            top: spotlight.box.top,
+            left: spotlight.box.left,
+            width: spotlight.box.width,
+            height: spotlight.box.height,
             boxShadow: '0 0 0 9999px rgba(4,7,14,0.86)',
           }}
         />
@@ -279,8 +516,12 @@ export const TabTour: React.FC<TabTourProps> = ({ state, tab, onClose, onPrepare
         <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
       )}
       <div
-        className={`absolute inset-x-0 px-3 flex justify-center ${
-          hasSpotlight ? 'bottom-24' : 'top-1/2 -translate-y-1/2'
+        className={`absolute inset-x-0 px-3 flex justify-center transition-all duration-200 ${
+          spotlight
+            ? spotlight.placeTop
+              ? 'top-4 sm:top-6'
+              : 'bottom-4 sm:bottom-6'
+            : 'top-1/2 -translate-y-1/2'
         }`}
       >
         <div className="w-full sm:max-w-md">{card}</div>
@@ -305,54 +546,54 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose }) => 
           {
             title: 'Market (Spot, Limits & Futures)',
             tone: 'text-emerald-300',
-            body: 'Trade spot at market or place limit orders, switch Line/Candles charts, track realized PnL history, unlock news impact ($15), and trade futures up to x50.',
+            body: 'Trade spot (0.4% base fee, reducible via upgrades) or place limit orders (slots scale with housing), analyze news ($15), and trade futures up to x50.',
           },
           {
             title: 'Slots & Crash (87% RTP)',
             tone: 'text-fuchsia-300',
-            body: 'Fair 87% RTP slots up to x10 and continuous crash rounds with a 5s betting window before each launch.',
+            body: 'High-risk 87% RTP slots up to x10 and continuous crash rounds with a 5s betting window. Long-term trading beats the house.',
           },
           {
             title: 'P2P Exchange',
             tone: 'text-indigo-300',
-            body: 'Escrow sellers have daily volume caps. Custom orders auto-fill when priced within market range. Risky P2P offers steep discounts with real scam risk.',
+            body: 'Escrow sellers have daily volume caps. Custom orders (±1.5% market band, 1.5% escrow fee) auto-fill when price is in range. Risky P2P carries real scam risk.',
           },
           {
-            title: 'Streaks, Shop & Street Events',
+            title: 'City: Shop, Bank & Street Events',
             tone: 'text-amber-300',
-            body: 'Claim daily login streaks, respond to urgent 35s street events, and buy upgrades/housing/cars. Side jobs unlock at gross assets ≤ $150; debt compounds 5%/day (bankruptcy at $1,500).',
+            body: 'Buy upgrades, housing & cars (raising bank credit & limit slots with weekly upkeep). Side jobs open at gross assets ≤ $400; debt compounds 5%/day (bankruptcy at $1,800).',
           },
           {
             title: 'Seasons, Syndicates & Whale Waves',
             tone: 'text-sky-300',
-            body: 'Each 21-day season resets ratings so everyone starts fair, while top players keep eternal medals and cosmetics. Join a Syndicate for the daily PnL tournament and catch synchronized hourly Whale Waves (last 15 min of every hour).',
+            body: 'Each 21-day season resets ratings while top players keep eternal medals and cosmetics. Join a Syndicate for the daily PnL tournament and catch hourly Whale Waves.',
           },
         ]
       : [
           {
             title: 'Рынок (Спот, Лимиты и Фьючерсы)',
             tone: 'text-emerald-300',
-            body: 'Торгуй по рынку или ставь лимитные ордера на споте, переключай графики Линия/Свечи, смотри историю PnL, разбирай новости ($15) и открывай фьючерсы до x50.',
+            body: 'Торгуй по рынку (комиссия от 0.4%, снижается апгрейдами) или ставь лимитки (слоты зависят от жилья), разбирай новости ($15) и открывай фьючерсы до x50.',
           },
           {
             title: 'Слоты и Краш (RTP 87%)',
             tone: 'text-fuchsia-300',
-            body: 'Честные слоты с RTP 87% до x10 и непрерывный краш с 5-секундным окном ставок перед каждым запуском.',
+            body: 'Жёсткий риск для азарта: слоты с RTP 87% до x10 и краш с 5-секундным окном ставок. На дистанции биржа всегда выгоднее казино.',
           },
           {
             title: 'P2P-обменник',
             tone: 'text-indigo-300',
-            body: 'У эскроу-продавцов есть дневной лимит объёма. Свои ордера исполняются автоматически при цене около рынка. «Рисковые P2P» дают дисконт, но есть шанс кидка.',
+            body: 'У эскроу-продавцов есть дневной лимит объёма. Свои ордера (±1.5% от рынка, комиссия эскроу 1.5%) исполняются при цене в коридоре. «Рисковые P2P» дают дисконт с шансом кидка.',
           },
           {
-            title: 'Стрик, Магазин и Уличные события',
+            title: 'Город: Магазин, Банк и События',
             tone: 'text-amber-300',
-            body: 'Забирай ежедневный стрик входа в «Задачах дня», реагируй на срочные уличные события и покупай жильё/авто. Подработка открыта при активах ≤ $150, банкротство при долге $1,500.',
+            body: 'Покупай апгрейды, жильё и авто (растят кредитный лимит и слоты лимиток с расходами/нед). Подработки открыты при активах ≤ $400, банкротство при долге $1,800.',
           },
           {
             title: 'Сезоны, Синдикаты и Движуха китов',
             tone: 'text-sky-300',
-            body: 'Раз в 3 недели сезон обнуляет рейтинг (вечные медали и косметика остаются навсегда). Вступай в синдикат для турнира дня по PnL и лови часовую «движуху китов» (последние 15 минут каждого часа).',
+            body: 'Раз в 3 недели сезон обнуляет рейтинг (вечные медали и косметика остаются навсегда). Вступай в синдикат для турнира дня по PnL и лови часовую «движуху китов».',
           },
         ];
 
@@ -406,24 +647,353 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose }) => 
   );
 };
 
-interface ProfileMenuModalProps {
+interface ProfileCardModalProps {
+  open: boolean;
+  state: GameState;
+  coins: Coin[];
+  playerName: string;
+  nowMs: number;
+  tgActive: boolean;
+  onClose: () => void;
+  onSelectAvatar: (av: string) => void;
+  onToggleProfileHidden: () => void;
+  onShare: () => void;
+}
+
+export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
+  open,
+  state,
+  coins,
+  playerName,
+  nowMs,
+  tgActive,
+  onClose,
+  onSelectAvatar,
+  onToggleProfileHidden,
+  onShare,
+}) => {
+  const [editingAvatar, setEditingAvatar] = useState(false);
+
+  useEffect(() => {
+    if (!open) setEditingAvatar(false);
+  }, [open]);
+
+  if (!open) return null;
+
+  const t = I18N[state.lang];
+  const isEn = state.lang === 'en';
+  const netWorth = getNetWorth(state, coins);
+  const career = getCareerProgress(netWorth);
+  const cosmetic = getCosmeticDef(state.equippedCosmeticId);
+  const syndicate = getPlayerSyndicateInfo(state);
+  const inClan = hasClan(state);
+  const clanRole = getPlayerClanRole(state);
+  const seasonClock = getSeasonClockState(nowMs);
+  const seasonPts = getSeasonPoints(state, netWorth);
+  const seasonRoi = getSeasonRoiPct(state, netWorth);
+  const league = getLeagueProgress(seasonPts);
+  const seasonBoard = getSeasonLeaderboard(state, netWorth, playerName, nowMs);
+  const seasonRank = Math.max(1, seasonBoard.findIndex((r) => r.isPlayer) + 1);
+  const achDone = ACHIEVEMENTS.filter((a) => Boolean(state.upgrades[`ach_${a.id}`])).length;
+  const activeHome = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
+  const activeCar = CARS.find((c) => c.id === state.carId) || CARS[0];
+
+  return (
+    <div
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <User className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="font-bold text-sm text-white truncate">
+              {isEn ? 'Player Profile' : 'Карточка профиля'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onShare}
+              title={t.shareBtn}
+              className="h-8 px-2.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/35 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{t.shareBtn}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-3.5 overflow-y-auto custom-scroll">
+          {/* Identity Banner */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setEditingAvatar((v) => !v)}
+              title={t.chooseAvatar}
+              className={`relative w-14 h-14 rounded-2xl bg-slate-900 border flex items-center justify-center text-3xl shrink-0 hover:scale-[1.03] active:scale-95 transition ${cosmetic.ringClass}`}
+            >
+              {state.avatar}
+              <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200">
+                <Pencil className="w-2.5 h-2.5" />
+              </span>
+            </button>
+
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-base font-extrabold text-white truncate">{playerName}</span>
+                {inClan && syndicate.tag && (
+                  <span className={`text-xs font-extrabold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
+                    [{syndicate.tag}]
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-slate-300 truncate">
+                {career.current.icon} {isEn ? career.current.enTitle : career.current.ruTitle}
+                <span className="text-slate-600 mx-1.5" aria-hidden="true">·</span>
+                {league.current.icon} {isEn ? league.current.enTitle : league.current.ruTitle}
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono-num truncate">
+                {t.dayLabel} {state.day}
+                <span className="text-slate-600 mx-1.5" aria-hidden="true">·</span>
+                {cosmetic.icon} {isEn ? cosmetic.enTitle : cosmetic.ruTitle}
+                {tgActive ? ' · Telegram' : ''}
+              </div>
+            </div>
+          </div>
+
+          {/* Collapsible Avatar Selector */}
+          {editingAvatar && (
+            <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-300">{t.chooseAvatar}</span>
+                <button
+                  type="button"
+                  onClick={() => setEditingAvatar(false)}
+                  className="text-[11px] text-emerald-400 font-bold"
+                >
+                  {isEn ? 'Done' : 'Готово'}
+                </button>
+              </div>
+              <div className="grid grid-cols-5 gap-2">
+                {AVATARS.map((av) => (
+                  <button
+                    key={av}
+                    type="button"
+                    onClick={() => onSelectAvatar(av)}
+                    className={`h-11 rounded-xl text-2xl flex items-center justify-center border transition ${
+                      state.avatar === av
+                        ? 'bg-amber-400/25 border-amber-400 scale-105'
+                        : 'bg-[#070a12] border-slate-800 hover:border-slate-600'
+                    }`}
+                  >
+                    {av}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Core Stats 2x2 Grid */}
+          <div className="grid grid-cols-2 gap-2 font-mono-num">
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+              <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
+              <div className="text-base font-extrabold text-emerald-400">{formatUsd(netWorth, 0)}</div>
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Peak:' : 'Пик:'} <span className="text-slate-200">{formatUsd(state.peakNetWorth, 0)}</span>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+              <div className="text-[11px] text-slate-400">
+                {isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
+              </div>
+              <div className="text-base font-extrabold text-sky-300">
+                #{seasonRank} · {seasonPts.toLocaleString('en-US')}
+              </div>
+              <div className={`text-[11px] font-semibold ${seasonRoi >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                ROI {seasonRoi >= 0 ? '+' : ''}
+                {seasonRoi}%
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+              <div className="text-[11px] text-slate-400">{isEn ? 'Trading' : 'Торговля'}</div>
+              <div className="text-base font-extrabold text-white">
+                {state.stats.tradesCount}{' '}
+                <span className="text-xs font-semibold text-slate-400">{isEn ? 'trades' : 'сд.'}</span>
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Fut:' : 'Фьюч:'} {state.stats.futuresOpened} · P2P: {state.stats.p2pDealsCount}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+              <div className="text-[11px] text-slate-400">{isEn ? 'Milestones' : 'Прогресс'}</div>
+              <div className="text-base font-extrabold text-amber-300">
+                {achDone}/{ACHIEVEMENTS.length}{' '}
+                <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
+              </div>
+              <div className="text-[11px] text-slate-400">
+                🎖️ {state.seasonMedals.length} · 🔥 {state.loginStreak}
+                {isEn ? 'd' : 'д'}
+              </div>
+            </div>
+          </div>
+
+          {/* Lifestyle & Clan Summary (clean unboxed hairline list) */}
+          <div className="divide-y divide-slate-800/70 border-y border-slate-800/80 text-xs">
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-sky-400" />
+                <span>{t.navClan}</span>
+              </span>
+              <span className="font-semibold text-white truncate">
+                {inClan
+                  ? `${syndicate.icon} [${syndicate.tag}] ${isEn ? syndicate.enName : syndicate.ruName} · ${isEn ? clanRole.en : clanRole.ru}`
+                  : isEn
+                    ? 'Free agent'
+                    : 'Без клана'}
+              </span>
+            </div>
+
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <Home className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{t.housingTitle}</span>
+              </span>
+              <span className="font-semibold text-white truncate">
+                {activeHome.icon} {isEn ? activeHome.enName : activeHome.ruName}
+              </span>
+            </div>
+
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <Car className="w-3.5 h-3.5 text-amber-300" />
+                <span>{t.carsTitle}</span>
+              </span>
+              <span className="font-semibold text-white truncate">
+                {activeCar.icon} {isEn ? activeCar.enName : activeCar.ruName}
+              </span>
+            </div>
+
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                <span>{isEn ? 'Daily tournament wins' : 'Победы в турнирах дня'}</span>
+              </span>
+              <span className="font-bold font-mono-num text-amber-300">{state.dailyTournamentWins}</span>
+            </div>
+          </div>
+
+          {/* Medals Showcase (if earned) */}
+          {state.seasonMedals.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-slate-400">
+                {t.eternalMedalsTitle} ({state.seasonMedals.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {state.seasonMedals.slice(0, 6).map((m) => (
+                  <span
+                    key={m.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] border border-amber-500/30 text-[11px] text-amber-200 font-mono-num"
+                  >
+                    <span>{m.icon}</span>
+                    <span>
+                      S{m.season} #{m.rank}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Privacy Toggle: Hide Profile From Other Players */}
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={state.profileHidden}
+              onClick={onToggleProfileHidden}
+              className="w-full flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                {state.profileHidden ? (
+                  <EyeOff className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                ) : (
+                  <Eye className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white">
+                    {isEn ? 'Hide profile from other players' : 'Скрыть профиль от других игроков'}
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                    {state.profileHidden
+                      ? isEn
+                        ? 'Your nickname, avatar and stats appear as "Hidden Trader" in rankings and clan roster.'
+                        : 'В рейтингах и клане твои имя, аватар и статистика скрыты под маской «Скрытый трейдер».'
+                      : isEn
+                        ? 'Other players can view your nickname, avatar, league and leaderboard stats.'
+                        : 'Другие игроки видят твой ник, аватар, лигу и статистику в таблице лидеров.'}
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                  state.profileHidden
+                    ? 'bg-amber-500/30 border-amber-400/60'
+                    : 'bg-slate-800 border-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                    state.profileHidden ? 'translate-x-5 bg-amber-300' : 'translate-x-1 bg-slate-400'
+                  }`}
+                />
+              </span>
+            </button>
+
+            {state.profileHidden && (
+              <div className="pt-2 border-t border-slate-800/80 text-[11px] text-amber-200/90 flex items-center gap-1.5">
+                <span>🕵️</span>
+                <span>
+                  {isEn
+                    ? 'Public view: Hidden Trader · Profile stats hidden'
+                    : 'Как видят другие: Скрытый трейдер · Статистика скрыта'}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface SettingsModalProps {
   open: boolean;
   state: GameState;
   tgActive: boolean;
   onClose: () => void;
-  onSelectAvatar: (av: string) => void;
   onToggleSound: () => void;
   onToggleLang: () => void;
   onOpenHelp: () => void;
   onRestart: () => void;
 }
 
-export const ProfileMenuModal: React.FC<ProfileMenuModalProps> = ({
+export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   state,
   tgActive,
   onClose,
-  onSelectAvatar,
   onToggleSound,
   onToggleLang,
   onOpenHelp,
@@ -438,139 +1008,125 @@ export const ProfileMenuModal: React.FC<ProfileMenuModalProps> = ({
 
   return (
     <>
-    <div
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-    >
-      <div className="w-full sm:max-w-sm max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4 text-amber-300" />
-            <span className="font-bold text-sm text-white">{t.settingsTitle}</span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
-          <div className="flex items-center gap-2.5">
-            <span className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center text-2xl shrink-0">
-              {state.avatar}
-            </span>
-            <div className="min-w-0 text-xs">
-              <div className="font-bold text-white truncate">{t.chooseAvatar}</div>
-              <div className="text-[11px] text-slate-400">
-                {tgActive
-                  ? state.lang === 'en'
-                    ? 'Telegram Mini App connected'
-                    : 'Telegram Mini App подключён'
-                  : state.lang === 'en'
-                    ? 'Browser mode'
-                    : 'Режим браузера'}
-              </div>
+      <div
+        onClick={(e) => e.target === e.currentTarget && onClose()}
+        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      >
+        <div className="w-full sm:max-w-sm max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+          <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Settings className="w-4 h-4 text-amber-300" />
+              <span className="font-bold text-sm text-white">{t.settingsTitle}</span>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          <div className="grid grid-cols-5 gap-2">
-            {AVATARS.map((av) => (
+          <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
+            <div className="text-xs text-slate-400 px-0.5">
+              {tgActive
+                ? state.lang === 'en'
+                  ? 'Telegram Mini App connected'
+                  : 'Telegram Mini App подключён'
+                : state.lang === 'en'
+                  ? 'Browser mode · Local save active'
+                  : 'Режим браузера · Локальное сохранение'}
+            </div>
+
+            <div className="space-y-2">
               <button
-                key={av}
                 type="button"
-                onClick={() => onSelectAvatar(av)}
-                className={`h-12 rounded-xl text-2xl flex items-center justify-center border transition ${
-                  state.avatar === av
-                    ? 'bg-amber-400/25 border-amber-400 scale-105'
-                    : 'bg-[#070a12] border-slate-800 hover:border-slate-600'
-                }`}
+                onClick={onToggleSound}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
               >
-                {av}
+                <span className="flex items-center gap-2 text-slate-200 font-semibold">
+                  {state.soundEnabled ? (
+                    <Volume2 className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-slate-500" />
+                  )}
+                  <span>{state.soundEnabled ? t.soundOnMsg : t.soundOffMsg}</span>
+                </span>
+                <span
+                  className={`text-[11px] font-bold font-mono-num ${
+                    state.soundEnabled ? 'text-emerald-300' : 'text-slate-500'
+                  }`}
+                >
+                  {state.soundEnabled ? 'ON' : 'OFF'}
+                </span>
               </button>
-            ))}
-          </div>
 
-          <div className="space-y-2 pt-1 border-t border-slate-800/80">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              {t.preferencesLabel}
-            </div>
-            <button
-              type="button"
-              onClick={onToggleSound}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
-            >
-              <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                {state.soundEnabled ? (
-                  <Volume2 className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <VolumeX className="w-4 h-4 text-slate-500" />
-                )}
-                <span>{state.soundEnabled ? t.soundOnMsg : t.soundOffMsg}</span>
-              </span>
-              <span
-                className={`text-[11px] font-bold font-mono-num ${
-                  state.soundEnabled ? 'text-emerald-300' : 'text-slate-500'
-                }`}
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
               >
-                {state.soundEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
+                <span className="flex items-center gap-2 text-slate-200 font-semibold">
+                  <Languages className="w-4 h-4 text-sky-300" />
+                  <span>RU / EN</span>
+                </span>
+                <span className="text-[11px] font-bold font-mono-num text-slate-300">
+                  {state.lang.toUpperCase()}
+                </span>
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={onToggleLang}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
-            >
-              <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                <Languages className="w-4 h-4 text-sky-300" />
-                <span>RU / EN</span>
-              </span>
-              <span className="text-[11px] font-bold font-mono-num text-slate-300">
-                {state.lang.toUpperCase()}
-              </span>
-            </button>
-          </div>
+            <div className="space-y-2 pt-2 border-t border-slate-800/80">
+              <button
+                type="button"
+                onClick={onOpenHelp}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center gap-2 text-xs text-slate-200 font-semibold transition"
+              >
+                <HelpCircle className="w-4 h-4 text-sky-300" />
+                <span>{t.helpTitle}</span>
+              </button>
 
-          <div className="space-y-2 pt-1 border-t border-slate-800/80">
-            <button
-              type="button"
-              onClick={onOpenHelp}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center gap-2 text-xs text-slate-200 font-semibold transition"
-            >
-              <HelpCircle className="w-4 h-4 text-sky-300" />
-              <span>{t.helpTitle}</span>
-            </button>
-          </div>
+              <a
+                href="/cryptobomzh-bot.zip"
+                download="cryptobomzh-bot.zip"
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-emerald-500/50 flex items-center justify-between gap-2 text-xs text-emerald-200 font-semibold transition"
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="w-4 h-4 text-emerald-400" />
+                  <span>
+                    {state.lang === 'en' ? 'Download project backup (.zip)' : 'Скачать бэкап проекта (.zip)'}
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono-num text-slate-400">.ZIP</span>
+              </a>
+            </div>
 
-          <div className="space-y-2 pt-1 border-t border-rose-900/40">
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-rose-950/40 border border-rose-500/40 hover:border-rose-400/70 flex items-center justify-center gap-2 text-xs text-rose-200 font-bold transition"
-            >
-              <RotateCcw className="w-4 h-4 text-rose-300" />
-              <span>{t.resetProfileBtn}</span>
-            </button>
+            <div className="space-y-2 pt-2 border-t border-rose-900/40">
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-rose-950/40 border border-rose-500/40 hover:border-rose-400/70 flex items-center justify-center gap-2 text-xs text-rose-200 font-bold transition"
+              >
+                <RotateCcw className="w-4 h-4 text-rose-300" />
+                <span>{t.resetProfileBtn}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <ConfirmDialog
-      open={confirmReset}
-      title={t.resetProfileTitle}
-      body={t.resetProfileBody}
-      confirmLabel={t.resetProfileConfirm}
-      cancelLabel={t.cancelBtn}
-      onConfirm={() => {
-        setConfirmReset(false);
-        onRestart();
-      }}
-      onCancel={() => setConfirmReset(false)}
-    />
+      <ConfirmDialog
+        open={confirmReset}
+        title={t.resetProfileTitle}
+        body={t.resetProfileBody}
+        confirmLabel={t.resetProfileConfirm}
+        cancelLabel={t.cancelBtn}
+        onConfirm={() => {
+          setConfirmReset(false);
+          onRestart();
+        }}
+        onCancel={() => setConfirmReset(false)}
+      />
     </>
   );
 };
@@ -605,7 +1161,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Target className="w-4 h-4 text-amber-300" />
-            <span className="font-bold text-sm text-white">{t.dailyLoopTitle}</span>
+            <span className="font-bold text-sm text-white">{t.tasksTab}</span>
           </div>
           <button
             type="button"
@@ -736,42 +1292,35 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
   );
 };
 
-interface ChatModalProps {
+interface RoadmapModalProps {
   open: boolean;
   state: GameState;
-  onSend: (text: string) => void;
+  coins: Coin[];
   onClose: () => void;
+  onNavigate: (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => void;
 }
 
-export const ChatModal: React.FC<ChatModalProps> = ({ open, state, onSend, onClose }) => {
-  const [text, setText] = useState('');
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const t = I18N[state.lang];
-
-  useEffect(() => {
-    if (open && listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
-    }
-  }, [open, state.chatMessages.length]);
-
+export const RoadmapModal: React.FC<RoadmapModalProps> = ({
+  open,
+  state,
+  coins,
+  onClose,
+  onNavigate,
+}) => {
   if (!open) return null;
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    onSend(trimmed);
-    setText('');
-  };
+  const t = I18N[state.lang];
 
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md h-[80vh] sm:h-[540px] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between">
-          <div className="font-bold text-sm text-white">{t.chatTitle}</div>
+      <div className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Compass className="w-4 h-4 text-emerald-400" />
+            <span className="font-bold text-sm text-white">{t.roadmapTab}</span>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -781,36 +1330,334 @@ export const ChatModal: React.FC<ChatModalProps> = ({ open, state, onSend, onClo
           </button>
         </div>
 
-        <div ref={listRef} className="flex-1 p-3 space-y-2 overflow-y-auto custom-scroll text-xs">
-          {state.chatMessages.map((m) => (
-            <div key={m.id} className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
-              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                <span className="font-bold text-slate-200">
-                  {m.avatar} {m.sender}
-                </span>
-                <span className="font-mono-num">{m.time}</span>
-              </div>
-              <div className="text-slate-200 break-words">{m.text}</div>
+        <div className="p-3.5 overflow-y-auto custom-scroll">
+          <RoadmapPanel
+            state={state}
+            coins={coins}
+            onNavigate={(tab, citySubtab, socialSubtab) => {
+              onClose();
+              onNavigate(tab, citySubtab, socialSubtab);
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface ChatModalProps {
+  open: boolean;
+  state: GameState;
+  nowMs?: number;
+  initialChannel?: 'global' | 'clan';
+  onClearUnread?: (ch: 'global' | 'clan') => void;
+  onOpenClan?: () => void;
+  onSend: (text: string, channel: 'global' | 'clan') => void;
+  onClose: () => void;
+}
+
+export const ChatModal: React.FC<ChatModalProps> = ({
+  open,
+  state,
+  nowMs = Date.now(),
+  initialChannel = 'global',
+  onClearUnread,
+  onOpenClan,
+  onSend,
+  onClose,
+}) => {
+  const [text, setText] = useState('');
+  const [channel, setChannel] = useState<'global' | 'clan'>(initialChannel);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const t = I18N[state.lang];
+  const mySyn = getPlayerSyndicateInfo(state);
+  const inClan = hasClan(state);
+
+  useEffect(() => {
+    if (open) {
+      const startCh = initialChannel === 'clan' && !inClan ? 'global' : initialChannel;
+      setChannel(startCh);
+      onClearUnread?.(startCh);
+    }
+  }, [open, initialChannel, inClan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeMessages = channel === 'clan' ? state.clanChatMessages : state.chatMessages;
+
+  useEffect(() => {
+    if (open && listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [open, channel, activeMessages.length]);
+
+  if (!open) return null;
+
+  const activeJob = state.activeSideJob;
+  const shiftLeftSec = activeJob ? Math.max(0, Math.ceil((activeJob.endsAtMs - nowMs) / 1000)) : 0;
+
+  const switchChannel = (next: 'global' | 'clan') => {
+    setChannel(next);
+    onClearUnread?.(next);
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (channel === 'clan' && !inClan) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    onSend(trimmed, channel);
+    setText('');
+  };
+
+  return (
+    <div
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div className="w-full sm:max-w-md h-[82vh] sm:h-[560px] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-bold text-sm text-white flex items-center gap-2 min-w-0">
+              {channel === 'clan' ? (
+                <Shield className="w-4 h-4 text-sky-400 shrink-0" />
+              ) : (
+                <MessageSquare className="w-4 h-4 text-indigo-400 shrink-0" />
+              )}
+              <span className="truncate">
+                {channel === 'clan'
+                  ? inClan
+                    ? `${mySyn.icon} [${mySyn.tag}] ${t.clanChatTab}`
+                    : t.clanChatTab
+                  : t.chatTitle}
+              </span>
             </div>
-          ))}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {channel === 'clan' && onOpenClan && !activeJob && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenClan();
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-[11px] font-bold transition"
+                >
+                  {t.navClan}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {activeJob && (
+            <div className="rounded-lg bg-amber-950/35 border border-amber-500/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num">
+              <span className="text-amber-200 font-semibold truncate">
+                {activeJob.job === 'courier' ? '🛵' : '📢'}{' '}
+                {state.lang === 'en' ? 'On shift · Chat only' : 'Идёт смена · Доступен чат'}
+              </span>
+              <span className="font-bold text-amber-300 shrink-0">
+                {shiftLeftSec}s · +${activeJob.payout}
+              </span>
+            </div>
+          )}
+
+          {/* Channel Tabs */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0c101b] border border-slate-800/90">
+            <button
+              type="button"
+              onClick={() => switchChannel('global')}
+              className={`relative min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                channel === 'global'
+                  ? 'bg-indigo-600/25 border border-indigo-400/45 text-indigo-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>{t.globalChatTab}</span>
+              {state.unreadChat && channel !== 'global' && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => switchChannel('clan')}
+              className={`relative min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                channel === 'clan'
+                  ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span className="truncate">
+                {inClan ? `${mySyn.icon} [${mySyn.tag}]` : state.lang === 'en' ? 'No Clan' : 'Без клана'}
+              </span>
+              {inClan && state.unreadClanChat && channel !== 'clan' && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div ref={listRef} className="flex-1 p-3 space-y-2 overflow-y-auto custom-scroll text-xs">
+          {channel === 'clan' && !inClan ? (
+            <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-slate-400">
+              <Shield className="w-7 h-7 text-slate-600" />
+              <div className="font-bold text-slate-200">
+                {state.lang === 'en' ? 'You are not in a clan' : 'Ты не состоишь в клане'}
+              </div>
+              <p className="text-[11px] leading-relaxed">
+                {state.lang === 'en'
+                  ? 'Join a clan or found your own to unlock the private clan chat.'
+                  : 'Вступи в клан или создай свой, чтобы общаться в клановом чате.'}
+              </p>
+            </div>
+          ) : (
+            activeMessages.map((m) => (
+              <div
+                key={m.id}
+                className={`rounded-xl border p-2.5 ${
+                  channel === 'clan'
+                    ? 'bg-[#070a12] border-sky-900/40'
+                    : 'bg-[#070a12] border-slate-800/80'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-bold text-slate-200 truncate">
+                      {m.avatar} {m.sender}
+                    </span>
+                    {m.role && (
+                      <span className="text-[10px] font-semibold text-sky-300 shrink-0">
+                        · {m.role}
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono-num shrink-0">{m.time}</span>
+                </div>
+                <div className="text-slate-200 break-words">{m.text}</div>
+              </div>
+            ))
+          )}
         </div>
 
         <form onSubmit={submit} className="p-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
           <input
             type="text"
             maxLength={140}
+            disabled={channel === 'clan' && !inClan}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={state.lang === 'en' ? 'Write a message...' : 'Написать в чат...'}
-            className="flex-1 h-10 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white focus:outline-none focus:border-indigo-400"
+            placeholder={
+              channel === 'clan'
+                ? inClan
+                  ? state.lang === 'en'
+                    ? `Message [${mySyn.tag}]...`
+                    : `Написать в клан [${mySyn.tag}]...`
+                  : state.lang === 'en'
+                    ? 'Join a clan to send messages...'
+                    : 'Вступи в клан, чтобы писать...'
+                : state.lang === 'en'
+                  ? 'Write a message...'
+                  : 'Написать в чат...'
+            }
+            className="flex-1 h-10 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white focus:outline-none focus:border-indigo-400 disabled:opacity-45"
           />
           <button
             type="submit"
-            className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center transition"
+            disabled={channel === 'clan' && !inClan}
+            className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center transition disabled:opacity-45"
           >
             <Send className="w-4 h-4" />
           </button>
         </form>
+      </div>
+    </div>
+  );
+};
+
+interface WorkShiftOverlayProps {
+  state: GameState;
+  nowMs: number;
+  onOpenChat: () => void;
+}
+
+export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({ state, nowMs, onOpenChat }) => {
+  const activeJob = state.activeSideJob;
+  const [smoothNowMs, setSmoothNowMs] = useState(nowMs);
+
+  useEffect(() => {
+    setSmoothNowMs(nowMs);
+  }, [nowMs]);
+
+  useEffect(() => {
+    if (!activeJob) return;
+    setSmoothNowMs(Date.now());
+    const id = window.setInterval(() => setSmoothNowMs(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [activeJob]);
+
+  if (!activeJob) return null;
+
+  const isEn = state.lang === 'en';
+  const totalMs = Math.max(1000, activeJob.endsAtMs - activeJob.startedAtMs);
+  const remainingMs = Math.max(0, activeJob.endsAtMs - smoothNowMs);
+  const leftSec = Math.max(0, Math.ceil(remainingMs / 1000));
+  const progress = Math.max(0, Math.min(1, 1 - remainingMs / totalMs));
+  const jobLabel =
+    activeJob.job === 'courier'
+      ? isEn
+        ? 'Courier shift'
+        : 'Смена курьера'
+      : isEn
+        ? 'Promo shift'
+        : 'Смена промоутера';
+  const hasUnread = state.unreadChat || (hasClan(state) && state.unreadClanChat);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-amber-400/40 p-6 text-center space-y-4 shadow-2xl">
+        <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center mx-auto text-2xl">
+          {activeJob.job === 'courier' ? '🛵' : '📢'}
+        </div>
+
+        <div className="space-y-1">
+          <div className="font-extrabold text-base text-white flex items-center justify-center gap-1.5">
+            <Briefcase className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>{jobLabel}</span>
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            {isEn
+              ? 'You are on the clock — trading, slots, and shopping are paused until the shift ends. Only chat is available.'
+              : 'Ты сейчас на смене — биржа, слоты и покупки недоступны до конца работы. Пока можно только общаться в чате.'}
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-3xl font-extrabold text-amber-300 font-mono-num">{leftSec}s</div>
+          <div className="h-2 rounded-full bg-slate-800/90 overflow-hidden">
+            <div
+              className="h-full w-full origin-left bg-gradient-to-r from-amber-400 to-emerald-400 transition-transform duration-100 ease-linear"
+              style={{ transform: `scaleX(${Math.max(0.03, progress)})` }}
+            />
+          </div>
+          <div className="text-xs text-emerald-300 font-bold font-mono-num">
+            +{formatUsd(activeJob.payout, 0)} · 🧠 +{activeJob.stressGain}%
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenChat}
+          className="relative w-full min-h-[44px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition active:scale-[0.98]"
+        >
+          <MessageSquare className="w-4 h-4" />
+          <span>{isEn ? 'Open Chat' : 'Открыть чат'}</span>
+          {hasUnread && (
+            <span className="w-2 h-2 rounded-full bg-emerald-300 shrink-0" />
+          )}
+        </button>
       </div>
     </div>
   );
@@ -997,32 +1844,44 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
                 {league.current.icon} {state.lang === 'en' ? league.current.enTitle : league.current.ruTitle}
               </span>
               <span className={`font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
-                [{syndicate.tag}] · 🎖️{state.seasonMedals.length}
+                {syndicate.tag ? `[${syndicate.tag}]` : state.lang === 'en' ? 'Solo' : 'Соло'} · 🎖️{state.seasonMedals.length}
               </span>
             </div>
           </div>
 
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 space-y-1">
-            {coins.map((c) => {
-              const qty = Number(state.holdings[c.id] || 0);
-              const usd = qty * c.price;
-              return (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/50 last:border-b-0"
-                >
-                  <span className="text-slate-300 font-semibold">
-                    {c.icon} {c.name}
-                  </span>
-                  <span className="font-mono-num text-right">
-                    <span className={qty > 0 ? 'text-sky-300 font-bold' : 'text-slate-500'}>
-                      {formatCoinQty(qty, c.id)}
-                    </span>
-                    <span className="text-slate-500 ml-1.5">({formatUsd(usd)})</span>
-                  </span>
-                </div>
-              );
-            })}
+            {coins.some((c) => Number(state.holdings[c.id] || 0) > 0) ? (
+              coins
+                .filter((c) => Number(state.holdings[c.id] || 0) > 0)
+                .sort(
+                  (a, b) =>
+                    Number(state.holdings[b.id] || 0) * b.price -
+                    Number(state.holdings[a.id] || 0) * a.price
+                )
+                .map((c) => {
+                  const qty = Number(state.holdings[c.id] || 0);
+                  const usd = qty * c.price;
+                  return (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/50 last:border-b-0"
+                    >
+                      <span className="text-slate-300 font-semibold">
+                        {c.icon} {c.name}
+                      </span>
+                      <span className="font-mono-num text-right">
+                        <span className="text-sky-300 font-bold">{formatCoinQty(qty, c.id)}</span>
+                        <span className="text-slate-500 ml-1.5">({formatUsd(usd)})</span>
+                      </span>
+                    </div>
+                  );
+                })
+            ) : (
+              <div className="py-2 text-center space-y-0.5">
+                <div className="text-xs font-bold text-slate-300">{t.emptyPortfolio}</div>
+                <div className="text-[11px] text-slate-400">{t.emptyPortfolioHint}</div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-2 text-xs">

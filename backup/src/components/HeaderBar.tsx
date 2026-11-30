@@ -1,15 +1,23 @@
-import React, { useState } from 'react';
-import { AlertTriangle, ChevronDown, GraduationCap, Moon, Settings, Target, Wallet } from 'lucide-react';
-import { BANKRUPTCY_DEBT_LIMIT, DAILY_TASKS, I18N } from '../data/gameData';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  Compass,
+  GraduationCap,
+  MessageSquare,
+  Moon,
+} from 'lucide-react';
+import { BANKRUPTCY_DEBT_LIMIT, HOUSING, I18N } from '../data/gameData';
 import type { Coin, GameState } from '../types/game';
 import {
-  canClaimStreakToday,
   formatUsd,
   getCareerProgress,
   getCosmeticDef,
   getNetWorth,
   getPlayerSyndicateInfo,
   getStatusModifiers,
+  getWeeklyUpkeep,
+  hasClan,
 } from '../utils/gameEngine';
 
 interface HeaderBarProps {
@@ -17,12 +25,11 @@ interface HeaderBarProps {
   coins: Coin[];
   playerName: string;
   tgActive: boolean;
-  nowMs: number;
   onOpenProfile: () => void;
   onOpenTour: () => void;
+  onOpenChat: () => void;
   onSleep: () => void;
-  onToggleDaily: () => void;
-  onOpenPortfolio: () => void;
+  onOpenRoadmap: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -30,33 +37,59 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   coins,
   playerName,
   tgActive,
-  nowMs,
   onOpenProfile,
   onOpenTour,
+  onOpenChat,
   onSleep,
-  onToggleDaily,
-  onOpenPortfolio,
+  onOpenRoadmap,
 }) => {
   const t = I18N[state.lang];
   const [showDetails, setShowDetails] = useState(false);
+  const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
+  const prevBalanceRef = useRef(state.balance);
+
+  useEffect(() => {
+    const diff = state.balance - prevBalanceRef.current;
+    prevBalanceRef.current = state.balance;
+    if (Math.abs(diff) < 0.01) return;
+    setBalFlash(diff > 0 ? 'up' : 'down');
+    const id = window.setTimeout(() => setBalFlash(null), 420);
+    return () => window.clearTimeout(id);
+  }, [state.balance]);
+
   const m = getStatusModifiers(state);
   const mins = String(Math.floor(Math.max(0, state.daySecLeft) / 60)).padStart(2, '0');
   const secs = String(Math.max(0, state.daySecLeft) % 60).padStart(2, '0');
   const cosmetic = getCosmeticDef(state.equippedCosmeticId);
   const syndicate = getPlayerSyndicateInfo(state);
-  const career = getCareerProgress(getNetWorth(state, coins));
+  const netWorth = getNetWorth(state, coins);
+  const career = getCareerProgress(netWorth);
+  const activeHome = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
+  const weeklyUpkeep = getWeeklyUpkeep(state);
   const careerLabel = state.lang === 'en' ? career.current.enTitle : career.current.ruTitle;
+  const homeLabel = state.lang === 'en' ? activeHome.enName : activeHome.ruName;
   const careerNextLabel = career.next
     ? state.lang === 'en'
       ? career.next.enTitle
       : career.next.ruTitle
     : null;
 
-  const readyTasksCount = DAILY_TASKS.filter(
-    (task) => !state.claimedDailyTaskIds.includes(task.id) && state.dailyStats[task.statKey] >= task.target
-  ).length;
-  const streakAvailable = canClaimStreakToday(state);
-  const readyTotalCount = readyTasksCount + (streakAvailable ? 1 : 0);
+  const focusPct = Math.max(0, Math.min(100, Math.round(state.focus)));
+  const stressPct = Math.max(0, Math.min(100, Math.round(state.stress)));
+
+  const focusBarClass =
+    focusPct < 20
+      ? 'bg-rose-400'
+      : focusPct < 40
+        ? 'bg-amber-400'
+        : 'bg-emerald-400';
+
+  const stressBarClass =
+    stressPct >= 75
+      ? 'bg-rose-500'
+      : stressPct >= 45
+        ? 'bg-amber-400'
+        : 'bg-sky-400';
 
   let statusText = state.lang === 'en' ? 'Steady' : 'Норма';
   let statusTone = 'text-emerald-400';
@@ -90,71 +123,96 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     statusTone = 'text-amber-300';
   }
 
-  const statusDotClass = statusTone.includes('rose')
-    ? 'bg-rose-400'
-    : statusTone.includes('amber')
-      ? 'bg-amber-300'
-      : 'bg-emerald-400';
-
   return (
-    <header className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-2">
-      {/* Row 1: profile trigger (menu/settings) + name & clock */}
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 sm:p-3 space-y-2">
+      {/* Row 1: Character + housing/day + quick actions */}
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={onOpenProfile}
-          title={t.settingsTitle}
-          aria-label={t.settingsTitle}
+          title={state.lang === 'en' ? 'Player profile' : 'Профиль игрока'}
+          aria-label={state.lang === 'en' ? 'Player profile' : 'Профиль игрока'}
           className={`relative w-10 h-10 rounded-xl bg-slate-900 border flex items-center justify-center text-xl shrink-0 hover:border-amber-400/60 active:scale-95 transition ${cosmetic.ringClass}`}
         >
           {state.avatar}
-          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-300">
-            <Settings className="w-2.5 h-2.5" />
-          </span>
         </button>
+
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-bold text-sm tracking-tight text-white truncate">{playerName}</span>
-            <span className={`text-[11px] font-bold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
-              [{syndicate.tag}]
+            <span className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
+              {playerName}
             </span>
-            {tgActive && <span className="text-[11px] font-medium text-sky-400 shrink-0">· TMA</span>}
+            {syndicate.tag && (
+              <span className={`text-[10px] sm:text-[11px] font-bold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
+                [{syndicate.tag}]
+              </span>
+            )}
+            {tgActive && <span className="hidden sm:inline text-[11px] font-medium text-sky-400 shrink-0">· TMA</span>}
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-num truncate mt-0.5">
-            <span>
+          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+            <span className="font-mono-num shrink-0">
               {t.dayLabel} <strong className="text-slate-100">{state.day}</strong>
             </span>
             <span aria-hidden="true">·</span>
-            <span className="text-amber-300 font-bold">
+            <span className="text-amber-300 font-bold font-mono-num shrink-0">
               {mins}:{secs}
+            </span>
+            <span aria-hidden="true" className="hidden xs:inline">·</span>
+            <span className="truncate text-slate-300 hidden xs:inline">
+              {activeHome.icon} {homeLabel}
             </span>
           </div>
         </div>
+
         <button
           type="button"
+          data-tour="header-tour"
           onClick={onOpenTour}
           title={t.tourBtn}
           aria-label={t.tourBtn}
-          className="h-9 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 shrink-0 transition whitespace-nowrap"
+          className="h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
         >
-          <GraduationCap className="w-3.5 h-3.5" />
+          <GraduationCap className="w-4 h-4 shrink-0" />
           <span className="hidden sm:inline">{t.tourBtn}</span>
         </button>
+
+        <button
+          type="button"
+          onClick={onOpenChat}
+          title={t.chatTitle}
+          aria-label={t.chatTitle}
+          className="relative h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-xs font-bold text-indigo-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+        >
+          <MessageSquare className="w-4 h-4 shrink-0" />
+          <span className="hidden sm:inline">{state.lang === 'en' ? 'Chat' : 'Чат'}</span>
+          {(state.unreadChat || (hasClan(state) && state.unreadClanChat)) && (
+            <span
+              className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400"
+              aria-label={state.lang === 'en' ? 'Unread messages' : 'Новые сообщения'}
+            />
+          )}
+        </button>
+
         <button
           type="button"
           onClick={onSleep}
-          disabled={state.sleepSecLeft > 0 || state.sleptToday}
+          disabled={state.sleepSecLeft > 0 || state.sleptToday || Boolean(state.activeSideJob)}
           title={
-            state.sleepSecLeft > 0
-              ? t.sleepSleepingLabel
-              : state.sleptToday
-                ? t.sleepDoneLabel
-                : t.sleepAction
+            state.activeSideJob
+              ? state.lang === 'en'
+                ? 'Finish your shift first'
+                : 'Сначала доработай смену'
+              : state.sleepSecLeft > 0
+                ? t.sleepSleepingLabel
+                : state.sleptToday
+                  ? t.sleepDoneLabel
+                  : t.sleepAction
           }
-          className="h-9 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
+          aria-label={t.sleepAction}
+          className="h-9 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap"
         >
           <Moon className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline font-mono-num">
+          <span className="font-mono-num">
             {state.sleepSecLeft > 0
               ? `${state.sleepSecLeft}s`
               : state.sleptToday
@@ -166,41 +224,84 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </button>
       </div>
 
-      {/* Key stats: balance / focus / stress (the rest is under "Details") */}
-      <div className="grid grid-cols-3 divide-x divide-slate-800/70 rounded-xl bg-[#070a12] border border-slate-800/80 overflow-hidden">
-        <div className="px-2.5 py-1.5 min-w-0">
-          <div className="text-[10px] leading-tight text-slate-400 truncate">{t.statBalance}</div>
-          <div className="text-sm font-bold leading-tight text-emerald-400 truncate font-mono-num">
+      {/* Row 2: Game-feel 3-stat strip with visual bars */}
+      <div
+        data-tour="header-stats"
+        className="grid grid-cols-3 divide-x divide-slate-800/70 rounded-xl bg-[#070a12] border border-slate-800/80 overflow-hidden"
+      >
+        <div className="px-2.5 py-1.5 min-w-0 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] leading-tight text-slate-400 truncate">{t.statBalance}</span>
+            <span className="text-[9px] font-mono-num text-slate-500 shrink-0">
+              {state.rentDaysLeft}
+              {state.lang === 'en' ? 'd' : 'д'}
+            </span>
+          </div>
+          <div
+            className={`text-xs sm:text-sm font-extrabold leading-tight truncate font-mono-num transition-colors ${
+              balFlash === 'up'
+                ? 'text-emerald-300 stat-pop'
+                : balFlash === 'down'
+                  ? 'text-rose-300 stat-pop'
+                  : 'text-emerald-400'
+            }`}
+          >
             {formatUsd(state.balance)}
           </div>
         </div>
-        <div className="px-2.5 py-1.5 min-w-0">
-          <div className="text-[10px] leading-tight text-slate-400 truncate">⚡ {t.statFocus}</div>
-          <div className="text-sm font-bold leading-tight text-amber-300 truncate font-mono-num">
-            {Math.round(state.focus)}%
+
+        <div className="px-2.5 py-1.5 min-w-0 space-y-1">
+          <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
+            <span className="text-slate-400 truncate">⚡ {t.statFocus}</span>
+            <span
+              className={`font-bold font-mono-num shrink-0 ${
+                focusPct < 35 ? 'text-rose-300' : 'text-amber-300'
+              }`}
+            >
+              {focusPct}%
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${focusBarClass}`}
+              style={{ width: `${focusPct}%` }}
+            />
           </div>
         </div>
-        <div className="px-2.5 py-1.5 min-w-0">
-          <div className="text-[10px] leading-tight text-slate-400 truncate">🧠 {t.statStress}</div>
-          <div className="text-sm font-bold leading-tight text-fuchsia-300 truncate font-mono-num">
-            {Math.round(state.stress)}%
+
+        <div className="px-2.5 py-1.5 min-w-0 space-y-1">
+          <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
+            <span className="text-slate-400 truncate">🧠 {t.statStress}</span>
+            <span
+              className={`font-bold font-mono-num shrink-0 ${
+                stressPct >= 70 ? 'text-rose-400' : stressPct >= 45 ? 'text-amber-300' : 'text-sky-300'
+              }`}
+            >
+              {stressPct}%
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${stressBarClass}`}
+              style={{ width: `${stressPct}%` }}
+            />
           </div>
         </div>
       </div>
 
-      {state.debt >= 1000 ? (
-        <div className="rounded-xl bg-rose-950/35 border border-rose-500/40 px-3 py-1.5 flex items-center gap-2 text-xs text-rose-200">
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+      {state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65 ? (
+        <div className="rounded-xl bg-rose-950/35 border border-rose-500/40 px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] text-rose-200">
+          <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
           <span className="truncate">
             {state.lang === 'en'
-              ? `Default risk: debt reaches bankruptcy at $${BANKRUPTCY_DEBT_LIMIT}`
-              : `Опасный долг: банкротство наступит при $${BANKRUPTCY_DEBT_LIMIT}`}
+              ? `Default risk: bankruptcy at $${BANKRUPTCY_DEBT_LIMIT}`
+              : `Опасный долг: банкротство при $${BANKRUPTCY_DEBT_LIMIT}`}
           </span>
         </div>
       ) : (
         state.debt > 0 && (
-          <div className="rounded-lg bg-rose-950/20 border border-rose-500/25 px-3 py-1 flex items-center gap-2 text-[11px] text-rose-200">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <div className="rounded-lg bg-rose-950/20 border border-rose-500/25 px-2.5 py-1 flex items-center gap-1.5 text-[11px] text-rose-200">
+            <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
             <span className="truncate">
               {state.lang === 'en'
                 ? `Debt ${formatUsd(state.debt, 0)} · grows 5%/day`
@@ -210,23 +311,64 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         )
       )}
 
-      <button
-        type="button"
-        onClick={() => setShowDetails((v) => !v)}
-        aria-expanded={showDetails}
-        className="w-full flex items-center justify-center gap-1 text-[11px] font-bold text-slate-500 hover:text-slate-300 transition"
-      >
-        <span>{t.detailsToggle}</span>
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDetails ? 'rotate-180' : ''}`} />
-      </button>
+      {/* Row 3: Character Career Rank & Roadmap Progress */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onOpenRoadmap}
+            title={t.roadmapTab}
+            className="flex items-center gap-1.5 min-w-0 flex-1 text-left group hover:opacity-95 transition"
+          >
+            <span className="text-xs font-bold text-slate-100 truncate">
+              {career.current.icon} {careerLabel}
+            </span>
+            {careerNextLabel ? (
+              <span className="text-[11px] text-slate-400 truncate">
+                → {career.next?.icon}{' '}
+                <span className="font-mono-num font-bold text-emerald-300">{career.progressPct}%</span>
+              </span>
+            ) : (
+              <span className="text-[11px] font-bold text-emerald-300 shrink-0">{t.goalMax}</span>
+            )}
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-400/90 group-hover:text-emerald-300 shrink-0 ml-0.5">
+              <Compass className="w-3 h-3" />
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowDetails((v) => !v)}
+            aria-expanded={showDetails}
+            className="flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-slate-300 shrink-0 transition"
+          >
+            <span className={statusTone}>{statusText}</span>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDetails ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+
+        {careerNextLabel && (
+          <div className="h-1.5 rounded-full bg-slate-800/85 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
+              style={{ width: `${Math.max(4, career.progressPct)}%` }}
+            />
+          </div>
+        )}
+      </div>
 
       {showDetails && (
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 grid grid-cols-2 gap-2 text-[11px] font-mono-num">
+        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 grid grid-cols-3 gap-2 text-[11px] font-mono-num">
           <div className="min-w-0">
             <div className="text-slate-400 truncate">{t.rentShort}</div>
             <div className="font-bold text-sky-300 truncate">
               {state.rentDaysLeft}
-              {state.lang === 'en' ? 'd' : 'д'}
+              {state.lang === 'en' ? 'd' : 'д'} · -{formatUsd(weeklyUpkeep, 0)}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Home' : 'Жильё'}</div>
+            <div className="font-bold text-amber-200 truncate">
+              {activeHome.icon} {homeLabel}
             </div>
           </div>
           <div className="min-w-0">
@@ -236,68 +378,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               {m.jobMult !== 1 ? ` · x${m.jobMult.toFixed(2)}` : ''}
             </div>
           </div>
-        </div>
-      )}
-
-      <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-slate-800/70">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`}
-            title={`${statusText}${m.jobMult !== 1 ? ` · x${m.jobMult.toFixed(2)}` : ''}`}
-          />
-          <span className="text-[10px] uppercase tracking-wide text-slate-500 shrink-0">
-            {t.goalLabel}
-          </span>
-          <span className="text-xs font-bold text-slate-100 truncate">
-            {career.current.icon} {careerLabel}
-          </span>
-          {careerNextLabel ? (
-            <>
-              <span aria-hidden="true" className="text-slate-600 shrink-0">
-                →
-              </span>
-              <span className="text-[11px] text-slate-300 truncate">
-                {career.next?.icon} {careerNextLabel}
-              </span>
-              <span className="font-mono-num text-[11px] font-bold text-emerald-300 shrink-0">
-                {career.progressPct}%
-              </span>
-            </>
-          ) : (
-            <span className="text-[11px] font-bold text-emerald-300 shrink-0">{t.goalMax}</span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenPortfolio}
-            className="lg:hidden h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 flex items-center gap-1 transition whitespace-nowrap"
-          >
-            <Wallet className="w-3.5 h-3.5" />
-            <span>{t.portfolioBtn}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onToggleDaily}
-            className="h-8 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-bold text-amber-200 flex items-center gap-1.5 transition whitespace-nowrap"
-          >
-            <Target className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.dailyTasksQuick}</span>
-            <span className="font-mono-num text-amber-100">
-              {readyTotalCount > 0
-                ? `!${readyTotalCount}`
-                : `${state.claimedDailyTaskIds.length}/${DAILY_TASKS.length}`}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {careerNextLabel && (
-        <div className="h-1 rounded-full bg-slate-800/80 overflow-hidden">
-          <div
-            className="h-full rounded-full bg-emerald-400/80 transition-all"
-            style={{ width: `${career.progressPct}%` }}
-          />
         </div>
       )}
     </header>

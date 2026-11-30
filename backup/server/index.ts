@@ -9,7 +9,14 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .filter(Boolean);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const allowedOrigin = !IS_PRODUCTION ? '*' : origin && ALLOWED_ORIGINS.includes(origin) ? origin : 'null';
+  const isLocalDevOrigin = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+  const allowedOrigin = !IS_PRODUCTION
+    ? isLocalDevOrigin && origin
+      ? origin
+      : 'http://localhost:3000'
+    : origin && ALLOWED_ORIGINS.includes(origin)
+      ? origin
+      : 'null';
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -115,12 +122,13 @@ const server = Bun.serve({
           return sendJson({ error: 'invalid_snapshot' }, 400);
         }
 
+        const coins = Array.isArray(body.coins) ? body.coins.slice(0, 20) : [];
         await db.query(
           `insert into saves (user_id, state, coins, updated_at)
            values ($1, $2::jsonb, $3::jsonb, now())
            on conflict (user_id) do update set
              state = excluded.state, coins = excluded.coins, updated_at = now()`,
-          [uid, JSON.stringify(body.state), body.coins ? JSON.stringify(body.coins) : null]
+          [uid, JSON.stringify(body.state), JSON.stringify(coins)]
         );
 
         // Snapshot fields are client-controlled until economic actions move server-side.
@@ -149,8 +157,10 @@ const server = Bun.serve({
 
       // --- leaderboard ------------------------------------------------------
       if (path === '/api/leaderboard' && req.method === 'GET') {
-        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 50)));
-        const seasonNumber = Math.max(1, Number(url.searchParams.get('season') || 1));
+        const rawLimit = Number(url.searchParams.get('limit') || 50);
+        const rawSeason = Number(url.searchParams.get('season') || 1);
+        const limit = Math.min(100, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
+        const seasonNumber = Math.max(1, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1);
         const uid = authUserId(req);
 
         const rows = await db.query<{

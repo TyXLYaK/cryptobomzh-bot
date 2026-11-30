@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck, AlertOctagon, PlusCircle, Clock, X, ListOrdered, History } from 'lucide-react';
+import { BALANCE } from '../core/balance';
 import { DAY_SECONDS, I18N, P2P_SELLERS } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
 import {
@@ -54,7 +55,12 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
   const parsedQty = Math.max(0, Number(orderQty) || 0);
   const parsedRate = Math.max(0, Number(orderRate) || 0);
   const orderTotalUsd = parsedQty * parsedRate;
+  const p2pFee = BALANCE.p2p.userOrderFeeRate;
+  const netBuyQty = parsedQty * (1 - p2pFee);
+  const netSellUsd = orderTotalUsd * (1 - p2pFee);
   const orderMarketValid = isUserOrderFillable(orderSide, parsedRate, selectedOrderCoin.price);
+  const activeOrdersLimitReached = state.userP2pOrders.length >= BALANCE.p2p.maxActiveOrders;
+  const dailyOrdersLimitReached = state.dailyStats.p2pUserOrdersToday >= BALANCE.p2p.maxUserOrdersPerDay;
 
   const getDealBounds = (
     id: string,
@@ -113,7 +119,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         <button
           type="button"
           onClick={() => setSubtab('deals')}
-          className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
             subtab === 'deals'
               ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
               : 'text-slate-400 hover:text-slate-200'
@@ -126,7 +132,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         <button
           type="button"
           onClick={() => setSubtab('orders')}
-          className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 font-mono-num transition whitespace-nowrap ${
+          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 font-mono-num transition whitespace-nowrap ${
             subtab === 'orders'
               ? 'bg-indigo-500/20 border border-indigo-400/45 text-indigo-200'
               : 'text-slate-400 hover:text-slate-200'
@@ -134,14 +140,14 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         >
           <ListOrdered className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">
-            {t.p2pTabOrders} ({state.userP2pOrders.length})
+            {t.p2pTabOrders} ({state.userP2pOrders.length}/{BALANCE.p2p.maxActiveOrders})
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubtab('log')}
-          className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 font-mono-num transition whitespace-nowrap ${
+          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 font-mono-num transition whitespace-nowrap ${
             subtab === 'log'
               ? 'bg-slate-800 border border-slate-600 text-white'
               : 'text-slate-400 hover:text-slate-200'
@@ -169,7 +175,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
               type="button"
               data-tour="p2p-risky"
               onClick={() => setScamOpen(true)}
-              className="h-9 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-xs font-bold text-rose-200 flex items-center gap-1.5 shrink-0 transition whitespace-nowrap"
+              className="min-h-[40px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-xs font-bold text-rose-200 flex items-center gap-1.5 shrink-0 transition whitespace-nowrap"
             >
               <AlertOctagon className="w-3.5 h-3.5" />
               <span>{t.p2pScamWindowBtn}</span>
@@ -253,7 +259,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                     type="button"
                     disabled={depleted}
                     onClick={() => onBuyEscrow(s.id, d.amountUsd)}
-                    className="w-full min-h-[40px] rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold font-mono-num transition disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="w-full min-h-[44px] rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold font-mono-num transition disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     {depleted
                       ? state.lang === 'en'
@@ -279,7 +285,18 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 <PlusCircle className="w-4 h-4 text-indigo-300" />
                 <span>{t.p2pCreateTitle}</span>
               </div>
-              <span className="text-xs text-emerald-300 font-semibold">{t.p2pEscrowOnlyBadge}</span>
+              <span className="text-xs text-emerald-300 font-semibold font-mono-num">
+                {t.p2pEscrowOnlyBadge}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 font-mono-num">
+              <span>{t.p2pEscrowFeeNote}</span>
+              <span>
+                {state.lang === 'en' ? 'Today' : 'Сегодня'}: {state.dailyStats.p2pUserOrdersToday}/
+                {BALANCE.p2p.maxUserOrdersPerDay} · {state.lang === 'en' ? 'Active' : 'В очереди'}:{' '}
+                {state.userP2pOrders.length}/{BALANCE.p2p.maxActiveOrders}
+              </span>
             </div>
 
             <form onSubmit={handleSubmitOrder} className="space-y-2.5">
@@ -347,26 +364,39 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 </div>
               </div>
 
-              <div className="text-xs font-mono-num text-slate-400">
-                {orderSide === 'buy'
-                  ? state.lang === 'en'
-                    ? `Escrow: ${formatUsd(orderTotalUsd)} · Market: ${formatUsdUnit(selectedOrderCoin.price)}`
-                    : `Эскроу: ${formatUsd(orderTotalUsd)} · Рынок: ${formatUsdUnit(selectedOrderCoin.price)}`
-                  : state.lang === 'en'
-                    ? `Escrow: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Payout: ${formatUsd(orderTotalUsd)}`
-                    : `Эскроу: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Выплата: ${formatUsd(orderTotalUsd)}`}
+              <div className="text-xs font-mono-num text-slate-400 space-y-0.5">
+                <div>
+                  {orderSide === 'buy'
+                    ? state.lang === 'en'
+                      ? `Escrow: ${formatUsd(orderTotalUsd)} · Net coin (-1.5%): ${formatCoinQty(netBuyQty, orderCoinId)} ${orderCoinId}`
+                      : `Эскроу: ${formatUsd(orderTotalUsd)} · На счёт (-1.5%): ${formatCoinQty(netBuyQty, orderCoinId)} ${orderCoinId}`
+                    : state.lang === 'en'
+                      ? `Escrow: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Net payout (-1.5%): ${formatUsd(netSellUsd)}`
+                      : `Эскроу: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Выплата (-1.5%): ${formatUsd(netSellUsd)}`}
+                </div>
                 {!orderMarketValid && parsedRate > 0 && (
-                  <span className="text-amber-300 ml-2">
-                    {state.lang === 'en' ? '(Too far from market)' : '(Далеко от рынка)'}
-                  </span>
+                  <div className="text-amber-300">
+                    {state.lang === 'en'
+                      ? `Outside ±1.5% band (Market ${formatUsdUnit(selectedOrderCoin.price)}) — waits until market matches`
+                      : `Вне коридора ±1.5% (Рынок ${formatUsdUnit(selectedOrderCoin.price)}) — ждёт движение цены`}
+                  </div>
                 )}
               </div>
 
               <button
                 type="submit"
-                className="w-full min-h-[42px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition"
+                disabled={activeOrdersLimitReached || dailyOrdersLimitReached}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                {t.p2pPublishBtn}
+                {dailyOrdersLimitReached
+                  ? state.lang === 'en'
+                    ? `Daily limit reached (${BALANCE.p2p.maxUserOrdersPerDay})`
+                    : `Дневной лимит заявок исчерпан (${BALANCE.p2p.maxUserOrdersPerDay})`
+                  : activeOrdersLimitReached
+                    ? state.lang === 'en'
+                      ? `Queue full (${BALANCE.p2p.maxActiveOrders})`
+                      : `Очередь заполнена (${BALANCE.p2p.maxActiveOrders})`
+                    : t.p2pPublishBtn}
               </button>
             </form>
           </div>

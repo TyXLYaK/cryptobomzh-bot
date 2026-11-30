@@ -10,6 +10,7 @@ import {
   TrendingUp,
   History,
   Share2,
+  ChevronDown,
   X,
 } from 'lucide-react';
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
@@ -18,12 +19,14 @@ import type {
   ChartStyle,
   Coin,
   CoinId,
+  FeatureUnlockId,
   GameState,
   MarketTradeTab,
   SpotOrderMode,
   SpotSide,
   TradeHistoryEntry,
 } from '../types/game';
+import { getNextLockedFeature } from '../core/unlocks';
 import {
   formatCoinQty,
   formatMmSs,
@@ -31,7 +34,10 @@ import {
   formatUsdUnit,
   getAvailableLeverages,
   getFuturesPnl,
+  getMaxLimitOrders,
   getNetWorth,
+  getSpotExecutionPrices,
+  getSpotFeeRate,
   getStatusModifiers,
   getWhaleWaveState,
 } from '../utils/gameEngine';
@@ -40,6 +46,10 @@ interface MarketPanelProps {
   state: GameState;
   coins: Coin[];
   nowMs: number;
+  priceTickSeq: number;
+  futuresUnlocked: boolean;
+  limitOrdersUnlocked: boolean;
+  onLockedFeature: (id: FeatureUnlockId) => void;
   onSelectCoin: (id: CoinId) => void;
   onSetMarketTab: (tab: MarketTradeTab) => void;
   onSetChartStyle: (style: ChartStyle) => void;
@@ -57,6 +67,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   state,
   coins,
   nowMs,
+  priceTickSeq,
+  futuresUnlocked,
+  limitOrdersUnlocked,
+  onLockedFeature,
   onSelectCoin,
   onSetMarketTab,
   onSetChartStyle,
@@ -72,7 +86,12 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const t = I18N[state.lang];
   const whale = getWhaleWaveState(nowMs);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const chartScaleRef = useRef<{ key: string; min: number; max: number } | null>(null);
   const [showArchive, setShowArchive] = useState(false);
+  const [isNewsExpanded, setIsNewsExpanded] = useState(false);
+  const [coinPickerOpen, setCoinPickerOpen] = useState(false);
+  const [coinSearch, setCoinSearch] = useState('');
+  const [coinFilter, setCoinFilter] = useState<'all' | 'held'>('all');
   const [showTradeHistory, setShowTradeHistory] = useState(false);
   const [showTpSl, setShowTpSl] = useState(false);
   const [futMargin, setFutMargin] = useState<number>(() => Math.min(50, Math.max(0, state.balance)));
@@ -92,6 +111,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     activeCoin.prevPrice > 0 ? ((activeCoin.price - activeCoin.prevPrice) / activeCoin.prevPrice) * 100 : 0;
   const heldQty = Number(state.holdings[activeCoin.id] || 0);
   const avgEntry = state.avgEntryPrices[activeCoin.id];
+  const unrealizedUsd =
+    heldQty > 0 && avgEntry && avgEntry > 0 ? (activeCoin.price - avgEntry) * heldQty : null;
+  const unrealizedPct =
+    heldQty > 0 && avgEntry && avgEntry > 0 ? ((activeCoin.price - avgEntry) / avgEntry) * 100 : null;
+  const effectiveMarketTab: MarketTradeTab =
+    futuresUnlocked && state.marketTradeTab === 'futures' ? 'futures' : 'spot';
+  const effectiveSpotMode: SpotOrderMode =
+    limitOrdersUnlocked && spotOrderMode === 'limit' ? 'limit' : 'market';
+  const nextMarketUnlock = getNextLockedFeature(state, coins, ['limit_orders', 'futures']);
 
   const currentNews = NEWS_ITEMS[state.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
   const newsUnlocked = state.newsAnalyzedIds.includes(currentNews.id);
@@ -99,6 +127,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const m = getStatusModifiers(state);
   const netWorth = getNetWorth(state, coins);
   const allowedLeverages = getAvailableLeverages(state.day, netWorth);
+  const spotFeeRate = getSpotFeeRate(state);
+  const maxLimitOrders = getMaxLimitOrders(state);
+  const execPrices = getSpotExecutionPrices(activeCoin.price, m.spotSlipRate, spotFeeRate);
 
   const availBalance = Math.max(0, Number(state.balance.toFixed(2)));
   const effectiveFutMargin = Math.min(availBalance, Math.max(0, futMargin));
@@ -106,11 +137,11 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
   const parsedLimitPrice = Math.max(0, Number(limitPriceInput) || 0);
   const effectiveBuyPrice =
-    spotOrderMode === 'limit'
+    effectiveSpotMode === 'limit'
       ? parsedLimitPrice > 0
         ? parsedLimitPrice
         : activeCoin.price
-      : activeCoin.price / Math.max(0.5, 1 - m.spotSlipRate);
+      : execPrices.buyPrice;
 
   const maxSpotQty =
     spotSide === 'sell'
@@ -120,11 +151,11 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         : 0;
   const clampedSpotQty = Math.min(maxSpotQty, Math.max(0, spotQty));
   const spotEstUsd =
-    spotOrderMode === 'limit'
+    effectiveSpotMode === 'limit'
       ? clampedSpotQty * parsedLimitPrice
       : spotSide === 'buy'
         ? clampedSpotQty * effectiveBuyPrice
-        : clampedSpotQty * activeCoin.price * (1 - m.spotSlipRate);
+        : clampedSpotQty * execPrices.sellPrice;
 
   useEffect(() => {
     setSpotQty(0);
@@ -160,16 +191,92 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     }
     activeCoinLimits.forEach((o) => refPrices.push(o.targetPrice));
 
-    const allVals = [...series, ...refPrices];
-    const minVal = Math.min(...allVals);
-    const maxVal = Math.max(...allVals);
-    const span = maxVal - minVal || Math.max(activeCoin.price * 0.02, 0.0001);
+    // Build fixed-bucket candles (4 ticks = 4s per candle) aligned to priceTickSeq
+    // so closed candles stay frozen and only the rightmost candle forms live.
+    const CANDLE_TICKS = 4;
+    const candles: Array<{ open: number; high: number; low: number; close: number; isLive: boolean }> = [];
+    if (state.chartStyle === 'candles') {
+      const grouped = new Map<number, number[]>();
+      const orderedBuckets: number[] = [];
+      for (let i = 0; i < series.length; i++) {
+        const tickIdx = priceTickSeq - (series.length - 1 - i);
+        const bucketId = Math.floor(tickIdx / CANDLE_TICKS);
+        let arr = grouped.get(bucketId);
+        if (!arr) {
+          arr = [];
+          grouped.set(bucketId, arr);
+          orderedBuckets.push(bucketId);
+        }
+        arr.push(series[i]);
+      }
+
+      // Drop partial remnant bucket on the far left so the leftmost candle never shrinks/flickers
+      if (orderedBuckets.length > 2) {
+        const firstBucket = grouped.get(orderedBuckets[0]);
+        if (firstBucket && firstBucket.length < CANDLE_TICKS) {
+          orderedBuckets.shift();
+        }
+      }
+
+      let prevClose: number | null = null;
+      orderedBuckets.forEach((bId, idx) => {
+        const pts = grouped.get(bId);
+        if (!pts || pts.length === 0) return;
+        const open = prevClose ?? pts[0];
+        const close = pts[pts.length - 1];
+        const high = Math.max(open, ...pts);
+        const low = Math.min(open, ...pts);
+        prevClose = close;
+        candles.push({
+          open,
+          high,
+          low,
+          close,
+          isLive: idx === orderedBuckets.length - 1,
+        });
+      });
+    }
+
+    const dataVals =
+      state.chartStyle === 'candles' && candles.length > 0
+        ? candles.flatMap((cd) => [cd.high, cd.low])
+        : series;
+    const allVals = [...dataVals, ...refPrices];
+    const rawMin = Math.min(...allVals);
+    const rawMax = Math.max(...allVals);
+    const rawSpan = Math.max(0, rawMax - rawMin);
+    const mid = (rawMax + rawMin) / 2 || activeCoin.price;
+
+    // Enforce a minimum Y-range floor + vertical breathing room so tiny 1s moves
+    // don't stretch to fill the whole chart height and make candles jump erratically.
+    const minFloorSpan = Math.max(
+      mid * Math.max(0.015, activeCoin.vol * 0.9),
+      activeCoin.price < 0.001 ? 0.000005 : activeCoin.price < 0.01 ? 0.00002 : 0.0001
+    );
+    const paddedSpan = Math.max(rawSpan, minFloorSpan) * 1.24;
+    const targetMin = mid - paddedSpan / 2;
+    const targetMax = mid + paddedSpan / 2;
+
+    // Smooth Y-axis damping: expand immediately on real breakouts, ease gently on contractions
+    const scaleKey = `${activeCoin.id}:${state.chartStyle}`;
+    const prevScale = chartScaleRef.current;
+    let viewMin = targetMin;
+    let viewMax = targetMax;
+    if (prevScale && prevScale.key === scaleKey) {
+      viewMin = rawMin < prevScale.min ? targetMin : prevScale.min + (targetMin - prevScale.min) * 0.2;
+      viewMax = rawMax > prevScale.max ? targetMax : prevScale.max + (targetMax - prevScale.max) * 0.2;
+      if (rawMin < viewMin) viewMin = targetMin;
+      if (rawMax > viewMax) viewMax = targetMax;
+    }
+    chartScaleRef.current = { key: scaleKey, min: viewMin, max: viewMax };
+
+    const span = Math.max(viewMax - viewMin, minFloorSpan);
 
     const padX = 10;
-    const padY = 16;
+    const padY = 18;
     const plotW = Math.max(10, w - padX * 2);
     const plotH = Math.max(10, h - padY * 2);
-    const toY = (val: number) => padY + (1 - (val - minVal) / span) * plotH;
+    const toY = (val: number) => padY + (1 - (val - viewMin) / span) * plotH;
 
     // Subtle grid
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
@@ -183,23 +290,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     }
 
     if (state.chartStyle === 'candles') {
-      // Group series into 12-18 OHLC-like synthetic candles for crisp readability
-      const chunkSize = Math.max(2, Math.floor(series.length / 14));
-      const candles: Array<{ open: number; high: number; low: number; close: number }> = [];
-      for (let i = 0; i < series.length; i += chunkSize) {
-        const slice = series.slice(i, i + chunkSize);
-        if (slice.length === 0) continue;
-        const open = i === 0 ? slice[0] : series[i - 1];
-        const close = slice[slice.length - 1];
-        const high = Math.max(open, ...slice);
-        const low = Math.min(open, ...slice);
-        candles.push({ open, high, low, close });
-      }
-      const stepW = plotW / Math.max(1, candles.length);
-      const bodyW = Math.max(4, Math.min(14, stepW * 0.58));
+      const slotCount = Math.max(16, candles.length);
+      const stepW = plotW / slotCount;
+      const bodyW = Math.max(4, Math.min(13, stepW * 0.6));
+      const startOffset = (slotCount - candles.length) * stepW;
 
       candles.forEach((cd, idx) => {
-        const cx = padX + idx * stepW + stepW / 2;
+        const cx = Math.round(padX + startOffset + idx * stepW + stepW / 2) + 0.5;
         const up = cd.close >= cd.open;
         const color = up ? '#34d399' : '#fb7185';
         const yHigh = toY(cd.high);
@@ -208,6 +305,11 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         const yClose = toY(cd.close);
         const top = Math.min(yOpen, yClose);
         const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+
+        if (cd.isLive) {
+          ctx.fillStyle = up ? 'rgba(52, 211, 153, 0.12)' : 'rgba(251, 113, 133, 0.12)';
+          ctx.fillRect(cx - stepW * 0.45, padY - 4, stepW * 0.9, plotH + 8);
+        }
 
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.4;
@@ -285,155 +387,168 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       );
     });
 
-    // Min / Max bounds text
-    ctx.font = '600 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
-    ctx.fillText(`H ${formatUsdUnit(maxVal)}`, padX, 11);
-    ctx.fillText(`L ${formatUsdUnit(minVal)}`, padX, h - 5);
+    // Current price dashed line
+    const curY = toY(activeCoin.price);
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, curY);
+    ctx.lineTo(w - padX, curY);
+    ctx.stroke();
+    ctx.restore();
+
+    // True session High / Low bounds text
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+    ctx.fillText(`H ${formatUsdUnit(rawMax)}`, padX, 13);
+    ctx.fillText(`L ${formatUsdUnit(rawMin)}`, padX, h - 6);
 
     ctx.restore();
-  }, [activeCoin, activeCoin.history, activeCoin.price, state.chartStyle, state.futuresPos, activeCoinLimits]);
+  }, [activeCoin, activeCoin.history, activeCoin.price, priceTickSeq, state.chartStyle, state.futuresPos, activeCoinLimits]);
 
   const activePos = state.futuresPos;
   const activePosPnl = getFuturesPnl(activePos, coins);
   const activePosRoe = activePos ? (activePosPnl / activePos.margin) * 100 : 0;
 
   return (
-    <div className="screen-enter space-y-3">
-      {/* Compact News Strip */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3 py-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Newspaper className="w-4 h-4 text-amber-300 shrink-0" />
-            <p className="text-xs font-semibold text-white leading-snug truncate">
+    <div className="screen-enter space-y-2">
+      {/* Ultra-Compact Collapsible News + Whale Strip */}
+      <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-2.5 py-1.5 space-y-1">
+        <div className="flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsNewsExpanded((v) => !v)}
+            className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+          >
+            <Newspaper className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-100 leading-tight truncate">
               {state.lang === 'en' ? currentNews.en : currentNews.ru}
             </p>
-            <span className="text-[11px] text-slate-400 font-mono-num shrink-0">
+            <span className="text-[10px] text-slate-500 font-mono-num shrink-0">
               {Math.max(0, state.newsSecLeft)}s
             </span>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={onAnalyzeNews}
-              title={t.analyzeBtn}
-              className="h-7 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-bold text-amber-200 flex items-center gap-1 transition whitespace-nowrap"
-            >
-              <Search className="w-3 h-3" />
-              {!newsUnlocked ? <span className="font-mono-num">$15</span> : <span>{t.analyzeBtn}</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowArchive((v) => !v)}
-              aria-label={t.historyBtn}
-              title={t.historyBtn}
-              className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
-                showArchive
-                  ? 'bg-slate-800 border-slate-600 text-white'
-                  : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
+            <ChevronDown
+              className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
+                isNewsExpanded ? 'rotate-180' : ''
               }`}
-            >
-              <Archive className="w-3.5 h-3.5" />
-            </button>
-          </div>
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onAnalyzeNews();
+              setIsNewsExpanded(true);
+            }}
+            title={t.analyzeBtn}
+            className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
+          >
+            <Search className="w-2.5 h-2.5" />
+            {!newsUnlocked ? <span className="font-mono-num">$15</span> : <span>{t.analyzeBtn}</span>}
+          </button>
         </div>
 
-        {newsUnlocked && (
-          <div className="rounded-xl bg-amber-950/30 border border-amber-500/35 px-2.5 py-1.5 text-xs text-amber-100">
-            {state.lang === 'en' ? currentNews.impactEn : currentNews.impactRu}
+        {whale.isActive && (
+          <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-sky-200 truncate font-semibold">
+              🐋{' '}
+              {state.lang === 'en'
+                ? `${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+20% PnL)`
+                : `Киты: ${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+20% PnL)`}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>
+              {state.selectedCoin !== whale.coinId && (
+                <button
+                  type="button"
+                  onClick={() => onSelectCoin(whale.coinId)}
+                  className="px-1.5 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-[10px] font-bold transition whitespace-nowrap"
+                >
+                  {whale.coinId} →
+                </button>
+              )}
+            </div>
           </div>
         )}
 
-        {showArchive && (
-          <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-xs text-slate-300 space-y-1 max-h-32 overflow-y-auto custom-scroll">
-            {state.newsHistory.length === 0 ? (
-              <div className="text-slate-500">
-                {state.lang === 'en' ? 'Archive is empty yet.' : 'Архив пока пуст.'}
+        {(isNewsExpanded || newsUnlocked) && (
+          <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
+            {isNewsExpanded && (
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs text-slate-200 leading-snug flex-1">
+                  {state.lang === 'en' ? currentNews.en : currentNews.ru}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowArchive((v) => !v)}
+                  className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 shrink-0 transition ${
+                    showArchive
+                      ? 'bg-slate-800 border-slate-600 text-white'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300'
+                  }`}
+                >
+                  <Archive className="w-2.5 h-2.5" />
+                  <span>{t.historyBtn}</span>
+                </button>
               </div>
-            ) : (
-              state.newsHistory.map((item, idx) => (
-                <div key={idx}>
-                  <span className="text-slate-500 font-mono-num mr-1.5">[D{item.day}]</span>
-                  {item.text}
-                </div>
-              ))
+            )}
+            {newsUnlocked && (
+              <div className="rounded-lg bg-amber-950/30 border border-amber-500/35 px-2.5 py-1 text-xs text-amber-100">
+                {state.lang === 'en' ? currentNews.impactEn : currentNews.impactRu}
+              </div>
+            )}
+            {isNewsExpanded && showArchive && (
+              <div className="rounded-lg bg-[#070a12] border border-slate-800 p-2 text-xs text-slate-300 space-y-1 max-h-28 overflow-y-auto custom-scroll">
+                {state.newsHistory.length === 0 ? (
+                  <div className="text-slate-500">
+                    {state.lang === 'en' ? 'Archive is empty yet.' : 'Архив пока пуст.'}
+                  </div>
+                ) : (
+                  state.newsHistory.map((item, idx) => (
+                    <div key={idx}>
+                      <span className="text-slate-500 font-mono-num mr-1.5">[D{item.day}]</span>
+                      {item.text}
+                    </div>
+                  ))
+                )}
+              </div>
             )}
           </div>
         )}
       </div>
 
-      {whale.isActive && (
-        <div className="rounded-xl bg-sky-950/35 border border-sky-400/45 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-          <span className="text-sky-100 truncate font-semibold">
-            🐋{' '}
-            {state.lang === 'en'
-              ? `Whale Wave on ${whale.coinId} (${whale.direction === 'pump' ? 'Pump' : 'Dump'}) · +20% Tournament PnL`
-              : `Движуха китов на ${whale.coinId} (${whale.direction === 'pump' ? 'Памп' : 'Слив'}) · +20% к турниру дня`}
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>
-            {state.selectedCoin !== whale.coinId && (
-              <button
-                type="button"
-                onClick={() => onSelectCoin(whale.coinId)}
-                className="px-2 py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 font-bold transition whitespace-nowrap"
-              >
-                {whale.coinId} →
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Coin Selector */}
-      <div className="grid grid-cols-5 gap-1.5">
-        {coins.map((c) => {
-          const active = c.id === state.selectedCoin;
-          const isWhaleCoin = whale.isActive && whale.coinId === c.id;
-          const pct = c.prevPrice > 0 ? ((c.price - c.prevPrice) / c.prevPrice) * 100 : 0;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => onSelectCoin(c.id)}
-              className={`rounded-xl px-2 py-2 border text-left transition min-h-[48px] ${
-                active
-                  ? 'bg-slate-800/90 border-emerald-400/60'
-                  : isWhaleCoin
-                    ? 'bg-sky-950/30 border-sky-400/45 hover:border-sky-300/70'
-                    : 'bg-[#0c101b] border-slate-800/90 hover:border-slate-700'
-              }`}
-            >
-              <div className="text-xs font-bold text-white truncate">
-                {c.icon} {c.name}
-                {isWhaleCoin ? ' 🐋' : ''}
-              </div>
-              <div
-                className={`text-[11px] font-bold font-mono-num mt-0.5 ${
-                  pct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                }`}
-              >
-                {pct >= 0 ? '+' : ''}
-                {pct.toFixed(2)}%
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Price Chart + Terminal */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
+      {/* Price Chart + Clickable Coin Selector + Terminal */}
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 sm:p-3.5 space-y-2 sm:space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">{activeCoin.icon}</span>
-              <span className="font-extrabold text-base text-white">{activeCoin.name}</span>
-              <span className="text-xs text-slate-400 truncate">{activeCoin.full}</span>
-            </div>
-            <div className="flex items-baseline gap-2.5 mt-1 font-mono-num">
-              <span className="text-2xl font-extrabold text-white">{formatUsdUnit(activeCoin.price)}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setCoinSearch('');
+                setCoinPickerOpen(true);
+              }}
+              aria-label={t.selectCoinTitle}
+              className="group inline-flex items-center gap-1.5 px-2.5 py-1.5 -ml-1 rounded-xl bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 hover:border-emerald-400/50 transition text-left min-h-[40px]"
+            >
+              <span className="text-lg sm:text-xl shrink-0">{activeCoin.icon}</span>
+              <span className="font-extrabold text-sm sm:text-base text-white">{activeCoin.name}</span>
+              <span className="text-xs text-slate-400 truncate max-w-[110px] sm:max-w-[160px]">
+                {activeCoin.full}
+              </span>
+              {whale.isActive && whale.coinId === activeCoin.id && (
+                <span className="text-xs shrink-0" aria-hidden="true">
+                  🐋
+                </span>
+              )}
+              <ChevronDown className="w-4 h-4 text-emerald-400 group-hover:translate-y-0.5 transition-transform shrink-0" />
+            </button>
+            <div className="flex items-baseline gap-2 mt-1.5 font-mono-num">
+              <span className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                {formatUsdUnit(activeCoin.price)}
+              </span>
               <span
-                className={`text-xs font-bold ${pctChange >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                className={`text-xs sm:text-sm font-bold ${pctChange >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
               >
                 {pctChange >= 0 ? '+' : ''}
                 {pctChange.toFixed(2)}%
@@ -441,21 +556,25 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             </div>
           </div>
 
-          <div className="text-right font-mono-num shrink-0 space-y-1">
-            <div>
-              <div className="text-[11px] text-slate-400">{t.inPortfolio}</div>
-              <div className="text-xs font-bold text-sky-300">
-                {formatCoinQty(heldQty, activeCoin.id)} {activeCoin.name}
-              </div>
-              <div className="text-xs text-slate-300">
-                {formatUsd(heldQty * activeCoin.price)}
-                {heldQty > 0 && avgEntry ? (
-                  <span className="text-[10px] text-slate-400 ml-1">
-                    (@{formatUsdUnit(avgEntry)})
-                  </span>
-                ) : null}
-              </div>
+          <div className="text-right font-mono-num shrink-0 pt-0.5">
+            <div className="text-[10px] sm:text-[11px] text-slate-400">{t.inPortfolio}</div>
+            <div className="text-xs font-bold text-sky-300">
+              {formatCoinQty(heldQty, activeCoin.id)} {activeCoin.name}
             </div>
+            <div className="text-[11px] sm:text-xs text-slate-300">
+              {formatUsd(heldQty * activeCoin.price)}
+            </div>
+            {unrealizedUsd !== null && unrealizedPct !== null && (
+              <div
+                className={`text-[10px] font-bold ${
+                  unrealizedUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {unrealizedUsd >= 0 ? '+' : ''}
+                {formatUsd(unrealizedUsd)} ({unrealizedPct >= 0 ? '+' : ''}
+                {unrealizedPct.toFixed(1)}%)
+              </div>
+            )}
           </div>
         </div>
 
@@ -465,14 +584,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             {activeCoinLimits.length > 0
               ? `${t.activeLimitsTitle}: ${activeCoinLimits.length}`
               : state.lang === 'en'
-                ? 'Live 2s feed'
-                : 'Котировки каждые 2с'}
+                ? 'Live 1s feed'
+                : 'Котировки каждую 1с'}
           </span>
           <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#070a12] border border-slate-800">
             <button
               type="button"
               onClick={() => onSetChartStyle('line')}
-              className={`h-7 px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1 transition ${
+              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 transition ${
                 state.chartStyle === 'line'
                   ? 'bg-slate-800 text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -484,7 +603,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <button
               type="button"
               onClick={() => onSetChartStyle('candles')}
-              className={`h-7 px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1 transition ${
+              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 transition ${
                 state.chartStyle === 'candles'
                   ? 'bg-slate-800 text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -496,29 +615,23 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         </div>
 
-        <div className="relative w-full h-44 sm:h-52 rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+        <div
+          data-tour="market-chart"
+          className="relative w-full h-56 sm:h-72 lg:h-80 rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden"
+        >
           <canvas ref={canvasRef} className="w-full h-full block" />
         </div>
 
-        {/* Trade Mode Segmented Switch */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
-          <button
-            type="button"
-            onClick={() => onSetMarketTab('futures')}
-            className={`min-h-[40px] rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
-              state.marketTradeTab === 'futures'
-                ? 'bg-indigo-600/30 border border-indigo-400/50 text-indigo-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span title={getGlossaryBody('futures', state.lang)}>{t.marketTabFutures}</span>
-          </button>
+        {/* Trade Mode Segmented Switch: Spot first, Futures unlocked progressively */}
+        <div
+          data-tour="market-trade-tabs"
+          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
+        >
           <button
             type="button"
             onClick={() => onSetMarketTab('spot')}
             className={`min-h-[40px] rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
-              state.marketTradeTab === 'spot'
+              effectiveMarketTab === 'spot'
                 ? 'bg-emerald-600/25 border border-emerald-400/50 text-emerald-100'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
@@ -526,9 +639,29 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <Briefcase className="w-3.5 h-3.5" />
             <span title={getGlossaryBody('spot', state.lang)}>{t.marketTabSpot}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!futuresUnlocked) {
+                onLockedFeature('futures');
+                return;
+              }
+              onSetMarketTab('futures');
+            }}
+            className={`min-h-[40px] rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              effectiveMarketTab === 'futures'
+                ? 'bg-indigo-600/30 border border-indigo-400/50 text-indigo-100'
+                : futuresUnlocked
+                  ? 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-500 hover:text-slate-300'
+            }`}
+          >
+            {futuresUnlocked ? <Zap className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+            <span title={getGlossaryBody('futures', state.lang)}>{t.marketTabFutures}</span>
+          </button>
         </div>
 
-        {state.marketTradeTab === 'futures' ? (
+        {effectiveMarketTab === 'futures' ? (
           <div className="space-y-3 pt-1">
             <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
               <span className="text-slate-300">
@@ -747,12 +880,12 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             )}
           </div>
         ) : (
-          <div className="space-y-3 pt-1">
+          <div className="space-y-3 pt-1" data-tour="market-spot-panel">
             <div className="grid grid-cols-2 gap-1.5" data-tour="market-side">
               <button
                 type="button"
                 onClick={() => setSpotSide('buy')}
-                className={`h-10 rounded-xl text-xs font-bold border transition ${
+                className={`min-h-[44px] rounded-xl text-xs font-bold border transition active:scale-[0.98] ${
                   spotSide === 'buy'
                     ? 'bg-emerald-600/25 border-emerald-400/50 text-emerald-200'
                     : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -763,7 +896,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setSpotSide('sell')}
-                className={`h-10 rounded-xl text-xs font-bold border transition ${
+                className={`min-h-[44px] rounded-xl text-xs font-bold border transition active:scale-[0.98] ${
                   spotSide === 'sell'
                     ? 'bg-rose-600/25 border-rose-400/50 text-rose-200'
                     : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -773,36 +906,38 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </button>
             </div>
 
-            {/* Market vs Limit Order Toggle */}
-            <div
-              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
-              data-tour="market-mode"
-            >
-              <button
-                type="button"
-                onClick={() => setSpotOrderMode('market')}
-                className={`h-8 rounded-lg text-xs font-bold transition ${
-                  spotOrderMode === 'market'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
+            {/* Market vs Limit Order Toggle (Limit unlocks progressively) */}
+            {limitOrdersUnlocked ? (
+              <div
+                className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
+                data-tour="market-mode"
               >
-                {t.spotModeMarket}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSpotOrderMode('limit')}
-                className={`h-8 rounded-lg text-xs font-bold transition ${
-                  spotOrderMode === 'limit'
-                    ? 'bg-sky-600/30 border border-sky-400/40 text-sky-100'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {t.spotModeLimit}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setSpotOrderMode('market')}
+                  className={`min-h-[38px] rounded-lg text-xs font-bold transition ${
+                    effectiveSpotMode === 'market'
+                      ? 'bg-slate-800 text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.spotModeMarket}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpotOrderMode('limit')}
+                  className={`min-h-[38px] rounded-lg text-xs font-bold font-mono-num transition ${
+                    effectiveSpotMode === 'limit'
+                      ? 'bg-sky-600/30 border border-sky-400/40 text-sky-100'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.spotModeLimit} ({state.spotLimitOrders.length}/{maxLimitOrders})
+                </button>
+              </div>
+            ) : null}
 
-            {spotOrderMode === 'limit' && (
+            {effectiveSpotMode === 'limit' && (
               <div className="rounded-xl bg-[#070a12] border border-sky-500/25 p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-slate-300 font-semibold">{t.limitPriceLabel}</span>
@@ -908,29 +1043,38 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
-              <div className="text-xs font-bold text-slate-300 font-mono-num">
-                {state.lang === 'en' ? 'Est. value:' : 'Сумма:'} {formatUsd(spotEstUsd)}
+              <div className="text-xs font-bold text-slate-300 font-mono-num min-w-0">
+                <div>
+                  {state.lang === 'en' ? 'Est. value:' : 'Сумма:'} {formatUsd(spotEstUsd)}
+                </div>
+                <div className="text-[11px] font-normal text-slate-400">
+                  {effectiveSpotMode === 'market'
+                    ? `${t.spotFeeLabel}: ${(spotFeeRate * 100).toFixed(2)}%${
+                        m.spotSlipRate > 0 ? ` · +${(m.spotSlipRate * 100).toFixed(1)}% slip` : ''
+                      }`
+                    : `${t.limitSlotsLabel}: ${state.spotLimitOrders.length}/${maxLimitOrders}`}
+                </div>
               </div>
               <button
                 type="button"
                 data-tour="market-confirm"
                 onClick={() => {
-                  if (spotOrderMode === 'limit') {
+                  if (effectiveSpotMode === 'limit') {
                     onCreateLimitOrder(spotSide, clampedSpotQty, parsedLimitPrice);
                   } else {
                     onSpotTrade(spotSide, clampedSpotQty);
                   }
                   setSpotQty(0);
                 }}
-                className={`min-h-[42px] px-5 rounded-xl border text-xs font-bold transition whitespace-nowrap ${
-                  spotOrderMode === 'limit'
+                className={`min-h-[44px] px-5 rounded-xl border text-xs font-bold transition active:scale-[0.98] whitespace-nowrap ${
+                  effectiveSpotMode === 'limit'
                     ? 'bg-sky-600/30 hover:bg-sky-600/40 border-sky-400/50 text-sky-100'
                     : spotSide === 'buy'
                       ? 'bg-emerald-600/30 hover:bg-emerald-600/40 border-emerald-400/50 text-emerald-100'
                       : 'bg-rose-600/30 hover:bg-rose-600/40 border-rose-400/50 text-rose-100'
                 }`}
               >
-                {spotOrderMode === 'limit'
+                {effectiveSpotMode === 'limit'
                   ? t.placeLimitBtn
                   : spotSide === 'buy'
                     ? t.spotConfirmBuy
@@ -938,9 +1082,36 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </button>
             </div>
 
+            {nextMarketUnlock && (
+              <button
+                type="button"
+                onClick={() => onLockedFeature(nextMarketUnlock.id)}
+                className="w-full rounded-xl bg-[#070a12] hover:bg-slate-900/90 border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-left text-[11px] transition"
+              >
+                <span className="flex items-center gap-1.5 text-slate-300 truncate">
+                  <Lock className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span className="truncate">
+                    {state.lang === 'en' ? 'Next unlock:' : 'Скоро откроется:'}{' '}
+                    <strong className="text-white">
+                      {nextMarketUnlock.icon}{' '}
+                      {state.lang === 'en' ? nextMarketUnlock.enName : nextMarketUnlock.ruName}
+                    </strong>
+                  </span>
+                </span>
+                <span className="text-amber-300 font-semibold shrink-0">
+                  {state.lang === 'en' ? 'How?' : 'Как?'}
+                </span>
+              </button>
+            )}
+
             {state.spotLimitOrders.length > 0 && (
               <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
-                <div className="text-xs font-bold text-sky-200">{t.activeLimitsTitle}</div>
+                <div className="flex items-center justify-between text-xs font-bold text-sky-200">
+                  <span>{t.activeLimitsTitle}</span>
+                  <span className="font-mono-num">
+                    {state.spotLimitOrders.length}/{maxLimitOrders}
+                  </span>
+                </div>
                 {state.spotLimitOrders.map((ord) => (
                   <div
                     key={ord.id}
@@ -1052,6 +1223,131 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           setConfirm(null);
         }}
       />
+
+      {/* Overlay Coin Picker Modal (20 Coins) */}
+      {coinPickerOpen && (
+        <div
+          onClick={(e) => e.target === e.currentTarget && setCoinPickerOpen(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm text-white">{t.selectCoinTitle}</span>
+                <span className="text-xs font-mono-num text-slate-400">({coins.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCoinPickerOpen(false)}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 border-b border-slate-800/80 space-y-2 bg-[#0c101b]">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={coinSearch}
+                  onChange={(e) => setCoinSearch(e.target.value)}
+                  placeholder={t.coinSearchPh}
+                  className="w-full h-9 rounded-xl bg-[#070a12] border border-slate-700 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => setCoinFilter('all')}
+                  className={`h-8 rounded-lg text-xs font-bold transition ${
+                    coinFilter === 'all'
+                      ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.allCoinsFilter} ({coins.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCoinFilter('held')}
+                  className={`h-8 rounded-lg text-xs font-bold transition ${
+                    coinFilter === 'held'
+                      ? 'bg-sky-500/20 border border-sky-400/45 text-sky-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.heldCoinsFilter} (
+                  {coins.filter((c) => Number(state.holdings[c.id] || 0) > 0).length})
+                </button>
+              </div>
+            </div>
+
+            <div className="p-2.5 space-y-1.5 overflow-y-auto custom-scroll">
+              {coins
+                .filter((c) => {
+                  if (coinFilter === 'held' && Number(state.holdings[c.id] || 0) <= 0) return false;
+                  const q = coinSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return c.name.toLowerCase().includes(q) || c.full.toLowerCase().includes(q);
+                })
+                .map((c) => {
+                  const active = c.id === state.selectedCoin;
+                  const isWhale = whale.isActive && whale.coinId === c.id;
+                  const pct = c.prevPrice > 0 ? ((c.price - c.prevPrice) / c.prevPrice) * 100 : 0;
+                  const qty = Number(state.holdings[c.id] || 0);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCoin(c.id);
+                        setCoinPickerOpen(false);
+                      }}
+                      className={`w-full min-h-[52px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                        active
+                          ? 'bg-emerald-500/15 border-emerald-400/60'
+                          : isWhale
+                            ? 'bg-sky-950/30 border-sky-400/45 hover:border-sky-300/70'
+                            : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700/80 flex items-center justify-center text-lg shrink-0">
+                          {c.icon}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-white">{c.name}</span>
+                            <span className="text-[11px] text-slate-400 truncate">{c.full}</span>
+                            {isWhale && <span className="text-xs shrink-0">🐋</span>}
+                          </div>
+                          {qty > 0 && (
+                            <div className="text-[10px] text-sky-300 font-mono-num">
+                              {formatCoinQty(qty, c.id)} {c.name} · {formatUsd(qty * c.price)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-right font-mono-num shrink-0">
+                        <div className="text-xs font-bold text-white">{formatUsdUnit(c.price)}</div>
+                        <div
+                          className={`text-[11px] font-bold ${
+                            pct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {pct >= 0 ? '+' : ''}
+                          {pct.toFixed(2)}%
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

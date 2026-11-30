@@ -1,4 +1,9 @@
-import { BANK_LOAN_LIMIT, SIDE_JOB_MAX_GROSS_ASSETS, SLEEP_DURATION_SEC } from '../data/gameData';
+import {
+  BANK_LOAN_LIMIT,
+  SIDE_JOB_MAX_GROSS_ASSETS,
+  SLEEP_DURATION_SEC,
+  STARTING_BALANCE,
+} from '../data/gameData';
 
 export interface SlotTier {
   /** Cumulative probability: the tier hits when roll < upTo. */
@@ -19,6 +24,21 @@ export interface SideJobBalance {
  * dev economy simulator both read from this object.
  */
 export const BALANCE = {
+  start: {
+    cash: STARTING_BALANCE,
+  },
+  spot: {
+    baseFeeRate: 0.004,
+    minFeeRate: 0.0012,
+    minStressReliefUsd: 20,
+    sellStressRelief: 2,
+  },
+  p2p: {
+    userOrderFeeRate: 0.015,
+    maxPriceDeviation: 0.015,
+    maxActiveOrders: 3,
+    maxUserOrdersPerDay: 6,
+  },
   news: {
     analysisCost: 15,
   },

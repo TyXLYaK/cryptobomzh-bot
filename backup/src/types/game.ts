@@ -1,12 +1,34 @@
 export type Lang = 'ru' | 'en';
-export type CoinId = 'BTC' | 'ETH' | 'SOL' | 'TON' | 'PEPE';
-export type TabId = 'market' | 'casino' | 'p2p' | 'shop' | 'loan' | 'social';
-export type SocialSubtab = 'top' | 'syndicates' | 'medals';
+export type CoinId =
+  | 'BTC'
+  | 'ETH'
+  | 'SOL'
+  | 'TON'
+  | 'PEPE'
+  | 'BNB'
+  | 'XRP'
+  | 'DOGE'
+  | 'ADA'
+  | 'AVAX'
+  | 'LINK'
+  | 'DOT'
+  | 'TRX'
+  | 'LTC'
+  | 'NEAR'
+  | 'APT'
+  | 'SUI'
+  | 'ARB'
+  | 'SHIB'
+  | 'WIF';
+export type TabId = 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans';
+export type CitySubtab = 'shop' | 'money';
+export type SocialSubtab = 'top' | 'season' | 'medals';
 export type MarketTradeTab = 'futures' | 'spot';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
 export type CasinoMode = 'slots' | 'crash';
 export type SpotSide = 'buy' | 'sell';
+export type FeatureUnlockId = 'p2p' | 'limit_orders' | 'futures' | 'casino' | 'clans';
 
 export interface LeagueDef {
   id: string;
@@ -167,6 +189,15 @@ export interface ActiveStreetEvent {
   expiresAtMs: number;
 }
 
+export interface ActiveSideJob {
+  job: 'courier' | 'promo';
+  startedAtMs: number;
+  endsAtMs: number;
+  durationSec: number;
+  payout: number;
+  stressGain: number;
+}
+
 export interface SpotLimitOrder {
   id: string;
   side: SpotSide;
@@ -297,6 +328,9 @@ export interface HousingItem {
   ruName: string;
   enName: string;
   price: number;
+  weeklyUpkeep: number;
+  bankLoanLimit: number;
+  maxLimitOrders: number;
   ruDesc: string;
   enDesc: string;
   bonus: ShopBonus;
@@ -308,6 +342,7 @@ export interface CarItem {
   ruName: string;
   enName: string;
   price: number;
+  weeklyUpkeep: number;
   ruDesc: string;
   enDesc: string;
   bonus: ShopBonus;
@@ -348,6 +383,7 @@ export interface ChatMessage {
   avatar: string;
   text: string;
   time: string;
+  role?: string;
 }
 
 export interface AchievementDef {
@@ -363,6 +399,7 @@ export interface GameState {
   soundEnabled: boolean;
   avatar: string;
   activeTab: TabId;
+  citySubtab: CitySubtab;
   socialSubtab: SocialSubtab;
   marketTradeTab: MarketTradeTab;
   chartStyle: ChartStyle;
@@ -387,6 +424,7 @@ export interface GameState {
   spinning: boolean;
   sleptToday: boolean;
   sleepSecLeft: number;
+  activeSideJob: ActiveSideJob | null;
   balance: number;
   debt: number;
   loanBorrowAmount: number;
@@ -412,6 +450,7 @@ export interface GameState {
     tradesToday: number;
     jobsToday: number;
     p2pDealsToday: number;
+    p2pUserOrdersToday: number;
   };
   claimedDailyTaskIds: string[];
   loginStreak: number;
@@ -437,12 +476,21 @@ export interface GameState {
   equippedCosmeticId: string;
   syndicateId: string;
   customSyndicate: CustomSyndicate | null;
+  clanCooldownUntilMs: number;
+  clanXp: number;
+  clanTreasury: number;
+  clanContribTotal: number;
+  clanUpgrades: Record<string, boolean>;
   dailyTournamentDate: string;
   dailyTournamentPnl: number;
   dailyTournamentWins: number;
   gameOverReason: 'bankruptcy' | null;
   chatMessages: ChatMessage[];
+  clanChatMessages: ChatMessage[];
   unreadChat: boolean;
+  unreadClanChat: boolean;
+  profileHidden: boolean;
   tutorialDone: boolean;
   tutorialStep: number;
+  seenFeatureTutorials: FeatureUnlockId[];
 }

@@ -3,49 +3,54 @@ import { applyCommand, type CommandResult, type GameCommand } from './core/comma
 import { BALANCE } from './core/balance';
 import { logEvent } from './core/eventLog';
 import { createCounterRng } from './core/rng';
-import { rollP2pFillDelayMs, rollStreetEvent, stepPrices } from './core/world';
+import {
+  FEATURE_UNLOCK_ORDER,
+  FEATURE_UNLOCKS,
+  getFeatureUnlockHint,
+  getUnlockedFeatures,
+} from './core/unlocks';
+import { PRICE_HISTORY_LIMIT, PRICE_TICK_MS, rollStreetEvent, stepPrices } from './core/world';
 import {
   TrendingUp,
   Dices,
   Handshake,
   ShoppingBag,
   Banknote,
+  Building2,
   Trophy,
-  MessageSquare,
+  LayoutGrid,
+  Wallet,
+  Target,
+  Compass,
+  Settings,
+  Shield,
+  Lock,
+  X,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
   BANKRUPTCY_DEBT_LIMIT,
   CAREER_TIERS,
-  CARS,
   CLOUD_KEY,
-  CONSUMABLES,
-  COSMETICS,
   DAILY_TASKS,
   DAY_SECONDS,
-  HOUSING,
   I18N,
   LEAGUES,
   NEWS_ITEMS,
   NEWS_INTERVAL_SEC,
-  P2P_SELLERS,
-  SIDE_JOB_MAX_GROSS_ASSETS,
-  SLEEP_DURATION_SEC,
   STORAGE_KEY,
-  STREAK_REWARDS,
-  STREET_EVENTS,
   STREET_EVENT_DURATION_SEC,
-  SYNDICATES,
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
-  UPGRADES,
 } from './data/gameData';
 import type {
   CasinoMode,
   ChartStyle,
+  CitySubtab,
   Coin,
   CoinId,
   CrashRoundState,
+  FeatureUnlockId,
   GameState,
   MarketTradeTab,
   SeasonMedal,
@@ -56,37 +61,35 @@ import type {
 } from './types/game';
 import {
   canClaimStreakToday,
-  canWorkSideJob,
   createCrashRound,
   createInitialCoins,
   createInitialState,
   formatCoinQty,
+  formatDurationHhMmSs,
   formatShortTime,
   formatUsd,
-  formatUsdUnit,
-  generateSystemScamP2POffers,
-  getAvailableBankLoan,
-  getAvailableLeverages,
   getCareerProgress,
+  getClanLevelProgress,
+  getClanRoster,
   getFuturesPnl,
   getLeagueProgress,
-  getMaxBankRepay,
   getNetWorth,
-  getNextStreakDay,
+  getPlayerClanRole,
+  getPlayerSyndicateInfo,
   getSeasonClockState,
   getSeasonLeaderboard,
   getSeasonPoints,
-  getSlotBetAmount,
-  getSpotExecutionPrices,
   getShopBonuses,
   getStatusModifiers,
   getSyndicateLeaderboard,
   getTodayDateKey,
+  getTournamentBonusMult,
   getUpdatedAvgEntry,
   getUtcDateKey,
+  getWeeklyUpkeep,
   getWhaleWaveState,
+  hasClan,
   isUserOrderFillable,
-  pickSlotOutcome,
   SLOT_SYMBOLS,
   stepCrashRound,
 } from './utils/gameEngine';
@@ -118,19 +121,23 @@ import { P2PPanel } from './components/P2PPanel';
 import { ShopPanel } from './components/ShopPanel';
 import { MoneyPanel } from './components/MoneyPanel';
 import { SocialPanel } from './components/SocialPanel';
+import { ClanPanel } from './components/ClanPanel';
 import { PortfolioSidebar } from './components/PortfolioSidebar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
-import { NextStepCard } from './components/NextStepCard';
 import {
   ChatModal,
   DailyTasksModal,
+  FeatureUnlockModal,
   GameOverModal,
   HelpModal,
   MobilePortfolioModal,
-  ProfileMenuModal,
+  ProfileCardModal,
+  RoadmapModal,
+  SettingsModal,
   SleepOverlay,
   TabTour,
   TutorialModal,
+  WorkShiftOverlay,
 } from './components/Modals';
 
 // The cloud snapshot is for recovery only; client values never create leaderboard scores.
@@ -141,30 +148,9 @@ function buildSyncPayload(s: GameState, c: Coin[]): SyncPayload {
       id: x.id,
       price: x.price,
       prevPrice: x.prevPrice,
-      history: x.history.slice(-48),
+      history: x.history.slice(-PRICE_HISTORY_LIMIT),
     })),
   };
-}
-
-function getTournamentBonusMult(
-  state: GameState,
-  kind: 'spot' | 'limit' | 'futures',
-  coinId: CoinId,
-  nowMs: number
-): { mult: number; whaleHit: boolean } {
-  let mult = 1;
-  if (state.syndicateId === 'syn_moon' && kind === 'spot') mult += 0.1;
-  else if (state.syndicateId === 'syn_p2p' && kind === 'limit') mult += 0.12;
-  else if (state.syndicateId === 'syn_degen' && kind === 'futures') mult += 0.12;
-  else if (state.syndicateId === 'syn_custom') mult += 0.12;
-
-  const whale = getWhaleWaveState(nowMs);
-  const whaleHit = whale.isActive && whale.coinId === coinId;
-  if (whaleHit) {
-    mult += 0.2;
-    if (state.syndicateId === 'syn_whale') mult += 0.2;
-  }
-  return { mult, whaleHit };
 }
 
 function evaluateAchievements(
@@ -266,17 +252,25 @@ function evaluateAchievements(
   // Daily UTC Syndicate Tournament Rollover
   const utcToday = getUtcDateKey(nowMs);
   if (utcToday !== nextState.dailyTournamentDate) {
-    const synBoard = getSyndicateLeaderboard(nextState, nowMs - 1000);
-    const synRank = Math.max(1, synBoard.findIndex((r) => r.isPlayerSyndicate) + 1);
-    const participated = Math.abs(nextState.dailyTournamentPnl) > 0;
-    const dailyPrize = participated ? (synRank === 1 ? 120 : synRank === 2 ? 75 : synRank === 3 ? 40 : 0) : 0;
-    nextState = {
-      ...nextState,
-      balance: Number((nextState.balance + dailyPrize).toFixed(2)),
-      dailyTournamentDate: utcToday,
-      dailyTournamentPnl: 0,
-      dailyTournamentWins: nextState.dailyTournamentWins + (participated && synRank === 1 ? 1 : 0),
-    };
+    if (hasClan(nextState)) {
+      const synBoard = getSyndicateLeaderboard(nextState, nowMs - 1000);
+      const synRank = Math.max(1, synBoard.findIndex((r) => r.isPlayerSyndicate) + 1);
+      const participated = Math.abs(nextState.dailyTournamentPnl) > 0;
+      const dailyPrize = participated ? (synRank === 1 ? 120 : synRank === 2 ? 75 : synRank === 3 ? 40 : 0) : 0;
+      nextState = {
+        ...nextState,
+        balance: Number((nextState.balance + dailyPrize).toFixed(2)),
+        dailyTournamentDate: utcToday,
+        dailyTournamentPnl: 0,
+        dailyTournamentWins: nextState.dailyTournamentWins + (participated && synRank === 1 ? 1 : 0),
+      };
+    } else {
+      nextState = {
+        ...nextState,
+        dailyTournamentDate: utcToday,
+        dailyTournamentPnl: 0,
+      };
+    }
   }
 
   return nextState;
@@ -298,33 +292,75 @@ export default function App() {
   const [reelWin, setReelWin] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [dailyOpen, setDailyOpen] = useState(false);
+  const [roadmapOpen, setRoadmapOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatChannel, setChatChannel] = useState<'global' | 'clan'>('global');
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [streetEventOpen, setStreetEventOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
+  const [floaters, setFloaters] = useState<
+    Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
+  >([]);
 
   const stateRef = useRef(state);
   const coinsRef = useRef(coins);
   const crashRef = useRef(crashRound);
-  const modalOpenRef = useRef({ portfolioOpen, chatOpen, profileOpen, dailyOpen, helpOpen, streetEventOpen });
+  const modalOpenRef = useRef({
+    portfolioOpen,
+    chatOpen,
+    profileOpen,
+    settingsOpen,
+    dailyOpen,
+    roadmapOpen,
+    helpOpen,
+    streetEventOpen,
+    moreMenuOpen,
+  });
   const toastTimerRef = useRef<number | null>(null);
+  const floaterSeqRef = useRef(1);
+  const lastAnnouncedUnlockRef = useRef<FeatureUnlockId | null>(null);
   const slotIntervalRef = useRef<number | null>(null);
   const slotTimeoutRef = useRef<number | null>(null);
   const lastCrashTickStepRef = useRef(0);
   const lastCrashPhaseRef = useRef(crashRound.phase);
+  const simSubTickRef = useRef(0);
 
   stateRef.current = state;
   coinsRef.current = coins;
   crashRef.current = crashRound;
-  modalOpenRef.current = { portfolioOpen, chatOpen, profileOpen, dailyOpen, helpOpen, streetEventOpen };
+  modalOpenRef.current = {
+    portfolioOpen,
+    chatOpen,
+    profileOpen,
+    settingsOpen,
+    dailyOpen,
+    roadmapOpen,
+    helpOpen,
+    streetEventOpen,
+    moreMenuOpen,
+  };
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
+
+  const spawnFloater = useCallback(
+    (text: string, tone: 'emerald' | 'rose' | 'amber' | 'sky') => {
+      const id = floaterSeqRef.current++;
+      const xPct = 44 + ((id * 7) % 13);
+      setFloaters((prev) => [...prev.slice(-4), { id, text, tone, xPct }]);
+      window.setTimeout(() => {
+        setFloaters((prev) => prev.filter((f) => f.id !== id));
+      }, 1200);
+    },
+    []
+  );
 
   const playSfx = useCallback((kind: SoundKind, extra?: { mult?: number }) => {
     soundFx.play(kind, stateRef.current.soundEnabled, extra);
@@ -346,8 +382,11 @@ export default function App() {
   useEffect(() => {
     telegram.init(() => {
       const mOpen = modalOpenRef.current;
-      if (mOpen.streetEventOpen) setStreetEventOpen(false);
+      if (mOpen.moreMenuOpen) setMoreMenuOpen(false);
+      else if (mOpen.streetEventOpen) setStreetEventOpen(false);
       else if (mOpen.dailyOpen) setDailyOpen(false);
+      else if (mOpen.roadmapOpen) setRoadmapOpen(false);
+      else if (mOpen.settingsOpen) setSettingsOpen(false);
       else if (mOpen.profileOpen) setProfileOpen(false);
       else if (mOpen.portfolioOpen) setPortfolioOpen(false);
       else if (mOpen.chatOpen) setChatOpen(false);
@@ -435,20 +474,26 @@ export default function App() {
       !state.tutorialDone ||
       helpOpen ||
       profileOpen ||
+      settingsOpen ||
       dailyOpen ||
+      roadmapOpen ||
       chatOpen ||
       portfolioOpen ||
-      streetEventOpen;
+      streetEventOpen ||
+      moreMenuOpen;
     telegram.syncBackButton(anyModal || state.activeTab !== 'market');
   }, [
     state.tutorialDone,
     state.activeTab,
     helpOpen,
     profileOpen,
+    settingsOpen,
     dailyOpen,
+    roadmapOpen,
     chatOpen,
     portfolioOpen,
     streetEventOpen,
+    moreMenuOpen,
   ]);
 
   useEffect(() => {
@@ -460,7 +505,22 @@ export default function App() {
     if (!state.activeStreetEvent && streetEventOpen) setStreetEventOpen(false);
   }, [state.activeStreetEvent, streetEventOpen]);
 
-  // 1-second simulation tick (day cycle, rent, debt interest, sleep, price ticks, P2P auto-matching)
+  // While on a work shift, only chat is allowed — close any other open menus/modals
+  useEffect(() => {
+    if (!state.activeSideJob) return;
+    setMoreMenuOpen(false);
+    setProfileOpen(false);
+    setSettingsOpen(false);
+    setDailyOpen(false);
+    setRoadmapOpen(false);
+    setPortfolioOpen(false);
+    setStreetEventOpen(false);
+    setHelpOpen(false);
+  }, [state.activeSideJob]);
+
+  // Unified 1s simulation tick:
+  // Live coin prices (2x faster vs 2s baseline, 2x gentler step), active side job payout,
+  // limit orders & futures TP/SL, day cycle, news timer, sleep, P2P matching, street events & periodic persist.
   useEffect(() => {
     const id = window.setInterval(() => {
       const tickNowMs = Date.now();
@@ -468,15 +528,15 @@ export default function App() {
       const prevS = stateRef.current;
       if (prevS.gameOverReason) return;
 
+      simSubTickRef.current += 1;
+
       let nextCoins = coinsRef.current;
       const tickRng = createCounterRng(prevS.rngSeed, prevS.rngCounter);
-      const shouldTickPrices = prevS.daySecLeft % 2 === 0;
       const nextNewsSec = prevS.newsSecLeft - 1;
       let nextNewsIdx = prevS.newsIndex;
       let nextNewsHistory = prevS.newsHistory;
-
-      // Rotate news if expired
       let newsChanged = false;
+
       if (nextNewsSec <= 0) {
         newsChanged = true;
         const prevItem = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
@@ -490,21 +550,20 @@ export default function App() {
         ].slice(0, 10);
       }
 
-      if (shouldTickPrices || newsChanged) {
-        const activeNews = NEWS_ITEMS[nextNewsIdx % NEWS_ITEMS.length];
-        const whale = getWhaleWaveState(tickNowMs);
-        nextCoins = stepPrices(
-          nextCoins,
-          {
-            walk: shouldTickPrices,
-            newsEffects: activeNews?.effects,
-            newsChanged,
-            whale: { isActive: whale.isActive, coinId: whale.coinId, direction: whale.direction },
-          },
-          tickRng
-        );
-        setCoins(nextCoins);
-      }
+      const activeNews = NEWS_ITEMS[nextNewsIdx % NEWS_ITEMS.length];
+      const whale = getWhaleWaveState(tickNowMs);
+      nextCoins = stepPrices(
+        nextCoins,
+        {
+          walk: true,
+          newsEffects: activeNews?.effects,
+          newsChanged,
+          whale: { isActive: whale.isActive, coinId: whale.coinId, direction: whale.direction },
+        },
+        tickRng
+      );
+      coinsRef.current = nextCoins;
+      setCoins(nextCoins);
 
       let s: GameState = {
         ...prevS,
@@ -513,31 +572,30 @@ export default function App() {
         newsHistory: nextNewsHistory,
       };
 
-      // Sleep countdown
-      if (s.sleepSecLeft > 0) {
-        const nextSleep = s.sleepSecLeft - 1;
-        if (nextSleep <= 0) {
-          const sb = getShopBonuses(s);
-          const focusGain = 45 + sb.sleepFocusBonus;
-          const stressRelief = 25 + sb.sleepStressRelief;
-          s = {
-            ...s,
-            sleepSecLeft: 0,
-            focus: Math.min(100, s.focus + focusGain),
-            stress: Math.max(0, s.stress - stressRelief),
-          };
-          playSfx('win');
-          notify(
-            s.lang === 'en'
-              ? `Awake! ⚡ +${focusGain}% · 🧠 -${stressRelief}%`
-              : `Проснулся! ⚡ +${focusGain}% · 🧠 -${stressRelief}%`
-          );
-        } else {
-          s = { ...s, sleepSecLeft: nextSleep };
-        }
+      let shouldPersistNow = false;
+
+      // Active Side Job completion check
+      if (s.activeSideJob && tickNowMs >= s.activeSideJob.endsAtMs) {
+        const doneJob = s.activeSideJob;
+        s = {
+          ...s,
+          balance: Number((s.balance + doneJob.payout).toFixed(2)),
+          stress: Math.min(100, Number((s.stress + doneJob.stressGain).toFixed(1))),
+          activeSideJob: null,
+          dailyStats: { ...s.dailyStats, jobsToday: s.dailyStats.jobsToday + 1 },
+        };
+        shouldPersistNow = true;
+        playSfx('win');
+        telegram.haptic('success');
+        spawnFloater(`+${formatUsd(doneJob.payout, 0)}`, 'emerald');
+        notify(
+          s.lang === 'en'
+            ? `${I18N.en.jobDone}: +$${doneJob.payout}`
+            : `${I18N.ru.jobDone}: +$${doneJob.payout}`
+        );
       }
 
-      // Spot Limit Orders matching
+      // Spot Limit Orders matching (responds live to 1s price ticks)
       if (s.spotLimitOrders.length > 0) {
         const remainingLimits = [];
         let limitCashDelta = 0;
@@ -604,7 +662,7 @@ export default function App() {
               if (tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
               if (typeof entry.pnlUsd === 'number') {
                 extraTourneyPnl += entry.pnlUsd * tInfo.mult;
-                if (entry.pnlUsd > 0) extraSeasonPts += Math.round(entry.pnlUsd * 0.5);
+                extraSeasonPts += Math.round(entry.pnlUsd * 0.25);
               }
             }
           }
@@ -617,16 +675,17 @@ export default function App() {
             tradeHistory: newTradeLogs.slice(0, 30),
             unlockedCosmetics: nextUnlocked,
             dailyTournamentPnl: Number((s.dailyTournamentPnl + extraTourneyPnl).toFixed(2)),
-            seasonBonusPoints: s.seasonBonusPoints + extraSeasonPts,
+            seasonBonusPoints: Math.max(0, s.seasonBonusPoints + extraSeasonPts),
             dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + limitFilled },
             stats: { ...s.stats, tradesCount: s.stats.tradesCount + limitFilled },
           };
+          shouldPersistNow = true;
           playSfx('win');
           notify(s.lang === 'en' ? 'Limit order filled!' : 'Лимитный ордер исполнен!');
         }
       }
 
-      // Futures TP / SL / Liquidation check
+      // Futures TP / SL / Liquidation check (responds live to 1s price ticks)
       if (s.futuresPos) {
         const pnl = getFuturesPnl(s.futuresPos, nextCoins);
         const roePct = (pnl / s.futuresPos.margin) * 100;
@@ -653,7 +712,7 @@ export default function App() {
             stress: Math.max(0, Math.min(100, s.stress + stressDelta)),
             unlockedCosmetics: nextUnlocked,
             dailyTournamentPnl: Number((s.dailyTournamentPnl + pnl * tInfo.mult).toFixed(2)),
-            seasonBonusPoints: s.seasonBonusPoints + (pnl > 0 ? Math.round(pnl * 0.5) : 0),
+            seasonBonusPoints: Math.max(0, s.seasonBonusPoints + Math.round(pnl * 0.25)),
             tradeHistory: [
               {
                 id: `tf_${Date.now()}`,
@@ -670,139 +729,175 @@ export default function App() {
               ...s.tradeHistory,
             ].slice(0, 30),
           };
+          shouldPersistNow = true;
           playSfx(pnl >= 0 ? 'win' : 'loss');
           notify(closeReason);
         }
       }
 
-      // Auto-match user P2P orders when timer elapsed AND price is near market
-      if (s.userP2pOrders.length > 0) {
-        const now = Date.now();
-        const remainingOrders = [];
-        let balanceDelta = 0;
-        const holdingDeltas: Partial<Record<CoinId, number>> = {};
-        const nextAvg = { ...s.avgEntryPrices };
-        let filledCount = 0;
-        const newLogs = [...s.p2pActivityLog];
+      // Sleep countdown
+      if (s.sleepSecLeft > 0) {
+          const nextSleep = s.sleepSecLeft - 1;
+          if (nextSleep <= 0) {
+            const sb = getShopBonuses(s);
+            const focusGain = 45 + sb.sleepFocusBonus;
+            const stressRelief = 25 + sb.sleepStressRelief;
+            s = {
+              ...s,
+              sleepSecLeft: 0,
+              focus: Math.min(100, s.focus + focusGain),
+              stress: Math.max(0, s.stress - stressRelief),
+            };
+            shouldPersistNow = true;
+            playSfx('win');
+            notify(
+              s.lang === 'en'
+                ? `Awake! ⚡ +${focusGain}% · 🧠 -${stressRelief}%`
+                : `Проснулся! ⚡ +${focusGain}% · 🧠 -${stressRelief}%`
+            );
+          } else {
+            s = { ...s, sleepSecLeft: nextSleep };
+          }
+        }
 
-        for (const ord of s.userP2pOrders) {
-          const coin = nextCoins.find((c) => c.id === ord.coinId) || nextCoins[0];
-          if (now >= ord.fillAtMs && isUserOrderFillable(ord.side, ord.rate, coin.price)) {
-            filledCount += 1;
-            if (ord.side === 'buy') {
-              const prevQty = Number(s.holdings[ord.coinId] || 0) + (holdingDeltas[ord.coinId] || 0);
-              nextAvg[ord.coinId] = getUpdatedAvgEntry(prevQty, nextAvg[ord.coinId], ord.qty, ord.rate);
-              holdingDeltas[ord.coinId] = (holdingDeltas[ord.coinId] || 0) + ord.qty;
-              newLogs.unshift({
-                day: s.day,
-                text: `✅ P2P: +${formatCoinQty(ord.qty, coin.id)} ${coin.name} (${ord.method})`,
-              });
+        // Auto-match user P2P orders when timer elapsed AND price is near market
+        if (s.userP2pOrders.length > 0) {
+          const now = Date.now();
+          const remainingOrders = [];
+          let balanceDelta = 0;
+          const holdingDeltas: Partial<Record<CoinId, number>> = {};
+          const nextAvg = { ...s.avgEntryPrices };
+          let filledCount = 0;
+          const newLogs = [...s.p2pActivityLog];
+
+          for (const ord of s.userP2pOrders) {
+            const coin = nextCoins.find((c) => c.id === ord.coinId) || nextCoins[0];
+            if (now >= ord.fillAtMs && isUserOrderFillable(ord.side, ord.rate, coin.price)) {
+              filledCount += 1;
+              if (ord.side === 'buy') {
+                const netQty = Number((ord.qty * (1 - BALANCE.p2p.userOrderFeeRate)).toFixed(6));
+                const effectivePrice = netQty > 0 ? (ord.qty * ord.rate) / netQty : ord.rate;
+                const prevQty = Number(s.holdings[ord.coinId] || 0) + (holdingDeltas[ord.coinId] || 0);
+                nextAvg[ord.coinId] = getUpdatedAvgEntry(prevQty, nextAvg[ord.coinId], netQty, effectivePrice);
+                holdingDeltas[ord.coinId] = (holdingDeltas[ord.coinId] || 0) + netQty;
+                newLogs.unshift({
+                  day: s.day,
+                  text: `✅ P2P: +${formatCoinQty(netQty, coin.id)} ${coin.name} (${ord.method})`,
+                });
+              } else {
+                const payout = Number((ord.qty * ord.rate * (1 - BALANCE.p2p.userOrderFeeRate)).toFixed(2));
+                balanceDelta += payout;
+                newLogs.unshift({
+                  day: s.day,
+                  text: `✅ P2P: ${formatCoinQty(ord.qty, coin.id)} ${coin.name} → +${formatUsd(payout)}`,
+                });
+              }
             } else {
-              const payout = Number((ord.qty * ord.rate).toFixed(2));
-              balanceDelta += payout;
-              newLogs.unshift({
-                day: s.day,
-                text: `✅ P2P: ${formatCoinQty(ord.qty, coin.id)} ${coin.name} → +${formatUsd(payout)}`,
-              });
+              remainingOrders.push(ord);
             }
-          } else {
-            remainingOrders.push(ord);
+          }
+
+          if (filledCount > 0) {
+            const nextHoldings = { ...s.holdings };
+            (Object.keys(holdingDeltas) as CoinId[]).forEach((cid) => {
+              nextHoldings[cid] = Number((nextHoldings[cid] + (holdingDeltas[cid] || 0)).toFixed(6));
+            });
+            s = {
+              ...s,
+              balance: Number((s.balance + balanceDelta).toFixed(2)),
+              holdings: nextHoldings,
+              avgEntryPrices: nextAvg,
+              userP2pOrders: remainingOrders,
+              p2pActivityLog: newLogs.slice(0, 20),
+              dailyStats: { ...s.dailyStats, p2pDealsToday: s.dailyStats.p2pDealsToday + filledCount },
+              stats: { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + filledCount },
+            };
+            shouldPersistNow = true;
+            playSfx('win');
+            notify(s.lang === 'en' ? 'P2P order matched!' : 'P2P-ордер исполнен по рынку!');
           }
         }
 
-        if (filledCount > 0) {
-          const nextHoldings = { ...s.holdings };
-          (Object.keys(holdingDeltas) as CoinId[]).forEach((cid) => {
-            nextHoldings[cid] = Number((nextHoldings[cid] + (holdingDeltas[cid] || 0)).toFixed(6));
-          });
+        // Urgent Street Events scheduler
+        if (s.activeStreetEvent && tickNowMs >= s.activeStreetEvent.expiresAtMs) {
+          s = { ...s, activeStreetEvent: null };
+        } else if (
+          !s.activeStreetEvent &&
+          s.tutorialDone &&
+          s.sleepSecLeft <= 0 &&
+          !s.activeSideJob &&
+          !s.gameOverReason
+        ) {
+          const nextEvSec = s.nextStreetEventInSec - 1;
+          if (nextEvSec <= 0) {
+            const next = rollStreetEvent(tickRng);
+            s = {
+              ...s,
+              activeStreetEvent: {
+                eventId: next.eventId,
+                expiresAtMs: tickNowMs + STREET_EVENT_DURATION_SEC * 1000,
+              },
+              nextStreetEventInSec: next.nextInSec,
+            };
+            playSfx('chat');
+            notify(
+              s.lang === 'en' ? '⚡ Street event! Tap the badge' : '⚡ Уличное событие! Жми бейдж'
+            );
+          } else {
+            s = { ...s, nextStreetEventInSec: nextEvSec };
+          }
+        }
+
+        // Advance Day
+        const nextDaySec = s.daySecLeft - 1;
+        if (nextDaySec <= 0) {
+          const sb = getShopBonuses(s);
+          let nextDebt = s.debt > 0 ? Number((s.debt * 1.05).toFixed(2)) : 0;
+          let nextBalance = s.balance;
+          let nextRent = s.rentDaysLeft - 1;
+
+          if (nextRent <= 0) {
+            nextRent = 7;
+            const rentCost = getWeeklyUpkeep(s);
+            if (nextBalance >= rentCost) {
+              nextBalance = Number((nextBalance - rentCost).toFixed(2));
+              notify(
+                s.lang === 'en'
+                  ? `Weekly upkeep paid: -$${rentCost}`
+                  : `Списаны недельные расходы: -$${rentCost}`
+              );
+            } else {
+              nextDebt = Number((nextDebt + rentCost).toFixed(2));
+              notify(
+                s.lang === 'en'
+                  ? `Upkeep added to debt: +$${rentCost}`
+                  : `Расходы ушли в долг: +$${rentCost}`
+              );
+            }
+          }
+
           s = {
             ...s,
-            balance: Number((s.balance + balanceDelta).toFixed(2)),
-            holdings: nextHoldings,
-            avgEntryPrices: nextAvg,
-            userP2pOrders: remainingOrders,
-            p2pActivityLog: newLogs.slice(0, 20),
-            dailyStats: { ...s.dailyStats, p2pDealsToday: s.dailyStats.p2pDealsToday + filledCount },
-            stats: { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + filledCount },
+            day: s.day + 1,
+            daySecLeft: DAY_SECONDS,
+            sleptToday: false,
+            sleepSecLeft: 0,
+            rentDaysLeft: nextRent,
+            balance: nextBalance,
+            debt: nextDebt,
+            focus: Math.min(100, s.focus + 15 + sb.dayFocusBonus),
+            stress: Math.max(0, s.stress - (5 + sb.dayStressRelief)),
+            dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0 },
+            claimedDailyTaskIds: [],
+            p2pSellerUsedToday: {},
           };
+          shouldPersistNow = true;
           playSfx('win');
-          notify(s.lang === 'en' ? 'P2P order matched!' : 'P2P-ордер исполнен по рынку!');
-        }
-      }
-
-      // Urgent Street Events scheduler
-      const nowMs = Date.now();
-      if (s.activeStreetEvent && nowMs >= s.activeStreetEvent.expiresAtMs) {
-        s = { ...s, activeStreetEvent: null };
-      } else if (!s.activeStreetEvent && s.tutorialDone && s.sleepSecLeft <= 0 && !s.gameOverReason) {
-        const nextEvSec = s.nextStreetEventInSec - 1;
-        if (nextEvSec <= 0) {
-          const next = rollStreetEvent(tickRng);
-          s = {
-            ...s,
-            activeStreetEvent: {
-              eventId: next.eventId,
-              expiresAtMs: nowMs + STREET_EVENT_DURATION_SEC * 1000,
-            },
-            nextStreetEventInSec: next.nextInSec,
-          };
-          playSfx('chat');
-          notify(
-            s.lang === 'en' ? '⚡ Street event! Tap the badge' : '⚡ Уличное событие! Жми бейдж'
-          );
-        } else {
-          s = { ...s, nextStreetEventInSec: nextEvSec };
-        }
-      }
-      s = { ...s, rngCounter: tickRng.cursor() };
-
-      // Advance Day
-      const nextDaySec = s.daySecLeft - 1;
-      if (nextDaySec <= 0) {
-        const sb = getShopBonuses(s);
-        let nextDebt = s.debt > 0 ? Number((s.debt * 1.05).toFixed(2)) : 0;
-        let nextBalance = s.balance;
-        let nextRent = s.rentDaysLeft - 1;
-
-        if (nextRent <= 0) {
-          nextRent = 7;
-          const rentCost = 60;
-          if (nextBalance >= rentCost) {
-            nextBalance = Number((nextBalance - rentCost).toFixed(2));
-            notify(
-              s.lang === 'en'
-                ? `Weekly rent paid: -$${rentCost}`
-                : `Оплачена аренда за неделю: -$${rentCost}`
-            );
-          } else {
-            nextDebt = Number((nextDebt + rentCost).toFixed(2));
-            notify(
-              s.lang === 'en'
-                ? `Rent added to debt: +$${rentCost}`
-                : `Аренда ушла в долг: +$${rentCost}`
-            );
-          }
-        }
-
-        s = {
-          ...s,
-          day: s.day + 1,
-          daySecLeft: DAY_SECONDS,
-          sleptToday: false,
-          sleepSecLeft: 0,
-          rentDaysLeft: nextRent,
-          balance: nextBalance,
-          debt: nextDebt,
-          focus: Math.min(100, s.focus + 15 + sb.dayFocusBonus),
-          stress: Math.max(0, s.stress - (5 + sb.dayStressRelief)),
-          dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0 },
-          claimedDailyTaskIds: [],
-          p2pSellerUsedToday: {},
-        };
-        playSfx('win');
       } else {
         s = { ...s, daySecLeft: nextDaySec };
       }
+
+      s = { ...s, rngCounter: tickRng.cursor() };
 
       // Track peak net worth & bankruptcy trigger
       const nw = getNetWorth(s, nextCoins);
@@ -819,14 +914,16 @@ export default function App() {
       if (s.activeSeasonNumber > prevSeasonNum) {
         notify(I18N[s.lang].seasonRolloverMsg);
       }
+
+      stateRef.current = s;
       setState(s);
-      if (s.daySecLeft % 5 === 0 || s.gameOverReason) {
+      if (shouldPersistNow || s.daySecLeft % 5 === 0 || s.gameOverReason) {
         persist(s, nextCoins);
       }
-    }, 1000);
+    }, PRICE_TICK_MS);
 
     return () => window.clearInterval(id);
-  }, [notify, persist, playSfx]);
+  }, [notify, persist, playSfx, spawnFloater]);
 
   // 50ms Crash Loop (smooth sequential round progression without 26s truncation)
   useEffect(() => {
@@ -852,16 +949,20 @@ export default function App() {
           if (hasLostBet && s.crashBet) {
             const lostStake = s.crashBet.stake;
             const stressGain = Math.max(2, getStatusModifiers(s).casinoLossStress || 2);
-            const updated: GameState = {
-              ...s,
-              stress: Math.min(100, Number((s.stress + stressGain).toFixed(1))),
-              crashBet: null,
-              crashLastSettledRoundId: nextRound.roundId,
-              crashHistory: [nextRound.crashPoint, ...s.crashHistory].slice(0, 10),
-            };
-            setState(updated);
-            persist(updated, coinsRef.current);
+            setState((prev) => {
+              const updated: GameState = {
+                ...prev,
+                stress: Math.min(100, Number((prev.stress + stressGain).toFixed(1))),
+                crashBet: null,
+                crashLastSettledRoundId: nextRound.roundId,
+                crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
+              };
+              stateRef.current = updated;
+              persist(updated, coinsRef.current);
+              return updated;
+            });
             playSfx('crash_dump');
+            telegram.haptic('error');
             notify(
               s.lang === 'en'
                 ? `Crashed at ${nextRound.crashPoint.toFixed(2)}x (-${formatUsd(lostStake)})`
@@ -869,12 +970,16 @@ export default function App() {
             );
           } else {
             if (inCrashTab) playSfx('crash_dump');
-            setState((prev) => ({
-              ...prev,
-              crashBet: prev.crashBet && prev.crashBet.cashedOut ? null : prev.crashBet,
-              crashLastSettledRoundId: nextRound.roundId,
-              crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
-            }));
+            setState((prev) => {
+              const updated: GameState = {
+                ...prev,
+                crashBet: prev.crashBet && prev.crashBet.cashedOut ? null : prev.crashBet,
+                crashLastSettledRoundId: nextRound.roundId,
+                crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
+              };
+              stateRef.current = updated;
+              return updated;
+            });
           }
         }
       } else if (nextRound.phase === 'flying' && inCrashTab) {
@@ -898,6 +1003,7 @@ export default function App() {
       const updated = evaluateAchievements(updater(prev), nextCoins, playerName, tickNow);
       const nw = getNetWorth(updated, nextCoins);
       const finalState = nw > updated.peakNetWorth ? { ...updated, peakNetWorth: nw } : updated;
+      stateRef.current = finalState;
       persist(finalState, nextCoins);
       return finalState;
     });
@@ -906,22 +1012,99 @@ export default function App() {
   const dispatch = (cmd: GameCommand): CommandResult => {
     const before = stateRef.current;
     const res = applyCommand(before, cmd, { coins: coinsRef.current });
+    const balanceDelta = res.ok ? Number((res.state.balance - before.balance).toFixed(2)) : 0;
     logEvent({
       type: cmd.type,
       ok: res.ok,
       error: res.error,
-      balanceDelta: res.ok ? Number((res.state.balance - before.balance).toFixed(2)) : undefined,
+      balanceDelta: res.ok ? balanceDelta : undefined,
     });
-    if (res.sfx) playSfx(res.sfx);
+    if (res.sfx) {
+      playSfx(res.sfx);
+      if (res.sfx === 'win') telegram.haptic('success');
+      else if (res.sfx === 'loss') telegram.haptic('error');
+      else if (res.sfx === 'trade') telegram.haptic('light');
+    }
+    if (res.ok && Math.abs(balanceDelta) >= 0.5) {
+      spawnFloater(
+        `${balanceDelta > 0 ? '+' : '-'}${formatUsd(Math.abs(balanceDelta))}`,
+        balanceDelta > 0 ? 'emerald' : 'rose'
+      );
+    } else if (res.ok && cmd.type === 'buyConsumable') {
+      const fDiff = Math.round(res.state.focus - before.focus);
+      if (fDiff > 0) spawnFloater(`⚡ +${fDiff}%`, 'amber');
+    }
     if (res.msg) notify(before.lang === 'en' ? res.msg.en : res.msg.ru);
     if (res.ok) updateAndSave(() => res.state);
     return res;
   };
 
+  const unlockedFeatures = getUnlockedFeatures(state, coins);
+
+  const pendingUnlockId: FeatureUnlockId | null =
+    state.tutorialDone && state.sleepSecLeft === 0 && !state.activeSideJob && !state.gameOverReason
+      ? FEATURE_UNLOCK_ORDER.find(
+          (id) => unlockedFeatures[id] && !state.seenFeatureTutorials.includes(id)
+        ) ?? null
+      : null;
+
+  useEffect(() => {
+    if (pendingUnlockId && lastAnnouncedUnlockRef.current !== pendingUnlockId) {
+      lastAnnouncedUnlockRef.current = pendingUnlockId;
+      playSfx('win');
+      telegram.haptic('success');
+    } else if (!pendingUnlockId) {
+      lastAnnouncedUnlockRef.current = null;
+    }
+  }, [pendingUnlockId, playSfx]);
+
+  const handleLockedFeature = (id: FeatureUnlockId) => {
+    playSfx('click');
+    notify(getFeatureUnlockHint(id, stateRef.current, coinsRef.current));
+  };
+
+  const handleDismissFeatureUnlock = (goToFeature: boolean) => {
+    if (!pendingUnlockId) return;
+    const def = FEATURE_UNLOCKS[pendingUnlockId];
+    playSfx('click');
+    setMoreMenuOpen(false);
+    updateAndSave((s) => ({
+      ...s,
+      seenFeatureTutorials: s.seenFeatureTutorials.includes(pendingUnlockId)
+        ? s.seenFeatureTutorials
+        : [...s.seenFeatureTutorials, pendingUnlockId],
+      ...(goToFeature
+        ? {
+            activeTab: def.targetTab,
+            ...(def.targetCitySubtab ? { citySubtab: def.targetCitySubtab } : {}),
+            ...(def.targetMarketTab ? { marketTradeTab: def.targetMarketTab } : {}),
+          }
+        : {}),
+    }));
+  };
+
   // Handlers
-  const handleSwitchTab = (tab: TabId) => {
+  const handleSwitchTab = (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => {
+    if (tab === 'p2p' && !unlockedFeatures.p2p) {
+      handleLockedFeature('p2p');
+      return;
+    }
+    if (tab === 'casino' && !unlockedFeatures.casino) {
+      handleLockedFeature('casino');
+      return;
+    }
+    if (tab === 'clans' && !unlockedFeatures.clans) {
+      handleLockedFeature('clans');
+      return;
+    }
     if (state.activeTab !== tab) playSfx('click');
-    updateAndSave((s) => ({ ...s, activeTab: tab }));
+    setMoreMenuOpen(false);
+    updateAndSave((s) => ({
+      ...s,
+      activeTab: tab,
+      ...(citySubtab ? { citySubtab } : {}),
+      ...(socialSubtab ? { socialSubtab } : tab === 'social' ? { socialSubtab: 'top' } : {}),
+    }));
   };
 
   const handleAnalyzeNews = () => {
@@ -929,217 +1112,19 @@ export default function App() {
   };
 
   const handleSpotTrade = (side: SpotSide, qty: number) => {
-    const coin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
-    const m = getStatusModifiers(state);
-    const executionPrices = getSpotExecutionPrices(coin.price, m.spotSlipRate);
-    if (!Number.isFinite(qty) || qty <= 0) {
-      playSfx('loss');
-      notify(state.lang === 'en' ? 'Set coin amount' : 'Задай количество монет');
-      return;
-    }
-    if (side === 'buy') {
-      const effectivePrice = executionPrices.buyPrice;
-      const spend = Number((qty * effectivePrice).toFixed(2));
-      if (spend <= 0 || spend > state.balance + 0.01) {
-        playSfx('loss');
-        notify(I18N[state.lang].noMoney);
-        return;
-      }
-      const cappedSpend = Math.min(state.balance, spend);
-      const boughtQty = Number((cappedSpend / effectivePrice).toFixed(6));
-      playSfx('trade');
-      updateAndSave((s) => {
-        const prevQty = Number(s.holdings[coin.id] || 0);
-        const nextAvg = getUpdatedAvgEntry(prevQty, s.avgEntryPrices[coin.id], boughtQty, effectivePrice);
-        const tInfo = getTournamentBonusMult(s, 'spot', coin.id, Date.now());
-        const nextUnlocked = [...s.unlockedCosmetics];
-        if (tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
-        return {
-          ...s,
-          balance: Number((s.balance - cappedSpend).toFixed(2)),
-          holdings: {
-            ...s.holdings,
-            [coin.id]: Number((prevQty + boughtQty).toFixed(6)),
-          },
-          avgEntryPrices: { ...s.avgEntryPrices, [coin.id]: nextAvg },
-          unlockedCosmetics: nextUnlocked,
-          tradeHistory: [
-            {
-              id: `ts_${Date.now()}`,
-              kind: 'spot' as const,
-              side: 'buy' as const,
-              coinId: coin.id,
-              qty: boughtQty,
-              price: effectivePrice,
-              pnlUsd: null,
-              day: s.day,
-              time: formatShortTime(),
-            },
-            ...s.tradeHistory,
-          ].slice(0, 30),
-          stress: m.severeStress ? Math.min(100, s.stress + 2) : s.stress,
-          dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + 1 },
-          stats: { ...s.stats, tradesCount: s.stats.tradesCount + 1 },
-        };
-      });
-      notify(`${I18N[state.lang].p2pBuy} ${formatCoinQty(boughtQty, coin.id)} ${coin.name}`);
-    } else {
-      const owned = Number(state.holdings[coin.id] || 0);
-      const sellQty = Math.min(owned, qty);
-      if (sellQty <= 0) {
-        playSfx('loss');
-        notify(I18N[state.lang].noMoney);
-        return;
-      }
-      const fillPrice = executionPrices.sellPrice;
-      const proceeds = Number((sellQty * fillPrice).toFixed(2));
-      const avgCost = state.avgEntryPrices[coin.id] ?? coin.price;
-      const realizedPnl = Number((proceeds - sellQty * avgCost).toFixed(2));
-      playSfx('trade');
-      updateAndSave((s) => {
-        const remQty = Math.max(0, Number((owned - sellQty).toFixed(6)));
-        const nextAvg = { ...s.avgEntryPrices };
-        if (remQty <= 0) delete nextAvg[coin.id];
-        const tInfo = getTournamentBonusMult(s, 'spot', coin.id, Date.now());
-        const nextUnlocked = [...s.unlockedCosmetics];
-        if (tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
-        return {
-          ...s,
-          holdings: {
-            ...s.holdings,
-            [coin.id]: remQty,
-          },
-          avgEntryPrices: nextAvg,
-          balance: Number((s.balance + proceeds).toFixed(2)),
-          unlockedCosmetics: nextUnlocked,
-          dailyTournamentPnl: Number((s.dailyTournamentPnl + realizedPnl * tInfo.mult).toFixed(2)),
-          seasonBonusPoints: s.seasonBonusPoints + (realizedPnl > 0 ? Math.round(realizedPnl * 0.5) : 0),
-          tradeHistory: [
-            {
-              id: `ts_${Date.now()}`,
-              kind: 'spot' as const,
-              side: 'sell' as const,
-              coinId: coin.id,
-              qty: sellQty,
-              price: fillPrice,
-              pnlUsd: realizedPnl,
-              day: s.day,
-              time: formatShortTime(),
-            },
-            ...s.tradeHistory,
-          ].slice(0, 30),
-          stress: proceeds > 0 ? Math.max(0, s.stress - 2) : s.stress,
-          dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + 1 },
-          stats: { ...s.stats, tradesCount: s.stats.tradesCount + 1 },
-        };
-      });
-      notify(
-        `${I18N[state.lang].p2pSell} ${formatCoinQty(sellQty, coin.id)} ${coin.name} (${realizedPnl >= 0 ? '+' : ''}${formatUsd(realizedPnl)})`
-      );
-    }
+    dispatch({ type: 'spotTrade', side, qty, nowMs: Date.now() });
   };
 
   const handleCreateLimitOrder = (side: SpotSide, qty: number, targetPrice: number) => {
-    const coin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(targetPrice) || targetPrice <= 0) {
-      playSfx('loss');
-      notify(state.lang === 'en' ? 'Set valid qty and target price' : 'Укажи количество и целевую цену');
-      return;
-    }
-    const cleanQty = Number(qty.toFixed(6));
-    const cleanPrice = Number(targetPrice.toFixed(coin.price < 1 ? 6 : 2));
-    if (side === 'buy') {
-      const lockUsd = Number((cleanQty * cleanPrice).toFixed(2));
-      if (lockUsd <= 0 || lockUsd > state.balance + 0.01) {
-        playSfx('loss');
-        notify(I18N[state.lang].noMoney);
-        return;
-      }
-      const cappedLock = Math.min(state.balance, lockUsd);
-      playSfx('trade');
-      updateAndSave((s) => ({
-        ...s,
-        balance: Number((s.balance - cappedLock).toFixed(2)),
-        spotLimitOrders: [
-          {
-            id: `lim_${Date.now()}`,
-            side: 'buy',
-            coinId: coin.id,
-            qty: cleanQty,
-            targetPrice: cleanPrice,
-            lockedUsd: cappedLock,
-            lockedCoinQty: 0,
-            createdAtMs: Date.now(),
-          },
-          ...s.spotLimitOrders,
-        ],
-      }));
-    } else {
-      const held = Number(state.holdings[coin.id] || 0);
-      const sellQty = Math.min(held, cleanQty);
-      if (sellQty <= 0) {
-        playSfx('loss');
-        notify(I18N[state.lang].noMoney);
-        return;
-      }
-      playSfx('trade');
-      updateAndSave((s) => ({
-        ...s,
-        holdings: {
-          ...s.holdings,
-          [coin.id]: Math.max(0, Number((held - sellQty).toFixed(6))),
-        },
-        spotLimitOrders: [
-          {
-            id: `lim_${Date.now()}`,
-            side: 'sell',
-            coinId: coin.id,
-            qty: sellQty,
-            targetPrice: cleanPrice,
-            lockedUsd: 0,
-            lockedCoinQty: sellQty,
-            createdAtMs: Date.now(),
-          },
-          ...s.spotLimitOrders,
-        ],
-      }));
-    }
-    notify(state.lang === 'en' ? 'Limit order placed' : 'Лимитный ордер размещён');
+    dispatch({ type: 'createLimitOrder', side, qty, targetPrice, nowMs: Date.now() });
   };
 
   const handleCancelLimitOrder = (orderId: string) => {
-    const ord = state.spotLimitOrders.find((o) => o.id === orderId);
-    if (!ord) return;
-    playSfx('click');
-    updateAndSave((s) => ({
-      ...s,
-      balance: Number((s.balance + ord.lockedUsd).toFixed(2)),
-      holdings: {
-        ...s.holdings,
-        [ord.coinId]: Number(((s.holdings[ord.coinId] || 0) + ord.lockedCoinQty).toFixed(6)),
-      },
-      spotLimitOrders: s.spotLimitOrders.filter((o) => o.id !== orderId),
-    }));
-    notify(state.lang === 'en' ? 'Limit order cancelled' : 'Лимитный ордер отменён');
+    dispatch({ type: 'cancelLimitOrder', orderId });
   };
 
   const handleSetLeverage = (lev: number) => {
-    const allowed = getAvailableLeverages(state.day, getNetWorth(state, coins));
-    if (!allowed.includes(lev)) {
-      playSfx('loss');
-      notify(
-        lev >= 50
-          ? state.lang === 'en'
-            ? 'x50 unlocks on day 7 or $2,500+ net worth'
-            : 'x50 открывается с 7-го дня или капитала $2,500+'
-          : state.lang === 'en'
-            ? 'x25 unlocks on day 3 or $800+ net worth'
-            : 'x25 открывается с 3-го дня или капитала $800+'
-      );
-      return;
-    }
-    playSfx('click');
-    updateAndSave((s) => ({ ...s, leverage: lev }));
+    dispatch({ type: 'setLeverage', leverage: lev });
   };
 
   const handleOpenFutures = (
@@ -1148,92 +1133,11 @@ export default function App() {
     tpPct: number | null,
     slPct: number | null
   ) => {
-    if (state.futuresPos) {
-      playSfx('loss');
-      notify(state.lang === 'en' ? 'Close active position first' : 'Сначала закрой активную позицию');
-      return;
-    }
-    const lev = state.leverage;
-    if (!margin || margin < 10 || margin > state.balance) {
-      playSfx('loss');
-      notify(I18N[state.lang].noMoney);
-      return;
-    }
-    const maxMarginByLev = lev >= 50 ? state.balance * 0.25 : lev >= 25 ? state.balance * 0.35 : state.balance;
-    if (margin > maxMarginByLev + 0.01) {
-      playSfx('loss');
-      notify(
-        state.lang === 'en'
-          ? `High leverage limit: max margin $${maxMarginByLev.toFixed(0)} at x${lev}`
-          : `Лимит высокого плеча: макс. маржа $${maxMarginByLev.toFixed(0)} при x${lev}`
-      );
-      return;
-    }
-    const coin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
-    const m = getStatusModifiers(state);
-    const addedStress = m.getFuturesOpenStress(lev);
-    playSfx('trade');
-    updateAndSave((s) => ({
-      ...s,
-      balance: Number((s.balance - margin).toFixed(2)),
-      stress: Math.min(100, s.stress + addedStress),
-      focus: m.exhaustedFocus ? Math.max(0, s.focus - 2) : s.focus,
-      futuresPos: {
-        coinId: coin.id,
-        side,
-        entryPrice: coin.price,
-        margin,
-        leverage: lev,
-        tpPct,
-        slPct,
-      },
-      dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + 1 },
-      stats: {
-        ...s.stats,
-        tradesCount: s.stats.tradesCount + 1,
-        futuresOpened: s.stats.futuresOpened + 1,
-      },
-    }));
-    notify(`${side === 'long' ? 'LONG' : 'SHORT'} ${coin.name} x${lev}`);
+    dispatch({ type: 'openFutures', side, margin, tpPct, slPct });
   };
 
   const handleCloseFutures = () => {
-    const pos = state.futuresPos;
-    if (!pos) return;
-    const coin = coins.find((c) => c.id === pos.coinId) || coins[0];
-    const pnl = getFuturesPnl(pos, coins);
-    const stressDelta = pnl > 0 ? -3 : pnl < 0 ? 3 : 0;
-    playSfx(pnl >= 0 ? 'win' : 'loss');
-    updateAndSave((s) => {
-      const tInfo = getTournamentBonusMult(s, 'futures', pos.coinId, Date.now());
-      const nextUnlocked = [...s.unlockedCosmetics];
-      if (tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
-      return {
-        ...s,
-        balance: Number((s.balance + Math.max(0, pos.margin + pnl)).toFixed(2)),
-        futuresPos: null,
-        stress: Math.max(0, Math.min(100, s.stress + stressDelta)),
-        unlockedCosmetics: nextUnlocked,
-        dailyTournamentPnl: Number((s.dailyTournamentPnl + pnl * tInfo.mult).toFixed(2)),
-        seasonBonusPoints: s.seasonBonusPoints + (pnl > 0 ? Math.round(pnl * 0.5) : 0),
-        tradeHistory: [
-          {
-            id: `tf_${Date.now()}`,
-            kind: 'futures' as const,
-            side: pos.side,
-            coinId: pos.coinId,
-            qty: pos.margin,
-            price: coin.price,
-            leverage: pos.leverage,
-            pnlUsd: pnl,
-            day: s.day,
-            time: formatShortTime(),
-          },
-          ...s.tradeHistory,
-        ].slice(0, 30),
-      };
-    });
-    notify(`PnL: ${pnl >= 0 ? '+' : ''}${formatUsd(pnl)}`);
+    dispatch({ type: 'closeFutures', nowMs: Date.now() });
   };
 
   const handleSpinSlots = () => {
@@ -1259,6 +1163,15 @@ export default function App() {
   };
 
   const handleCrashAction = () => {
+    if (state.activeSideJob) {
+      playSfx('loss');
+      notify(
+        state.lang === 'en'
+          ? 'On shift! Only chat is available while working.'
+          : 'Ты на смене! Пока работаешь, доступен только чат.'
+      );
+      return;
+    }
     if (state.spinning) return;
     if (crashRound.phase === 'betting') {
       if (state.crashBet && state.crashBet.roundId === crashRound.roundId) return;
@@ -1269,6 +1182,7 @@ export default function App() {
         return;
       }
       playSfx('crash_bet');
+      telegram.haptic('light');
       updateAndSave((s) => ({
         ...s,
         balance: Number((s.balance - stake).toFixed(2)),
@@ -1298,6 +1212,7 @@ export default function App() {
       const payout = Number((state.crashBet.stake * mult).toFixed(2));
       const stressDrop = mult >= 3.0 ? 4 : mult >= 1.8 ? 3 : 2;
       playSfx('crash_cashout');
+      telegram.haptic('success');
       updateAndSave((s) => ({
         ...s,
         balance: Number((s.balance + payout).toFixed(2)),
@@ -1306,62 +1221,13 @@ export default function App() {
           ? { ...s.crashBet, cashedOut: true, cashoutMult: mult, payout }
           : null,
       }));
+      spawnFloater(`+${formatUsd(payout)}`, 'emerald');
       notify(`${mult.toFixed(2)}x → +${formatUsd(payout)}`);
     }
   };
 
   const handleBuyEscrowP2P = (sellerId: string, amountUsd: number) => {
-    const seller = P2P_SELLERS.find((s) => s.id === sellerId);
-    if (!seller) return;
-    const coin = coins.find((c) => c.id === seller.coinId) || coins[0];
-    const used = Number(state.p2pSellerUsedToday[seller.id] || 0);
-    const remaining = Math.max(0, seller.dailyUsdLimit - used);
-    const spend = Math.min(remaining, amountUsd);
-    if (spend <= 0.5) {
-      playSfx('loss');
-      notify(state.lang === 'en' ? 'Daily seller limit reached' : 'Дневной лимит продавца исчерпан');
-      return;
-    }
-    if (state.balance < spend) {
-      playSfx('loss');
-      notify(I18N[state.lang].noMoney);
-      return;
-    }
-    const unitPrice = coin.price * seller.priceMult;
-    const sb = getShopBonuses(state);
-    const qty = Number(((spend / unitPrice) * (1 + sb.p2pEdge)).toFixed(6));
-    playSfx('trade');
-    updateAndSave((s) => {
-      const prevQty = s.holdings[coin.id] || 0;
-      const prevAvg = s.avgEntryPrices[coin.id] || coin.price;
-      const effectivePrice = qty > 0 ? spend / qty : unitPrice;
-      return {
-        ...s,
-        balance: Number((s.balance - spend).toFixed(2)),
-        holdings: {
-          ...s.holdings,
-          [coin.id]: Number((prevQty + qty).toFixed(6)),
-        },
-        avgEntryPrices: {
-          ...s.avgEntryPrices,
-          [coin.id]: getUpdatedAvgEntry(prevQty, prevAvg, qty, effectivePrice),
-        },
-        p2pSellerUsedToday: {
-          ...s.p2pSellerUsedToday,
-          [seller.id]: Number((used + spend).toFixed(2)),
-        },
-        dailyStats: { ...s.dailyStats, p2pDealsToday: s.dailyStats.p2pDealsToday + 1 },
-        stats: { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + 1 },
-        p2pActivityLog: [
-          {
-            day: s.day,
-            text: `${seller.nick}: +${formatCoinQty(qty, coin.id)} ${coin.name} (${formatUsd(spend)})`,
-          },
-          ...s.p2pActivityLog,
-        ].slice(0, 20),
-      };
-    });
-    notify(`${seller.nick}: +${formatCoinQty(qty, coin.id)} ${coin.name}`);
+    dispatch({ type: 'buyEscrowP2P', sellerId, amountUsd });
   };
 
   const handleBuyRiskyP2P = (offerId: string, amountUsd: number) => {
@@ -1375,101 +1241,11 @@ export default function App() {
     rate: number,
     method: string
   ) => {
-    const coin = coins.find((c) => c.id === coinId) || coins[0];
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate <= 0) {
-      playSfx('loss');
-      notify(state.lang === 'en' ? 'Invalid quantity or rate' : 'Укажи корректное кол-во и курс');
-      return;
-    }
-    const cleanQty = Number(qty.toFixed(6));
-    const cleanRate = Number(rate.toFixed(coin.price < 1 ? 6 : 2));
-    const totalUsd = Number((cleanQty * cleanRate).toFixed(2));
-    const now = Date.now();
-    const orderRng = createCounterRng(state.rngSeed, state.rngCounter);
-    const fillDelayMs = rollP2pFillDelayMs(orderRng);
-    updateAndSave((s) => ({ ...s, rngCounter: orderRng.cursor() }));
-
-    if (side === 'buy') {
-      if (state.balance < totalUsd) {
-        playSfx('loss');
-        notify(I18N[state.lang].noMoney);
-        return;
-      }
-      playSfx('trade');
-      updateAndSave((s) => ({
-        ...s,
-        balance: Number((s.balance - totalUsd).toFixed(2)),
-        userP2pOrders: [
-          {
-            id: `ord_${now}`,
-            side,
-            coinId,
-            qty: cleanQty,
-            rate: cleanRate,
-            method,
-            lockedUsd: totalUsd,
-            lockedCoinQty: 0,
-            createdAtMs: now,
-            fillAtMs: now + fillDelayMs,
-          },
-          ...s.userP2pOrders,
-        ],
-      }));
-    } else {
-      const held = Number(state.holdings[coinId] || 0);
-      if (held < cleanQty) {
-        playSfx('loss');
-        notify(
-          state.lang === 'en' ? `Not enough ${coin.name}` : `Не хватает ${coin.name} в портфеле`
-        );
-        return;
-      }
-      playSfx('trade');
-      updateAndSave((s) => ({
-        ...s,
-        holdings: { ...s.holdings, [coinId]: Number((held - cleanQty).toFixed(6)) },
-        userP2pOrders: [
-          {
-            id: `ord_${now}`,
-            side,
-            coinId,
-            qty: cleanQty,
-            rate: cleanRate,
-            method,
-            lockedUsd: 0,
-            lockedCoinQty: cleanQty,
-            createdAtMs: now,
-            fillAtMs: now + fillDelayMs,
-          },
-          ...s.userP2pOrders,
-        ],
-      }));
-    }
-    notify(
-      isUserOrderFillable(side, cleanRate, coin.price)
-        ? state.lang === 'en'
-          ? 'Order posted to escrow queue'
-          : 'Ордер размещён в очередь эскроу'
-        : state.lang === 'en'
-          ? 'Posted (rate outside market range)'
-          : 'Размещён (курс вне рынка — ждёт цену)'
-    );
+    dispatch({ type: 'createUserP2pOrder', side, coinId, qty, rate, method, nowMs: Date.now() });
   };
 
   const handleCancelUserOrder = (orderId: string) => {
-    const ord = state.userP2pOrders.find((o) => o.id === orderId);
-    if (!ord) return;
-    playSfx('click');
-    updateAndSave((s) => ({
-      ...s,
-      balance: Number((s.balance + ord.lockedUsd).toFixed(2)),
-      holdings: {
-        ...s.holdings,
-        [ord.coinId]: Number(((s.holdings[ord.coinId] || 0) + ord.lockedCoinQty).toFixed(6)),
-      },
-      userP2pOrders: s.userP2pOrders.filter((o) => o.id !== orderId),
-    }));
-    notify(state.lang === 'en' ? 'Order cancelled & refunded' : 'Ордер отменён, средства возвращены');
+    dispatch({ type: 'cancelUserP2pOrder', orderId });
   };
 
   const handleBuyConsumable = (id: string) => {
@@ -1497,7 +1273,7 @@ export default function App() {
   };
 
   const handleSideJob = (type: 'courier' | 'promo') => {
-    dispatch({ type: 'sideJob', job: type });
+    dispatch({ type: 'sideJob', job: type, nowMs: Date.now() });
   };
 
   const handleSleep = () => {
@@ -1508,11 +1284,75 @@ export default function App() {
     dispatch({ type: 'claimTask', taskId });
   };
 
-  const handleSendChat = (text: string) => {
+  const handleSendChat = (text: string, channel: 'global' | 'clan' = 'global') => {
+    if (channel === 'clan' && !hasClan(stateRef.current)) return;
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     playSfx('chat');
+
+    if (channel === 'clan') {
+      updateAndSave((s) => {
+        const role = getPlayerClanRole(s);
+        return {
+          ...s,
+          clanChatMessages: [
+            ...s.clanChatMessages,
+            {
+              id: `cc_${Date.now()}`,
+              sender: playerName,
+              avatar: s.avatar,
+              role: s.lang === 'en' ? role.en : role.ru,
+              text,
+              time: `${hh}:${mm}`,
+            },
+          ].slice(-40),
+        };
+      });
+
+      window.setTimeout(() => {
+        const cur = stateRef.current;
+        if (!hasClan(cur)) return;
+        const roster = getClanRoster(cur, playerName, Date.now()).filter((m) => !m.isPlayer);
+        const mate = roster[Math.floor(Math.random() * roster.length)] || {
+          nick: 'LenaMoon',
+          avatar: '👑',
+          roleRu: 'Офицер',
+          roleEn: 'Officer',
+        };
+        const syn = getPlayerSyndicateInfo(cur);
+        const replies =
+          cur.lang === 'en'
+            ? [
+                `[${syn.tag}] squad is pushing daily PnL today!`,
+                'Drop any spare $ into treasury for the next perk.',
+                'Watch the Whale Wave timer before opening size.',
+              ]
+            : [
+                `[${syn.tag}] сегодня плотно тащим турнир дня!`,
+                'Подкидываем в казну, скоро откроем следующий бафф клана.',
+                'Следите за волной китов — там жирный бонус к очкам.',
+              ];
+        playSfx('chat');
+        updateAndSave((s) => ({
+          ...s,
+          unreadClanChat: !modalOpenRef.current.chatOpen,
+          clanChatMessages: [
+            ...s.clanChatMessages,
+            {
+              id: `cr_${Date.now()}`,
+              sender: mate.nick,
+              avatar: mate.avatar,
+              role: s.lang === 'en' ? mate.roleEn : mate.roleRu,
+              text: replies[Math.floor(Math.random() * replies.length)],
+              time: `${hh}:${mm}`,
+            },
+          ].slice(-40),
+        }));
+      }, 900);
+      return;
+    }
+
     updateAndSave((s) => ({
       ...s,
       chatMessages: [
@@ -1529,7 +1369,7 @@ export default function App() {
       playSfx('chat');
       updateAndSave((s) => ({
         ...s,
-        unreadChat: !chatOpen,
+        unreadChat: !modalOpenRef.current.chatOpen,
         chatMessages: [
           ...s.chatMessages,
           {
@@ -1545,24 +1385,7 @@ export default function App() {
   };
 
   const handleClaimStreak = () => {
-    if (!canClaimStreakToday(state)) return;
-    const streakDay = getNextStreakDay(state);
-    const reward = STREAK_REWARDS[streakDay - 1] || STREAK_REWARDS[0];
-    const todayKey = getTodayDateKey();
-    playSfx('win');
-    updateAndSave((s) => ({
-      ...s,
-      loginStreak: s.lastStreakClaimDate ? streakDay : 1,
-      lastStreakClaimDate: todayKey,
-      balance: Number((s.balance + reward.cash).toFixed(2)),
-      focus: Math.max(0, Math.min(100, s.focus + reward.focus)),
-      stress: Math.max(0, Math.min(100, s.stress + reward.stress)),
-    }));
-    notify(
-      state.lang === 'en'
-        ? `Day ${streakDay} streak! +$${reward.cash}`
-        : `Стрик дня ${streakDay}! +$${reward.cash}`
-    );
+    dispatch({ type: 'claimStreak', nowMs: Date.now() });
   };
 
   const handleResolveStreetEvent = (choiceId: 'a' | 'b') => {
@@ -1592,50 +1415,34 @@ export default function App() {
   };
 
   const handleJoinSyndicate = (syndicateId: string) => {
-    const found = SYNDICATES.find((syn) => syn.id === syndicateId);
-    if (!found) return;
-    playSfx('trade');
-    updateAndSave((s) => ({ ...s, syndicateId }));
-    notify(
-      state.lang === 'en'
-        ? `Joined [${found.tag}] ${found.enName}`
-        : `Вступил в [${found.tag}] ${found.ruName}`
-    );
+    dispatch({ type: 'joinSyndicate', syndicateId, nowMs: Date.now() });
+  };
+
+  const handleLeaveSyndicate = () => {
+    dispatch({ type: 'leaveSyndicate', nowMs: Date.now() });
   };
 
   const handleCreateCustomSyndicate = (tagRaw: string, nameRaw: string, icon: string) => {
-    const tag = tagRaw.trim().toUpperCase().slice(0, 4);
-    const name = nameRaw.trim().slice(0, 20);
-    if (tag.length < 2 || name.length < 2) {
-      playSfx('loss');
-      notify(state.lang === 'en' ? 'Enter a 2-4 char tag & name' : 'Укажи тег (2–4 символа) и название');
-      return;
-    }
-    if (state.balance < 50) {
-      playSfx('loss');
-      notify(I18N[state.lang].noMoney);
-      return;
-    }
-    playSfx('win');
-    updateAndSave((s) => ({
-      ...s,
-      balance: Number((s.balance - 50).toFixed(2)),
-      syndicateId: 'syn_custom',
-      customSyndicate: { tag, name, icon },
-    }));
-    notify(state.lang === 'en' ? `Founded [${tag}] ${name}!` : `Синдикат [${tag}] ${name} создан!`);
+    dispatch({ type: 'createCustomSyndicate', tag: tagRaw, name: nameRaw, icon, nowMs: Date.now() });
+  };
+
+  const handleContributeClan = (amountUsd: number) => {
+    dispatch({ type: 'contributeClan', amountUsd });
+  };
+
+  const handleBuyClanUpgrade = (upgradeId: string) => {
+    dispatch({ type: 'buyClanUpgrade', upgradeId });
+  };
+
+  const handleOpenClanChat = () => {
+    playSfx('click');
+    setChatChannel('clan');
+    setChatOpen(true);
+    updateAndSave((s) => ({ ...s, unreadClanChat: false }));
   };
 
   const handleEquipCosmetic = (cosmeticId: string) => {
-    if (!state.unlockedCosmetics.includes(cosmeticId)) return;
-    const def = COSMETICS.find((c) => c.id === cosmeticId);
-    playSfx('trade');
-    updateAndSave((s) => ({ ...s, equippedCosmeticId: cosmeticId }));
-    if (def) {
-      notify(
-        `${def.icon} ${state.lang === 'en' ? def.enTitle : def.ruTitle}`
-      );
-    }
+    dispatch({ type: 'equipCosmetic', cosmeticId });
   };
 
   const handleJumpToWhale = (coinId: CoinId) => {
@@ -1659,8 +1466,13 @@ export default function App() {
       if (state.casinoMode !== want) {
         updateAndSave((s) => ({ ...s, casinoMode: want }));
       }
+    } else if (tab === 'city') {
+      const want: CitySubtab = tour === 'bank-loan' || tour === 'bank-job' ? 'money' : 'shop';
+      if (state.citySubtab !== want) {
+        updateAndSave((s) => ({ ...s, citySubtab: want }));
+      }
     } else if (tab === 'social') {
-      const want: SocialSubtab = tour === 'social-join' ? 'syndicates' : 'top';
+      const want: SocialSubtab = 'top';
       if (state.socialSubtab !== want) {
         updateAndSave((s) => ({ ...s, socialSubtab: want }));
       }
@@ -1672,12 +1484,15 @@ export default function App() {
       ...createInitialState(),
       tutorialDone: !replayTutorial,
       tutorialStep: 0,
+      seenFeatureTutorials: replayTutorial ? [] : state.seenFeatureTutorials,
       lang: state.lang,
       seasonMedals: state.seasonMedals,
       unlockedCosmetics: state.unlockedCosmetics,
       equippedCosmeticId: state.equippedCosmeticId,
       syndicateId: state.syndicateId,
       customSyndicate: state.customSyndicate,
+      clanCooldownUntilMs: state.clanCooldownUntilMs,
+      profileHidden: state.profileHidden,
       dailyTournamentWins: state.dailyTournamentWins,
       loginStreak: state.loginStreak,
       lastStreakClaimDate: state.lastStreakClaimDate,
@@ -1693,14 +1508,154 @@ export default function App() {
   const handleResetProfile = () => startFreshGame(true);
 
   const t = I18N[state.lang];
-  const navItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
+  const mainNavItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
     { id: 'market', label: t.navMarket, icon: <TrendingUp className="w-4 h-4" /> },
-    { id: 'casino', label: t.navCasino, icon: <Dices className="w-4 h-4" /> },
     { id: 'p2p', label: t.navP2P, icon: <Handshake className="w-4 h-4" /> },
-    { id: 'shop', label: t.navShop, icon: <ShoppingBag className="w-4 h-4" /> },
-    { id: 'loan', label: t.navMoney, icon: <Banknote className="w-4 h-4" /> },
+    { id: 'city', label: t.navCity, icon: <Building2 className="w-4 h-4" /> },
     { id: 'social', label: t.navTop, icon: <Trophy className="w-4 h-4" /> },
   ];
+
+  const readyTasksCount = DAILY_TASKS.filter(
+    (task) => !state.claimedDailyTaskIds.includes(task.id) && state.dailyStats[task.statKey] >= task.target
+  ).length;
+  const readyTotalCount = readyTasksCount + (canClaimStreakToday(state) ? 1 : 0);
+  const mySyn = getPlayerSyndicateInfo(state);
+  const clanLv = getClanLevelProgress(state.clanXp || 0);
+  const hasMoreAlert = readyTotalCount > 0 || (hasClan(state) && state.unreadClanChat);
+  const isMoreActive =
+    moreMenuOpen ||
+    settingsOpen ||
+    state.activeTab === 'casino' ||
+    state.activeTab === 'clans';
+
+  const moreMenuGrid = (
+    <div className="grid grid-cols-2 gap-2">
+      <button
+        type="button"
+        data-tour="nav-casino"
+        onClick={() => handleSwitchTab('casino')}
+        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+          state.activeTab === 'casino'
+            ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+            : unlockedFeatures.casino
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
+              : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
+        }`}
+      >
+        {unlockedFeatures.casino ? (
+          <Dices className="w-5 h-5 text-amber-300" />
+        ) : (
+          <Lock className="w-4 h-4 text-slate-500" />
+        )}
+        <span className="text-[11px] font-bold truncate max-w-full">{t.navCasino}</span>
+        <span className="text-[10px] text-slate-400 leading-none truncate max-w-full">
+          {unlockedFeatures.casino
+            ? `${t.modeSlots} · ${t.modeCrash}`
+            : state.lang === 'en'
+              ? '2 trades or D2'
+              : '2 сделки или Д2'}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => handleSwitchTab('clans')}
+        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+          state.activeTab === 'clans'
+            ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+            : unlockedFeatures.clans
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
+              : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
+        }`}
+      >
+        {unlockedFeatures.clans ? (
+          <Shield className="w-5 h-5 text-sky-400" />
+        ) : (
+          <Lock className="w-4 h-4 text-slate-500" />
+        )}
+        <span className="text-[11px] font-bold truncate max-w-full">{t.navClan}</span>
+        <span className="text-[10px] text-sky-300/80 font-mono-num leading-none truncate max-w-full">
+          {unlockedFeatures.clans
+            ? hasClan(state)
+              ? `[${mySyn.tag}] · Lv.${clanLv.current.level}`
+              : state.clanCooldownUntilMs > nowMs
+                ? `⏳ ${formatDurationHhMmSs(state.clanCooldownUntilMs - nowMs, state.lang)}`
+                : state.lang === 'en'
+                  ? 'No clan'
+                  : 'Без клана'
+            : state.lang === 'en'
+              ? 'Day 3 or $320'
+              : 'День 3 или $320'}
+        </span>
+        {unlockedFeatures.clans && hasClan(state) && state.unreadClanChat && (
+          <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-emerald-400" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMoreMenuOpen(false);
+          setPortfolioOpen(true);
+        }}
+        className="min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+      >
+        <Wallet className="w-5 h-5 text-emerald-400" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.portfolioBtn}</span>
+        <span className="text-[10px] text-emerald-300 font-mono-num leading-none">
+          {formatUsd(getNetWorth(state, coins), 0)}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMoreMenuOpen(false);
+          setSettingsOpen(true);
+        }}
+        className="relative min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+      >
+        <Settings className="w-5 h-5 text-amber-300" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.settingsTitle}</span>
+        <span className="text-[10px] text-slate-400 leading-none truncate max-w-full">
+          {state.lang.toUpperCase()} · {state.soundEnabled ? '🔊' : '🔇'}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMoreMenuOpen(false);
+          setDailyOpen(true);
+        }}
+        className="relative min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+      >
+        <Target className="w-5 h-5 text-amber-300" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.tasksTab}</span>
+        {readyTotalCount > 0 && (
+          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none">
+            !{readyTotalCount}
+          </span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMoreMenuOpen(false);
+          setRoadmapOpen(true);
+        }}
+        className="min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+      >
+        <Compass className="w-5 h-5 text-emerald-400" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.roadmapTab}</span>
+      </button>
+    </div>
+  );
 
   const [tourTab, setTourTab] = useState<TabId | null>(null);
 
@@ -1708,45 +1663,69 @@ export default function App() {
     <div className="min-h-screen bg-[#070910] text-slate-100">
       {toast && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[110] pointer-events-none max-w-[92vw]">
-          <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md whitespace-nowrap">
+          <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
             {toast}
           </div>
         </div>
       )}
 
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 safe-pb space-y-3">
+      {/* Floating numeric feedback popups */}
+      <div className="fixed top-20 inset-x-0 z-[105] pointer-events-none">
+        {floaters.map((f) => (
+          <div
+            key={f.id}
+            style={{ left: `${f.xPct}%` }}
+            className={`absolute top-0 float-delta font-mono-num text-sm font-extrabold drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] whitespace-nowrap ${
+              f.tone === 'emerald'
+                ? 'text-emerald-300'
+                : f.tone === 'rose'
+                  ? 'text-rose-400'
+                  : f.tone === 'amber'
+                    ? 'text-amber-300'
+                    : 'text-sky-300'
+            }`}
+          >
+            {f.text}
+          </div>
+        ))}
+      </div>
+
+      <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-2 sm:pt-3 safe-pb space-y-2 sm:space-y-3">
         <HeaderBar
           state={state}
           coins={coins}
           playerName={playerName}
           tgActive={telegram.isActive()}
-          nowMs={nowMs}
           onOpenProfile={() => {
             playSfx('click');
             setProfileOpen(true);
           }}
           onOpenTour={() => {
             playSfx('click');
+            setMoreMenuOpen(false);
             setTourTab(state.activeTab);
           }}
-          onSleep={handleSleep}
-          onToggleDaily={() => {
+          onOpenChat={() => {
             playSfx('click');
-            setDailyOpen(true);
+            setMoreMenuOpen(false);
+            setChatChannel(hasClan(state) && state.unreadClanChat && !state.unreadChat ? 'clan' : 'global');
+            setChatOpen(true);
           }}
-          onOpenPortfolio={() => {
+          onSleep={handleSleep}
+          onOpenRoadmap={() => {
             playSfx('click');
-            setPortfolioOpen(true);
+            setRoadmapOpen(true);
           }}
         />
 
         {/* Desktop 2-column cockpit / Mobile single column */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-          <main className="lg:col-span-8 space-y-3">
-            {/* Desktop Tab Strip */}
-            <nav className="hidden lg:grid grid-cols-6 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
-              {navItems.map((item) => {
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-start">
+          <main className="lg:col-span-8 space-y-2 sm:space-y-3">
+            {/* Desktop Tab Strip: 4 primary tabs + 5th More Popover */}
+            <nav className="relative hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
+              {mainNavItems.map((item) => {
                 const active = state.activeTab === item.id;
+                const locked = item.id === 'p2p' && !unlockedFeatures.p2p;
                 return (
                   <button
                     key={item.id}
@@ -1756,14 +1735,58 @@ export default function App() {
                     className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
                       active
                         ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
-                        : 'text-slate-400 hover:text-slate-200'
+                        : locked
+                          ? 'text-slate-600 hover:text-slate-400'
+                          : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {item.icon}
+                    {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
                     <span>{item.label}</span>
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setMoreMenuOpen((v) => !v);
+                }}
+                aria-expanded={moreMenuOpen}
+                className={`relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
+                  isMoreActive
+                    ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+                <span>
+                  {state.activeTab === 'casino'
+                    ? t.navCasino
+                    : state.activeTab === 'clans'
+                      ? t.navClan
+                      : t.navMore}
+                </span>
+                {hasMoreAlert && (
+                  <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                )}
+              </button>
+
+              {moreMenuOpen && (
+                <div className="hidden lg:block absolute right-0 top-[calc(100%+8px)] w-80 z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-3 shadow-2xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">{t.moreMenuTitle}</span>
+                    <button
+                      type="button"
+                      onClick={() => setMoreMenuOpen(false)}
+                      className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {moreMenuGrid}
+                </div>
+              )}
             </nav>
 
             <StreetEventBadge
@@ -1774,28 +1797,24 @@ export default function App() {
               }}
             />
 
-            {state.day <= 5 && (
-              <NextStepCard
-                state={state}
-                coins={coins}
-                onNavigate={handleSwitchTab}
-                onOpenDaily={() => {
-                  playSfx('click');
-                  setDailyOpen(true);
-                }}
-              />
-            )}
-
             {state.activeTab === 'market' && (
               <MarketPanel
                 state={state}
                 coins={coins}
                 nowMs={nowMs}
+                priceTickSeq={simSubTickRef.current}
+                futuresUnlocked={unlockedFeatures.futures}
+                limitOrdersUnlocked={unlockedFeatures.limit_orders}
+                onLockedFeature={handleLockedFeature}
                 onSelectCoin={(id) => {
                   playSfx('click');
                   updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
                 }}
                 onSetMarketTab={(tab: MarketTradeTab) => {
+                  if (tab === 'futures' && !unlockedFeatures.futures) {
+                    handleLockedFeature('futures');
+                    return;
+                  }
                   playSfx('click');
                   updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
                 }}
@@ -1848,24 +1867,63 @@ export default function App() {
               />
             )}
 
-            {state.activeTab === 'shop' && (
-              <ShopPanel
-                state={state}
-                onBuyConsumable={handleBuyConsumable}
-                onBuyUpgrade={handleBuyUpgrade}
-                onBuyHousing={handleBuyHousing}
-                onBuyCar={handleBuyCar}
-              />
-            )}
+            {state.activeTab === 'city' && (
+              <div className="space-y-3">
+                <div
+                  className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-2 gap-1.5"
+                  data-tour="city-tabs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      updateAndSave((s) => ({ ...s, citySubtab: 'shop' }));
+                    }}
+                    className={`min-h-[42px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                      state.citySubtab === 'shop'
+                        ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.cityShopTab}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('click');
+                      updateAndSave((s) => ({ ...s, citySubtab: 'money' }));
+                    }}
+                    className={`min-h-[42px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                      state.citySubtab === 'money'
+                        ? 'bg-sky-500/20 border border-sky-400/45 text-sky-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Banknote className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.cityMoneyTab}</span>
+                  </button>
+                </div>
 
-            {state.activeTab === 'loan' && (
-              <MoneyPanel
-                state={state}
-                coins={coins}
-                onBorrow={handleBorrow}
-                onRepay={handleRepay}
-                onSideJob={handleSideJob}
-              />
+                {state.citySubtab === 'shop' ? (
+                  <ShopPanel
+                    state={state}
+                    onBuyConsumable={handleBuyConsumable}
+                    onBuyUpgrade={handleBuyUpgrade}
+                    onBuyHousing={handleBuyHousing}
+                    onBuyCar={handleBuyCar}
+                  />
+                ) : (
+                  <MoneyPanel
+                    state={state}
+                    coins={coins}
+                    nowMs={nowMs}
+                    onBorrow={handleBorrow}
+                    onRepay={handleRepay}
+                    onSideJob={handleSideJob}
+                  />
+                )}
+              </div>
             )}
 
             {state.activeTab === 'social' && (
@@ -1880,9 +1938,22 @@ export default function App() {
                   updateAndSave((s) => ({ ...s, socialSubtab: sub }));
                 }}
                 onShare={handleShareProfile}
-                onJoinSyndicate={handleJoinSyndicate}
-                onCreateSyndicate={handleCreateCustomSyndicate}
                 onEquipCosmetic={handleEquipCosmetic}
+              />
+            )}
+
+            {state.activeTab === 'clans' && (
+              <ClanPanel
+                state={state}
+                coins={coins}
+                playerName={playerName}
+                nowMs={nowMs}
+                onJoinSyndicate={handleJoinSyndicate}
+                onLeaveSyndicate={handleLeaveSyndicate}
+                onCreateSyndicate={handleCreateCustomSyndicate}
+                onContributeClan={handleContributeClan}
+                onBuyClanUpgrade={handleBuyClanUpgrade}
+                onOpenClanChat={handleOpenClanChat}
                 onJumpToWhale={handleJumpToWhale}
               />
             )}
@@ -1894,37 +1965,44 @@ export default function App() {
               coins={coins}
               onOpenChat={() => {
                 playSfx('click');
+                setChatChannel('global');
                 setChatOpen(true);
-                updateAndSave((s) => ({ ...s, unreadChat: false }));
               }}
             />
           </div>
         </div>
       </div>
 
-      {/* Mobile Floating Chat Trigger */}
-      <button
-        type="button"
-        onClick={() => {
-          playSfx('click');
-          setChatOpen(true);
-          updateAndSave((s) => ({ ...s, unreadChat: false }));
-        }}
-        aria-label={t.chatTitle}
-        className="lg:hidden fixed right-3 bottom-[4.5rem] z-40 w-12 h-12 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 border border-indigo-300/35 text-white shadow-xl flex items-center justify-center transition"
-      >
-        <MessageSquare className="w-5 h-5" />
-        {state.unreadChat && (
-          <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#070910]" />
-        )}
-      </button>
+      {/* Mobile Upward Popout Menu Backdrop + Drawer */}
+      {moreMenuOpen && (
+        <>
+          <div
+            onClick={() => setMoreMenuOpen(false)}
+            className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
+          />
+          <div className="lg:hidden fixed inset-x-2.5 bottom-[calc(64px+env(safe-area-inset-bottom)+8px)] z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-3 shadow-2xl space-y-2.5 screen-enter">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-xs font-bold text-white">{t.moreMenuTitle}</span>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(false)}
+                className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {moreMenuGrid}
+          </div>
+        </>
+      )}
 
-      {/* Mobile Fixed Bottom Nav — larger taps, clear active state, Market as the primary action */}
+      {/* Mobile Fixed Bottom Nav — 4 main tabs + 5th upward More popout */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/95 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav">
-        <div className="max-w-3xl mx-auto grid grid-cols-6 gap-0.5 px-1 pt-1.5">
-          {navItems.map((item) => {
+        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-0.5 px-1 pt-1.5">
+          {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;
             const primary = item.id === 'market';
+            const locked = item.id === 'p2p' && !unlockedFeatures.p2p;
             return (
               <button
                 key={item.id}
@@ -1935,17 +2013,46 @@ export default function App() {
                 className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
                   active
                     ? 'text-emerald-300 bg-emerald-500/12'
-                    : primary
-                      ? 'text-emerald-500/80 active:text-emerald-300'
-                      : 'text-slate-400 active:text-slate-200'
+                    : locked
+                      ? 'text-slate-600'
+                      : primary
+                        ? 'text-emerald-500/80 active:text-emerald-300'
+                        : 'text-slate-400 active:text-slate-200'
                 }`}
               >
                 {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
-                {item.icon}
+                {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
                 <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => {
+              playSfx('click');
+              setMoreMenuOpen((v) => !v);
+            }}
+            aria-expanded={moreMenuOpen}
+            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
+              isMoreActive
+                ? 'text-emerald-300 bg-emerald-500/12'
+                : 'text-slate-400 active:text-slate-200'
+            }`}
+          >
+            {isMoreActive && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
+            <LayoutGrid className="w-4 h-4" />
+            <span className="text-[11px] font-bold truncate max-w-full px-0.5">
+              {state.activeTab === 'casino'
+                ? t.navCasino
+                : state.activeTab === 'clans'
+                  ? t.navClan
+                  : t.navMore}
+            </span>
+            {hasMoreAlert && (
+              <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-amber-400" />
+            )}
+          </button>
         </div>
       </nav>
 
@@ -1958,18 +2065,36 @@ export default function App() {
             updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
           } else {
             const nextStep = state.tutorialStep + 1;
-            const nextTab = TUTORIAL_CONTENT[nextStep]?.tab;
+            const nextCfg = TUTORIAL_CONTENT[nextStep];
             updateAndSave((s) => ({
               ...s,
               tutorialStep: nextStep,
-              ...(nextTab ? { activeTab: nextTab } : {}),
+              ...(nextCfg?.tab ? { activeTab: nextCfg.tab } : {}),
+              ...(nextCfg?.citySubtab ? { citySubtab: nextCfg.citySubtab } : {}),
             }));
           }
+        }}
+        onBack={() => {
+          playSfx('click');
+          const prevStep = Math.max(0, state.tutorialStep - 1);
+          const prevCfg = TUTORIAL_CONTENT[prevStep];
+          updateAndSave((s) => ({
+            ...s,
+            tutorialStep: prevStep,
+            ...(prevCfg?.tab ? { activeTab: prevCfg.tab } : {}),
+            ...(prevCfg?.citySubtab ? { citySubtab: prevCfg.citySubtab } : {}),
+          }));
         }}
         onSkip={() => {
           playSfx('click');
           updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
         }}
+      />
+
+      <FeatureUnlockModal
+        featureId={pendingUnlockId}
+        lang={state.lang}
+        onDismiss={handleDismissFeatureUnlock}
       />
 
       <TabTour
@@ -1982,15 +2107,40 @@ export default function App() {
         }}
       />
 
-      <ProfileMenuModal
+      <ProfileCardModal
         open={profileOpen}
         state={state}
+        coins={coins}
+        playerName={playerName}
+        nowMs={nowMs}
         tgActive={telegram.isActive()}
         onClose={() => setProfileOpen(false)}
         onSelectAvatar={(av) => {
           playSfx('trade');
           updateAndSave((s) => ({ ...s, avatar: av }));
         }}
+        onToggleProfileHidden={() => {
+          const next = !state.profileHidden;
+          playSfx('click');
+          updateAndSave((s) => ({ ...s, profileHidden: next }));
+          notify(
+            next
+              ? state.lang === 'en'
+                ? 'Profile hidden from other players'
+                : 'Профиль скрыт от других игроков'
+              : state.lang === 'en'
+                ? 'Profile visible to other players'
+                : 'Профиль открыт для других игроков'
+          );
+        }}
+        onShare={handleShareProfile}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        state={state}
+        tgActive={telegram.isActive()}
+        onClose={() => setSettingsOpen(false)}
         onToggleSound={() => {
           const next = !state.soundEnabled;
           updateAndSave((s) => ({ ...s, soundEnabled: next }));
@@ -2003,10 +2153,11 @@ export default function App() {
         }}
         onOpenHelp={() => {
           playSfx('click');
+          setSettingsOpen(false);
           setHelpOpen(true);
         }}
         onRestart={() => {
-          setProfileOpen(false);
+          setSettingsOpen(false);
           handleResetProfile();
         }}
       />
@@ -2021,8 +2172,17 @@ export default function App() {
         onClaimStreak={handleClaimStreak}
       />
 
+      <RoadmapModal
+        open={roadmapOpen}
+        state={state}
+        coins={coins}
+        onClose={() => setRoadmapOpen(false)}
+        onNavigate={handleSwitchTab}
+      />
+
       <StreetEventSheet
         state={state}
+        coins={coins}
         open={streetEventOpen}
         onResolve={(choiceId) => {
           handleResolveStreetEvent(choiceId);
@@ -2037,6 +2197,17 @@ export default function App() {
       <ChatModal
         open={chatOpen}
         state={state}
+        nowMs={nowMs}
+        initialChannel={chatChannel}
+        onClearUnread={(ch) => {
+          updateAndSave((s) =>
+            ch === 'clan' ? { ...s, unreadClanChat: false } : { ...s, unreadChat: false }
+          );
+        }}
+        onOpenClan={() => {
+          if (state.activeSideJob) return;
+          handleSwitchTab('clans');
+        }}
         onSend={handleSendChat}
         onClose={() => setChatOpen(false)}
       />
@@ -2046,6 +2217,16 @@ export default function App() {
         state={state}
         coins={coins}
         onClose={() => setPortfolioOpen(false)}
+      />
+
+      <WorkShiftOverlay
+        state={state}
+        nowMs={nowMs}
+        onOpenChat={() => {
+          playSfx('click');
+          setChatChannel(hasClan(state) && state.unreadClanChat && !state.unreadChat ? 'clan' : 'global');
+          setChatOpen(true);
+        }}
       />
 
       <SleepOverlay state={state} />

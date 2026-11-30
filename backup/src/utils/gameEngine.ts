@@ -2,6 +2,7 @@ import {
   BANK_LOAN_LIMIT,
   CAREER_TIERS,
   CARS,
+  CLAN_LEVELS,
   COSMETICS,
   DAILY_EVENTS,
   DAY_SECONDS,
@@ -14,6 +15,7 @@ import {
   SEASON_DAYS,
   SEASON_EPOCH_MS,
   SIDE_JOB_MAX_GROSS_ASSETS,
+  STARTING_BALANCE,
   SYNDICATES,
   UPGRADES,
 } from '../data/gameData';
@@ -35,6 +37,7 @@ import type {
 
 import { BALANCE } from '../core/balance';
 import { defaultRng, pickIndex, randomSeed, type Rng } from '../core/rng';
+import { PRICE_STEP_SCALE } from '../core/world';
 
 export const CRASH_CONFIG = {
   rtp: 0.87,
@@ -44,13 +47,36 @@ export const CRASH_CONFIG = {
   crashPauseSec: 2,
 };
 
+/** 24 hours (1 full day) cooldown before joining/founding a new clan after leaving one. */
+export const CLAN_REJOIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+export function hasClan(state: GameState): boolean {
+  if (!state.syndicateId) return false;
+  if (state.syndicateId === 'syn_custom') return Boolean(state.customSyndicate);
+  return SYNDICATES.some((s) => s.id === state.syndicateId);
+}
+
+export function formatDurationHhMmSs(ms: number, lang: 'ru' | 'en' = 'ru'): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (lang === 'en') {
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+    return `${m}m ${String(s).padStart(2, '0')}s`;
+  }
+  if (h > 0) return `${h}ч ${String(m).padStart(2, '0')}м ${String(s).padStart(2, '0')}с`;
+  return `${m}м ${String(s).padStart(2, '0')}с`;
+}
+
 export function createInitialCoins(rng: Rng = defaultRng): Coin[] {
   return INITIAL_COINS.map((c) => {
     const arr: number[] = [];
-    let p = c.price * 0.94;
-    for (let i = 0; i < 36; i++) {
-      const delta = (rng.next() - 0.48) * c.vol * 0.7;
-      p = Math.max(c.price * 0.4, Number((p * (1 + delta)).toFixed(c.price < 1 ? 6 : 2)));
+    let p = c.price * 0.96;
+    const decimals = c.price < 0.001 ? 7 : c.price < 0.01 ? 6 : c.price < 1 ? 4 : 2;
+    for (let i = 0; i < 60; i++) {
+      const delta = (rng.next() - 0.48) * c.vol * 0.7 * PRICE_STEP_SCALE;
+      p = Math.max(c.price * 0.4, Number((p * (1 + delta)).toFixed(decimals)));
       arr.push(p);
     }
     arr.push(c.price);
@@ -68,8 +94,9 @@ export function createInitialState(): GameState {
     soundEnabled: true,
     avatar: '🥷',
     activeTab: 'market',
+    citySubtab: 'shop',
     socialSubtab: 'top',
-    marketTradeTab: 'futures',
+    marketTradeTab: 'spot',
     chartStyle: 'line',
     p2pDealAmounts: {},
     p2pSellerUsedToday: {},
@@ -92,16 +119,17 @@ export function createInitialState(): GameState {
     spinning: false,
     sleptToday: false,
     sleepSecLeft: 0,
-    balance: 500,
+    activeSideJob: null,
+    balance: STARTING_BALANCE,
     debt: 0,
-    loanBorrowAmount: 100,
+    loanBorrowAmount: 50,
     loanRepayAmount: 0,
     focus: 100,
     stress: 10,
     day: 1,
     daySecLeft: DAY_SECONDS,
     rentDaysLeft: 7,
-    holdings: { BTC: 0, ETH: 0, SOL: 0, TON: 0, PEPE: 0 },
+    holdings: Object.fromEntries(INITIAL_COINS.map((c) => [c.id, 0])) as Record<CoinId, number>,
     avgEntryPrices: {},
     spotLimitOrders: [],
     tradeHistory: [],
@@ -113,19 +141,19 @@ export function createInitialState(): GameState {
     newsSecLeft: NEWS_INTERVAL_SEC,
     newsAnalyzedIds: [],
     newsHistory: [],
-    dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0 },
+    dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0 },
     claimedDailyTaskIds: [],
     loginStreak: 1,
     lastStreakClaimDate: null,
     claimedCareerTierIds: ['tier_1'],
     activeStreetEvent: null,
-    nextStreetEventInSec: 45,
+    nextStreetEventInSec: 240,
     rngSeed: randomSeed(),
     rngCounter: 0,
     stats: { tradesCount: 0, futuresOpened: 0, p2pDealsCount: 0, streetEventsResolved: 0 },
-    peakNetWorth: 500,
+    peakNetWorth: STARTING_BALANCE,
     activeSeasonNumber: getSeasonClockState().seasonNumber,
-    seasonStartNetWorth: 500,
+    seasonStartNetWorth: STARTING_BALANCE,
     seasonBonusPoints: 0,
     seasonPeakPoints: 0,
     seasonMedals: [],
@@ -133,6 +161,11 @@ export function createInitialState(): GameState {
     equippedCosmeticId: 'cos_default',
     syndicateId: 'syn_moon',
     customSyndicate: null,
+    clanCooldownUntilMs: 0,
+    clanXp: 60,
+    clanTreasury: 80,
+    clanContribTotal: 0,
+    clanUpgrades: {},
     dailyTournamentDate: getUtcDateKey(),
     dailyTournamentPnl: 0,
     dailyTournamentWins: 0,
@@ -153,9 +186,30 @@ export function createInitialState(): GameState {
         time: '09:15',
       },
     ],
+    clanChatMessages: [
+      {
+        id: 'cm1',
+        sender: 'MoonCaptain',
+        avatar: '🚀',
+        role: 'Лидер',
+        text: 'Добро пожаловать в Туземун-Картель! Сдаём в казну и забираем турнир дня.',
+        time: '09:10',
+      },
+      {
+        id: 'cm2',
+        sender: 'LenaMoon',
+        avatar: '👑',
+        role: 'Офицер',
+        text: 'На споте сегодня хорошие откаты — ловим зелёные свечи.',
+        time: '09:18',
+      },
+    ],
     unreadChat: false,
+    unreadClanChat: false,
+    profileHidden: false,
     tutorialDone: false,
     tutorialStep: 0,
+    seenFeatureTutorials: [],
   };
 }
 
@@ -327,11 +381,21 @@ export function getShopBonuses(state: GameState): Required<ShopBonus> {
   apply(HOUSING.find((h) => h.id === state.housingId)?.bonus);
   apply(CARS.find((c) => c.id === state.carId)?.bonus);
 
+  if (hasClan(state)) {
+    if (state.clanUpgrades?.clan_stress_lounge) {
+      b.dayFocusBonus += 3;
+      b.stressMult *= 0.88;
+    }
+    if (state.clanUpgrades?.clan_p2p_desk) {
+      b.p2pEdge += 0.015;
+    }
+  }
+
   b.jobMult = Math.min(1.25, Number(b.jobMult.toFixed(4)));
   b.jobFocusMult = Math.max(0.75, Math.min(1, Number(b.jobFocusMult.toFixed(4))));
   b.tradeEdge = Math.min(0.1, Number(b.tradeEdge.toFixed(4)));
-  b.p2pEdge = Math.min(0.08, Number(b.p2pEdge.toFixed(4)));
-  b.stressMult = Math.max(0.65, Math.min(1.15, Number(b.stressMult.toFixed(4))));
+  b.p2pEdge = Math.min(0.04, Number(b.p2pEdge.toFixed(4)));
+  b.stressMult = Math.max(0.6, Math.min(1.15, Number(b.stressMult.toFixed(4))));
   return b;
 }
 
@@ -403,12 +467,37 @@ export function getFuturesPnl(pos: FuturesPosition | null, coins: Coin[]): numbe
   return Number((pos.margin * (pos.side === 'long' ? pctMove : -pctMove) * pos.leverage).toFixed(2));
 }
 
-export function getSpotExecutionPrices(marketPrice: number, slipRate: number): { buyPrice: number; sellPrice: number } {
+export function getWeeklyUpkeep(state: GameState): number {
+  const home = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
+  const car = CARS.find((c) => c.id === state.carId) || CARS[0];
+  return (home?.weeklyUpkeep ?? 25) + (car?.weeklyUpkeep ?? 0);
+}
+
+export function getMaxLimitOrders(state: GameState): number {
+  const home = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
+  return home?.maxLimitOrders ?? 1;
+}
+
+export function getSpotFeeRate(state: GameState): number {
+  const sb = getShopBonuses(state);
+  let discounted = BALANCE.spot.baseFeeRate * (1 - sb.tradeEdge * 5);
+  if (hasClan(state) && state.clanUpgrades?.clan_fee_cut) {
+    discounted *= 0.88;
+  }
+  return Math.max(BALANCE.spot.minFeeRate, Number(discounted.toFixed(4)));
+}
+
+export function getSpotExecutionPrices(
+  marketPrice: number,
+  slipRate: number,
+  feeRate = 0
+): { buyPrice: number; sellPrice: number } {
   const price = Number.isFinite(marketPrice) ? Math.max(0, marketPrice) : 0;
   const slip = Number.isFinite(slipRate) ? Math.max(0, Math.min(0.5, slipRate)) : 0;
+  const fee = Number.isFinite(feeRate) ? Math.max(0, Math.min(0.1, feeRate)) : 0;
   return {
-    buyPrice: price / (1 - slip),
-    sellPrice: price * (1 - slip),
+    buyPrice: (price * (1 + fee)) / Math.max(0.5, 1 - slip),
+    sellPrice: price * Math.max(0.5, 1 - slip) * (1 - fee),
   };
 }
 
@@ -422,6 +511,14 @@ export function getNetWorth(state: GameState, coins: Coin[]): number {
   return Number((getGrossAssets(state, coins) - state.debt).toFixed(2));
 }
 
+export function getStreetEventScale(state: GameState, coins: Coin[]): number {
+  const nw = getNetWorth(state, coins);
+  if (nw >= 5000) return 5;
+  if (nw >= 1800) return 3;
+  if (nw >= 600) return 1.8;
+  return 1;
+}
+
 export function canWorkSideJob(state: GameState, coins: Coin[]): boolean {
   return getGrossAssets(state, coins) <= SIDE_JOB_MAX_GROSS_ASSETS;
 }
@@ -433,8 +530,14 @@ export function getAvailableLeverages(day: number, netWorth: number): number[] {
   return list;
 }
 
-export function getAvailableBankLoan(debt: number): number {
-  return Math.max(0, Number((BANK_LOAN_LIMIT - Math.max(0, debt)).toFixed(2)));
+export function getBankLoanLimit(housingId?: string): number {
+  const home = HOUSING.find((h) => h.id === housingId);
+  return home?.bankLoanLimit ?? BANK_LOAN_LIMIT;
+}
+
+export function getAvailableBankLoan(debt: number, housingId?: string): number {
+  const cap = getBankLoanLimit(housingId);
+  return Math.max(0, Number((cap - Math.max(0, debt)).toFixed(2)));
 }
 
 export function getMaxBankRepay(debt: number, balance: number): number {
@@ -447,7 +550,7 @@ export function generateSystemScamP2POffers(dayNum: number, bucket: number): P2P
     const seedVal = seededRandom(safeDay * 9973 + bucket * 131 + (idx + 1) * 37);
     const qtyFactor = Number((0.8 + seedVal * 0.45).toFixed(2));
     const qty =
-      tpl.coinId === 'PEPE'
+      tpl.coinId === 'PEPE' || tpl.coinId === 'SHIB'
         ? Math.max(5000, Math.round((tpl.baseQty * qtyFactor) / 500) * 500)
         : Number((tpl.baseQty * qtyFactor).toFixed(4));
     return { ...tpl, qty };
@@ -456,17 +559,18 @@ export function generateSystemScamP2POffers(dayNum: number, bucket: number): P2P
 
 export function isUserOrderFillable(side: 'buy' | 'sell', rate: number, marketPrice: number): boolean {
   if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(marketPrice) || marketPrice <= 0) return false;
+  const dev = BALANCE.p2p.maxPriceDeviation;
   if (side === 'buy') {
-    // Sellers won't fill a buy order priced more than 8% below market
-    return rate >= marketPrice * 0.92;
+    return rate >= marketPrice * (1 - dev);
   }
-  // Buyers won't fill a sell order priced more than 8% above market
-  return rate <= marketPrice * 1.08;
+  return rate <= marketPrice * (1 + dev);
 }
 
 export function formatCoinQty(qty: number, coinId: CoinId): string {
   const num = Number(qty || 0);
-  if (coinId === 'PEPE') return num.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  if (coinId === 'PEPE' || coinId === 'SHIB' || num >= 100) {
+    return num.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  }
   if (num >= 10) return num.toFixed(2);
   if (num >= 1) return num.toFixed(3);
   return num.toFixed(5);
@@ -475,8 +579,8 @@ export function formatCoinQty(qty: number, coinId: CoinId): string {
 export function formatUsdUnit(price: number): string {
   const p = Number(price || 0);
   return `$${p.toLocaleString('en-US', {
-    minimumFractionDigits: p < 1 ? 4 : 2,
-    maximumFractionDigits: p < 1 ? 6 : 2,
+    minimumFractionDigits: p < 0.001 ? 6 : p < 0.01 ? 5 : p < 1 ? 4 : 2,
+    maximumFractionDigits: p < 0.001 ? 7 : p < 0.01 ? 6 : p < 1 ? 4 : 2,
   })}`;
 }
 
@@ -499,13 +603,15 @@ export function getYesterdayDateKey(now = new Date()): string {
   return getTodayDateKey(prev);
 }
 
-export function canClaimStreakToday(state: GameState): boolean {
-  return state.lastStreakClaimDate !== getTodayDateKey();
+export function canClaimStreakToday(state: GameState, nowMs?: number): boolean {
+  const ref = typeof nowMs === 'number' && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
+  return state.lastStreakClaimDate !== getTodayDateKey(ref);
 }
 
-export function getNextStreakDay(state: GameState): number {
-  const today = getTodayDateKey();
-  const yesterday = getYesterdayDateKey();
+export function getNextStreakDay(state: GameState, nowMs?: number): number {
+  const ref = typeof nowMs === 'number' && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
+  const today = getTodayDateKey(ref);
+  const yesterday = getYesterdayDateKey(ref);
   if (!state.lastStreakClaimDate) return 1;
   if (state.lastStreakClaimDate === today) return Math.max(1, ((state.loginStreak - 1) % 7) + 1);
   if (state.lastStreakClaimDate === yesterday) return ((state.loginStreak) % 7) + 1;
@@ -600,7 +706,7 @@ export function getSeasonClockState(nowMs = Date.now()): SeasonClockState {
   return { seasonNumber, secLeft, daysLeft, hoursLeft, progressPct };
 }
 
-const WHALE_COINS: CoinId[] = ['BTC', 'ETH', 'SOL', 'TON', 'PEPE'];
+const WHALE_COINS: CoinId[] = INITIAL_COINS.map((c) => c.id);
 
 export function getWhaleWaveState(nowMs = Date.now()): WhaleWaveState {
   const hourIndex = Math.floor(nowMs / 3600000);
@@ -623,9 +729,136 @@ export function getWhaleWaveState(nowMs = Date.now()): WhaleWaveState {
   };
 }
 
+export function getClanLevelProgress(xp: number) {
+  const safeXp = Math.max(0, Number(xp) || 0);
+  let current = CLAN_LEVELS[0];
+  let next: (typeof CLAN_LEVELS)[number] | null = CLAN_LEVELS[1] ?? null;
+  for (let i = 0; i < CLAN_LEVELS.length; i++) {
+    if (safeXp >= CLAN_LEVELS[i].minXp) {
+      current = CLAN_LEVELS[i];
+      next = CLAN_LEVELS[i + 1] ?? null;
+    }
+  }
+  if (!next) return { current, next: null, progressPct: 100 };
+  const span = Math.max(1, next.minXp - current.minXp);
+  const progressPct = Math.max(0, Math.min(100, Math.round(((safeXp - current.minXp) / span) * 100)));
+  return { current, next, progressPct };
+}
+
+export function getPlayerClanRole(state: GameState): { ru: string; en: string } {
+  if (!hasClan(state)) {
+    return { ru: 'Без клана', en: 'No Clan' };
+  }
+  if (state.syndicateId === 'syn_custom') {
+    return { ru: 'Основатель', en: 'Founder' };
+  }
+  const c = Number(state.clanContribTotal || 0);
+  if (c >= 500) return { ru: 'Офицер', en: 'Officer' };
+  if (c >= 150) return { ru: 'Ветеран', en: 'Veteran' };
+  if (c >= 50) return { ru: 'Трейдер', en: 'Trader' };
+  return { ru: 'Новобранец', en: 'Recruit' };
+}
+
+export function getClanRoster(state: GameState, playerName: string, nowMs = Date.now()) {
+  if (!hasClan(state)) return [];
+  const syn = getPlayerSyndicateInfo(state);
+  const role = getPlayerClanRole(state);
+  const utc = getUtcDayCountdown(nowMs);
+  const daySeed = Number(utc.dateKey.replace(/-/g, '')) || 20261128;
+
+  const presetsByClan: Record<string, Array<{ id: string; nick: string; avatar: string; roleRu: string; roleEn: string; contrib: number; basePnl: number }>> = {
+    syn_moon: [
+      { id: 'cm_1', nick: 'MoonCaptain', avatar: '🚀', roleRu: 'Лидер', roleEn: 'Leader', contrib: 920, basePnl: 460 },
+      { id: 'cm_2', nick: 'LenaMoon', avatar: '👑', roleRu: 'Офицер', roleEn: 'Officer', contrib: 540, basePnl: 310 },
+      { id: 'cm_3', nick: 'SpotRunner', avatar: '🦊', roleRu: 'Ветеран', roleEn: 'Veteran', contrib: 260, basePnl: 195 },
+      { id: 'cm_4', nick: 'TonBag', avatar: '💎', roleRu: 'Трейдер', roleEn: 'Trader', contrib: 110, basePnl: 120 },
+    ],
+    syn_p2p: [
+      { id: 'cm_1', nick: 'EscrowBoss', avatar: '🤝', roleRu: 'Лидер', roleEn: 'Leader', contrib: 880, basePnl: 410 },
+      { id: 'cm_2', nick: 'SpreadWolf', avatar: '🐺', roleRu: 'Офицер', roleEn: 'Officer', contrib: 490, basePnl: 290 },
+      { id: 'cm_3', nick: 'CashDesk', avatar: '🤖', roleRu: 'Ветеран', roleEn: 'Veteran', contrib: 215, basePnl: 170 },
+    ],
+    syn_degen: [
+      { id: 'cm_1', nick: 'x50King', avatar: '⚡', roleRu: 'Лидер', roleEn: 'Leader', contrib: 1120, basePnl: 590 },
+      { id: 'cm_2', nick: 'ShortSqueeze', avatar: '🤡', roleRu: 'Офицер', roleEn: 'Officer', contrib: 630, basePnl: 340 },
+      { id: 'cm_3', nick: 'MarginCall', avatar: '😎', roleRu: 'Трейдер', roleEn: 'Trader', contrib: 185, basePnl: 145 },
+    ],
+    syn_whale: [
+      { id: 'cm_1', nick: 'MobyDick', avatar: '🐋', roleRu: 'Лидер', roleEn: 'Leader', contrib: 1050, basePnl: 510 },
+      { id: 'cm_2', nick: 'DeepOrder', avatar: '🥷', roleRu: 'Офицер', roleEn: 'Officer', contrib: 560, basePnl: 330 },
+      { id: 'cm_3', nick: 'WaveCatcher', avatar: '🐸', roleRu: 'Ветеран', roleEn: 'Veteran', contrib: 240, basePnl: 190 },
+    ],
+  };
+
+  const botPool =
+    presetsByClan[syn.id] || [
+      { id: 'cm_c1', nick: 'FoundingTrader', avatar: '🦊', roleRu: 'Офицер', roleEn: 'Officer', contrib: 180, basePnl: 220 },
+      { id: 'cm_c2', nick: 'BlockScout', avatar: '🤖', roleRu: 'Трейдер', roleEn: 'Trader', contrib: 95, basePnl: 135 },
+    ];
+
+  const rows = botPool.map((m, idx) => {
+    const mod = 0.78 + seededRandom(daySeed * 13 + idx * 29) * 0.48;
+    return {
+      id: m.id,
+      nick: m.nick,
+      avatar: m.avatar,
+      roleRu: m.roleRu,
+      roleEn: m.roleEn,
+      contrib: m.contrib,
+      dailyPnl: Math.round(m.basePnl * utc.progressRatio * mod),
+      isPlayer: false,
+    };
+  });
+
+  rows.push({
+    id: 'player',
+    nick: playerName,
+    avatar: state.avatar,
+    roleRu: role.ru,
+    roleEn: role.en,
+    contrib: Math.round(state.clanContribTotal || 0),
+    dailyPnl: Number(state.dailyTournamentPnl || 0),
+    isPlayer: true,
+  });
+
+  return rows.sort((a, b) => b.contrib - a.contrib || b.dailyPnl - a.dailyPnl);
+}
+
+export function getTournamentBonusMult(
+  state: GameState,
+  kind: 'spot' | 'limit' | 'futures',
+  coinId: CoinId,
+  nowMs: number
+): { mult: number; whaleHit: boolean } {
+  const inClan = hasClan(state);
+  let mult = 1 + (inClan ? getClanLevelProgress(state.clanXp || 0).current.pnlMultBonus : 0);
+  if (inClan) {
+    if (state.syndicateId === 'syn_moon' && kind === 'spot') mult += 0.1;
+    else if (state.syndicateId === 'syn_p2p' && kind === 'limit') mult += 0.12;
+    else if (state.syndicateId === 'syn_degen' && kind === 'futures') mult += 0.12;
+    else if (state.syndicateId === 'syn_custom') mult += 0.12;
+    if (state.clanUpgrades?.clan_fee_cut) mult += 0.02;
+  }
+
+  const whale = getWhaleWaveState(nowMs);
+  const whaleHit = whale.isActive && whale.coinId === coinId;
+  if (whaleHit) {
+    mult += 0.2;
+    if (inClan && state.syndicateId === 'syn_whale') mult += 0.2;
+    if (inClan && state.clanUpgrades?.clan_whale_radar) mult += 0.25;
+  }
+  return { mult, whaleHit };
+}
+
 export function getSeasonPoints(state: GameState, netWorth: number): number {
-  const growth = Math.max(0, Math.round(netWorth - (state.seasonStartNetWorth || 500)));
+  const base = state.seasonStartNetWorth || STARTING_BALANCE;
+  const growth = Math.max(0, Math.round(netWorth - base));
   return Math.max(0, growth + Math.round(state.seasonBonusPoints || 0));
+}
+
+export function getSeasonRoiPct(state: GameState, netWorth: number): number {
+  const base = Math.max(1, state.seasonStartNetWorth || STARTING_BALANCE);
+  return Math.round(((netWorth - base) / base) * 100);
 }
 
 export function getLeagueProgress(points: number): {
@@ -657,9 +890,24 @@ export function getPlayerSyndicateInfo(state: GameState): {
   icon: string;
   ruName: string;
   enName: string;
+  ruMotto: string;
+  enMotto: string;
   bonusRu: string;
   bonusEn: string;
 } {
+  if (!hasClan(state)) {
+    return {
+      id: '',
+      tag: '',
+      icon: '🚶',
+      ruName: 'Без клана',
+      enName: 'No Clan',
+      ruMotto: 'Ты свободный трейдер. Выбери клан или создай свой.',
+      enMotto: 'Free agent trader. Join a clan or found your own.',
+      bonusRu: 'Нет кланового бонуса',
+      bonusEn: 'No clan bonus',
+    };
+  }
   if (state.syndicateId === 'syn_custom' && state.customSyndicate) {
     return {
       id: 'syn_custom',
@@ -667,6 +915,8 @@ export function getPlayerSyndicateInfo(state: GameState): {
       icon: state.customSyndicate.icon,
       ruName: state.customSyndicate.name,
       enName: state.customSyndicate.name,
+      ruMotto: 'Собственный синдикат: играем по своим правилам.',
+      enMotto: 'Custom syndicate: trading by our own rules.',
       bonusRu: '+12% к турнирному PnL по всем сделкам',
       bonusEn: '+12% tournament PnL on all trades',
     };
@@ -684,11 +934,13 @@ export function getSeasonLeaderboard(
   const clock = getSeasonClockState(nowMs);
   const progressFactor = Math.max(0.18, clock.progressPct / 100);
   const playerPoints = getSeasonPoints(state, netWorth);
+  const playerRoi = getSeasonRoiPct(state, netWorth);
   const playerSyn = getPlayerSyndicateInfo(state);
 
   const rivals = SEASON_BOT_RIVALS.map((b, idx) => {
     const jitter = 0.9 + seededRandom(clock.seasonNumber * 701 + idx * 53) * 0.2;
     const pts = Math.round(b.maxEndPoints * progressFactor * jitter);
+    const roiPct = Math.round((pts / Math.max(1, STARTING_BALANCE)) * 45);
     return {
       id: b.id,
       nick: b.nick,
@@ -696,6 +948,7 @@ export function getSeasonLeaderboard(
       cosmeticId: b.cosmeticId,
       tag: b.tag,
       points: pts,
+      roiPct,
       isPlayer: false,
     };
   });
@@ -709,6 +962,7 @@ export function getSeasonLeaderboard(
       cosmeticId: state.equippedCosmeticId,
       tag: playerSyn.tag,
       points: playerPoints,
+      roiPct: playerRoi,
       isPlayer: true,
     },
   ].sort((a, b) => b.points - a.points);

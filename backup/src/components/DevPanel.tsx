@@ -322,7 +322,7 @@ export function DevPanel() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Открыть панель разработчика"
-        className="fixed bottom-2 left-2 z-[90] rounded-md border border-fuchsia-400/50 bg-fuchsia-500/20 px-2 py-1 text-[10px] font-black tracking-widest text-fuchsia-200 backdrop-blur"
+        className="fixed top-1 right-1 lg:top-auto lg:right-auto lg:bottom-2 lg:left-2 z-[90] rounded-md border border-fuchsia-400/40 bg-fuchsia-500/15 px-1.5 py-0.5 text-[9px] font-black tracking-widest text-fuchsia-200/80 hover:opacity-100 backdrop-blur"
       >
         DEV
       </button>

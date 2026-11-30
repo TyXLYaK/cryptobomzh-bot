@@ -74,7 +74,7 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
               {league.current.icon} {state.lang === 'en' ? league.current.enTitle : league.current.ruTitle}
             </span>
             <span className={`font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
-              [{syndicate.tag}] · 🎖️{state.seasonMedals.length}
+              {syndicate.tag ? `[${syndicate.tag}]` : state.lang === 'en' ? 'Solo' : 'Соло'} · 🎖️{state.seasonMedals.length}
             </span>
           </div>
         </div>
@@ -90,28 +90,33 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
           </div>
         </div>
 
-        <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+        <div className="space-y-1.5 pt-1 border-t border-slate-800/80 max-h-56 overflow-y-auto custom-scroll">
           {hasHoldings ? (
-            coins.map((c) => {
-              const qty = Number(state.holdings[c.id] || 0);
-              const usd = qty * c.price;
-              return (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between text-xs py-1 border-b border-slate-800/50 last:border-b-0"
-                >
-                  <span className="text-slate-300 font-semibold">
-                    {c.icon} {c.name}
-                  </span>
-                  <span className="font-mono-num text-right">
-                    <span className={qty > 0 ? 'text-sky-300 font-bold' : 'text-slate-500'}>
-                      {formatCoinQty(qty, c.id)}
+            coins
+              .filter((c) => Number(state.holdings[c.id] || 0) > 0)
+              .sort(
+                (a, b) =>
+                  Number(state.holdings[b.id] || 0) * b.price -
+                  Number(state.holdings[a.id] || 0) * a.price
+              )
+              .map((c) => {
+                const qty = Number(state.holdings[c.id] || 0);
+                const usd = qty * c.price;
+                return (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between text-xs py-1 border-b border-slate-800/50 last:border-b-0"
+                  >
+                    <span className="text-slate-300 font-semibold">
+                      {c.icon} {c.name}
                     </span>
-                    <span className="text-slate-500 ml-1.5">({formatUsd(usd)})</span>
-                  </span>
-                </div>
-              );
-            })
+                    <span className="font-mono-num text-right">
+                      <span className="text-sky-300 font-bold">{formatCoinQty(qty, c.id)}</span>
+                      <span className="text-slate-500 ml-1.5">({formatUsd(usd)})</span>
+                    </span>
+                  </div>
+                );
+              })
           ) : (
             <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-center space-y-1">
               <div className="text-xs font-bold text-slate-300">{t.emptyPortfolio}</div>

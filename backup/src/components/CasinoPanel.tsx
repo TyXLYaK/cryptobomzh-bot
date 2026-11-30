@@ -119,64 +119,40 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-3">
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="font-bold text-sm text-white flex items-center gap-2">
-            <Dices className="w-4 h-4 text-fuchsia-300" />
-            <span>{t.casinoTitle}</span>
-          </div>
-          <span className="text-xs text-slate-400 font-mono-num">
-            {isCrash
-              ? crashRound.phase === 'betting'
-                ? `${state.lang === 'en' ? 'Bets' : 'Ставки'} ${crashRound.secLeft.toFixed(1)}s`
-                : crashRound.phase === 'flying'
-                  ? `LIVE ${crashRound.multiplier.toFixed(2)}x`
-                  : `DUMP ${crashRound.crashPoint.toFixed(2)}x`
-              : state.spinning
-                ? t.casinoSpinning
-                : t.casinoReady}
-          </span>
-        </div>
-
-        <div
-          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
-          data-tour="casino-mode"
+      <div
+        className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-2 gap-1.5"
+        data-tour="casino-mode"
+      >
+        <button
+          type="button"
+          disabled={state.spinning}
+          onClick={() => onSwitchMode('slots')}
+          className={`min-h-[40px] rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+            !isCrash
+              ? 'bg-fuchsia-600/25 border border-fuchsia-400/50 text-fuchsia-100'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
         >
-          <button
-            type="button"
-            disabled={state.spinning}
-            onClick={() => onSwitchMode('slots')}
-            className={`min-h-[40px] rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-              !isCrash
-                ? 'bg-fuchsia-600/25 border border-fuchsia-400/50 text-fuchsia-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Dices className="w-3.5 h-3.5" />
-            <span>{t.modeSlots}</span>
-          </button>
-          <button
-            type="button"
-            disabled={state.spinning}
-            onClick={() => onSwitchMode('crash')}
-            className={`min-h-[40px] rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-              isCrash
-                ? 'bg-emerald-600/25 border border-emerald-400/50 text-emerald-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>{t.modeCrash}</span>
-          </button>
-        </div>
+          <Dices className="w-3.5 h-3.5" />
+          <span>{t.modeSlots}</span>
+        </button>
+        <button
+          type="button"
+          disabled={state.spinning}
+          onClick={() => onSwitchMode('crash')}
+          className={`min-h-[40px] rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+            isCrash
+              ? 'bg-emerald-600/25 border border-emerald-400/50 text-emerald-100'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <TrendingUp className="w-3.5 h-3.5" />
+          <span>{t.modeCrash}</span>
+        </button>
       </div>
 
       {!isCrash ? (
         <div className="rounded-2xl bg-[#0c101b] border border-fuchsia-500/30 p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-fuchsia-200">{t.modeSlots}</span>
-            <span className="text-slate-400 font-mono-num">{t.slotRtpPill}</span>
-          </div>
 
           <div className="grid grid-cols-3 gap-2.5 py-1">
             {reels.map((sym, idx) => (
@@ -329,13 +305,19 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto custom-scroll text-xs font-mono-num pt-0.5">
-              <span className="text-slate-400 shrink-0">{t.crashHistoryLabel}</span>
-              {state.crashHistory.slice(0, 8).map((val, idx) => (
+            <div className="flex items-center gap-2 overflow-x-auto custom-scroll py-1 px-2.5 rounded-lg bg-[#0c101b] border border-slate-800/80 font-mono-num">
+              <span className="text-xs font-semibold text-slate-400 shrink-0">
+                {t.crashHistoryLabel}
+              </span>
+              {state.crashHistory.slice(0, 10).map((val, idx) => (
                 <span
                   key={idx}
-                  className={`font-bold shrink-0 ${
-                    val >= 2.5 ? 'text-emerald-400' : val < 1.35 ? 'text-rose-400' : 'text-slate-300'
+                  className={`text-sm font-extrabold shrink-0 px-1.5 py-0.5 rounded bg-[#070a12] border border-slate-800/90 ${
+                    val >= 2.5
+                      ? 'text-emerald-400 border-emerald-500/30'
+                      : val < 1.35
+                        ? 'text-rose-400 border-rose-500/30'
+                        : 'text-slate-200'
                   }`}
                 >
                   {val.toFixed(2)}x
@@ -365,7 +347,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                         : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
                     }`}
                   >
-                    {amt === 100 ? t.crashQuickMax : `$${amt}`}
+                    {`$${amt}`}
                   </button>
                 ))}
               </div>

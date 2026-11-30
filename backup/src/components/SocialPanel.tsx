@@ -1,17 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Trophy,
-  Award,
-  Share2,
-  Users,
-  Medal,
-  Check,
-  Lock,
-  Clock,
-  ArrowRight,
-  Crown,
-  ChevronDown,
-  ChevronRight,
+  Trophy, Award, Share2, Medal, Check, Lock, ChevronDown, ChevronRight, Users, EyeOff
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -19,23 +8,18 @@ import {
   COSMETICS,
   I18N,
   LEAGUES,
-  SYNDICATES,
 } from '../data/gameData';
-import type { Coin, CoinId, GameState, SocialSubtab } from '../types/game';
+import type { Coin, GameState, SocialSubtab } from '../types/game';
 import {
-  formatMmSs,
   formatUsd,
   getCareerProgress,
   getCosmeticDef,
   getLeagueProgress,
   getNetWorth,
-  getPlayerSyndicateInfo,
   getSeasonClockState,
   getSeasonLeaderboard,
   getSeasonPoints,
   getSyndicateLeaderboard,
-  getUtcDayCountdown,
-  getWhaleWaveState,
 } from '../utils/gameEngine';
 import type { LeaderRow } from '../utils/api';
 
@@ -47,13 +31,8 @@ interface SocialPanelProps {
   liveTop?: LeaderRow[] | null;
   onSetSubtab: (tab: SocialSubtab) => void;
   onShare: () => void;
-  onJoinSyndicate: (syndicateId: string) => void;
-  onCreateSyndicate: (tag: string, name: string, icon: string) => void;
   onEquipCosmetic: (cosmeticId: string) => void;
-  onJumpToWhale: (coinId: CoinId) => void;
 }
-
-const SYNDICATE_ICONS = ['🚀', '🐋', '⚡', '🤝', '🐺', '💎'];
 
 type TopRow = {
   id: string;
@@ -63,6 +42,7 @@ type TopRow = {
   points: number;
   isPlayer: boolean;
   cosmeticId?: string;
+  roiPct?: number;
 };
 
 export const SocialPanel: React.FC<SocialPanelProps> = ({
@@ -73,17 +53,11 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   liveTop,
   onSetSubtab,
   onShare,
-  onJoinSyndicate,
-  onCreateSyndicate,
   onEquipCosmetic,
-  onJumpToWhale,
 }) => {
   const t = I18N[state.lang];
-  const [customTag, setCustomTag] = useState(state.customSyndicate?.tag || '');
-  const [customName, setCustomName] = useState(state.customSyndicate?.name || '');
-  const [customIcon, setCustomIcon] = useState(state.customSyndicate?.icon || '🐺');
-  const [showSyndicateManager, setShowSyndicateManager] = useState(false);
   const [showAchievements, setShowAchievements] = useState(false);
+  const [showFullLeaderboard, setShowFullLeaderboard] = useState(false);
 
   const unlockedAchCount = ACHIEVEMENTS.filter((a) => Boolean(state.upgrades[`ach_${a.id}`])).length;
   const playerNetWorth = getNetWorth(state, coins);
@@ -94,7 +68,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   const league = getLeagueProgress(seasonPoints);
   const seasonRows = getSeasonLeaderboard(state, playerNetWorth, playerName, nowMs);
 
-  // Если сервер отдал реальный топ — показываем его, иначе локальных ботов.
   const usingLiveTop = Boolean(liveTop && liveTop.length);
   const topRows: TopRow[] = usingLiveTop
     ? (liveTop as LeaderRow[])
@@ -106,19 +79,10 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
         points: r.points,
         isPlayer: r.isPlayer,
         cosmeticId: r.cosmeticId,
+        roiPct: r.roiPct,
       }));
   const playerSeasonRank = topRows.findIndex((r) => r.isPlayer) + 1;
-
-  const utcDaily = getUtcDayCountdown(nowMs);
-  const whale = getWhaleWaveState(nowMs);
-  const mySyndicate = getPlayerSyndicateInfo(state);
   const syndicateRows = getSyndicateLeaderboard(state, nowMs);
-  const mySyndicateRank = syndicateRows.findIndex((r) => r.isPlayerSyndicate) + 1;
-
-  const handleCreateSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onCreateSyndicate(customTag, customName, customIcon);
-  };
 
   return (
     <div className="screen-enter space-y-3">
@@ -159,7 +123,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
         </div>
       </div>
 
-      {/* 3-Tab Segmented Navigation */}
+      {/* 3-Tab Segmented Navigation: Топ, Сезон, Медали */}
       <div
         className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-3 gap-1.5"
         data-tour="social-tabs"
@@ -174,20 +138,20 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
           }`}
         >
           <Trophy className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{t.seasonTab}</span>
+          <span className="truncate">{t.topTab || 'Топ'}</span>
         </button>
 
         <button
           type="button"
-          onClick={() => onSetSubtab('syndicates')}
+          onClick={() => onSetSubtab('season')}
           className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-            state.socialSubtab === 'syndicates'
+            state.socialSubtab === 'season'
               ? 'bg-sky-500/20 border border-sky-400/45 text-sky-200'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Users className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{t.syndicatesTab}</span>
+          <Award className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{t.seasonTab}</span>
         </button>
 
         <button
@@ -206,8 +170,146 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
         </button>
       </div>
 
-      {/* TAB 1: SEASON & LEAGUES */}
+      {/* SUBTAB 1: LEADERBOARD (TOP PLAYERS & TOP CLANS) */}
       {state.socialSubtab === 'top' && (
+        <div className="space-y-3">
+          {/* Top Players Leaderboard */}
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="font-bold text-sm text-white">{t.topTitle}</div>
+                {usingLiveTop && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-emerald-300">
+                    LIVE
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono-num">
+                {state.lang === 'en' ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
+              </span>
+            </div>
+            <div className="space-y-2">
+              {(showFullLeaderboard ? topRows : topRows.slice(0, 10)).map((r, idx) => {
+                const cos = getCosmeticDef(r.cosmeticId);
+                return (
+                  <div
+                    key={r.id}
+                    className={`flex items-center justify-between rounded-xl px-3 py-2 border ${
+                      r.isPlayer
+                        ? 'bg-emerald-500/10 border-emerald-500/45'
+                        : 'bg-[#070a12] border-slate-800/80'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-xs font-bold text-slate-400 w-6 font-mono-num">#{idx + 1}</span>
+                      <span
+                        className={`w-8 h-8 rounded-lg bg-slate-900 border flex items-center justify-center text-base shrink-0 ${
+                          r.isPlayer && state.profileHidden ? 'border-slate-700' : cos.ringClass
+                        }`}
+                      >
+                        {r.isPlayer && state.profileHidden ? '🕵️' : r.avatar}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                          <span className="truncate">
+                            {r.isPlayer && state.profileHidden
+                              ? state.lang === 'en'
+                                ? 'Hidden Trader'
+                                : 'Скрытый трейдер'
+                              : r.nick}
+                          </span>
+                          {r.isPlayer && state.profileHidden ? (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-400 shrink-0">
+                              <EyeOff className="w-3 h-3" />
+                              <span>{state.lang === 'en' ? '(You)' : '(Вы)'}</span>
+                            </span>
+                          ) : (
+                            r.tag && (
+                              <span className="text-[10px] font-mono-num text-slate-400 shrink-0">[{r.tag}]</span>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right font-mono-num shrink-0">
+                      <div className="text-xs font-bold text-emerald-400">
+                        {r.points.toLocaleString('en-US')} pts
+                      </div>
+                      {typeof r.roiPct === 'number' && (
+                        <div
+                          className={`text-[10px] font-semibold ${
+                            r.roiPct >= 0 ? 'text-sky-300' : 'text-rose-400'
+                          }`}
+                        >
+                          {r.roiPct >= 0 ? '+' : ''}
+                          {r.roiPct}% {t.roiLabel}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {topRows.length > 10 && (
+              <button
+                type="button"
+                onClick={() => setShowFullLeaderboard((v) => !v)}
+                className="w-full min-h-[36px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 transition"
+              >
+                {showFullLeaderboard
+                  ? (state.lang === 'en' ? 'Show Top 10 Only' : 'Свернуть до Топ-10')
+                  : (state.lang === 'en' ? `Show All (${topRows.length})` : `Показать весь рейтинг (${topRows.length})`)}
+              </button>
+            )}
+          </div>
+
+          {/* Top Clans Leaderboard */}
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-sm text-white flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-sky-400" />
+                <span>{state.lang === 'en' ? 'Clan Leaderboard' : 'Рейтинг кланов'}</span>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {syndicateRows.slice(0, 5).map((syn, idx) => (
+                <div
+                  key={syn.id}
+                  className={`flex items-center justify-between rounded-xl px-3 py-2 border ${
+                    syn.isPlayerSyndicate
+                      ? 'bg-sky-500/10 border-sky-400/45'
+                      : 'bg-[#070a12] border-slate-800/80'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-xs font-bold text-slate-400 w-5 font-mono-num">#{idx + 1}</span>
+                    <span className="text-base shrink-0">{syn.icon}</span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">
+                        [{syn.tag}] {state.lang === 'en' ? syn.enName : syn.ruName}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono-num">
+                        {syn.members} {state.lang === 'en' ? 'members' : 'уч.'}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-xs font-bold font-mono-num shrink-0 ${
+                      syn.teamPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {syn.teamPnl >= 0 ? '+' : ''}
+                    {formatUsd(syn.teamPnl, 0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 2: SEASON & LEAGUES */}
+      {state.socialSubtab === 'season' && (
         <div className="space-y-3">
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
             <div className="flex items-start justify-between gap-2">
@@ -256,14 +358,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                   + {formatUsd(league.current.endCashReward, 0)}
                 </div>
               </div>
-              {league.current.cosmeticId && (
-                <span className="text-[11px] font-bold text-amber-300 shrink-0">
-                  {getCosmeticDef(league.current.cosmeticId).icon}{' '}
-                  {state.lang === 'en'
-                    ? getCosmeticDef(league.current.cosmeticId).enTitle
-                    : getCosmeticDef(league.current.cosmeticId).ruTitle}
-                </span>
-              )}
             </div>
 
             <p className="text-[11px] text-slate-400 leading-relaxed">{t.seasonResetHint}</p>
@@ -288,305 +382,12 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
               })}
             </div>
           </div>
-
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="font-bold text-sm text-white">{t.topTitle}</div>
-                {usingLiveTop && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-emerald-300">
-                    LIVE
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] text-slate-400 font-mono-num">
-                {state.lang === 'en' ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
-              </span>
-            </div>
-            <div className="space-y-2">
-              {topRows.map((r, idx) => {
-                const cos = getCosmeticDef(r.cosmeticId);
-                return (
-                  <div
-                    key={r.id}
-                    className={`flex items-center justify-between rounded-xl px-3 py-2 border ${
-                      r.isPlayer
-                        ? 'bg-emerald-500/10 border-emerald-500/45'
-                        : 'bg-[#070a12] border-slate-800/80'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-xs font-bold text-slate-400 w-6 font-mono-num">#{idx + 1}</span>
-                      <span
-                        className={`w-8 h-8 rounded-lg bg-slate-900 border flex items-center justify-center text-base shrink-0 ${cos.ringClass}`}
-                      >
-                        {r.avatar}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {r.nick}{' '}
-                          <span className="text-[10px] font-mono-num text-slate-400">[{r.tag}]</span>
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-xs font-bold text-emerald-400 font-mono-num shrink-0">
-                      {r.points.toLocaleString('en-US')} pts
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
       )}
 
-      {/* TAB 2: SYNDICATES, DAILY PNL TOURNAMENT & HOURLY WHALE WAVE */}
-      {state.socialSubtab === 'syndicates' && (
-        <div className="space-y-3">
-          {/* Synchronized Hourly Whale Movement */}
-          <div
-            className={`rounded-2xl p-3.5 border space-y-2.5 ${
-              whale.isActive
-                ? 'bg-sky-950/35 border-sky-400/50'
-                : 'bg-[#0c101b] border-slate-800/90'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xl shrink-0">🐋</span>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-white truncate">{t.whalePanelTitle}</div>
-                  <div className="text-[11px] font-mono-num text-sky-300">
-                    {whale.coinId} · {whale.direction === 'pump' ? '▲ Pump' : '▼ Dump'} · ~{whale.magnitudePct}%
-                  </div>
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <div className="text-[10px] text-slate-400">
-                  {whale.isActive
-                    ? state.lang === 'en'
-                      ? 'Ends in'
-                      : 'До конца'
-                    : state.lang === 'en'
-                      ? 'Starts in'
-                      : 'Старт через'}
-                </div>
-                <div className="text-base font-extrabold text-amber-300 font-mono-num">
-                  {formatMmSs(whale.secLeft)}
-                </div>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {whale.isActive ? t.whalePanelActiveDesc : t.whalePanelWaitDesc}
-            </p>
-
-            <button
-              type="button"
-              onClick={() => onJumpToWhale(whale.coinId)}
-              className="w-full min-h-[40px] rounded-xl bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/45 text-sky-100 text-xs font-bold flex items-center justify-center gap-1.5 transition"
-            >
-              <span>
-                {state.lang === 'en' ? `Trade ${whale.coinId} Now` : `Открыть ${whale.coinId} на рынке`}
-              </span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Daily Syndicate PnL Tournament */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-white truncate">{t.dailyTournamentTitle}</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {t.yourSyndicateLabel}: <strong className="text-amber-300">{mySyndicate.icon} [{mySyndicate.tag}]</strong> ·{' '}
-                  {state.lang === 'en' ? 'Your PnL:' : 'Твой вклад:'}{' '}
-                  <strong className={state.dailyTournamentPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                    {state.dailyTournamentPnl >= 0 ? '+' : ''}
-                    {formatUsd(state.dailyTournamentPnl)}
-                  </strong>
-                </div>
-              </div>
-              <div className="text-right shrink-0 font-mono-num">
-                <div className="text-[10px] text-slate-400 flex items-center justify-end gap-1">
-                  <Clock className="w-3 h-3" />
-                  <span>{t.tournamentResetLabel}</span>
-                </div>
-                <div className="text-xs font-bold text-amber-300">{utcDaily.hhmmss}</div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              {syndicateRows.map((syn, idx) => (
-                <div
-                  key={syn.id}
-                  className={`flex items-center justify-between rounded-xl px-3 py-2.5 border ${
-                    syn.isPlayerSyndicate
-                      ? 'bg-sky-500/10 border-sky-400/45'
-                      : 'bg-[#070a12] border-slate-800/80'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="text-xs font-bold text-slate-400 w-5 font-mono-num">#{idx + 1}</span>
-                    <span className="text-lg shrink-0">{syn.icon}</span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
-                        [{syn.tag}] {state.lang === 'en' ? syn.enName : syn.ruName}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-mono-num">
-                        {syn.members} {state.lang === 'en' ? 'members' : 'уч.'}
-                        {idx < 3 ? ` · 🏆 $${idx === 0 ? 120 : idx === 1 ? 75 : 40}` : ''}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-xs font-bold font-mono-num shrink-0 ${
-                      syn.teamPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {syn.teamPnl >= 0 ? '+' : ''}
-                    {formatUsd(syn.teamPnl, 0)}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1 border-t border-slate-800/70 font-mono-num">
-              <span>
-                {state.lang === 'en'
-                  ? `Clan #${mySyndicateRank} today`
-                  : `Клан сейчас #${mySyndicateRank} в турнире дня`}
-              </span>
-              <span>
-                {state.lang === 'en' ? 'Wins:' : 'Побед:'} {state.dailyTournamentWins}
-              </span>
-            </div>
-          </div>
-
-          {/* Collapsible Join or Found Syndicate */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowSyndicateManager((v) => !v)}
-              className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-800/35 transition"
-            >
-              <div className="text-xs font-bold text-slate-200 flex items-center gap-2 min-w-0">
-                <Users className="w-4 h-4 text-sky-300 shrink-0" />
-                <span className="truncate">{t.syndicateManageBtn}</span>
-                <span className="text-amber-300 font-mono-num shrink-0">[{mySyndicate.tag}]</span>
-              </div>
-              {showSyndicateManager ? (
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-              )}
-            </button>
-            {showSyndicateManager && (
-            <div className="p-3.5 pt-3 border-t border-slate-800/80 space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {SYNDICATES.map((syn) => {
-                const isJoined = state.syndicateId === syn.id;
-                return (
-                  <div
-                    key={syn.id}
-                    className={`rounded-xl p-3 border flex flex-col justify-between gap-2 ${
-                      isJoined
-                        ? 'bg-emerald-950/20 border-emerald-500/45'
-                        : 'bg-[#070a12] border-slate-800/80'
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-white truncate">
-                          {syn.icon} [{syn.tag}] {state.lang === 'en' ? syn.enName : syn.ruName}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 leading-snug">
-                        {state.lang === 'en' ? syn.enMotto : syn.ruMotto}
-                      </p>
-                      <div className="text-[11px] text-emerald-300 font-semibold">
-                        {state.lang === 'en' ? syn.bonusEn : syn.bonusRu}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      data-tour="social-join"
-                      disabled={isJoined}
-                      onClick={() => onJoinSyndicate(syn.id)}
-                      className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
-                        isJoined
-                          ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 cursor-default'
-                          : 'bg-slate-800 hover:bg-slate-700 text-white'
-                      }`}
-                    >
-                      {isJoined ? t.joinedBadge : t.joinBtn}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <form
-              onSubmit={handleCreateSubmit}
-              className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-2.5 mt-2"
-            >
-              <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
-                <Crown className="w-3.5 h-3.5" />
-                <span>{t.createSyndicateTitle}</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {SYNDICATE_ICONS.map((ic) => (
-                  <button
-                    key={ic}
-                    type="button"
-                    onClick={() => setCustomIcon(ic)}
-                    className={`w-9 h-9 rounded-lg border text-base flex items-center justify-center transition ${
-                      customIcon === ic
-                        ? 'bg-amber-500/25 border-amber-400'
-                        : 'bg-slate-900 border-slate-800'
-                    }`}
-                  >
-                    {ic}
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-12 gap-2">
-                <input
-                  type="text"
-                  maxLength={5}
-                  value={customTag}
-                  onChange={(e) => setCustomTag(e.target.value.toUpperCase())}
-                  placeholder={t.customSyndicateTagPh}
-                  className="col-span-4 h-10 rounded-xl bg-slate-900 border border-slate-700 px-2.5 text-xs font-mono-num font-bold text-white uppercase focus:outline-none focus:border-amber-400"
-                />
-                <input
-                  type="text"
-                  maxLength={22}
-                  value={customName}
-                  onChange={(e) => setCustomName(e.target.value)}
-                  placeholder={t.customSyndicateNamePh}
-                  className="col-span-8 h-10 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white focus:outline-none focus:border-amber-400"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={state.balance < 50 || customTag.trim().length < 2 || customName.trim().length < 3}
-                className="w-full min-h-[40px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-xs font-bold transition disabled:opacity-45"
-              >
-                {t.createSyndicateBtn}
-              </button>
-            </form>
-            </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: ETERNAL MEDALS, COSMETICS & ACHIEVEMENTS */}
+      {/* SUBTAB 3: MEDALS & COSMETICS */}
       {state.socialSubtab === 'medals' && (
         <div className="space-y-3">
-          {/* Eternal Medals */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-white">{t.eternalMedalsTitle}</div>
@@ -618,7 +419,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             )}
           </div>
 
-          {/* Cosmetics Locker */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-white">{t.cosmeticsTitle}</div>
@@ -683,7 +483,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             </div>
           </div>
 
-          {/* Career Ladder */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-white">{t.careerTiersTitle}</div>
@@ -713,7 +512,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             </div>
           </div>
 
-          {/* Collapsible Achievements */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
             <button
               type="button"
