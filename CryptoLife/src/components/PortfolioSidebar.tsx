@@ -18,12 +18,14 @@ import {
 interface PortfolioSidebarProps {
   state: GameState;
   coins: Coin[];
+  unreadDmCount?: number;
   onOpenChat: () => void;
 }
 
 export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
   state,
   coins,
+  unreadDmCount = 0,
   onOpenChat,
 }) => {
   const t = I18N[state.lang];
@@ -195,8 +197,14 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
       >
         <MessageSquare className="w-4 h-4" />
         <span>{t.chatTitle}</span>
-        {state.unreadChat && (
-          <span className="text-[11px] text-emerald-300 font-mono-num">· NEW</span>
+        {unreadDmCount > 0 ? (
+          <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-extrabold font-mono-num">
+            {unreadDmCount > 9 ? '9+' : unreadDmCount}
+          </span>
+        ) : (
+          state.unreadChat && (
+            <span className="text-[11px] text-emerald-300 font-mono-num">· NEW</span>
+          )
         )}
       </button>
     </aside>

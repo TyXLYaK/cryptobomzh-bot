@@ -116,6 +116,8 @@ import {
   fetchChatMessages,
   fetchClanRoster,
   fetchClans,
+  fetchDmMessages,
+  fetchDmThreads,
   fetchLeaderboard,
   fetchPlayerProfile,
   fetchReferralStatus,
@@ -126,11 +128,15 @@ import {
   leaveClanRemote,
   queueSync,
   sendChatMessage,
+  sendDirectMessage,
+  type DmPeer,
+  type DmThread,
   type LeaderRow,
   type PublicPlayerProfile,
   type RemoteChatMessage,
   type RemoteClan,
   type RemoteClanMember,
+  type RemoteDirectMessage,
   type SyncPayload,
 } from './utils/api';
 import type { DonateSkuDef } from './core/donate';
@@ -163,6 +169,7 @@ import {
   GameOverModal,
   HelpModal,
   MobilePortfolioModal,
+  PlayerActionModal,
   ProfileCardModal,
   RoadmapModal,
   SettingsModal,
@@ -170,6 +177,7 @@ import {
   TabTour,
   TutorialModal,
   WorkShiftOverlay,
+  type PlayerActionTarget,
 } from './components/Modals';
 
 // The cloud snapshot is for recovery only; client values never create leaderboard scores.
@@ -363,7 +371,12 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatChannel, setChatChannel] = useState<'global' | 'clan'>('global');
+  const [chatChannel, setChatChannel] = useState<'global' | 'clan' | 'dm'>('global');
+  const [dmThreads, setDmThreads] = useState<DmThread[]>([]);
+  const [dmUnreadCount, setDmUnreadCount] = useState(0);
+  const [activeDmPeer, setActiveDmPeer] = useState<DmPeer | null>(null);
+  const [dmMessages, setDmMessages] = useState<RemoteDirectMessage[]>([]);
+  const [dmLoading, setDmLoading] = useState(false);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [streetEventOpen, setStreetEventOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -374,6 +387,7 @@ export default function App() {
   const [creatingClan, setCreatingClan] = useState(false);
   const [joiningClanTag, setJoiningClanTag] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
+  const [actionSheetTarget, setActionSheetTarget] = useState<PlayerActionTarget | null>(null);
   const [inspectedTarget, setInspectedTarget] = useState<{
     id: string;
     nick: string;
@@ -393,6 +407,7 @@ export default function App() {
     portfolioOpen,
     chatOpen,
     profileOpen,
+    actionSheetOpen: Boolean(actionSheetTarget),
     inspectedOpen: Boolean(inspectedTarget),
     settingsOpen,
     dailyOpen,
@@ -413,6 +428,10 @@ export default function App() {
     global: null,
     clan: null,
   });
+  const prevDmUnreadMapRef = useRef<Map<string, number> | null>(null);
+  const lastSeenDmMsgIdRef = useRef<Record<string, string>>({});
+  const activeDmPeerIdRef = useRef<string | null>(null);
+  activeDmPeerIdRef.current = activeDmPeer?.id ?? null;
   const chatChannelRef = useRef(chatChannel);
   chatChannelRef.current = chatChannel;
 
@@ -423,6 +442,7 @@ export default function App() {
     portfolioOpen,
     chatOpen,
     profileOpen,
+    actionSheetOpen: Boolean(actionSheetTarget),
     inspectedOpen: Boolean(inspectedTarget),
     settingsOpen,
     dailyOpen,
@@ -471,6 +491,7 @@ export default function App() {
     telegram.init(() => {
       const mOpen = modalOpenRef.current;
       if (mOpen.inspectedOpen) setInspectedTarget(null);
+      else if (mOpen.actionSheetOpen) setActionSheetTarget(null);
       else if (mOpen.moreMenuOpen) setMoreMenuOpen(false);
       else if (mOpen.streetEventOpen) setStreetEventOpen(false);
       else if (mOpen.dailyOpen) setDailyOpen(false);
@@ -702,19 +723,126 @@ export default function App() {
     if (!sessionReady) return;
     const poll = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const channels: Array<'global' | 'clan'> = chatOpen
-        ? [chatChannel]
-        : hasClan(stateRef.current)
-          ? ['global', 'clan']
-          : ['global'];
+      const channels: Array<'global' | 'clan'> =
+        chatOpen && chatChannel !== 'dm'
+          ? [chatChannel]
+          : hasClan(stateRef.current)
+            ? ['global', 'clan']
+            : ['global'];
       void refreshRemoteChat(channels);
     };
 
     poll();
-    const intervalMs = chatOpen ? 2500 : 15000;
+    const intervalMs = chatOpen && chatChannel !== 'dm' ? 2500 : 15000;
     const id = window.setInterval(poll, intervalMs);
     return () => window.clearInterval(id);
   }, [sessionReady, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat]);
+
+  // Личные сообщения: опрос списка диалогов (входящие, звук уведомления и счётчик непрочитанных).
+  useEffect(() => {
+    if (!sessionReady) return;
+    let cancelled = false;
+    const loadThreads = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const res = await fetchDmThreads();
+      if (cancelled || !res) return;
+
+      const viewingPeerId =
+        modalOpenRef.current.chatOpen && chatChannelRef.current === 'dm'
+          ? activeDmPeerIdRef.current
+          : null;
+
+      const adjustedThreads = viewingPeerId
+        ? res.threads.map((th) =>
+            th.peerId === viewingPeerId ? { ...th, unreadCount: 0 } : th
+          )
+        : res.threads;
+      const adjustedUnread = adjustedThreads.reduce((sum, th) => sum + th.unreadCount, 0);
+
+      const prevMap = prevDmUnreadMapRef.current;
+      if (prevMap !== null) {
+        const hasNewIncoming = adjustedThreads.some(
+          (th) => th.unreadCount > (prevMap.get(th.peerId) ?? 0)
+        );
+        if (hasNewIncoming) {
+          playSfx('dm_notify');
+        }
+      }
+      prevDmUnreadMapRef.current = new Map(
+        adjustedThreads.map((th) => [th.peerId, th.unreadCount])
+      );
+
+      setDmThreads(adjustedThreads);
+      setDmUnreadCount(adjustedUnread);
+    };
+    void loadThreads();
+    const intervalMs = chatOpen && chatChannel === 'dm' && !activeDmPeer ? 3000 : 15000;
+    const id = window.setInterval(loadThreads, intervalMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [sessionReady, chatOpen, chatChannel, activeDmPeer, playSfx]);
+
+  // Личные сообщения: живая загрузка активного 1-на-1 диалога.
+  useEffect(() => {
+    if (!sessionReady || !chatOpen || chatChannel !== 'dm' || !activeDmPeer) return;
+    let cancelled = false;
+    const peerId = activeDmPeer.id;
+
+    const loadConversation = async (initial: boolean) => {
+      if (initial) setDmLoading(true);
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !initial) return;
+      const res = await fetchDmMessages(peerId, 60);
+      if (cancelled) return;
+      if (initial) setDmLoading(false);
+      if (!res) return;
+
+      const latestIncoming = [...res.messages].reverse().find((m) => !m.isSelf);
+      if (latestIncoming) {
+        const prevSeen = lastSeenDmMsgIdRef.current[peerId];
+        if (!initial && prevSeen && prevSeen !== latestIncoming.id) {
+          playSfx('dm_notify');
+        }
+        lastSeenDmMsgIdRef.current[peerId] = latestIncoming.id;
+      }
+
+      setActiveDmPeer((prev) => (prev && prev.id === res.peer.id ? res.peer : prev));
+      setDmMessages((prev) => {
+        const remote = res.messages;
+        const pendingOptimistic = prev.filter(
+          (m) => m.id.startsWith('tmp_dm_') && !remote.some((rm) => rm.isSelf && rm.text === m.text)
+        );
+        return [...remote, ...pendingOptimistic];
+      });
+      setDmThreads((prev) => {
+        let removedUnread = 0;
+        const next = prev.map((th) => {
+          if (th.peerId === peerId && th.unreadCount > 0) {
+            removedUnread += th.unreadCount;
+            return { ...th, unreadCount: 0 };
+          }
+          return th;
+        });
+        if (removedUnread > 0) {
+          setDmUnreadCount((c) => Math.max(0, c - removedUnread));
+        }
+        return next;
+      });
+      if (prevDmUnreadMapRef.current) {
+        prevDmUnreadMapRef.current.set(peerId, 0);
+      }
+    };
+
+    void loadConversation(true);
+    const id = window.setInterval(() => {
+      void loadConversation(false);
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [sessionReady, chatOpen, chatChannel, activeDmPeer?.id, playSfx]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Живая загрузка и обновление профиля просматриваемого игрока (включая статус онлайн/офлайн).
   useEffect(() => {
@@ -757,11 +885,119 @@ export default function App() {
         setProfileOpen(true);
         return;
       }
-      setInspectedProfile(null);
-      setInspectedError(false);
-      setInspectedTarget({ id: player.id, nick: player.nick, avatar: player.avatar });
+      setActionSheetTarget({ id: player.id, nick: player.nick, avatar: player.avatar });
     },
     [playSfx]
+  );
+
+  const handleOpenDmWithPeer = useCallback(
+    (peer: DmPeer) => {
+      playSfx('click');
+      setActionSheetTarget(null);
+      setInspectedTarget(null);
+      setProfileOpen(false);
+      setActiveDmPeer(peer);
+      setDmMessages([]);
+      setChatChannel('dm');
+      setChatOpen(true);
+      setDmThreads((prev) => {
+        let cleared = 0;
+        const next = prev.map((th) => {
+          if (th.peerId === peer.id && th.unreadCount > 0) {
+            cleared += th.unreadCount;
+            return { ...th, unreadCount: 0 };
+          }
+          return th;
+        });
+        if (cleared > 0) {
+          setDmUnreadCount((c) => Math.max(0, c - cleared));
+        }
+        return next;
+      });
+    },
+    [playSfx]
+  );
+
+  const handleActionOpenProfile = useCallback(() => {
+    if (!actionSheetTarget) return;
+    playSfx('click');
+    const target = actionSheetTarget;
+    setActionSheetTarget(null);
+    setInspectedProfile(null);
+    setInspectedError(false);
+    setInspectedTarget({ id: target.id, nick: target.nick, avatar: target.avatar });
+  }, [actionSheetTarget, playSfx]);
+
+  const handleActionOpenDm = useCallback(() => {
+    if (!actionSheetTarget) return;
+    handleOpenDmWithPeer({
+      id: actionSheetTarget.id,
+      nick: actionSheetTarget.nick,
+      avatar: actionSheetTarget.avatar,
+      tag: actionSheetTarget.tag,
+    });
+  }, [actionSheetTarget, handleOpenDmWithPeer]);
+
+  const handleOpenDmPeerProfile = useCallback(
+    (peer: DmPeer) => {
+      playSfx('click');
+      setInspectedProfile(null);
+      setInspectedError(false);
+      setInspectedTarget({ id: peer.id, nick: peer.nick, avatar: peer.avatar });
+    },
+    [playSfx]
+  );
+
+  const handleSendDm = useCallback(
+    (peerId: string, rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed || !hasSession()) return;
+      const tempId = `tmp_dm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const nowIso = new Date().toISOString();
+      playSfx('chat');
+
+      const optimistic: RemoteDirectMessage = {
+        id: tempId,
+        senderId: 'self',
+        recipientId: peerId,
+        text: trimmed,
+        createdAt: nowIso,
+        readAt: null,
+        isSelf: true,
+      };
+      setDmMessages((prev) => [...prev, optimistic]);
+
+      void sendDirectMessage(peerId, trimmed).then((res) => {
+        if (res.ok && res.message) {
+          const confirmed = res.message;
+          setDmMessages((prev) =>
+            prev.filter((m) => m.id !== tempId && m.id !== confirmed.id).concat(confirmed)
+          );
+          void fetchDmThreads().then((threadsRes) => {
+            if (!threadsRes) return;
+            setDmThreads(threadsRes.threads);
+            setDmUnreadCount(threadsRes.totalUnread);
+          });
+          return;
+        }
+
+        setDmMessages((prev) => prev.filter((m) => m.id !== tempId));
+        if (res.error === 'rate_limited') {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Wait a second before sending another message'
+              : 'Подожди секунду перед следующим сообщением'
+          );
+        } else {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Could not send direct message.'
+              : 'Не удалось отправить личное сообщение.'
+          );
+        }
+      });
+    },
+    [notify, playSfx]
   );
 
   useEffect(() => {
@@ -769,6 +1005,7 @@ export default function App() {
       !state.tutorialDone ||
       helpOpen ||
       profileOpen ||
+      Boolean(actionSheetTarget) ||
       Boolean(inspectedTarget) ||
       settingsOpen ||
       dailyOpen ||
@@ -783,6 +1020,7 @@ export default function App() {
     state.activeTab,
     helpOpen,
     profileOpen,
+    actionSheetTarget,
     inspectedTarget,
     settingsOpen,
     dailyOpen,
@@ -2407,6 +2645,7 @@ export default function App() {
           playerName={playerName}
           tgActive={telegram.isActive()}
           forceExpanded={Boolean(tourTab)}
+          unreadDmCount={dmUnreadCount}
           onOpenProfile={() => {
             playSfx('click');
             setProfileOpen(true);
@@ -2419,7 +2658,14 @@ export default function App() {
           onOpenChat={() => {
             playSfx('click');
             setMoreMenuOpen(false);
-            setChatChannel(hasClan(state) && state.unreadClanChat && !state.unreadChat ? 'clan' : 'global');
+            if (dmUnreadCount > 0 && !state.unreadChat && !(hasClan(state) && state.unreadClanChat)) {
+              setActiveDmPeer(null);
+              setChatChannel('dm');
+            } else if (hasClan(state) && state.unreadClanChat && !state.unreadChat) {
+              setChatChannel('clan');
+            } else {
+              setChatChannel('global');
+            }
             setChatOpen(true);
           }}
           onSleep={handleSleep}
@@ -2655,6 +2901,7 @@ export default function App() {
                 onClaimReferralMilestone={handleClaimReferralMilestone}
                 onCopyReferralLink={handleCopyReferralLink}
                 onShareReferralLink={handleShareReferralLink}
+                onInspectPlayer={handleInspectPlayer}
               />
             )}
 
@@ -2702,9 +2949,15 @@ export default function App() {
             <PortfolioSidebar
               state={state}
               coins={coins}
+              unreadDmCount={dmUnreadCount}
               onOpenChat={() => {
                 playSfx('click');
-                setChatChannel('global');
+                if (dmUnreadCount > 0 && !state.unreadChat) {
+                  setActiveDmPeer(null);
+                  setChatChannel('dm');
+                } else {
+                  setChatChannel('global');
+                }
                 setChatOpen(true);
               }}
             />
@@ -2933,10 +3186,17 @@ export default function App() {
         state={state}
         nowMs={nowMs}
         initialChannel={chatChannel}
+        dmThreads={dmThreads}
+        dmUnreadCount={dmUnreadCount}
+        activeDmPeer={activeDmPeer}
+        dmMessages={dmMessages}
+        dmLoading={dmLoading}
+        hasOnlineSession={sessionReady}
         onChannelChange={(ch) => {
           setChatChannel(ch);
         }}
         onClearUnread={(ch) => {
+          if (ch === 'dm') return;
           updateAndSave((s) =>
             ch === 'clan' ? { ...s, unreadClanChat: false } : { ...s, unreadChat: false }
           );
@@ -2946,8 +3206,23 @@ export default function App() {
           handleSwitchTab('clans');
         }}
         onInspectPlayer={handleInspectPlayer}
+        onSelectDmPeer={(peer) => {
+          setActiveDmPeer(peer);
+          if (!peer) setDmMessages([]);
+        }}
+        onOpenDmPeerProfile={handleOpenDmPeerProfile}
+        onSendDm={handleSendDm}
         onSend={handleSendChat}
         onClose={() => setChatOpen(false)}
+      />
+
+      <PlayerActionModal
+        open={Boolean(actionSheetTarget)}
+        lang={state.lang}
+        target={actionSheetTarget}
+        onOpenProfile={handleActionOpenProfile}
+        onOpenDm={handleActionOpenDm}
+        onClose={() => setActionSheetTarget(null)}
       />
 
       <PlayerProfileModal
@@ -2958,6 +3233,7 @@ export default function App() {
         error={inspectedError}
         fallbackNick={inspectedTarget?.nick}
         fallbackAvatar={inspectedTarget?.avatar}
+        onMessagePlayer={handleOpenDmWithPeer}
         onClose={() => setInspectedTarget(null)}
       />
 
@@ -2971,9 +3247,17 @@ export default function App() {
       <WorkShiftOverlay
         state={state}
         nowMs={nowMs}
+        unreadDmCount={dmUnreadCount}
         onOpenChat={() => {
           playSfx('click');
-          setChatChannel(hasClan(state) && state.unreadClanChat && !state.unreadChat ? 'clan' : 'global');
+          if (dmUnreadCount > 0 && !state.unreadChat && !(hasClan(state) && state.unreadClanChat)) {
+            setActiveDmPeer(null);
+            setChatChannel('dm');
+          } else if (hasClan(state) && state.unreadClanChat && !state.unreadChat) {
+            setChatChannel('clan');
+          } else {
+            setChatChannel('global');
+          }
           setChatOpen(true);
         }}
       />

@@ -400,3 +400,107 @@ export async function leaveClanRemote(): Promise<boolean> {
   return Boolean(res?.ok);
 }
 
+export interface DmPeer {
+  id: string;
+  nick: string;
+  avatar: string;
+  tag?: string;
+  isOnline?: boolean;
+}
+
+export interface DmThread {
+  peerId: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  isOnline: boolean;
+  lastText: string;
+  lastAt: string;
+  lastFromSelf: boolean;
+  unreadCount: number;
+}
+
+export interface RemoteDirectMessage {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  text: string;
+  createdAt: string;
+  readAt: string | null;
+  isSelf: boolean;
+}
+
+export interface DmThreadsResponse {
+  threads: DmThread[];
+  totalUnread: number;
+}
+
+export interface DmConversationResponse {
+  peer: DmPeer;
+  messages: RemoteDirectMessage[];
+}
+
+export interface SendDmResponse {
+  ok: boolean;
+  message?: RemoteDirectMessage;
+  error?: string;
+}
+
+/** Fetches the player's DM inbox threads and total unread count. */
+export async function fetchDmThreads(): Promise<DmThreadsResponse | null> {
+  if (!token) return null;
+  const res = await request('/dm/threads');
+  if (!res || !Array.isArray(res.threads)) return null;
+  return {
+    threads: res.threads as DmThread[],
+    totalUnread: typeof res.totalUnread === 'number' ? res.totalUnread : 0,
+  };
+}
+
+/** Fetches 1-to-1 DM history with a peer and marks incoming messages as read. */
+export async function fetchDmMessages(
+  peerId: string,
+  limit = 60
+): Promise<DmConversationResponse | null> {
+  if (!token) return null;
+  const numericId = Number(peerId);
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) return null;
+  const res = await request(`/dm?peerId=${numericId}&limit=${limit}`);
+  if (!res || !Array.isArray(res.messages) || !res.peer) return null;
+  return {
+    peer: res.peer as DmPeer,
+    messages: res.messages as RemoteDirectMessage[],
+  };
+}
+
+/** Sends a 1-to-1 direct message to another player. */
+export async function sendDirectMessage(
+  peerId: string,
+  text: string
+): Promise<SendDmResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  const numericId = Number(peerId);
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+    return { ok: false, error: 'invalid_peer_id' };
+  }
+  try {
+    const res = await fetch(endpoint('/dm'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ peerId: numericId, text }),
+    });
+    const data = (await res.json().catch(() => null)) as SendDmResponse | null;
+    if (res.ok && data?.ok && data.message) {
+      return { ok: true, message: data.message };
+    }
+    return { ok: false, error: data?.error || 'send_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+

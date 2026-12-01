@@ -30,6 +30,10 @@ import {
   Lock,
   Star,
   ChevronRight,
+  ArrowLeft,
+  Mail,
+  Check,
+  CheckCheck,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -49,7 +53,8 @@ import { RoadmapPanel } from './NextStepCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { PREMIUM_AVATARS } from '../core/donate';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
-import type { CitySubtab, Coin, FeatureUnlockId, GameState, SocialSubtab, TabId } from '../types/game';
+import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, SocialSubtab, TabId } from '../types/game';
+import type { DmPeer, DmThread, RemoteDirectMessage } from '../utils/api';
 import {
   canClaimStreakToday,
   formatCoinQty,
@@ -1362,15 +1367,134 @@ export const RoadmapModal: React.FC<RoadmapModalProps> = ({
   );
 };
 
+export interface PlayerActionTarget {
+  id: string;
+  nick: string;
+  avatar: string;
+  tag?: string;
+}
+
+interface PlayerActionModalProps {
+  open: boolean;
+  lang: Lang;
+  target: PlayerActionTarget | null;
+  onOpenProfile: () => void;
+  onOpenDm: () => void;
+  onClose: () => void;
+}
+
+export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
+  open,
+  lang,
+  target,
+  onOpenProfile,
+  onOpenDm,
+  onClose,
+}) => {
+  if (!open || !target) return null;
+  const isEn = lang === 'en';
+  const canDm = /^\d+$/.test(target.id);
+
+  return (
+    <div
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full sm:max-w-xs rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 overflow-hidden shadow-2xl">
+        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden inline-flex items-center justify-center shrink-0">
+              <AvatarDisplay avatar={target.avatar} emojiClassName="text-xl" alt={target.nick} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm font-extrabold text-white truncate">{target.nick}</span>
+                {target.tag && (
+                  <span className="text-[11px] font-bold font-mono-num text-sky-300 shrink-0">
+                    [{target.tag}]
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Choose an action' : 'Выбери действие'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={isEn ? 'Close' : 'Закрыть'}
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3.5 space-y-2">
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#070a12] hover:bg-slate-800/85 border border-slate-700/80 text-white text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.99]"
+          >
+            <span className="flex items-center gap-2.5">
+              <User className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>{isEn ? 'Open Profile' : 'Открыть профиль'}</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            disabled={!canDm}
+            onClick={onOpenDm}
+            className="w-full min-h-[46px] px-3.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-400/45 text-indigo-100 text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <span className="flex items-center gap-2.5">
+              <Mail className="w-4 h-4 text-indigo-300 shrink-0" />
+              <span>{isEn ? 'Send Direct Message' : 'Написать в ЛС'}</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-indigo-300/70 shrink-0" />
+          </button>
+
+          {!canDm && (
+            <p className="text-[11px] text-slate-500 text-center pt-0.5">
+              {isEn
+                ? 'Direct messages require a connected online player.'
+                : 'Личные сообщения доступны только для онлайн-игроков.'}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+function formatDmClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 interface ChatModalProps {
   open: boolean;
   state: GameState;
   nowMs?: number;
-  initialChannel?: 'global' | 'clan';
-  onChannelChange?: (ch: 'global' | 'clan') => void;
-  onClearUnread?: (ch: 'global' | 'clan') => void;
+  initialChannel?: 'global' | 'clan' | 'dm';
+  dmThreads?: DmThread[];
+  dmUnreadCount?: number;
+  activeDmPeer?: DmPeer | null;
+  dmMessages?: RemoteDirectMessage[];
+  dmLoading?: boolean;
+  hasOnlineSession?: boolean;
+  onChannelChange?: (ch: 'global' | 'clan' | 'dm') => void;
+  onClearUnread?: (ch: 'global' | 'clan' | 'dm') => void;
   onOpenClan?: () => void;
   onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onSelectDmPeer?: (peer: DmPeer | null) => void;
+  onOpenDmPeerProfile?: (peer: DmPeer) => void;
+  onSendDm?: (peerId: string, text: string) => void;
   onSend: (text: string, channel: 'global' | 'clan') => void;
   onClose: () => void;
 }
@@ -1380,17 +1504,27 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   state,
   nowMs = Date.now(),
   initialChannel = 'global',
+  dmThreads = [],
+  dmUnreadCount = 0,
+  activeDmPeer = null,
+  dmMessages = [],
+  dmLoading = false,
+  hasOnlineSession = false,
   onChannelChange,
   onClearUnread,
   onOpenClan,
   onInspectPlayer,
+  onSelectDmPeer,
+  onOpenDmPeerProfile,
+  onSendDm,
   onSend,
   onClose,
 }) => {
   const [text, setText] = useState('');
-  const [channel, setChannel] = useState<'global' | 'clan'>(initialChannel);
+  const [channel, setChannel] = useState<'global' | 'clan' | 'dm'>(initialChannel);
   const listRef = useRef<HTMLDivElement | null>(null);
   const t = I18N[state.lang];
+  const isEn = state.lang === 'en';
   const mySyn = getPlayerSyndicateInfo(state);
   const inClan = hasClan(state);
 
@@ -1408,14 +1542,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     if (open && listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
-  }, [open, channel, activeMessages.length]);
+  }, [open, channel, activeMessages.length, dmMessages.length, activeDmPeer?.id]);
 
   if (!open) return null;
 
   const activeJob = state.activeSideJob;
   const shiftLeftSec = activeJob ? Math.max(0, Math.ceil((activeJob.endsAtMs - nowMs) / 1000)) : 0;
 
-  const switchChannel = (next: 'global' | 'clan') => {
+  const switchChannel = (next: 'global' | 'clan' | 'dm') => {
     setChannel(next);
     onChannelChange?.(next);
     onClearUnread?.(next);
@@ -1423,12 +1557,21 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (channel === 'clan' && !inClan) return;
     const trimmed = text.trim();
     if (!trimmed) return;
+    if (channel === 'dm') {
+      if (!activeDmPeer || !hasOnlineSession || !onSendDm) return;
+      onSendDm(activeDmPeer.id, trimmed);
+      setText('');
+      return;
+    }
+    if (channel === 'clan' && !inClan) return;
     onSend(trimmed, channel);
     setText('');
   };
+
+  const dmInputDisabled = channel === 'dm' && (!activeDmPeer || !hasOnlineSession);
+  const clanInputDisabled = channel === 'clan' && !inClan;
 
   return (
     <div
@@ -1441,6 +1584,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <div className="font-bold text-sm text-white flex items-center gap-2 min-w-0">
               {channel === 'clan' ? (
                 <Shield className="w-4 h-4 text-sky-400 shrink-0" />
+              ) : channel === 'dm' ? (
+                <Mail className="w-4 h-4 text-indigo-300 shrink-0" />
               ) : (
                 <MessageSquare className="w-4 h-4 text-indigo-400 shrink-0" />
               )}
@@ -1449,7 +1594,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   ? inClan
                     ? `${mySyn.icon} [${mySyn.tag}] ${t.clanChatTab}`
                     : t.clanChatTab
-                  : t.chatTitle}
+                  : channel === 'dm'
+                    ? isEn
+                      ? 'Direct Messages'
+                      : 'Личные сообщения'
+                    : t.chatTitle}
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1479,7 +1628,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <div className="rounded-lg bg-amber-950/35 border border-amber-500/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num">
               <span className="text-amber-200 font-semibold truncate">
                 {activeJob.job === 'courier' ? '🛵' : '📢'}{' '}
-                {state.lang === 'en' ? 'On shift · Chat only' : 'Идёт смена · Доступен чат'}
+                {isEn ? 'On shift · Chat only' : 'Идёт смена · Доступен чат'}
               </span>
               <span className="font-bold text-amber-300 shrink-0">
                 {shiftLeftSec}s · +${activeJob.payout}
@@ -1488,17 +1637,17 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           )}
 
           {/* Channel Tabs */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0c101b] border border-slate-800/90">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0c101b] border border-slate-800/90">
             <button
               type="button"
               onClick={() => switchChannel('global')}
-              className={`relative min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`relative min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
                 channel === 'global'
                   ? 'bg-indigo-600/25 border border-indigo-400/45 text-indigo-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span>{t.globalChatTab}</span>
+              <span className="truncate">{t.globalChatTab}</span>
               {state.unreadChat && channel !== 'global' && (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
               )}
@@ -1506,31 +1655,235 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <button
               type="button"
               onClick={() => switchChannel('clan')}
-              className={`relative min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`relative min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
                 channel === 'clan'
                   ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <span className="truncate">
-                {inClan ? `${mySyn.icon} [${mySyn.tag}]` : state.lang === 'en' ? 'No Clan' : 'Без клана'}
+                {inClan ? `${mySyn.icon} [${mySyn.tag}]` : isEn ? 'Clan' : 'Клан'}
               </span>
               {inClan && state.unreadClanChat && channel !== 'clan' && (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => switchChannel('dm')}
+              className={`relative min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                channel === 'dm'
+                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span className="truncate">{isEn ? 'DMs' : 'Личные'}</span>
+              {dmUnreadCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.75)]">
+                  {dmUnreadCount > 9 ? '9+' : dmUnreadCount}
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
+        {/* Active DM Peer Subheader */}
+        {channel === 'dm' && activeDmPeer && (
+          <div className="px-3 py-2 bg-[#090d17] border-b border-slate-800/80 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => onSelectDmPeer?.(null)}
+                aria-label={isEn ? 'Back to inbox' : 'К списку диалогов'}
+                className="w-8 h-8 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="relative w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 shrink-0">
+                <span className="w-full h-full rounded-[inherit] overflow-hidden block">
+                  <AvatarDisplay avatar={activeDmPeer.avatar} emojiClassName="text-base" alt={activeDmPeer.nick} />
+                </span>
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#090d17] ${
+                    activeDmPeer.isOnline ? 'bg-emerald-400' : 'bg-slate-500'
+                  }`}
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-bold text-white truncate">{activeDmPeer.nick}</span>
+                  {activeDmPeer.tag && (
+                    <span className="text-[10px] font-bold font-mono-num text-sky-300 shrink-0">
+                      [{activeDmPeer.tag}]
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`text-[10px] font-semibold ${
+                    activeDmPeer.isOnline ? 'text-emerald-400' : 'text-slate-400'
+                  }`}
+                >
+                  {activeDmPeer.isOnline
+                    ? isEn
+                      ? 'Online'
+                      : 'Онлайн'
+                    : isEn
+                      ? 'Offline'
+                      : 'Офлайн'}
+                </div>
+              </div>
+            </div>
+
+            {onOpenDmPeerProfile && (
+              <button
+                type="button"
+                onClick={() => onOpenDmPeerProfile(activeDmPeer)}
+                className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition"
+              >
+                <User className="w-3.5 h-3.5 text-sky-400" />
+                <span>{isEn ? 'Profile' : 'Профиль'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <div ref={listRef} className="flex-1 p-3 space-y-2 overflow-y-auto custom-scroll text-xs">
-          {channel === 'clan' && !inClan ? (
+          {channel === 'dm' ? (
+            !hasOnlineSession ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-slate-400">
+                <Mail className="w-7 h-7 text-slate-600" />
+                <div className="font-bold text-slate-200">
+                  {isEn ? 'Online session required' : 'Нужно подключение к серверу'}
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  {isEn
+                    ? 'Direct messages sync live through the game server.'
+                    : 'Личные сообщения работают при активном соединении с сервером.'}
+                </p>
+              </div>
+            ) : !activeDmPeer ? (
+              dmThreads.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-slate-400">
+                  <Mail className="w-7 h-7 text-slate-600" />
+                  <div className="font-bold text-slate-200">
+                    {isEn ? 'No direct messages yet' : 'Личных диалогов пока нет'}
+                  </div>
+                  <p className="text-[11px] leading-relaxed">
+                    {isEn
+                      ? 'Tap any player in chat, clan, leaderboard, or referrals and select Direct Message.'
+                      : 'Нажми на любого игрока в чате, клане, рейтинге или рефералах и выбери «Написать в ЛС».'}
+                  </p>
+                </div>
+              ) : (
+                dmThreads.map((th) => (
+                  <button
+                    key={th.peerId}
+                    type="button"
+                    onClick={() =>
+                      onSelectDmPeer?.({
+                        id: th.peerId,
+                        nick: th.nick,
+                        avatar: th.avatar,
+                        tag: th.tag || undefined,
+                        isOnline: th.isOnline,
+                      })
+                    }
+                    className={`w-full text-left rounded-xl border p-2.5 flex items-center gap-2.5 transition active:scale-[0.99] ${
+                      th.unreadCount > 0
+                        ? 'bg-emerald-500/5 border-emerald-500/40 hover:border-emerald-400/65'
+                        : 'bg-[#070a12] border-slate-800/85 hover:border-slate-600/80'
+                    }`}
+                  >
+                    <div className="relative w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 shrink-0">
+                      <span className="w-full h-full rounded-[inherit] overflow-hidden block">
+                        <AvatarDisplay avatar={th.avatar} emojiClassName="text-xl" alt={th.nick} />
+                      </span>
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#070a12] ${
+                          th.isOnline ? 'bg-emerald-400' : 'bg-slate-500'
+                        }`}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="font-bold text-white truncate">{th.nick}</span>
+                          {th.tag && (
+                            <span className="text-[10px] font-bold font-mono-num text-sky-300 shrink-0">
+                              [{th.tag}]
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-mono-num text-slate-500 shrink-0">
+                          {formatDmClock(th.lastAt)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {th.lastFromSelf ? (isEn ? 'You: ' : 'Ты: ') : ''}
+                          {th.lastText}
+                        </p>
+                        {th.unreadCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none shrink-0">
+                            {th.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )
+            ) : dmLoading && dmMessages.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-slate-400 text-xs">
+                {isEn ? 'Loading messages...' : 'Загружаем переписку...'}
+              </div>
+            ) : dmMessages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-1.5 text-slate-400">
+                <MessageSquare className="w-7 h-7 text-slate-600" />
+                <div className="font-bold text-slate-200">
+                  {isEn ? 'Start a conversation' : 'Начни диалог'}
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  {isEn
+                    ? `Send a private message to ${activeDmPeer.nick}.`
+                    : `Напиши личное сообщение игроку ${activeDmPeer.nick}.`}
+                </p>
+              </div>
+            ) : (
+              dmMessages.map((dm) => (
+                <div
+                  key={dm.id}
+                  className={`flex ${dm.isSelf ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div
+                    className={`max-w-[82%] rounded-2xl px-3 py-2 border space-y-1 ${
+                      dm.isSelf
+                        ? 'bg-indigo-600/20 border-indigo-400/40 text-slate-100 rounded-br-sm'
+                        : 'bg-[#070a12] border-slate-800/90 text-slate-200 rounded-bl-sm'
+                    }`}
+                  >
+                    <div className="break-words leading-relaxed">{dm.text}</div>
+                    <div className="flex items-center justify-end gap-1 text-[10px] font-mono-num text-slate-400">
+                      <span>{formatDmClock(dm.createdAt)}</span>
+                      {dm.isSelf &&
+                        (dm.readAt ? (
+                          <CheckCheck className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Check className="w-3 h-3 text-slate-500" />
+                        ))}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )
+          ) : channel === 'clan' && !inClan ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-slate-400">
               <Shield className="w-7 h-7 text-slate-600" />
               <div className="font-bold text-slate-200">
-                {state.lang === 'en' ? 'You are not in a clan' : 'Ты не состоишь в клане'}
+                {isEn ? 'You are not in a clan' : 'Ты не состоишь в клане'}
               </div>
               <p className="text-[11px] leading-relaxed">
-                {state.lang === 'en'
+                {isEn
                   ? 'Join a clan or found your own to unlock the private clan chat.'
                   : 'Вступи в клан или создай свой, чтобы общаться в клановом чате.'}
               </p>
@@ -1539,12 +1892,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-1.5 text-slate-400">
               <MessageSquare className="w-7 h-7 text-slate-600" />
               <div className="font-bold text-slate-200">
-                {state.lang === 'en' ? 'No messages yet' : 'Сообщений пока нет'}
+                {isEn ? 'No messages yet' : 'Сообщений пока нет'}
               </div>
               <p className="text-[11px] leading-relaxed">
-                {state.lang === 'en'
-                  ? 'Start the conversation below.'
-                  : 'Напиши первое сообщение внизу.'}
+                {isEn ? 'Start the conversation below.' : 'Напиши первое сообщение внизу.'}
               </p>
             </div>
           ) : (
@@ -1617,36 +1968,46 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           )}
         </div>
 
-        <form onSubmit={submit} className="p-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
-          <input
-            type="text"
-            maxLength={140}
-            disabled={channel === 'clan' && !inClan}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={
-              channel === 'clan'
-                ? inClan
-                  ? state.lang === 'en'
-                    ? `Message [${mySyn.tag}]...`
-                    : `Написать в клан [${mySyn.tag}]...`
-                  : state.lang === 'en'
-                    ? 'Join a clan to send messages...'
-                    : 'Вступи в клан, чтобы писать...'
-                : state.lang === 'en'
-                  ? 'Write a message...'
-                  : 'Написать в чат...'
-            }
-            className="flex-1 h-10 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white focus:outline-none focus:border-indigo-400 disabled:opacity-45"
-          />
-          <button
-            type="submit"
-            disabled={channel === 'clan' && !inClan}
-            className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center transition disabled:opacity-45"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </form>
+        {(channel !== 'dm' || activeDmPeer) && (
+          <form onSubmit={submit} className="p-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={channel === 'dm' ? 280 : 140}
+              disabled={clanInputDisabled || dmInputDisabled}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={
+                channel === 'dm'
+                  ? activeDmPeer
+                    ? isEn
+                      ? `Message ${activeDmPeer.nick}...`
+                      : `Написать ${activeDmPeer.nick}...`
+                    : isEn
+                      ? 'Select a dialog...'
+                      : 'Выбери диалог...'
+                  : channel === 'clan'
+                    ? inClan
+                      ? isEn
+                        ? `Message [${mySyn.tag}]...`
+                        : `Написать в клан [${mySyn.tag}]...`
+                      : isEn
+                        ? 'Join a clan to send messages...'
+                        : 'Вступи в клан, чтобы писать...'
+                    : isEn
+                      ? 'Write a message...'
+                      : 'Написать в чат...'
+              }
+              className="flex-1 h-10 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white focus:outline-none focus:border-indigo-400 disabled:opacity-45"
+            />
+            <button
+              type="submit"
+              disabled={clanInputDisabled || dmInputDisabled}
+              className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center transition disabled:opacity-45"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
@@ -1655,10 +2016,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 interface WorkShiftOverlayProps {
   state: GameState;
   nowMs: number;
+  unreadDmCount?: number;
   onOpenChat: () => void;
 }
 
-export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({ state, nowMs, onOpenChat }) => {
+export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
+  state,
+  nowMs,
+  unreadDmCount = 0,
+  onOpenChat,
+}) => {
   const activeJob = state.activeSideJob;
   const [smoothNowMs, setSmoothNowMs] = useState(nowMs);
 
@@ -1688,7 +2055,8 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({ state, nowMs
       : isEn
         ? 'Promo shift'
         : 'Смена промоутера';
-  const hasUnread = state.unreadChat || (hasClan(state) && state.unreadClanChat);
+  const hasUnread =
+    state.unreadChat || (hasClan(state) && state.unreadClanChat) || unreadDmCount > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
@@ -1729,8 +2097,12 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({ state, nowMs
         >
           <MessageSquare className="w-4 h-4" />
           <span>{isEn ? 'Open Chat' : 'Открыть чат'}</span>
-          {hasUnread && (
-            <span className="w-2 h-2 rounded-full bg-emerald-300 shrink-0" />
+          {unreadDmCount > 0 ? (
+            <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none shadow-[0_0_8px_rgba(52,211,153,0.75)]">
+              {unreadDmCount > 9 ? '9+' : unreadDmCount}
+            </span>
+          ) : (
+            hasUnread && <span className="w-2 h-2 rounded-full bg-emerald-300 shrink-0" />
           )}
         </button>
       </div>

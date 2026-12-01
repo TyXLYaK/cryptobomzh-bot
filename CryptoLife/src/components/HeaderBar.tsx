@@ -28,6 +28,7 @@ interface HeaderBarProps {
   playerName: string;
   tgActive: boolean;
   forceExpanded?: boolean;
+  unreadDmCount?: number;
   onOpenProfile: () => void;
   onOpenTour: () => void;
   onOpenChat: () => void;
@@ -41,6 +42,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   playerName,
   tgActive,
   forceExpanded = false,
+  unreadDmCount = 0,
   onOpenProfile,
   onOpenTour,
   onOpenChat,
@@ -213,15 +215,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={onOpenChat}
             title={t.chatTitle}
             aria-label={t.chatTitle}
-            className="relative h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-xs font-bold text-indigo-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+            className={`relative h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+              unreadDmCount > 0
+                ? 'bg-emerald-500/18 hover:bg-emerald-500/28 border-emerald-400/65 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.28)]'
+                : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/35 text-indigo-200'
+            }`}
           >
             <MessageSquare className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">{state.lang === 'en' ? 'Chat' : 'Чат'}</span>
-            {(state.unreadChat || (hasClan(state) && state.unreadClanChat)) && (
+            {unreadDmCount > 0 ? (
               <span
-                className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-emerald-400"
-                aria-label={state.lang === 'en' ? 'Unread messages' : 'Новые сообщения'}
-              />
+                className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_8px_rgba(52,211,153,0.85)] animate-pulse"
+                aria-label={state.lang === 'en' ? 'Unread direct messages' : 'Непрочитанные личные сообщения'}
+              >
+                {unreadDmCount > 9 ? '9+' : unreadDmCount}
+              </span>
+            ) : (
+              (state.unreadChat || (hasClan(state) && state.unreadClanChat)) && (
+                <span
+                  className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-emerald-400"
+                  aria-label={state.lang === 'en' ? 'Unread messages' : 'Новые сообщения'}
+                />
+              )
             )}
           </button>
 

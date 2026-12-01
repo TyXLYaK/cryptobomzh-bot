@@ -75,6 +75,18 @@ const SCHEMA_CLANS = `
   );
 `;
 
+const SCHEMA_DIRECT_MESSAGES = `
+  create table if not exists direct_messages (
+    id                serial primary key,
+    sender_user_id    bigint not null references players(user_id) on delete cascade,
+    recipient_user_id bigint not null references players(user_id) on delete cascade,
+    text              text not null,
+    read_at           timestamptz,
+    created_at        timestamptz not null default now(),
+    constraint direct_messages_no_self check (sender_user_id <> recipient_user_id)
+  );
+`;
+
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
@@ -84,6 +96,10 @@ const SCHEMA_INDEX = `
     on chat_messages (channel, clan_tag, id desc);
   create index if not exists clans_created_idx
     on clans (created_at desc);
+  create index if not exists dm_pair_idx
+    on direct_messages (least(sender_user_id, recipient_user_id), greatest(sender_user_id, recipient_user_id), id desc);
+  create index if not exists dm_recipient_unread_idx
+    on direct_messages (recipient_user_id, read_at, id desc);
 `;
 
 export async function initSchema(): Promise<void> {
@@ -93,5 +109,6 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_STAR_PURCHASES);
   await db.exec(SCHEMA_CHAT_MESSAGES);
   await db.exec(SCHEMA_CLANS);
+  await db.exec(SCHEMA_DIRECT_MESSAGES);
   await db.exec(SCHEMA_INDEX);
 }

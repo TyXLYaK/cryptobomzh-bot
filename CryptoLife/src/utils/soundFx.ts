@@ -8,6 +8,7 @@ export type SoundKind =
   | 'spin'
   | 'sleep'
   | 'chat'
+  | 'dm_notify'
   | 'crash_bet'
   | 'crash_launch'
   | 'crash_tick'
@@ -194,6 +195,11 @@ class SoundSynth {
         });
       } else if (kind === 'chat') {
         this.playSynthVoice(ac, { freq: 480, endFreq: 720, duration: 0.085, peakGain: 0.044, filterFreq: 1900, filterEndFreq: 2400, q: 1.0 });
+      } else if (kind === 'dm_notify') {
+        // Custom cyber-terminal 3-note chime distinct from standard OS phone notifications
+        this.playSynthVoice(ac, { freq: 493.88, endFreq: 523.25, startOffset: 0, duration: 0.07, type: 'triangle', peakGain: 0.045, filterFreq: 1650, filterEndFreq: 2100, q: 1.1 });
+        this.playSynthVoice(ac, { freq: 739.99, endFreq: 783.99, startOffset: 0.068, duration: 0.075, type: 'triangle', peakGain: 0.048, filterFreq: 1900, filterEndFreq: 2400, q: 1.0 });
+        this.playSynthVoice(ac, { freq: 987.77, endFreq: 1046.5, startOffset: 0.135, duration: 0.16, type: 'sine', peakGain: 0.042, filterFreq: 2200, filterEndFreq: 1500, q: 0.9 });
       } else if (kind === 'crash_bet') {
         this.playSynthVoice(ac, { freq: 340, endFreq: 560, duration: 0.09, type: 'triangle', peakGain: 0.052, filterFreq: 1600, filterEndFreq: 2100, q: 1.0 });
         this.playSynthVoice(ac, { freq: 560, endFreq: 740, startOffset: 0.06, duration: 0.08, peakGain: 0.038, filterFreq: 2000, q: 0.9 });

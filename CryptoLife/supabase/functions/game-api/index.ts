@@ -1772,6 +1772,207 @@ Deno.serve(async (request) => {
       return json({ ok: true }, 200, origin);
     }
 
+    // --- Private Direct Messages (1-to-1) -----------------------------------
+    if (action === 'dm/threads' && request.method === 'GET') {
+      const { data: rows, error: dmErr } = await db
+        .from('direct_messages')
+        .select('id, sender_user_id, recipient_user_id, text, read_at, created_at')
+        .or(`sender_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
+        .order('id', { ascending: false })
+        .limit(300);
+
+      if (dmErr) {
+        // Graceful fallback if table hasn't been migrated yet
+        return json({ threads: [], totalUnread: 0 }, 200, origin);
+      }
+
+      const threadMap = new Map<
+        string,
+        { peerId: string; lastText: string; lastAt: string; lastFromSelf: boolean; unreadCount: number }
+      >();
+      for (const row of rows || []) {
+        const isSelf = String(row.sender_user_id) === String(userId);
+        const peerId = isSelf ? String(row.recipient_user_id) : String(row.sender_user_id);
+        const existing = threadMap.get(peerId);
+        if (!existing) {
+          threadMap.set(peerId, {
+            peerId,
+            lastText: String(row.text || ''),
+            lastAt: String(row.created_at || ''),
+            lastFromSelf: isSelf,
+            unreadCount: !isSelf && !row.read_at ? 1 : 0,
+          });
+        } else if (!isSelf && !row.read_at) {
+          existing.unreadCount += 1;
+        }
+      }
+
+      const peerIds = Array.from(threadMap.keys())
+        .map((id) => Number(id))
+        .filter((n) => Number.isSafeInteger(n) && n > 0);
+      const peerMap = new Map<string, { nick: string; avatar: string; tag: string; isOnline: boolean }>();
+      if (peerIds.length > 0) {
+        const { data: pRows } = await db
+          .from('players')
+          .select('user_id, display_name, avatar, syndicate_tag, updated_at')
+          .in('user_id', peerIds);
+        const nowMs = Date.now();
+        for (const p of pRows || []) {
+          const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
+          peerMap.set(String(p.user_id), {
+            nick: p.display_name || 'CryptoBum',
+            avatar: p.avatar || '👤',
+            tag: p.syndicate_tag || '',
+            isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+          });
+        }
+      }
+
+      const threads = Array.from(threadMap.values()).map((t) => {
+        const info = peerMap.get(t.peerId);
+        return {
+          peerId: t.peerId,
+          nick: info?.nick || 'CryptoBum',
+          avatar: info?.avatar || '👤',
+          tag: info?.tag || '',
+          isOnline: Boolean(info?.isOnline),
+          lastText: t.lastText,
+          lastAt: t.lastAt,
+          lastFromSelf: t.lastFromSelf,
+          unreadCount: t.unreadCount,
+        };
+      });
+      const totalUnread = threads.reduce((sum, t) => sum + t.unreadCount, 0);
+      return json({ threads, totalUnread }, 200, origin);
+    }
+
+    if (action === 'dm' && request.method === 'GET') {
+      const peerId = Number(url.searchParams.get('peerId') || 0);
+      if (!Number.isSafeInteger(peerId) || peerId <= 0 || peerId === userId) {
+        return json({ error: 'invalid_peer_id' }, 400, origin);
+      }
+      const rawLimit = Number(url.searchParams.get('limit') || 60);
+      const limit = Math.max(1, Math.min(80, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 60));
+
+      const { data: peerRow, error: pErr } = await db
+        .from('players')
+        .select('user_id, display_name, avatar, syndicate_tag, updated_at')
+        .eq('user_id', peerId)
+        .maybeSingle();
+      if (pErr) throw pErr;
+      if (!peerRow) return json({ error: 'player_not_found' }, 404, origin);
+
+      const nowIso = new Date().toISOString();
+      await db
+        .from('direct_messages')
+        .update({ read_at: nowIso })
+        .eq('sender_user_id', peerId)
+        .eq('recipient_user_id', userId)
+        .is('read_at', null);
+
+      const { data: rows, error: dmErr } = await db
+        .from('direct_messages')
+        .select('id, sender_user_id, recipient_user_id, text, read_at, created_at')
+        .or(
+          `and(sender_user_id.eq.${userId},recipient_user_id.eq.${peerId}),and(sender_user_id.eq.${peerId},recipient_user_id.eq.${userId})`
+        )
+        .order('id', { ascending: false })
+        .limit(limit);
+      if (dmErr) throw dmErr;
+
+      const updatedMs = peerRow.updated_at ? Date.parse(peerRow.updated_at) : 0;
+      return json(
+        {
+          peer: {
+            id: String(peerRow.user_id),
+            nick: peerRow.display_name || 'CryptoBum',
+            avatar: peerRow.avatar || '👤',
+            tag: peerRow.syndicate_tag || '',
+            isOnline: Boolean(updatedMs && Date.now() - updatedMs <= 60_000),
+          },
+          messages: (rows || []).reverse().map((row) => ({
+            id: `dm_${row.id}`,
+            senderId: String(row.sender_user_id),
+            recipientId: String(row.recipient_user_id),
+            text: row.text,
+            createdAt: row.created_at,
+            readAt: row.read_at,
+            isSelf: String(row.sender_user_id) === String(userId),
+          })),
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'dm' && request.method === 'POST') {
+      const body = await readBody(request, 2_048);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const peerId = Number(body.peerId || 0);
+      if (!Number.isSafeInteger(peerId) || peerId <= 0 || peerId === userId) {
+        return json({ ok: false, error: 'invalid_peer_id' }, 400, origin);
+      }
+
+      const rawText = typeof body.text === 'string' ? body.text : '';
+      const cleanText = rawText
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 280);
+      if (!cleanText) {
+        return json({ ok: false, error: 'empty_message' }, 400, origin);
+      }
+
+      const { data: peerRow } = await db
+        .from('players')
+        .select('user_id')
+        .eq('user_id', peerId)
+        .maybeSingle();
+      if (!peerRow) {
+        return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      }
+
+      const { data: latestDm } = await db
+        .from('direct_messages')
+        .select('created_at')
+        .eq('sender_user_id', userId)
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestDm?.created_at && Date.now() - Date.parse(latestDm.created_at) < 800) {
+        return json({ ok: false, error: 'rate_limited' }, 429, origin);
+      }
+
+      const { data: inserted, error: insErr } = await db
+        .from('direct_messages')
+        .insert({
+          sender_user_id: userId,
+          recipient_user_id: peerId,
+          text: cleanText,
+        })
+        .select('id, sender_user_id, recipient_user_id, text, read_at, created_at')
+        .single();
+      if (insErr) throw insErr;
+
+      return json(
+        {
+          ok: true,
+          message: {
+            id: `dm_${inserted.id}`,
+            senderId: String(inserted.sender_user_id),
+            recipientId: String(inserted.recipient_user_id),
+            text: inserted.text,
+            createdAt: inserted.created_at,
+            readAt: inserted.read_at,
+            isSelf: true,
+          },
+        },
+        200,
+        origin
+      );
+    }
+
     return json({ error: 'not_found' }, 404, origin);
   } catch (error) {
     console.error('[game-api]', error);

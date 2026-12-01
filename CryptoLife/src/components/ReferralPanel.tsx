@@ -31,6 +31,7 @@ interface ReferralPanelProps {
   onClaimReferralMilestone: (milestoneId: string) => void;
   onCopyReferralLink: () => void;
   onShareReferralLink: () => void;
+  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
 }
 
 export const ReferralPanel: React.FC<ReferralPanelProps> = ({
@@ -43,6 +44,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
   onClaimReferralMilestone,
   onCopyReferralLink,
   onShareReferralLink,
+  onInspectPlayer,
 }) => {
   const [refCodeInput, setRefCodeInput] = useState('');
   const isEn = state.lang === 'en';
@@ -345,44 +347,74 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
           </div>
         ) : (
           <div className="space-y-2">
-            {refState.invitees.map((inv) => (
-              <div
-                key={inv.id}
-                className="rounded-xl bg-[#070a12] border border-slate-800/85 px-3 py-2.5 flex items-center justify-between gap-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">{inv.nick}</div>
-                  <div className="text-[11px] font-mono-num text-slate-400 mt-0.5">
-                    {inv.qualified
-                      ? isEn
-                        ? `Qualified · D${inv.day} · ${formatUsd(inv.netWorth, 0)}`
-                        : `Активирован · Д${inv.day} · ${formatUsd(inv.netWorth, 0)}`
-                      : isEn
-                        ? `Pending · ${inv.tradesCount}/${REFERRAL_CONFIG.qualifyMinTrades} trades · D${inv.day}`
-                        : `В процессе · ${inv.tradesCount}/${REFERRAL_CONFIG.qualifyMinTrades} сделок · Д${inv.day}`}
-                  </div>
+            {refState.invitees.map((inv) => {
+              const tgNumericId = inv.id.startsWith('tg_') ? inv.id.slice(3) : '';
+              const canInspect = Boolean(onInspectPlayer && /^\d+$/.test(tgNumericId));
+              return (
+                <div
+                  key={inv.id}
+                  className="rounded-xl bg-[#070a12] border border-slate-800/85 px-3 py-2.5 flex items-center justify-between gap-2.5"
+                >
+                  {canInspect ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectPlayer?.({
+                          id: tgNumericId,
+                          nick: inv.nick,
+                          avatar: inv.avatar,
+                          isPlayer: false,
+                        })
+                      }
+                      className="min-w-0 flex-1 text-left hover:opacity-90 transition"
+                    >
+                      <div className="text-xs font-bold text-white truncate">{inv.nick}</div>
+                      <div className="text-[11px] font-mono-num text-slate-400 mt-0.5">
+                        {inv.qualified
+                          ? isEn
+                            ? `Qualified · D${inv.day} · ${formatUsd(inv.netWorth, 0)}`
+                            : `Активирован · Д${inv.day} · ${formatUsd(inv.netWorth, 0)}`
+                          : isEn
+                            ? `Pending · ${inv.tradesCount}/${REFERRAL_CONFIG.qualifyMinTrades} trades · D${inv.day}`
+                            : `В процессе · ${inv.tradesCount}/${REFERRAL_CONFIG.qualifyMinTrades} сделок · Д${inv.day}`}
+                      </div>
+                    </button>
+                  ) : (
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{inv.nick}</div>
+                      <div className="text-[11px] font-mono-num text-slate-400 mt-0.5">
+                        {inv.qualified
+                          ? isEn
+                            ? `Qualified · D${inv.day} · ${formatUsd(inv.netWorth, 0)}`
+                            : `Активирован · Д${inv.day} · ${formatUsd(inv.netWorth, 0)}`
+                          : isEn
+                            ? `Pending · ${inv.tradesCount}/${REFERRAL_CONFIG.qualifyMinTrades} trades · D${inv.day}`
+                            : `В процессе · ${inv.tradesCount}/${REFERRAL_CONFIG.qualifyMinTrades} сделок · Д${inv.day}`}
+                      </div>
+                    </div>
+                  )}
+                  {inv.rewardClaimed ? (
+                    <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1 shrink-0">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Paid' : 'Получено'}</span>
+                    </span>
+                  ) : inv.qualified ? (
+                    <button
+                      type="button"
+                      disabled={!canClaimInviterNow}
+                      onClick={() => onClaimInviterReward(inv.id)}
+                      className="min-h-[38px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shrink-0 transition disabled:opacity-45 whitespace-nowrap"
+                    >
+                      +${REFERRAL_CONFIG.inviterPerFriendCash}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-500 font-semibold shrink-0">
+                      {isEn ? 'Not ready' : 'Ожидаем'}
+                    </span>
+                  )}
                 </div>
-                {inv.rewardClaimed ? (
-                  <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1 shrink-0">
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{isEn ? 'Paid' : 'Получено'}</span>
-                  </span>
-                ) : inv.qualified ? (
-                  <button
-                    type="button"
-                    disabled={!canClaimInviterNow}
-                    onClick={() => onClaimInviterReward(inv.id)}
-                    className="min-h-[38px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shrink-0 transition disabled:opacity-45 whitespace-nowrap"
-                  >
-                    +${REFERRAL_CONFIG.inviterPerFriendCash}
-                  </button>
-                ) : (
-                  <span className="text-[11px] text-slate-500 font-semibold shrink-0">
-                    {isEn ? 'Not ready' : 'Ожидаем'}
-                  </span>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
