@@ -124,9 +124,11 @@ export const BALANCE = {
     minBet: 10,
     maxBet: 100,
     defaultBet: 25,
-    minChance: 5,
-    maxChance: 85,
-    defaultChance: 50,
+    faces: [1, 2, 3, 4, 5, 6] as const,
+    minFaces: 1,
+    maxFaces: 5,
+    defaultFaces: [4, 5, 6] as const,
+    rollDurationMs: 1100,
     rtp: 0.87,
     minLossStress: 2,
     winStressRelief: 2,
@@ -198,12 +200,12 @@ export function calcMinesMultiplier(revealedCount: number, minesCount: number): 
   return Number((BALANCE.mines.rtp / survivalProb).toFixed(2));
 }
 
-export function calcDiceMultiplier(chancePct: number): number {
+export function calcDiceMultiplier(selectedCount: number): number {
   const clamped = Math.max(
-    BALANCE.dice.minChance,
-    Math.min(BALANCE.dice.maxChance, Math.round(chancePct))
+    BALANCE.dice.minFaces,
+    Math.min(BALANCE.dice.maxFaces, Math.round(selectedCount))
   );
-  return Number(((BALANCE.dice.rtp * 100) / clamped).toFixed(2));
+  return Number(((BALANCE.dice.rtp * BALANCE.dice.faces.length) / clamped).toFixed(2));
 }
 
 export function wheelExpectedReturn(sectorId: (typeof WHEEL_SEGMENTS)[number]): number {

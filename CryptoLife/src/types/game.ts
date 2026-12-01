@@ -33,7 +33,7 @@ export type CopyTraderStyle = 'steady' | 'momentum' | 'degen';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
 export type CasinoMode = 'slots' | 'crash' | 'mines' | 'dice' | 'wheel';
-export type DiceDirection = 'under' | 'over';
+export type DiceFace = 1 | 2 | 3 | 4 | 5 | 6;
 export type WheelSectorId = 'bull' | 'pump' | 'whale' | 'moon';
 
 export interface ActiveMinesGame {

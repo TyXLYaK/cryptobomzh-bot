@@ -12,11 +12,72 @@ import type { DiceRollData } from '../core/commands';
 import type {
   CrashBetHistoryEntry,
   CrashRoundState,
-  DiceDirection,
+  DiceFace,
   GameState,
   WheelSectorId,
 } from '../types/game';
 import { calcMultiplierAtElapsedMs, formatUsd, getStatusModifiers } from '../utils/gameEngine';
+
+const DIE_PIP_SLOTS: Record<DiceFace, readonly number[]> = {
+  1: [4],
+  2: [2, 6],
+  3: [2, 4, 6],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8],
+};
+
+const DiePipGrid: React.FC<{
+  face: DiceFace;
+  pipClassName?: string;
+  sizeClassName?: string;
+}> = ({ face, pipClassName = 'bg-slate-100', sizeClassName = 'w-full h-full p-3 gap-1.5' }) => {
+  const active = DIE_PIP_SLOTS[face];
+  return (
+    <div className={`grid grid-cols-3 grid-rows-3 place-items-center ${sizeClassName}`}>
+      {Array.from({ length: 9 }, (_, idx) => {
+        const hasPip = active.includes(idx);
+        const isCenterAce = face === 1 && idx === 4;
+        return (
+          <span
+            key={idx}
+            className={`rounded-full transition-opacity ${
+              hasPip
+                ? isCenterAce
+                  ? 'w-4 h-4 sm:w-[18px] sm:h-[18px] bg-rose-400 shadow-[0_0_10px_rgba(251,113,133,0.6)]'
+                  : `w-3 h-3 sm:w-3.5 sm:h-3.5 ${pipClassName} shadow-[0_1px_2px_rgba(0,0,0,0.65)]`
+                : 'w-2 h-2 opacity-0'
+            }`}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+const MiniDiePips: React.FC<{ face: DiceFace; selected: boolean }> = ({ face, selected }) => {
+  const active = DIE_PIP_SLOTS[face];
+  return (
+    <div className="w-7 h-7 grid grid-cols-3 grid-rows-3 place-items-center p-1 rounded-md bg-[#050811]/90 border border-slate-800/90">
+      {Array.from({ length: 9 }, (_, idx) => (
+        <span
+          key={idx}
+          className={`w-1.5 h-1.5 rounded-full ${
+            active.includes(idx)
+              ? face === 1
+                ? selected
+                  ? 'bg-rose-400'
+                  : 'bg-rose-400/75'
+                : selected
+                  ? 'bg-cyan-300'
+                  : 'bg-slate-300'
+              : 'opacity-0'
+          }`}
+        />
+      ))}
+    </div>
+  );
+};
 
 const BIG_BET = 50;
 const SEG_ANGLE = 360 / WHEEL_SEGMENTS.length;
@@ -38,6 +99,8 @@ interface CasinoPanelProps {
   lastMinesReveal: { mines: number[]; explodedIdx: number | null; won: boolean } | null;
   lastDiceRoll: DiceRollData | null;
   diceHistory: DiceRollData[];
+  diceRotation: { x: number; y: number };
+  diceRolling: boolean;
   wheelRotationDeg: number;
   wheelSelectedSector: WheelSectorId;
   wheelResult: { landedSector: WheelSectorId; won: boolean; mult: number; payout: number } | null;
@@ -49,7 +112,7 @@ interface CasinoPanelProps {
   onStartMines: (minesCount: number) => void;
   onPickMine: (index: number) => void;
   onCashoutMines: () => void;
-  onRollDice: (chancePct: number, direction: DiceDirection) => void;
+  onRollDice: (faces: DiceFace[]) => void;
   onSelectWheelSector: (sector: WheelSectorId) => void;
   onSpinWheel: () => void;
 }
@@ -62,6 +125,8 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   lastMinesReveal,
   lastDiceRoll,
   diceHistory,
+  diceRotation,
+  diceRolling,
   wheelRotationDeg,
   wheelSelectedSector,
   wheelResult,
@@ -82,8 +147,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   const [confirm, setConfirm] = useState<null | { title: string; body: string; action: () => void }>(null);
   const [showCrashHistory, setShowCrashHistory] = useState(false);
   const [minesCountInput, setMinesCountInput] = useState<number>(BALANCE.mines.defaultMinesCount);
-  const [diceChance, setDiceChance] = useState<number>(BALANCE.dice.defaultChance);
-  const [diceDir, setDiceDir] = useState<DiceDirection>('under');
+  const [selectedFaces, setSelectedFaces] = useState<DiceFace[]>([...BALANCE.dice.defaultFaces]);
 
   const m = getStatusModifiers(state);
   const mode = state.casinoMode;
@@ -235,9 +299,20 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   const nextMinesMult = calcMinesMultiplier(safeCount + 1, effectiveMinesCount);
   const currentMinesCashout = activeMines ? Number((activeMines.stake * currentMinesMult).toFixed(2)) : 0;
 
-  const diceMult = calcDiceMultiplier(diceChance);
-  const diceTargetThreshold = diceDir === 'under' ? diceChance : 100 - diceChance;
+  const diceMult = calcDiceMultiplier(selectedFaces.length);
+  const diceChancePct = Math.round((selectedFaces.length / BALANCE.dice.faces.length) * 1000) / 10;
   const diceEstPayout = Number((state.bet * diceMult).toFixed(2));
+  const toggleDiceFace = (face: DiceFace) => {
+    if (state.spinning) return;
+    setSelectedFaces((prev) => {
+      if (prev.includes(face)) {
+        if (prev.length <= BALANCE.dice.minFaces) return prev;
+        return prev.filter((f) => f !== face);
+      }
+      if (prev.length >= BALANCE.dice.maxFaces) return prev;
+      return [...prev, face].sort((a, b) => a - b) as DiceFace[];
+    });
+  };
 
   const selectedWheelDef =
     BALANCE.wheel.sectors.find((s) => s.id === wheelSelectedSector) ?? BALANCE.wheel.sectors[0];
@@ -816,144 +891,213 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
 
         {mode === 'dice' && (
           <div className="space-y-2.5">
-            {/* Hero Roll Card */}
-            <div className="rounded-xl bg-[#050811] border border-slate-800/90 p-3 space-y-2.5">
+            {/* 3D Six-Sided Die Arena */}
+            <div className="rounded-xl bg-[#050811] border border-slate-800/90 p-3 space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-baseline gap-2.5 font-mono-num">
+                {/* 3D Animated Die */}
+                <div className="relative flex flex-col items-center justify-center pl-2 sm:pl-4 py-2 shrink-0">
                   <div
-                    className={`text-4xl sm:text-5xl font-extrabold leading-none tracking-tight ${
-                      lastDiceRoll
-                        ? lastDiceRoll.won
-                          ? 'text-emerald-400'
-                          : 'text-rose-400'
-                        : 'text-white'
+                    aria-hidden="true"
+                    className={`absolute w-24 h-24 rounded-full blur-2xl pointer-events-none transition-colors duration-300 ${
+                      diceRolling
+                        ? 'bg-cyan-500/25'
+                        : lastDiceRoll
+                          ? lastDiceRoll.won
+                            ? 'bg-emerald-500/30'
+                            : 'bg-rose-500/25'
+                          : 'bg-cyan-500/15'
                     }`}
-                  >
-                    {lastDiceRoll ? String(lastDiceRoll.roll).padStart(2, '0') : '50'}
-                  </div>
-                  <div className="text-xs text-slate-400 space-y-0.5">
-                    <div className="font-bold text-slate-200">
-                      {diceDir === 'under'
-                        ? state.lang === 'en'
-                          ? `Roll ≤ ${diceTargetThreshold}`
-                          : `Выброс ≤ ${diceTargetThreshold}`
-                        : state.lang === 'en'
-                          ? `Roll > ${diceTargetThreshold}`
-                          : `Выброс > ${diceTargetThreshold}`}
-                    </div>
-                    <div className="text-[11px]">
-                      {state.lang === 'en' ? 'Chance' : 'Шанс'} {diceChance}% ·{' '}
-                      <strong className="text-cyan-300">{diceMult.toFixed(2)}x</strong>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="text-right font-mono-num shrink-0">
-                  <div className="text-[11px] text-slate-400">
-                    {state.lang === 'en' ? 'Win payout' : 'При победе'}
-                  </div>
-                  <div className="text-base font-extrabold text-emerald-300">{formatUsd(diceEstPayout)}</div>
-                </div>
-              </div>
-
-              {/* 1..100 Target Zone Bar */}
-              <div className="relative h-3 rounded-full bg-rose-500/20 border border-slate-800 overflow-hidden">
-                <div
-                  className="absolute inset-y-0 bg-emerald-500/65 transition-all"
-                  style={
-                    diceDir === 'under'
-                      ? { left: '0%', width: `${diceChance}%` }
-                      : { right: '0%', width: `${diceChance}%` }
-                  }
-                />
-                {lastDiceRoll && (
-                  <div
-                    className={`absolute top-0 bottom-0 w-1 -translate-x-1/2 ${
-                      lastDiceRoll.won ? 'bg-white' : 'bg-rose-200'
-                    }`}
-                    style={{ left: `${Math.max(1, Math.min(99, lastDiceRoll.roll))}%` }}
                   />
-                )}
+                  <div className="dice-scene relative z-10">
+                    <div className={diceRolling ? 'dice-hopping' : ''}>
+                      <div
+                        className="dice-cube"
+                        style={{
+                          transform: `rotateX(${diceRotation.x}deg) rotateY(${diceRotation.y}deg)`,
+                        }}
+                      >
+                        {([1, 2, 3, 4, 5, 6] as const).map((face) => {
+                          const isLandedFace = !diceRolling && lastDiceRoll?.roll === face;
+                          const faceBorder = isLandedFace
+                            ? lastDiceRoll?.won
+                              ? 'border-emerald-400/80 shadow-[inset_0_2px_8px_rgba(16,185,129,0.22)]'
+                              : 'border-rose-400/75 shadow-[inset_0_2px_8px_rgba(244,63,94,0.22)]'
+                            : 'border-cyan-400/30 shadow-[inset_0_2px_8px_rgba(255,255,255,0.07)]';
+                          return (
+                            <div
+                              key={face}
+                              className={`dice-face dice-face-${face} bg-gradient-to-br from-[#1b2742] via-[#11192e] to-[#0a101f] border-2 ${faceBorder}`}
+                            >
+                              <DiePipGrid face={face} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className={`w-16 h-2.5 mt-3 rounded-full bg-black/75 blur-[3px] ${
+                      diceRolling ? 'dice-shadow-hopping' : ''
+                    }`}
+                  />
+                </div>
+
+                {/* Live Roll Readout & Payout */}
+                <div className="flex-1 min-w-0 font-mono-num space-y-1.5 text-right">
+                  {diceRolling ? (
+                    <>
+                      <div className="text-lg sm:text-xl font-extrabold text-cyan-300">
+                        {state.lang === 'en' ? 'Rolling...' : 'Бросок...'}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {selectedFaces.join(' · ')} ({diceMult.toFixed(2)}x)
+                      </div>
+                    </>
+                  ) : lastDiceRoll ? (
+                    <>
+                      <div
+                        className={`text-xl sm:text-2xl font-extrabold leading-none ${
+                          lastDiceRoll.won ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {lastDiceRoll.won
+                          ? `+${formatUsd(lastDiceRoll.payout)}`
+                          : `-${formatUsd(lastDiceRoll.bet)}`}
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        {state.lang === 'en'
+                          ? `Rolled ${lastDiceRoll.roll} · ${lastDiceRoll.won ? `Won ${lastDiceRoll.mult.toFixed(2)}x` : 'Missed'}`
+                          : `Выпало ${lastDiceRoll.roll} · ${lastDiceRoll.won ? `Победа ${lastDiceRoll.mult.toFixed(2)}x` : 'Мимо'}`}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-xl sm:text-2xl font-extrabold text-cyan-300 leading-none">
+                        {diceMult.toFixed(2)}x
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {state.lang === 'en' ? 'Pick 1–5 faces' : 'Выбери 1–5 сторон'}
+                      </div>
+                    </>
+                  )}
+
+                  <div className="pt-1 border-t border-slate-800/80 flex items-center justify-end gap-2 text-xs">
+                    <span className="text-slate-400">
+                      {selectedFaces.length}/6 ({diceChancePct}%)
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <strong className="text-emerald-300">{formatUsd(diceEstPayout)}</strong>
+                  </div>
+                </div>
               </div>
 
-              {/* Recent Dice Rolls Strip */}
+              {/* Recent Rolls Strip */}
               {diceHistory.length > 0 && (
-                <div className="flex items-center gap-1 overflow-x-auto custom-scroll font-mono-num">
+                <div className="flex items-center gap-1.5 overflow-x-auto custom-scroll font-mono-num">
                   {diceHistory.slice(0, 10).map((r, idx) => (
                     <span
                       key={idx}
-                      className={`text-[11px] font-extrabold px-1.5 py-0.5 rounded bg-[#0c101b] border shrink-0 ${
+                      className={`text-[11px] font-extrabold px-2 py-0.5 rounded bg-[#0c101b] border shrink-0 ${
                         r.won
-                          ? 'text-emerald-300 border-emerald-500/35'
+                          ? 'text-emerald-300 border-emerald-500/40'
                           : 'text-rose-400 border-rose-500/30'
                       }`}
                     >
-                      {r.roll}
+                      🎲 {r.roll}
                     </span>
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Direction Toggle (Under / Over) */}
-            <div className="grid grid-cols-2 gap-1.5 font-mono-num">
-              <button
-                type="button"
-                onClick={() => setDiceDir('under')}
-                className={`min-h-[44px] rounded-xl border text-xs font-bold transition ${
-                  diceDir === 'under'
-                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {state.lang === 'en' ? `Under ≤ ${diceChance}` : `Меньше ≤ ${diceChance}`}
-              </button>
-              <button
-                type="button"
-                onClick={() => setDiceDir('over')}
-                className={`min-h-[44px] rounded-xl border text-xs font-bold transition ${
-                  diceDir === 'over'
-                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {state.lang === 'en' ? `Over > ${100 - diceChance}` : `Больше > ${100 - diceChance}`}
-              </button>
-            </div>
-
-            {/* Chance Slider & Presets */}
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-2 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+            {/* 6-Side Face Picker (1..5 selectable) */}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
                 <span className="text-slate-300 font-semibold">
-                  {state.lang === 'en' ? 'Win chance:' : 'Шанс победы:'}{' '}
-                  <strong className="text-cyan-300">{diceChance}%</strong>
+                  {state.lang === 'en'
+                    ? `Faces (${selectedFaces.length}/5 max)`
+                    : `Стороны (${selectedFaces.length}/5 макс.)`}
                 </span>
-                <div className="flex items-center gap-1">
-                  {[10, 25, 50, 75].map((pct) => (
+                <span className="text-cyan-300 font-bold">
+                  {diceMult.toFixed(2)}x · {diceChancePct}%
+                </span>
+              </div>
+
+              <div className="grid grid-cols-6 gap-1.5">
+                {BALANCE.dice.faces.map((face) => {
+                  const isSelected = selectedFaces.includes(face);
+                  const atMaxCap = !isSelected && selectedFaces.length >= BALANCE.dice.maxFaces;
+                  return (
                     <button
-                      key={pct}
+                      key={face}
                       type="button"
-                      onClick={() => setDiceChance(pct)}
-                      className={`h-7 px-2 rounded-md border text-[11px] font-bold transition ${
-                        diceChance === pct
-                          ? 'bg-cyan-500/25 border-cyan-400/55 text-cyan-100'
+                      disabled={state.spinning || atMaxCap}
+                      onClick={() => toggleDiceFace(face)}
+                      aria-pressed={isSelected}
+                      aria-label={`${state.lang === 'en' ? 'Side' : 'Сторона'} ${face}`}
+                      className={`min-h-[58px] py-1.5 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 disabled:opacity-45 ${
+                        isSelected
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.16)]'
+                          : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                      }`}
+                    >
+                      <MiniDiePips face={face} selected={isSelected} />
+                      <span className="text-[11px] font-extrabold font-mono-num leading-none">{face}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Face Presets */}
+              <div className="grid grid-cols-5 gap-1 font-mono-num">
+                {[
+                  {
+                    id: 'six',
+                    label: state.lang === 'en' ? 'Only 6' : 'Только 6',
+                    faces: [6] as DiceFace[],
+                  },
+                  {
+                    id: 'even',
+                    label: state.lang === 'en' ? 'Even' : 'Чёт',
+                    faces: [2, 4, 6] as DiceFace[],
+                  },
+                  {
+                    id: 'odd',
+                    label: state.lang === 'en' ? 'Odd' : 'Нечёт',
+                    faces: [1, 3, 5] as DiceFace[],
+                  },
+                  {
+                    id: 'low',
+                    label: '1–3',
+                    faces: [1, 2, 3] as DiceFace[],
+                  },
+                  {
+                    id: 'high',
+                    label: '4–6',
+                    faces: [4, 5, 6] as DiceFace[],
+                  },
+                ].map((preset) => {
+                  const activePreset =
+                    selectedFaces.length === preset.faces.length &&
+                    preset.faces.every((f) => selectedFaces.includes(f));
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={state.spinning}
+                      onClick={() => setSelectedFaces([...preset.faces])}
+                      className={`h-7 px-1 rounded-md border text-[10px] font-bold whitespace-nowrap transition disabled:opacity-50 ${
+                        activePreset
+                          ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
                           : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
                       }`}
                     >
-                      {pct}%
+                      {preset.label}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
-              <input
-                type="range"
-                min={BALANCE.dice.minChance}
-                max={BALANCE.dice.maxChance}
-                step={1}
-                value={diceChance}
-                onChange={(e) => setDiceChance(Number(e.target.value))}
-                className="w-full accent-cyan-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block"
-              />
             </div>
 
             {renderStakeButtons('cyan', state.spinning)}
@@ -966,17 +1110,21 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                   setConfirm({
                     title: t.confirmBetTitle,
                     body: t.confirmBetBody,
-                    action: () => onRollDice(diceChance, diceDir),
+                    action: () => onRollDice(selectedFaces),
                   });
                 } else {
-                  onRollDice(diceChance, diceDir);
+                  onRollDice(selectedFaces);
                 }
               }}
               className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-slate-950 font-extrabold text-sm font-mono-num transition active:scale-[0.99] disabled:opacity-50"
             >
-              {state.lang === 'en'
-                ? `Roll Dice · $${state.bet} (${diceMult.toFixed(2)}x)`
-                : `Бросить кости · $${state.bet} (${diceMult.toFixed(2)}x)`}
+              {diceRolling
+                ? state.lang === 'en'
+                  ? 'Rolling...'
+                  : 'Бросок...'
+                : state.lang === 'en'
+                  ? `Roll Dice · $${state.bet} (${diceMult.toFixed(2)}x)`
+                  : `Бросить кубик · $${state.bet} (${diceMult.toFixed(2)}x)`}
             </button>
 
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">

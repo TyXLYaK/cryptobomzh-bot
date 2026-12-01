@@ -791,38 +791,65 @@ describe('mines, dice & wheel casino mechanics & anti-abuse', () => {
     expect(clearState.balance).toBe(Number((130 + Number((20 * fullMult).toFixed(2))).toFixed(2)));
   });
 
-  test('dice validates inputs and settles wins/losses accurately', () => {
+  test('dice validates 1..6 faces, rejects forged settles, and settles wins/losses accurately', () => {
     const coins = createInitialCoins();
     const base = { ...createInitialState(), balance: 200 };
 
+    // Reject 0 faces, 6 faces (all sides), duplicates, out-of-range faces, and unstarted settles
+    expect(applyCommand(base, { type: 'diceStart', bet: 25, faces: [] }, { coins }).ok).toBe(false);
     expect(
-      applyCommand(base, { type: 'diceRoll', bet: 25, chancePct: 2, direction: 'under' }, { coins }).ok
+      applyCommand(base, { type: 'diceStart', bet: 25, faces: [1, 2, 3, 4, 5, 6] }, { coins }).ok
     ).toBe(false);
-    expect(
-      applyCommand(base, { type: 'diceRoll', bet: 25, chancePct: 90, direction: 'over' }, { coins }).ok
-    ).toBe(false);
+    expect(applyCommand(base, { type: 'diceStart', bet: 25, faces: [2, 2] }, { coins }).ok).toBe(false);
+    expect(applyCommand(base, { type: 'diceStart', bet: 25, faces: [7 as any] }, { coins }).ok).toBe(false);
+    expect(applyCommand(base, { type: 'diceSettle', bet: 25, mult: 5.22 }, { coins }).ok).toBe(false);
 
-    // Force deterministic win vs loss via explicit rng
-    const winRoll = applyCommand(
+    // Force deterministic face 1 via rng 0.0 -> roll = 1
+    const winStart = applyCommand(
       base,
-      { type: 'diceRoll', bet: 50, chancePct: 50, direction: 'under' },
-      { coins, rng: { next: () => 0.1, cursor: () => 1 } }
+      { type: 'diceStart', bet: 50, faces: [1] },
+      { coins, rng: { next: () => 0.0, cursor: () => 1 } }
     );
-    expect(winRoll.ok).toBe(true);
-    expect(winRoll.dice?.roll).toBe(11);
-    expect(winRoll.dice?.won).toBe(true);
-    expect(winRoll.state.balance).toBe(Number((200 - 50 + Number((50 * calcDiceMultiplier(50)).toFixed(2))).toFixed(2)));
+    expect(winStart.ok).toBe(true);
+    expect(winStart.state.spinning).toBe(true);
+    expect(winStart.state.balance).toBe(150);
+    expect(winStart.dice?.roll).toBe(1);
+    expect(winStart.dice?.won).toBe(true);
+    expect(winStart.dice?.mult).toBe(calcDiceMultiplier(1));
+    expect(winStart.dice?.mult).toBe(5.22);
 
-    const lossRoll = applyCommand(
-      base,
-      { type: 'diceRoll', bet: 50, chancePct: 50, direction: 'under' },
-      { coins, rng: { next: () => 0.9, cursor: () => 1 } }
+    // Forged settle multiplier rejected
+    expect(applyCommand(winStart.state, { type: 'diceSettle', bet: 50, mult: 99 }, { coins }).ok).toBe(false);
+
+    const winSettled = applyCommand(
+      winStart.state,
+      { type: 'diceSettle', bet: 50, mult: winStart.dice!.mult },
+      { coins }
     );
-    expect(lossRoll.ok).toBe(true);
-    expect(lossRoll.dice?.roll).toBe(91);
-    expect(lossRoll.dice?.won).toBe(false);
-    expect(lossRoll.state.balance).toBe(150);
-    expect(lossRoll.state.stress).toBeGreaterThan(base.stress);
+    expect(winSettled.ok).toBe(true);
+    expect(winSettled.state.spinning).toBe(false);
+    expect(winSettled.state.balance).toBe(Number((150 + Number((50 * calcDiceMultiplier(1)).toFixed(2))).toFixed(2)));
+
+    // Force deterministic face 6 via rng 0.99 -> roll = 6, picking [1, 2, 3] -> loss
+    const lossStart = applyCommand(
+      base,
+      { type: 'diceStart', bet: 50, faces: [1, 2, 3] },
+      { coins, rng: { next: () => 0.99, cursor: () => 1 } }
+    );
+    expect(lossStart.ok).toBe(true);
+    expect(lossStart.dice?.roll).toBe(6);
+    expect(lossStart.dice?.won).toBe(false);
+    expect(lossStart.dice?.mult).toBe(0);
+
+    const lossSettled = applyCommand(
+      lossStart.state,
+      { type: 'diceSettle', bet: 50, mult: 0 },
+      { coins }
+    );
+    expect(lossSettled.ok).toBe(true);
+    expect(lossSettled.state.spinning).toBe(false);
+    expect(lossSettled.state.balance).toBe(150);
+    expect(lossSettled.state.stress).toBeGreaterThan(base.stress);
   });
 
   test('wheel rejects forged settles and settles valid sector wins/losses', () => {

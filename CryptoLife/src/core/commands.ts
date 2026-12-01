@@ -51,7 +51,7 @@ import type {
   CoinId,
   CopyTraderProfile,
   CustomSyndicate,
-  DiceDirection,
+  DiceFace,
   GameState,
   OptionDirection,
   OptionDurationSec,
@@ -112,7 +112,8 @@ export type GameCommand =
   | { type: 'minesStart'; bet: number; minesCount: number }
   | { type: 'minesPick'; index: number }
   | { type: 'minesCashout' }
-  | { type: 'diceRoll'; bet: number; chancePct: number; direction: DiceDirection }
+  | { type: 'diceStart'; bet: number; faces: DiceFace[] }
+  | { type: 'diceSettle'; bet: number; mult: number }
   | { type: 'wheelStart'; bet: number; sector: WheelSectorId }
   | { type: 'wheelSettle'; bet: number; mult: number }
   | { type: 'buyRiskyP2P'; offerId: string; amountUsd: number }
@@ -193,10 +194,9 @@ export interface MinesResultData {
 }
 
 export interface DiceRollData {
-  roll: number;
+  roll: DiceFace;
   won: boolean;
-  direction: DiceDirection;
-  chancePct: number;
+  selectedFaces: DiceFace[];
   mult: number;
   bet: number;
   payout: number;
@@ -261,6 +261,7 @@ export function applyCommand(state: GameState, cmd: GameCommand, ctx: CommandCon
 function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng: Rng): CommandResult {
   const allowedWhileBusy =
     cmd.type === 'slotsSettle' ||
+    cmd.type === 'diceSettle' ||
     cmd.type === 'wheelSettle' ||
     cmd.type === 'equipCosmetic' ||
     cmd.type === 'equipAvatar';
@@ -725,56 +726,78 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       };
     }
 
-    case 'diceRoll': {
+    case 'diceStart': {
       if (state.spinning) return fail(state, 'busy');
       const bet = getSlotBetAmount(cmd.bet);
-      const chancePct = Math.round(Number(cmd.chancePct));
-      if (
-        !Number.isFinite(chancePct) ||
-        chancePct < BALANCE.dice.minChance ||
-        chancePct > BALANCE.dice.maxChance ||
-        (cmd.direction !== 'under' && cmd.direction !== 'over')
-      ) {
+      if (!Array.isArray(cmd.faces)) return fail(state, 'invalid');
+      const uniqueFaces: DiceFace[] = [];
+      for (const f of cmd.faces) {
+        if (!Number.isInteger(f) || f < 1 || f > 6) return fail(state, 'invalid');
+        const face = f as DiceFace;
+        if (uniqueFaces.includes(face)) return fail(state, 'invalid');
+        uniqueFaces.push(face);
+      }
+      uniqueFaces.sort((a, b) => a - b);
+      if (uniqueFaces.length < BALANCE.dice.minFaces || uniqueFaces.length > BALANCE.dice.maxFaces) {
         return fail(state, 'invalid');
       }
       if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
 
-      const roll = 1 + Math.floor(rng.next() * 100);
-      const won = cmd.direction === 'under' ? roll <= chancePct : roll > 100 - chancePct;
-      const mult = calcDiceMultiplier(chancePct);
+      const roll = (1 + pickIndex(rng, BALANCE.dice.faces.length)) as DiceFace;
+      const won = uniqueFaces.includes(roll);
+      const mult = won ? calcDiceMultiplier(uniqueFaces.length) : 0;
+      const payout = won ? round2(bet * mult) : 0;
 
-      if (won) {
-        const payout = round2(bet * mult);
+      return {
+        ok: true,
+        sfx: 'spin',
+        dice: { roll, won, selectedFaces: uniqueFaces, mult, bet, payout },
+        state: {
+          ...state,
+          bet,
+          spinning: true,
+          balance: round2(state.balance - bet),
+        },
+      };
+    }
+
+    case 'diceSettle': {
+      if (!state.spinning) return fail(state, 'invalid');
+      const allowedMults = [
+        0,
+        ...Array.from(
+          { length: BALANCE.dice.maxFaces - BALANCE.dice.minFaces + 1 },
+          (_, i) => calcDiceMultiplier(BALANCE.dice.minFaces + i)
+        ),
+      ];
+      if (!Number.isFinite(cmd.mult) || !allowedMults.includes(cmd.mult)) {
+        return fail(state, 'invalid');
+      }
+      const bet = getSlotBetAmount(cmd.bet);
+      if (cmd.mult > 0) {
+        const winAmt = round2(bet * cmd.mult);
         const relief =
-          mult >= BALANCE.dice.bigWinMult ? BALANCE.dice.bigWinStressRelief : BALANCE.dice.winStressRelief;
-        const text = `🎲 ${roll} · +${usd(payout)} (x${mult})`;
+          cmd.mult >= BALANCE.dice.bigWinMult ? BALANCE.dice.bigWinStressRelief : BALANCE.dice.winStressRelief;
+        const text = `+${usd(winAmt)} (x${cmd.mult})`;
         return {
           ok: true,
           sfx: 'win',
           msg: { ru: text, en: text },
-          dice: { roll, won: true, direction: cmd.direction, chancePct, mult, bet, payout },
           state: {
             ...state,
-            bet,
-            balance: round2(state.balance - bet + payout),
+            spinning: false,
+            balance: round2(state.balance + winAmt),
             stress: Math.max(0, round1(state.stress - relief)),
           },
         };
       }
-
       const lossStress = Math.max(BALANCE.dice.minLossStress, getStatusModifiers(state).casinoLossStress);
-      const text = `🎲 ${roll} · -$${bet} · 🧠 +${lossStress}%`;
+      const text = `-$${bet} · 🧠 +${lossStress}%`;
       return {
         ok: true,
         sfx: 'loss',
         msg: { ru: text, en: text },
-        dice: { roll, won: false, direction: cmd.direction, chancePct, mult, bet, payout: 0 },
-        state: {
-          ...state,
-          bet,
-          balance: round2(state.balance - bet),
-          stress: Math.min(100, round1(state.stress + lossStress)),
-        },
+        state: { ...state, spinning: false, stress: Math.min(100, round1(state.stress + lossStress)) },
       };
     }
 

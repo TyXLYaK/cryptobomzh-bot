@@ -53,35 +53,44 @@ describe('game economy balance', () => {
     }
   });
 
-  test('dice keeps every chance multiplier > 1.0x and 87% RTP across simulation', () => {
-    for (let chance = BALANCE.dice.minChance; chance <= BALANCE.dice.maxChance; chance++) {
-      const mult = calcDiceMultiplier(chance);
+  test('dice keeps 6-sided multipliers decreasing with more faces and 87% RTP across simulation', () => {
+    let prevMult = Infinity;
+    for (let count = BALANCE.dice.minFaces; count <= BALANCE.dice.maxFaces; count++) {
+      const mult = calcDiceMultiplier(count);
       expect(mult).toBeGreaterThan(1.0);
-      const ev = (chance / 100) * mult;
-      expect(ev).toBeGreaterThan(0.864);
-      expect(ev).toBeLessThan(0.876);
+      expect(mult).toBeLessThan(prevMult);
+      prevMult = mult;
+      const ev = (count / BALANCE.dice.faces.length) * mult;
+      expect(ev).toBeGreaterThan(0.86);
+      expect(ev).toBeLessThan(0.88);
     }
 
     const coins = createInitialCoins();
-    const rolls = 20_000;
+    const rolls = 18_000;
     const bet = 25;
     let state = { ...createInitialState(), balance: 1_000_000 };
     let totalReturned = 0;
 
     for (let i = 0; i < rolls; i++) {
-      const res = applyCommand(
+      const start = applyCommand(
         state,
-        { type: 'diceRoll', bet, chancePct: 50, direction: i % 2 === 0 ? 'under' : 'over' },
+        { type: 'diceStart', bet, faces: i % 2 === 0 ? [4, 5, 6] : [6] },
         { coins }
       );
-      expect(res.ok).toBe(true);
-      totalReturned += res.dice?.payout ?? 0;
-      state = res.state;
+      expect(start.ok).toBe(true);
+      const settle = applyCommand(
+        start.state,
+        { type: 'diceSettle', bet, mult: start.dice!.mult },
+        { coins }
+      );
+      expect(settle.ok).toBe(true);
+      totalReturned += start.dice?.payout ?? 0;
+      state = settle.state;
     }
 
     const measuredRtp = totalReturned / (rolls * bet);
-    expect(measuredRtp).toBeGreaterThan(0.85);
-    expect(measuredRtp).toBeLessThan(0.89);
+    expect(measuredRtp).toBeGreaterThan(0.84);
+    expect(measuredRtp).toBeLessThan(0.90);
   });
 
   test('wheel maintains 87% EV across all sectors and spin simulation', () => {

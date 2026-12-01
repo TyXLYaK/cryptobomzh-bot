@@ -73,7 +73,7 @@ import type {
   CrashBetHistoryEntry,
   CrashRoundState,
   CustomSyndicate,
-  DiceDirection,
+  DiceFace,
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
@@ -392,6 +392,8 @@ export default function App() {
   } | null>(null);
   const [lastDiceRoll, setLastDiceRoll] = useState<DiceRollData | null>(null);
   const [diceHistory, setDiceHistory] = useState<DiceRollData[]>([]);
+  const [diceRotation, setDiceRotation] = useState<{ x: number; y: number }>({ x: -18, y: 26 });
+  const [diceRolling, setDiceRolling] = useState(false);
   const [wheelRotationDeg, setWheelRotationDeg] = useState(0);
   const [wheelSelectedSector, setWheelSelectedSector] = useState<WheelSectorId>('bull');
   const [wheelResult, setWheelResult] = useState<{
@@ -462,6 +464,7 @@ export default function App() {
   const lastAnnouncedUnlockRef = useRef<FeatureUnlockId | null>(null);
   const slotIntervalRef = useRef<number | null>(null);
   const slotTimeoutRef = useRef<number | null>(null);
+  const diceTimeoutRef = useRef<number | null>(null);
   const wheelTimeoutRef = useRef<number | null>(null);
   const lastCrashTickStepRef = useRef(0);
   const lastCrashPhaseRef = useRef(crashRound.phase);
@@ -643,6 +646,7 @@ export default function App() {
       telegram.cleanup();
       if (slotIntervalRef.current) window.clearInterval(slotIntervalRef.current);
       if (slotTimeoutRef.current) window.clearTimeout(slotTimeoutRef.current);
+      if (diceTimeoutRef.current) window.clearTimeout(diceTimeoutRef.current);
       if (wheelTimeoutRef.current) window.clearTimeout(wheelTimeoutRef.current);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1979,12 +1983,38 @@ export default function App() {
     }
   };
 
-  const handleRollDice = (chancePct: number, direction: DiceDirection) => {
-    const res = dispatch({ type: 'diceRoll', bet: state.bet, chancePct, direction });
-    if (res.ok && res.dice) {
-      setLastDiceRoll(res.dice);
-      setDiceHistory((prev) => [res.dice!, ...prev].slice(0, 10));
-    }
+  const handleRollDice = (faces: DiceFace[]) => {
+    const started = dispatch({ type: 'diceStart', bet: state.bet, faces });
+    if (!started.ok || !started.dice) return;
+    const rollData = started.dice;
+    const targetOrientation: Record<DiceFace, { x: number; y: number }> = {
+      1: { x: 0, y: 0 },
+      2: { x: 90, y: 0 },
+      3: { x: 0, y: 270 },
+      4: { x: 0, y: 90 },
+      5: { x: 270, y: 0 },
+      6: { x: 0, y: 180 },
+    };
+    const target = targetOrientation[rollData.roll];
+    setDiceRolling(true);
+    setDiceRotation((prev) => {
+      const curX = ((prev.x % 360) + 360) % 360;
+      const curY = ((prev.y % 360) + 360) % 360;
+      const dx = (target.x - curX + 360) % 360;
+      const dy = (target.y - curY + 360) % 360;
+      return {
+        x: prev.x + 360 * 2 + dx,
+        y: prev.y + 360 * 3 + dy,
+      };
+    });
+
+    if (diceTimeoutRef.current) window.clearTimeout(diceTimeoutRef.current);
+    diceTimeoutRef.current = window.setTimeout(() => {
+      setDiceRolling(false);
+      setLastDiceRoll(rollData);
+      setDiceHistory((prev) => [rollData, ...prev].slice(0, 10));
+      dispatch({ type: 'diceSettle', bet: rollData.bet, mult: rollData.mult });
+    }, BALANCE.dice.rollDurationMs);
   };
 
   const handleSelectWheelSector = (sector: WheelSectorId) => {
@@ -3428,6 +3458,8 @@ export default function App() {
                 lastMinesReveal={lastMinesReveal}
                 lastDiceRoll={lastDiceRoll}
                 diceHistory={diceHistory}
+                diceRotation={diceRotation}
+                diceRolling={diceRolling}
                 wheelRotationDeg={wheelRotationDeg}
                 wheelSelectedSector={wheelSelectedSector}
                 wheelResult={wheelResult}
