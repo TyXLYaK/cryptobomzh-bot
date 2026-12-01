@@ -484,3 +484,87 @@ describe('launchpad listing anti-abuse & settlement', () => {
     expect(settled.state.balance).toBe(Number((300 + Number((98 * outcome.closeMult).toFixed(2))).toFixed(2)));
   });
 });
+
+describe('turbo options mechanics & anti-abuse', () => {
+  test('enforces 25% netWorth cap, grossAssets inclusion, early settle lock, and win/loss/tie payouts', () => {
+    const coins = createInitialCoins();
+    const state = { ...createInitialState(), balance: 400 };
+    // Quiet hour (:10 minute) so no whale wave spread
+    const quietNowMs = 3600_000 * 500 + 600_000;
+
+    // On $400 netWorth, max option stake is 25% = $100
+    const overCap = applyCommand(
+      state,
+      { type: 'openOption', coinId: 'BTC', direction: 'up', durationSec: 30, stake: 150, nowMs: quietNowMs },
+      { coins }
+    );
+    expect(overCap.ok).toBe(false);
+    expect(overCap.error).toBe('limit');
+
+    const tooSmall = applyCommand(
+      state,
+      { type: 'openOption', coinId: 'BTC', direction: 'up', durationSec: 30, stake: 5, nowMs: quietNowMs },
+      { coins }
+    );
+    expect(tooSmall.ok).toBe(false);
+
+    // Valid 30s option on BTC for $50
+    const opened = applyCommand(
+      state,
+      { type: 'openOption', coinId: 'BTC', direction: 'up', durationSec: 30, stake: 50, nowMs: quietNowMs },
+      { coins }
+    );
+    expect(opened.ok).toBe(true);
+    expect(opened.state.balance).toBe(350);
+    expect(opened.state.activeOption?.stake).toBe(50);
+    expect(getGrossAssets(opened.state, coins)).toBe(400);
+
+    // Cannot open second simultaneous option or settle early
+    const second = applyCommand(
+      opened.state,
+      { type: 'openOption', coinId: 'ETH', direction: 'down', durationSec: 60, stake: 20, nowMs: quietNowMs + 5_000 },
+      { coins }
+    );
+    expect(second.ok).toBe(false);
+
+    const earlySettle = applyCommand(
+      opened.state,
+      { type: 'settleOption', nowMs: quietNowMs + 20_000 },
+      { coins }
+    );
+    expect(earlySettle.ok).toBe(false);
+
+    // Winning settle when BTC rises above strike
+    const upCoins = coins.map((c) => (c.id === 'BTC' ? { ...c, price: c.price * 1.01 } : c));
+    const won = applyCommand(
+      opened.state,
+      { type: 'settleOption', nowMs: quietNowMs + 30_000 },
+      { coins: upCoins }
+    );
+    expect(won.ok).toBe(true);
+    expect(won.state.activeOption).toBeNull();
+    expect(won.state.optionHistory[0].outcome).toBe('win');
+    expect(won.state.balance).toBe(Number((350 + 50 * won.state.optionHistory[0].payoutMult).toFixed(2)));
+
+    // Tie settle refunds stake cleanly
+    const tied = applyCommand(
+      opened.state,
+      { type: 'settleOption', nowMs: quietNowMs + 30_000 },
+      { coins }
+    );
+    expect(tied.ok).toBe(true);
+    expect(tied.state.optionHistory[0].outcome).toBe('tie');
+    expect(tied.state.balance).toBe(400);
+
+    // Loss settle forfeits stake
+    const downCoins = coins.map((c) => (c.id === 'BTC' ? { ...c, price: c.price * 0.99 } : c));
+    const lost = applyCommand(
+      opened.state,
+      { type: 'settleOption', nowMs: quietNowMs + 30_000 },
+      { coins: downCoins }
+    );
+    expect(lost.ok).toBe(true);
+    expect(lost.state.optionHistory[0].outcome).toBe('loss');
+    expect(lost.state.balance).toBe(350);
+  });
+});

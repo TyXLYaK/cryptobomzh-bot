@@ -114,6 +114,10 @@ export function createInitialState(): GameState {
     activeListing: null,
     listingHistory: [],
     listingLastSettledRoundId: 0,
+    optionStakeAmount: 25,
+    optionDurationSec: 30,
+    activeOption: null,
+    optionHistory: [],
     selectedCoin: 'BTC',
     spotSide: 'buy',
     spotQty: 0,
@@ -510,7 +514,8 @@ export function getGrossAssets(state: GameState, coins: Coin[]): number {
   const crashVal =
     state.crashBet && !state.crashBet.cashedOut ? Math.max(0, Number(state.crashBet.stake) || 0) : 0;
   const listingVal = state.activeListing ? Math.max(0, Number(state.activeListing.investedUsd) || 0) : 0;
-  return Number((state.balance + coinsVal + futVal + limitVal + p2pVal + crashVal + listingVal).toFixed(2));
+  const optionVal = state.activeOption ? Math.max(0, Number(state.activeOption.stake) || 0) : 0;
+  return Number((state.balance + coinsVal + futVal + limitVal + p2pVal + crashVal + listingVal + optionVal).toFixed(2));
 }
 
 export function getNetWorth(state: GameState, coins: Coin[]): number {

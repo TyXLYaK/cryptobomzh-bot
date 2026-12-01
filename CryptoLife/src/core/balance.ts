@@ -88,6 +88,16 @@ export const BALANCE = {
     maxNetWorthShare: 0.35,
     feeRate: 0.02,
   },
+  options: {
+    minStake: 10,
+    maxStakeCap: 250,
+    maxNetWorthShare: 0.25,
+    payout30s: 1.85,
+    payout60s: 1.88,
+    whaleSpreadPenalty: 0.13,
+    entryStress30s: 3,
+    entryStress60s: 2,
+  },
 } as const;
 
 export function slotExpectedReturn(): number {

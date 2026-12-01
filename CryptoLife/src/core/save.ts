@@ -168,6 +168,7 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       : [],
     marketTradeTab:
       parsed.state.marketTradeTab === 'futures' ||
+      parsed.state.marketTradeTab === 'options' ||
       parsed.state.marketTradeTab === 'listing' ||
       parsed.state.marketTradeTab === 'spot'
         ? parsed.state.marketTradeTab
@@ -204,6 +205,42 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       ? parsed.state.listingHistory.slice(0, 20)
       : [],
     listingLastSettledRoundId: Math.max(0, Number(parsed.state.listingLastSettledRoundId) || 0),
+    optionStakeAmount: Math.max(
+      10,
+      Number.isFinite(Number(parsed.state.optionStakeAmount))
+        ? Number(parsed.state.optionStakeAmount)
+        : baseState.optionStakeAmount
+    ),
+    optionDurationSec: parsed.state.optionDurationSec === 60 ? 60 : 30,
+    activeOption:
+      parsed.state.activeOption &&
+      typeof parsed.state.activeOption === 'object' &&
+      validCoinIds.has(parsed.state.activeOption.coinId) &&
+      (parsed.state.activeOption.direction === 'up' || parsed.state.activeOption.direction === 'down') &&
+      (parsed.state.activeOption.durationSec === 30 || parsed.state.activeOption.durationSec === 60) &&
+      Number.isFinite(parsed.state.activeOption.strikePrice) &&
+      parsed.state.activeOption.strikePrice > 0 &&
+      Number.isFinite(parsed.state.activeOption.stake) &&
+      parsed.state.activeOption.stake > 0 &&
+      Number.isFinite(parsed.state.activeOption.payoutMult) &&
+      parsed.state.activeOption.payoutMult > 1 &&
+      Number.isFinite(parsed.state.activeOption.expiresAtMs) &&
+      parsed.state.activeOption.expiresAtMs > 0
+        ? {
+            id: String(parsed.state.activeOption.id || `opt_${parsed.state.activeOption.expiresAtMs}`),
+            coinId: parsed.state.activeOption.coinId,
+            direction: parsed.state.activeOption.direction,
+            durationSec: parsed.state.activeOption.durationSec,
+            strikePrice: Number(parsed.state.activeOption.strikePrice),
+            stake: Number(parsed.state.activeOption.stake),
+            payoutMult: Number(parsed.state.activeOption.payoutMult),
+            openedAtMs: Number(parsed.state.activeOption.openedAtMs) || Date.now(),
+            expiresAtMs: Number(parsed.state.activeOption.expiresAtMs),
+          }
+        : null,
+    optionHistory: Array.isArray(parsed.state.optionHistory)
+      ? parsed.state.optionHistory.slice(0, 20)
+      : [],
     socialSubtab:
       rawSocialSubtab === 'season' || rawSocialSubtab === 'medals'
         ? rawSocialSubtab

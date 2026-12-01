@@ -67,6 +67,8 @@ import type {
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
+  OptionDirection,
+  OptionDurationSec,
   SeasonMedal,
   SocialSubtab,
   SpotSide,
@@ -1439,6 +1441,28 @@ export default function App() {
           }
         }
 
+        // Auto-settle expired Turbo Option on live coin price
+        if (s.activeOption && tickNowMs >= s.activeOption.expiresAtMs) {
+          const settledOpt = applyCommand(
+            s,
+            { type: 'settleOption', nowMs: tickNowMs },
+            { coins: nextCoins }
+          );
+          if (settledOpt.ok) {
+            s = settledOpt.state;
+            shouldPersistNow = true;
+            if (settledOpt.sfx) playSfx(settledOpt.sfx);
+            if (settledOpt.msg) notify(s.lang === 'en' ? settledOpt.msg.en : settledOpt.msg.ru);
+            const optPnl = settledOpt.state.optionHistory[0]?.pnlUsd ?? 0;
+            if (optPnl > 0) {
+              telegram.haptic('success');
+              spawnFloater(`+${formatUsd(optPnl)}`, 'emerald');
+            } else if (optPnl < 0) {
+              telegram.haptic('error');
+            }
+          }
+        }
+
         // Advance Day
         const nextDaySec = s.daySecLeft - 1;
         if (nextDaySec <= 0) {
@@ -1778,6 +1802,24 @@ export default function App() {
 
   const handleCloseFutures = () => {
     dispatch({ type: 'closeFutures', nowMs: Date.now() });
+  };
+
+  const handleOpenOption = (
+    coinId: CoinId,
+    direction: OptionDirection,
+    durationSec: OptionDurationSec,
+    stake: number
+  ) => {
+    dispatch({ type: 'openOption', coinId, direction, durationSec, stake, nowMs: Date.now() });
+  };
+
+  const handleSetOptionStake = (amount: number) => {
+    updateAndSave((s) => ({ ...s, optionStakeAmount: Math.max(0, amount) }));
+  };
+
+  const handleSetOptionDuration = (dur: OptionDurationSec) => {
+    playSfx('click');
+    updateAndSave((s) => ({ ...s, optionDurationSec: dur }));
   };
 
   const handleSpinSlots = () => {
@@ -2638,7 +2680,7 @@ export default function App() {
           updateAndSave((s) => ({
             ...s,
             activeTab: 'market',
-            marketTradeTab: s.marketTradeTab === 'futures' ? 'futures' : 'spot',
+            marketTradeTab: s.marketTradeTab === 'listing' ? 'spot' : s.marketTradeTab,
           }));
         }}
         className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
@@ -2651,6 +2693,9 @@ export default function App() {
         <span className="text-[10px] font-bold truncate max-w-full leading-tight">
           {state.lang === 'en' ? 'Trade' : 'Торги'}
         </span>
+        {state.activeOption && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
+        )}
       </button>
 
       <button
@@ -2902,6 +2947,9 @@ export default function App() {
                   onSpotTrade={handleSpotTrade}
                   onCreateLimitOrder={handleCreateLimitOrder}
                   onCancelLimitOrder={handleCancelLimitOrder}
+                  onOpenOption={handleOpenOption}
+                  onSetOptionStake={handleSetOptionStake}
+                  onSetOptionDuration={handleSetOptionDuration}
                   onShareTrade={handleShareTrade}
                 />
               ))}

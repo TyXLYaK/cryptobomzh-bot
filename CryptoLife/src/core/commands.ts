@@ -46,7 +46,15 @@ import {
   isUserOrderFillable,
   pickSlotOutcome,
 } from '../utils/gameEngine';
-import type { Coin, CoinId, CustomSyndicate, GameState, SpotSide } from '../types/game';
+import type {
+  Coin,
+  CoinId,
+  CustomSyndicate,
+  GameState,
+  OptionDirection,
+  OptionDurationSec,
+  SpotSide,
+} from '../types/game';
 import { BALANCE } from './balance';
 import {
   DONATE_CONFIG,
@@ -72,6 +80,11 @@ import {
   getListingRoundOutcome,
   getListingRoundState,
 } from './listing';
+import {
+  evaluateOptionOutcome,
+  getOptionHardCap,
+  getOptionPayoutMult,
+} from './options';
 
 export type GameCommand =
   | { type: 'analyzeNews' }
@@ -112,7 +125,16 @@ export type GameCommand =
   | { type: 'applyVerifiedStarPurchase'; skuId: string; chargeId: string; nowMs: number }
   | { type: 'enterListing'; stake: number; nowMs: number }
   | { type: 'sellListing'; nowMs: number }
-  | { type: 'settleExpiredListing'; nowMs: number };
+  | { type: 'settleExpiredListing'; nowMs: number }
+  | {
+      type: 'openOption';
+      coinId: CoinId;
+      direction: OptionDirection;
+      durationSec: OptionDurationSec;
+      stake: number;
+      nowMs: number;
+    }
+  | { type: 'settleOption'; nowMs: number };
 
 export type CommandSfx = 'click' | 'loss' | 'trade' | 'win' | 'sleep' | 'spin';
 
@@ -2014,6 +2036,148 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           stats: {
             ...state.stats,
             tradesCount: state.stats.tradesCount + (meaningfulMove ? 1 : 0),
+          },
+        },
+      };
+    }
+
+    case 'openOption': {
+      if (state.activeOption) {
+        return fail(state, 'already', {
+          ru: 'Дождись завершения текущего опциона',
+          en: 'Wait for your active option to expire',
+        });
+      }
+      const coin = ctx.coins.find((c) => c.id === cmd.coinId);
+      if (!coin || coin.price <= 0) return fail(state, 'invalid');
+      if (cmd.durationSec !== 30 && cmd.durationSec !== 60) return fail(state, 'invalid');
+
+      const rawStake = round2(Number(cmd.stake) || 0);
+      if (!Number.isFinite(rawStake) || rawStake < BALANCE.options.minStake) {
+        return fail(state, 'invalid', {
+          ru: `Минимальная ставка в опционе: $${BALANCE.options.minStake}`,
+          en: `Minimum option stake: $${BALANCE.options.minStake}`,
+        });
+      }
+      if (rawStake > state.balance) {
+        return fail(state, 'noMoney', noMoneyMsg);
+      }
+
+      const nw = getNetWorth(state, ctx.coins);
+      const hardCap = getOptionHardCap(nw);
+      if (rawStake > hardCap) {
+        return fail(state, 'limit', {
+          ru: `Лимит опциона: $${hardCap} (до 25% капитала, макс. $${BALANCE.options.maxStakeCap})`,
+          en: `Option cap: $${hardCap} (up to 25% net worth, max $${BALANCE.options.maxStakeCap})`,
+        });
+      }
+
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const { mult } = getOptionPayoutMult(cmd.durationSec, coin.id, nowMs);
+      const stressGain =
+        cmd.durationSec === 30 ? BALANCE.options.entryStress30s : BALANCE.options.entryStress60s;
+      const dirArrow = cmd.direction === 'up' ? '▲' : '▼';
+
+      return {
+        ok: true,
+        sfx: 'trade',
+        msg: {
+          ru: `Опцион ${dirArrow} ${coin.name} (${cmd.durationSec}с · x${mult.toFixed(2)}): $${rawStake}`,
+          en: `Option ${dirArrow} ${coin.name} (${cmd.durationSec}s · x${mult.toFixed(2)}): $${rawStake}`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance - rawStake),
+          stress: clamp100(state.stress + stressGain),
+          optionStakeAmount: rawStake,
+          optionDurationSec: cmd.durationSec,
+          activeOption: {
+            id: `opt_${nowMs}_${state.rngCounter}`,
+            coinId: coin.id,
+            direction: cmd.direction,
+            durationSec: cmd.durationSec,
+            strikePrice: coin.price,
+            stake: rawStake,
+            payoutMult: mult,
+            openedAtMs: nowMs,
+            expiresAtMs: nowMs + cmd.durationSec * 1000,
+          },
+        },
+      };
+    }
+
+    case 'settleOption': {
+      const pos = state.activeOption;
+      if (!pos) return fail(state, 'invalid');
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      if (nowMs < pos.expiresAtMs) {
+        return fail(state, 'locked', {
+          ru: 'Опцион ещё не истёк',
+          en: 'Option has not expired yet',
+        });
+      }
+
+      const coin = ctx.coins.find((c) => c.id === pos.coinId) || ctx.coins[0];
+      const { outcome, payoutUsd, pnlUsd } = evaluateOptionOutcome(pos, coin.price);
+      const stressDelta = outcome === 'win' ? -1 : outcome === 'loss' ? 2 : 0;
+      const counted = outcome !== 'tie';
+      const dirArrow = pos.direction === 'up' ? '▲' : '▼';
+
+      const histEntry = {
+        id: pos.id,
+        coinId: pos.coinId,
+        direction: pos.direction,
+        durationSec: pos.durationSec,
+        strikePrice: pos.strikePrice,
+        closePrice: coin.price,
+        stake: pos.stake,
+        payoutMult: pos.payoutMult,
+        outcome,
+        payoutUsd,
+        pnlUsd,
+        day: state.day,
+        time: formatShortTime(new Date(nowMs)),
+      };
+
+      const msg: LocalizedText =
+        outcome === 'win'
+          ? {
+              ru: `Опцион ${dirArrow} ${pos.coinId} в плюс: +${formatUsd(pnlUsd)}`,
+              en: `Option ${dirArrow} ${pos.coinId} won: +${formatUsd(pnlUsd)}`,
+            }
+          : outcome === 'tie'
+            ? {
+                ru: `Опцион ${dirArrow} ${pos.coinId}: ничья, возврат ${formatUsd(payoutUsd)}`,
+                en: `Option ${dirArrow} ${pos.coinId}: push, refunded ${formatUsd(payoutUsd)}`,
+              }
+            : {
+                ru: `Опцион ${dirArrow} ${pos.coinId} не зашёл: -${formatUsd(pos.stake)}`,
+                en: `Option ${dirArrow} ${pos.coinId} lost: -${formatUsd(pos.stake)}`,
+              };
+
+      return {
+        ok: true,
+        sfx: outcome === 'win' ? 'win' : outcome === 'tie' ? 'click' : 'loss',
+        msg,
+        state: {
+          ...state,
+          balance: round2(state.balance + payoutUsd),
+          stress: clamp100(state.stress + stressDelta),
+          activeOption: null,
+          optionHistory: [histEntry, ...state.optionHistory].slice(0, 20),
+          dailyTournamentPnl: round2(state.dailyTournamentPnl + pnlUsd),
+          seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnlUsd * 0.25)),
+          clanXp:
+            hasClan(state) && counted
+              ? state.clanXp + (outcome === 'win' ? Math.max(3, Math.min(20, Math.round(pnlUsd * 0.35))) : 1)
+              : state.clanXp,
+          dailyStats: {
+            ...state.dailyStats,
+            tradesToday: state.dailyStats.tradesToday + (counted ? 1 : 0),
+          },
+          stats: {
+            ...state.stats,
+            tradesCount: state.stats.tradesCount + (counted ? 1 : 0),
           },
         },
       };
