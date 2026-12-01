@@ -3788,7 +3788,7 @@ export default function App() {
         open={settingsOpen}
         state={state}
         tgActive={telegram.isActive()}
-        authUserId={sessionReady ? getAuthUserId() : null}
+        authUserId={getAuthUserId() ?? telegram.getUserInfo()?.id ?? null}
         isAdmin={sessionReady && getIsAdmin()}
         onClose={() => setSettingsOpen(false)}
         onToggleSound={() => {

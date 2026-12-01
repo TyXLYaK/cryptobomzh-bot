@@ -1106,7 +1106,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     : 'Режим браузера · Локальное сохранение'}
               </span>
               {authUserId && (
-                <span className="font-mono-num text-[11px] text-slate-500">ID {authUserId}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(String(authUserId)).catch(() => {});
+                  }}
+                  title={state.lang === 'en' ? 'Copy ID' : 'Скопировать ID'}
+                  className="px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 font-mono-num text-[11px] text-slate-200 transition"
+                >
+                  ID {authUserId}
+                </button>
               )}
             </div>
 
