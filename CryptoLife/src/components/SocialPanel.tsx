@@ -30,7 +30,7 @@ import {
   getSeasonPoints,
   getSyndicateLeaderboard,
 } from '../utils/gameEngine';
-import type { LeaderRow } from '../utils/api';
+import type { LeaderRow, RemoteClan } from '../utils/api';
 import { AvatarDisplay } from './AvatarDisplay';
 
 interface SocialPanelProps {
@@ -39,6 +39,7 @@ interface SocialPanelProps {
   playerName: string;
   nowMs: number;
   liveTop?: LeaderRow[] | null;
+  liveClans?: RemoteClan[] | null;
   onSetSubtab: (tab: SocialSubtab) => void;
   onShare: () => void;
   onEquipCosmetic: (cosmeticId: string) => void;
@@ -63,6 +64,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   playerName,
   nowMs,
   liveTop,
+  liveClans,
   onSetSubtab,
   onShare,
   onEquipCosmetic,
@@ -95,7 +97,23 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
         roiPct: r.roiPct,
       }));
   const playerSeasonRank = topRows.findIndex((r) => r.isPlayer) + 1;
-  const syndicateRows = getSyndicateLeaderboard(state, nowMs);
+  const localClanRows = getSyndicateLeaderboard(state, nowMs);
+  const syndicateRows =
+    liveClans && liveClans.length > 0
+      ? liveClans.map((c) => ({
+          id: `clan_${c.tag}`,
+          tag: c.tag,
+          icon: c.icon,
+          ruName: c.name,
+          enName: c.name,
+          members: c.members,
+          onlineCount: c.onlineCount,
+          teamPnl: c.teamPnl,
+          isPlayerSyndicate: state.customSyndicate?.tag === c.tag,
+        }))
+      : liveClans === null || liveClans === undefined
+        ? localClanRows.map((c) => ({ ...c, onlineCount: c.isPlayerSyndicate ? 1 : 0 }))
+        : [];
 
   return (
     <div className="screen-enter space-y-3">
@@ -322,39 +340,50 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                 <span>{state.lang === 'en' ? 'Clan Leaderboard' : 'Рейтинг кланов'}</span>
               </div>
             </div>
-            <div className="space-y-2">
-              {syndicateRows.slice(0, 5).map((syn, idx) => (
-                <div
-                  key={syn.id}
-                  className={`flex items-center justify-between rounded-xl px-3 py-2 border ${
-                    syn.isPlayerSyndicate
-                      ? 'bg-sky-500/10 border-sky-400/45'
-                      : 'bg-[#070a12] border-slate-800/80'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="text-xs font-bold text-slate-400 w-5 font-mono-num">#{idx + 1}</span>
-                    <span className="text-base shrink-0">{syn.icon}</span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
-                        [{syn.tag}] {state.lang === 'en' ? syn.enName : syn.ruName}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-mono-num">
-                        {syn.members} {state.lang === 'en' ? 'members' : 'уч.'}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-xs font-bold font-mono-num shrink-0 ${
-                      syn.teamPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            {syndicateRows.length === 0 ? (
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-4 text-center text-xs text-slate-400">
+                {state.lang === 'en'
+                  ? 'No player clans have been founded yet. Be the first in the Clans tab!'
+                  : 'Кланов пока нет — станьте первыми во вкладке «Кланы»!'}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {syndicateRows.slice(0, 5).map((syn, idx) => (
+                  <div
+                    key={syn.id}
+                    className={`flex items-center justify-between rounded-xl px-3 py-2 border ${
+                      syn.isPlayerSyndicate
+                        ? 'bg-sky-500/10 border-sky-400/45'
+                        : 'bg-[#070a12] border-slate-800/80'
                     }`}
                   >
-                    {syn.teamPnl >= 0 ? '+' : ''}
-                    {formatUsd(syn.teamPnl, 0)}
-                  </span>
-                </div>
-              ))}
-            </div>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-xs font-bold text-slate-400 w-5 font-mono-num">#{idx + 1}</span>
+                      <span className="text-base shrink-0">{syn.icon}</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          [{syn.tag}] {state.lang === 'en' ? syn.enName : syn.ruName}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono-num">
+                          {syn.members} {state.lang === 'en' ? 'members' : 'уч.'}
+                          {syn.onlineCount > 0
+                            ? ` · ${syn.onlineCount} ${state.lang === 'en' ? 'online' : 'онлайн'}`
+                            : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-bold font-mono-num shrink-0 ${
+                        syn.teamPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {syn.teamPnl >= 0 ? '+' : ''}
+                      {formatUsd(syn.teamPnl, 0)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

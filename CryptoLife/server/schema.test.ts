@@ -18,6 +18,15 @@ const starsRefMigrationUrl = new URL(
   import.meta.url
 );
 
+const chatMigrationUrl = new URL(
+  '../supabase/migrations/202611300003_online_chat.sql',
+  import.meta.url
+);
+const clansMigrationUrl = new URL(
+  '../supabase/migrations/202611300004_player_clans.sql',
+  import.meta.url
+);
+
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
     const db = new PGlite();
@@ -25,10 +34,12 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec('create role anon; create role authenticated; create role service_role;');
       await db.exec(await readFile(coreMigrationUrl, 'utf8'));
       await db.exec(await readFile(starsRefMigrationUrl, 'utf8'));
+      await db.exec(await readFile(chatMigrationUrl, 'utf8'));
+      await db.exec(await readFile(clansMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('players.score_verified')).toBe(true);
@@ -39,28 +50,37 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('star_purchases.stars_amount')).toBe(true);
       expect(names.has('referrals.invitee_user_id')).toBe(true);
       expect(names.has('referrals.inviter_user_id')).toBe(true);
+      expect(names.has('chat_messages.channel')).toBe(true);
+      expect(names.has('clans.tag')).toBe(true);
+      expect(names.has('clans.founder_user_id')).toBe(true);
 
       const grants = await db.query<{
         anon_saves: boolean;
         anon_stars: boolean;
         anon_refs: boolean;
+        anon_clans: boolean;
         service_saves: boolean;
         service_stars: boolean;
         service_refs: boolean;
+        service_clans: boolean;
       }>(
         `select has_table_privilege('anon', 'public.saves', 'SELECT') as anon_saves,
                 has_table_privilege('anon', 'public.star_purchases', 'SELECT') as anon_stars,
                 has_table_privilege('anon', 'public.referrals', 'SELECT') as anon_refs,
+                has_table_privilege('anon', 'public.clans', 'SELECT') as anon_clans,
                 has_table_privilege('service_role', 'public.saves', 'SELECT') as service_saves,
                 has_table_privilege('service_role', 'public.star_purchases', 'INSERT') as service_stars,
-                has_table_privilege('service_role', 'public.referrals', 'INSERT') as service_refs`
+                has_table_privilege('service_role', 'public.referrals', 'INSERT') as service_refs,
+                has_table_privilege('service_role', 'public.clans', 'INSERT') as service_clans`
       );
       expect(grants.rows[0]?.anon_saves).toBe(false);
       expect(grants.rows[0]?.anon_stars).toBe(false);
       expect(grants.rows[0]?.anon_refs).toBe(false);
+      expect(grants.rows[0]?.anon_clans).toBe(false);
       expect(grants.rows[0]?.service_saves).toBe(true);
       expect(grants.rows[0]?.service_stars).toBe(true);
       expect(grants.rows[0]?.service_refs).toBe(true);
+      expect(grants.rows[0]?.service_clans).toBe(true);
 
       // Constraint check: self-referral must be rejected by Postgres
       await db.query(`insert into public.players (user_id, referral_code) values (1001, 'CB-AAA111')`);
@@ -79,11 +99,17 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     }
   }, 15_000);
 
-  test('Edge Function Stars catalog stays in 100% parity with client DONATE_CATALOG', () => {
+  test('Edge Function Stars catalog stays in 100% parity with client DONATE_CATALOG and index.ts is single-file self-contained', async () => {
+    const indexSource = await readFile(
+      new URL('../supabase/functions/game-api/index.ts', import.meta.url),
+      'utf8'
+    );
+    expect(indexSource.includes('./starsCatalog.ts')).toBe(false);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
 
     for (const clientSku of DONATE_CATALOG) {
+      expect(indexSource.includes(`'${clientSku.id}'`)).toBe(true);
       const serverSku = getServerStarSku(clientSku.id);
       expect(serverSku).not.toBeNull();
       expect(serverSku?.category).toBe(clientSku.category);

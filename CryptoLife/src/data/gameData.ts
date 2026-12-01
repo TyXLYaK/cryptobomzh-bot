@@ -905,60 +905,8 @@ export const SEASON_BOT_RIVALS = [
   { id: 'sbot_5', nick: 'PepeCollector', avatar: '🐸', cosmeticId: 'cos_bronze', tag: 'MOON', maxEndPoints: 560 },
 ];
 
-export const SYNDICATES: SyndicateDef[] = [
-  {
-    id: 'syn_moon',
-    tag: 'MOON',
-    icon: '🚀',
-    ruName: 'Туземун-Картель',
-    enName: 'Moon Cartel',
-    ruMotto: 'Покупаем на красных, закрываем в космос.',
-    enMotto: 'Buy the red wick, ride the green wave.',
-    bonusRu: '+10% к турнирному PnL на споте',
-    bonusEn: '+10% tournament PnL on spot sells',
-    baseDailyPnl: 1620,
-    memberCount: 24,
-  },
-  {
-    id: 'syn_p2p',
-    tag: 'P2P',
-    icon: '🤝',
-    ruName: 'Гильдия Менял',
-    enName: 'Swap Guild',
-    ruMotto: 'Спред кормит даже во флэте.',
-    enMotto: 'Clean spread pays even in sideways chop.',
-    bonusRu: '+12% к турнирному PnL на лимитках',
-    bonusEn: '+12% tournament PnL on limit fills',
-    baseDailyPnl: 1410,
-    memberCount: 19,
-  },
-  {
-    id: 'syn_degen',
-    tag: 'DGNS',
-    icon: '⚡',
-    ruName: 'Подпольный Стек',
-    enName: 'Degen Stack',
-    ruMotto: 'Плечи выше неба, нервы из титана.',
-    enMotto: 'High leverage, iron discipline.',
-    bonusRu: '+12% к турнирному PnL на фьючерсах',
-    bonusEn: '+12% tournament PnL on futures closes',
-    baseDailyPnl: 1890,
-    memberCount: 31,
-  },
-  {
-    id: 'syn_whale',
-    tag: 'WHLE',
-    icon: '🐋',
-    ruName: 'Орден Китов',
-    enName: 'Whale Order',
-    ruMotto: 'Ловим часовые волны крупного капитала.',
-    enMotto: 'Hunt hourly whale liquidity surges.',
-    bonusRu: '+20% к турнирному PnL в час китов',
-    bonusEn: '+20% tournament PnL during Whale Waves',
-    baseDailyPnl: 1540,
-    memberCount: 16,
-  },
-];
+// All clans are founded by real players — zero pre-created artificial clans.
+export const SYNDICATES: SyndicateDef[] = [];
 
 export interface ClanLevelDef {
   level: number;

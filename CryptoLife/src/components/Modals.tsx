@@ -29,6 +29,7 @@ import {
   Trophy,
   Lock,
   Star,
+  ChevronRight,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -707,7 +708,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
@@ -1547,47 +1548,20 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </p>
             </div>
           ) : (
-            activeMessages.map((m) => (
-              <div
-                key={m.id}
-                className={`rounded-xl border p-2.5 ${
-                  channel === 'clan'
-                    ? 'bg-[#070a12] border-sky-900/40'
-                    : 'bg-[#070a12] border-slate-800/80'
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
-                  {m.userId && onInspectPlayer ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onInspectPlayer({
-                          id: m.userId!,
-                          nick: m.sender,
-                          avatar: m.avatar,
-                          isPlayer: Boolean(m.isSelf),
-                        })
-                      }
-                      className="flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 transition"
-                    >
-                      <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
-                        <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
-                      </span>
-                      <span className="font-bold text-slate-200 underline decoration-slate-600/70 underline-offset-2 truncate">
-                        {m.sender}
-                      </span>
-                      {m.role && (
-                        <span className="text-[10px] font-semibold text-sky-300 shrink-0">
-                          · {m.role}
-                        </span>
-                      )}
-                    </button>
-                  ) : (
+            activeMessages.map((m) => {
+              const canInspect = Boolean(onInspectPlayer && (m.userId || m.isSelf));
+              const cardContent = (
+                <>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
                         <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
                       </span>
-                      <span className="font-bold text-slate-200 truncate">
+                      <span
+                        className={`font-bold truncate ${
+                          m.isSelf ? 'text-emerald-300' : 'text-slate-200'
+                        }`}
+                      >
                         {m.sender}
                       </span>
                       {m.role && (
@@ -1596,12 +1570,50 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                         </span>
                       )}
                     </div>
-                  )}
-                  <span className="font-mono-num shrink-0">{m.time}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="font-mono-num">{m.time}</span>
+                      {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
+                    </div>
+                  </div>
+                  <div className="text-slate-200 break-words">{m.text}</div>
+                </>
+              );
+
+              return canInspect ? (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() =>
+                    onInspectPlayer?.({
+                      id: m.userId || 'player',
+                      nick: m.sender,
+                      avatar: m.avatar,
+                      isPlayer: Boolean(m.isSelf),
+                    })
+                  }
+                  className={`w-full text-left rounded-xl border p-2.5 transition active:scale-[0.99] ${
+                    channel === 'clan'
+                      ? 'bg-[#070a12] border-sky-900/40 hover:border-sky-500/50'
+                      : m.isSelf
+                        ? 'bg-emerald-500/5 border-emerald-500/30 hover:border-emerald-400/55'
+                        : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600/80'
+                  }`}
+                >
+                  {cardContent}
+                </button>
+              ) : (
+                <div
+                  key={m.id}
+                  className={`rounded-xl border p-2.5 ${
+                    channel === 'clan'
+                      ? 'bg-[#070a12] border-sky-900/40'
+                      : 'bg-[#070a12] border-slate-800/80'
+                  }`}
+                >
+                  {cardContent}
                 </div>
-                <div className="text-slate-200 break-words">{m.text}</div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 

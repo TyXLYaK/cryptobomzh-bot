@@ -12,7 +12,6 @@ import {
   P2P_SELLERS,
   STREAK_REWARDS,
   STREET_EVENTS,
-  SYNDICATES,
   UPGRADES,
 } from '../data/gameData';
 import {
@@ -47,7 +46,7 @@ import {
   isUserOrderFillable,
   pickSlotOutcome,
 } from '../utils/gameEngine';
-import type { Coin, CoinId, GameState, SpotSide } from '../types/game';
+import type { Coin, CoinId, CustomSyndicate, GameState, SpotSide } from '../types/game';
 import { BALANCE } from './balance';
 import {
   DONATE_CONFIG,
@@ -93,9 +92,9 @@ export type GameCommand =
   | { type: 'buyEscrowP2P'; sellerId: string; amountUsd: number }
   | { type: 'createUserP2pOrder'; side: 'buy' | 'sell'; coinId: CoinId; qty: number; rate: number; method: string; nowMs: number }
   | { type: 'cancelUserP2pOrder'; orderId: string }
-  | { type: 'joinSyndicate'; syndicateId: string; nowMs: number }
+  | { type: 'joinSyndicate'; syndicateId: string; clan?: CustomSyndicate; nowMs: number }
   | { type: 'leaveSyndicate'; nowMs: number }
-  | { type: 'createCustomSyndicate'; tag: string; name: string; icon: string; nowMs: number }
+  | { type: 'createCustomSyndicate'; tag: string; name: string; icon: string; motto?: string; nowMs: number }
   | { type: 'contributeClan'; amountUsd: number }
   | { type: 'buyClanUpgrade'; upgradeId: string }
   | { type: 'equipCosmetic'; cosmeticId: string }
@@ -1041,9 +1040,16 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'joinSyndicate': {
-      const found = SYNDICATES.find((syn) => syn.id === cmd.syndicateId);
-      if (!found) return fail(state, 'invalid');
-      if (state.syndicateId === cmd.syndicateId) {
+      const clanData = cmd.clan;
+      const tag = clanData?.tag?.trim().toUpperCase().slice(0, 4) || '';
+      const name = clanData?.name?.trim().slice(0, 20) || '';
+      if (!clanData || tag.length < 2 || name.length < 2) {
+        return fail(state, 'invalid', {
+          ru: 'Клан не найден',
+          en: 'Clan not found',
+        });
+      }
+      if (hasClan(state) && state.customSyndicate?.tag === tag) {
         return fail(state, 'already', undefined, 'click');
       }
       if (hasClan(state)) {
@@ -1061,31 +1067,41 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
       const nowTime = formatShortTime();
+      const motto = clanData.motto?.trim().slice(0, 80);
       return {
         ok: true,
         sfx: 'trade',
         msg: {
-          ru: `Вступил в [${found.tag}] ${found.ruName}`,
-          en: `Joined [${found.tag}] ${found.enName}`,
+          ru: `Вступил в [${tag}] ${name}`,
+          en: `Joined [${tag}] ${name}`,
         },
         state: {
           ...state,
-          syndicateId: cmd.syndicateId,
+          syndicateId: 'syn_custom',
+          customSyndicate: {
+            tag,
+            name,
+            icon: clanData.icon || '🐺',
+            ...(motto ? { motto } : {}),
+            ...(clanData.founderUserId ? { founderUserId: clanData.founderUserId } : {}),
+            ...(clanData.founderName ? { founderName: clanData.founderName } : {}),
+            isFounder: Boolean(clanData.isFounder),
+          },
           clanCooldownUntilMs: 0,
           clanXp: 60,
-          clanTreasury: 80,
+          clanTreasury: 50,
           clanContribTotal: 0,
           clanUpgrades: {},
           clanChatMessages: [
             {
               id: `cm_join_${nowMs}`,
-              sender: found.ruName,
-              avatar: found.icon,
+              sender: name,
+              avatar: clanData.icon || '🐺',
               role: state.lang === 'en' ? 'Clan' : 'Клан',
               text:
                 state.lang === 'en'
-                  ? `Welcome to [${found.tag}] ${found.enName}! ${found.enMotto}`
-                  : `Добро пожаловать в [${found.tag}] ${found.ruName}! ${found.ruMotto}`,
+                  ? `Welcome to [${tag}] ${name}!${motto ? ` ${motto}` : ''}`
+                  : `Добро пожаловать в [${tag}] ${name}!${motto ? ` ${motto}` : ''}`,
               time: nowTime,
             },
           ],
@@ -1111,6 +1127,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       const tag = cmd.tag.trim().toUpperCase().slice(0, 4);
       const name = cmd.name.trim().slice(0, 20);
+      const motto = (cmd.motto || '').trim().slice(0, 80);
       if (tag.length < 2 || name.length < 2) {
         return fail(state, 'invalid', {
           ru: 'Укажи тег (2–4 символа) и название',
@@ -1122,14 +1139,20 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Синдикат [${tag}] ${name} создан!`,
+          ru: `Клан [${tag}] ${name} создан!`,
           en: `Founded [${tag}] ${name}!`,
         },
         state: {
           ...state,
           balance: round2(state.balance - 50),
           syndicateId: 'syn_custom',
-          customSyndicate: { tag, name, icon: cmd.icon },
+          customSyndicate: {
+            tag,
+            name,
+            icon: cmd.icon || '🐺',
+            ...(motto ? { motto } : {}),
+            isFounder: true,
+          },
           clanCooldownUntilMs: 0,
           clanXp: 100,
           clanTreasury: 50,
@@ -1139,7 +1162,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             {
               id: `cm_found_${nowMs}`,
               sender: name,
-              avatar: cmd.icon,
+              avatar: cmd.icon || '🐺',
               role: state.lang === 'en' ? 'System' : 'Штаб',
               text:
                 state.lang === 'en'

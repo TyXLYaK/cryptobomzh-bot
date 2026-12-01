@@ -62,6 +62,19 @@ const SCHEMA_CHAT_MESSAGES = `
   );
 `;
 
+const SCHEMA_CLANS = `
+  create table if not exists clans (
+    id              serial primary key,
+    tag             text not null unique,
+    name            text not null,
+    icon            text not null default '🐺',
+    motto           text not null default '',
+    founder_user_id bigint not null references players(user_id) on delete cascade,
+    founder_name    text not null default 'CryptoBum',
+    created_at      timestamptz not null default now()
+  );
+`;
+
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
@@ -69,6 +82,8 @@ const SCHEMA_INDEX = `
     on star_purchases (user_id, created_at desc);
   create index if not exists chat_messages_channel_idx
     on chat_messages (channel, clan_tag, id desc);
+  create index if not exists clans_created_idx
+    on clans (created_at desc);
 `;
 
 export async function initSchema(): Promise<void> {
@@ -77,5 +92,6 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_SAVES);
   await db.exec(SCHEMA_STAR_PURCHASES);
   await db.exec(SCHEMA_CHAT_MESSAGES);
+  await db.exec(SCHEMA_CLANS);
   await db.exec(SCHEMA_INDEX);
 }

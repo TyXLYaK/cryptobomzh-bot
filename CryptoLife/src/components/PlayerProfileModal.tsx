@@ -1,6 +1,6 @@
 import React from 'react';
 import { X, User, Shield, Home, Car, Trophy, EyeOff, Calendar } from 'lucide-react';
-import { ACHIEVEMENTS, CARS, HOUSING, I18N, SYNDICATES } from '../data/gameData';
+import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
 import type { Lang } from '../types/game';
 import type { PublicPlayerProfile } from '../utils/api';
 import {
@@ -55,16 +55,10 @@ function formatJoinDate(joinedAt: string | null, lang: Lang): string {
 }
 
 function resolveClanLabel(profile: PublicPlayerProfile, isEn: boolean): string {
-  if (profile.syndicateId === 'syn_custom' && profile.customSyndicate) {
-    return `${profile.customSyndicate.icon} [${profile.customSyndicate.tag}] ${profile.customSyndicate.name}`;
-  }
-  const preset = SYNDICATES.find((s) => s.id === profile.syndicateId);
-  if (preset) {
-    return `${preset.icon} [${preset.tag}] ${isEn ? preset.enName : preset.ruName}`;
+  if (profile.customSyndicate?.tag && profile.customSyndicate?.name) {
+    return `${profile.customSyndicate.icon || '🛡️'} [${profile.customSyndicate.tag}] ${profile.customSyndicate.name}`;
   }
   if (profile.tag) {
-    const byTag = SYNDICATES.find((s) => s.tag.toUpperCase() === profile.tag.toUpperCase());
-    if (byTag) return `${byTag.icon} [${byTag.tag}] ${isEn ? byTag.enName : byTag.ruName}`;
     return `🛡️ [${profile.tag}]`;
   }
   return isEn ? 'Free agent' : 'Без клана';

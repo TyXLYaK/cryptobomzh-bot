@@ -180,13 +180,46 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       ? parsed.state.unlockedAvatars.filter((x): x is string => typeof x === 'string')
       : [],
     syndicateId:
-      typeof parsed.state.syndicateId === 'string' ? parsed.state.syndicateId : baseState.syndicateId,
-    customSyndicate: parsed.state.customSyndicate || null,
-    clanCooldownUntilMs: Math.max(0, Number(parsed.state.clanCooldownUntilMs) || 0),
-    clanXp: Math.max(0, Number(parsed.state.clanXp ?? baseState.clanXp) || 0),
-    clanTreasury: Math.max(0, Number(parsed.state.clanTreasury ?? baseState.clanTreasury) || 0),
-    clanContribTotal: Math.max(0, Number(parsed.state.clanContribTotal) || 0),
-    clanUpgrades: { ...(parsed.state.clanUpgrades || {}) },
+      typeof parsed.state.syndicateId === 'string' &&
+      !['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId) &&
+      parsed.state.customSyndicate?.tag
+        ? parsed.state.syndicateId
+        : '',
+    customSyndicate:
+      typeof parsed.state.syndicateId === 'string' &&
+      !['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId) &&
+      parsed.state.customSyndicate?.tag
+        ? parsed.state.customSyndicate
+        : null,
+    clanCooldownUntilMs:
+      typeof parsed.state.syndicateId === 'string' &&
+      ['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId)
+        ? 0
+        : Math.max(0, Number(parsed.state.clanCooldownUntilMs) || 0),
+    clanXp:
+      typeof parsed.state.syndicateId === 'string' &&
+      !['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId) &&
+      parsed.state.customSyndicate?.tag
+        ? Math.max(0, Number(parsed.state.clanXp ?? baseState.clanXp) || 0)
+        : 0,
+    clanTreasury:
+      typeof parsed.state.syndicateId === 'string' &&
+      !['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId) &&
+      parsed.state.customSyndicate?.tag
+        ? Math.max(0, Number(parsed.state.clanTreasury ?? baseState.clanTreasury) || 0)
+        : 0,
+    clanContribTotal:
+      typeof parsed.state.syndicateId === 'string' &&
+      !['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId) &&
+      parsed.state.customSyndicate?.tag
+        ? Math.max(0, Number(parsed.state.clanContribTotal) || 0)
+        : 0,
+    clanUpgrades:
+      typeof parsed.state.syndicateId === 'string' &&
+      !['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId) &&
+      parsed.state.customSyndicate?.tag
+        ? { ...(parsed.state.clanUpgrades || {}) }
+        : {},
     clanChatMessages: Array.isArray(parsed.state.clanChatMessages)
       ? parsed.state.clanChatMessages.filter(
           (m) => m && m.id !== 'cm1' && m.id !== 'cm2' && !String(m.id || '').startsWith('cr_')

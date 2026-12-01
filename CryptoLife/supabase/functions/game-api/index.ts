@@ -1,9 +1,345 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import {
-  SERVER_STAR_CATALOG,
-  applyStarPurchaseToSnapshot,
-  getServerStarSku,
-} from './starsCatalog.ts';
+
+type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
+type StarBoostId = 'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d';
+
+interface ServerStarSku {
+  id: string;
+  category: StarSkuCategory;
+  stars: number;
+  ruTitle: string;
+  ruDesc: string;
+  avatarId?: string;
+  cosmeticId?: string;
+  boostId?: StarBoostId;
+  durationHours?: number;
+  cashAmount?: number;
+}
+
+const MAX_CASH_PACKS_PER_UTC_DAY = 3;
+
+const SERVER_STAR_CATALOG: ServerStarSku[] = [
+  // Exclusive Collector Avatars
+  {
+    id: 'sku_av_star_street_hacker',
+    category: 'avatars',
+    stars: 55,
+    ruTitle: 'Кибер-Хакер',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_street_hacker',
+  },
+  {
+    id: 'sku_av_star_shiba_ronin',
+    category: 'avatars',
+    stars: 65,
+    ruTitle: 'Шиба-Ронин',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_shiba_ronin',
+  },
+  {
+    id: 'sku_av_star_abyss_whale',
+    category: 'avatars',
+    stars: 120,
+    ruTitle: 'Глубинный Кит',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_abyss_whale',
+  },
+  {
+    id: 'sku_av_star_golden_bull',
+    category: 'avatars',
+    stars: 150,
+    ruTitle: 'Золотой Бык',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_golden_bull',
+  },
+  {
+    id: 'sku_av_star_moon_cosmonaut',
+    category: 'avatars',
+    stars: 180,
+    ruTitle: 'Туземун-Пилот',
+    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    avatarId: 'av_star_moon_cosmonaut',
+  },
+  {
+    id: 'sku_av_star_satoshi_ghost',
+    category: 'avatars',
+    stars: 250,
+    ruTitle: 'Призрак Сатоши',
+    ruDesc: 'Мифический коллекционный аватар профиля.',
+    avatarId: 'av_star_satoshi_ghost',
+  },
+  {
+    id: 'sku_av_star_diamond_hands',
+    category: 'avatars',
+    stars: 20,
+    ruTitle: 'Алмазные Руки',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_diamond_hands',
+  },
+  {
+    id: 'sku_av_star_street_wolf',
+    category: 'avatars',
+    stars: 25,
+    ruTitle: 'Волк Района',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_street_wolf',
+  },
+  {
+    id: 'sku_av_star_bull_fire',
+    category: 'avatars',
+    stars: 30,
+    ruTitle: 'Пиро-Ликвидатор',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_bull_fire',
+  },
+  {
+    id: 'sku_av_star_degen_ape',
+    category: 'avatars',
+    stars: 35,
+    ruTitle: 'Альфа-Обезьяна',
+    ruDesc: 'Редкая эмблема-аватар профиля.',
+    avatarId: 'av_star_degen_ape',
+  },
+  {
+    id: 'sku_av_star_vip_cat',
+    category: 'avatars',
+    stars: 75,
+    ruTitle: 'Кот-Миллионер',
+    ruDesc: 'Эпическая эмблема-аватар профиля.',
+    avatarId: 'av_star_vip_cat',
+  },
+  {
+    id: 'sku_av_star_cyber_dragon',
+    category: 'avatars',
+    stars: 90,
+    ruTitle: 'Дракон Биржи',
+    ruDesc: 'Эпическая эмблема-аватар профиля.',
+    avatarId: 'av_star_cyber_dragon',
+  },
+
+  // Exclusive Cosmetics / Frames
+  {
+    id: 'sku_cos_cyber',
+    category: 'cosmetics',
+    stars: 50,
+    ruTitle: 'Неоновый контур',
+    ruDesc: 'Эксклюзивная фиолетово-индиго рамка профиля.',
+    cosmeticId: 'cos_star_cyber',
+  },
+  {
+    id: 'sku_cos_crimson',
+    category: 'cosmetics',
+    stars: 80,
+    ruTitle: 'Пламя Ликвидатора',
+    ruDesc: 'Огненно-рубиновая рамка профиля.',
+    cosmeticId: 'cos_star_crimson',
+  },
+  {
+    id: 'sku_cos_oligarch',
+    category: 'cosmetics',
+    stars: 100,
+    ruTitle: 'Аура Олигарха',
+    ruDesc: 'Премиальная золотая рамка и акцент тега.',
+    cosmeticId: 'cos_star_oligarch',
+  },
+  {
+    id: 'sku_cos_obsidian',
+    category: 'cosmetics',
+    stars: 150,
+    ruTitle: 'Обсидиановый Кит',
+    ruDesc: 'Глубокая обсидиановая оправа с бирюзовым отливом.',
+    cosmeticId: 'cos_star_obsidian',
+  },
+  {
+    id: 'sku_cos_prism',
+    category: 'cosmetics',
+    stars: 190,
+    ruTitle: 'Квантовый Спектр',
+    ruDesc: 'Сапфирово-индиговый ореол профиля.',
+    cosmeticId: 'cos_star_prism',
+  },
+  {
+    id: 'sku_cos_satoshi',
+    category: 'cosmetics',
+    stars: 250,
+    ruTitle: 'Печать Сатоши',
+    ruDesc: 'Коллекционная платиново-изумрудная рамка.',
+    cosmeticId: 'cos_star_satoshi',
+  },
+
+  // Soft Boosts
+  {
+    id: 'sku_boost_focus_24h',
+    category: 'boosts',
+    stars: 35,
+    ruTitle: 'Антистресс-пропуск (24ч)',
+    ruDesc: '+8 к сну, +4 от еды и -15% к росту стресса на 24 часа.',
+    boostId: 'boost_focus_24h',
+    durationHours: 24,
+  },
+  {
+    id: 'sku_boost_job_24h',
+    category: 'boosts',
+    stars: 50,
+    ruTitle: 'Турбо-смены (24ч)',
+    ruDesc: 'Подработки на 20% быстрее и на +12% выгоднее на 24 часа.',
+    boostId: 'boost_job_24h',
+    durationHours: 24,
+  },
+  {
+    id: 'sku_boost_vip_7d',
+    category: 'boosts',
+    stars: 140,
+    ruTitle: 'VIP-комфорт (7 дней)',
+    ruDesc: '+8 каждое утро, -15% стресса, +10% к подработкам и VIP-значок.',
+    boostId: 'boost_vip_7d',
+    durationHours: 168,
+  },
+
+  // Cash Packs
+  {
+    id: 'sku_cash_small',
+    category: 'cash',
+    stars: 25,
+    ruTitle: 'Карманный старт',
+    ruDesc: 'Мгновенно +$150 на игровой баланс.',
+    cashAmount: 150,
+  },
+  {
+    id: 'sku_cash_medium',
+    category: 'cash',
+    stars: 75,
+    ruTitle: 'Рабочий депозит',
+    ruDesc: 'Мгновенно +$500 на игровой баланс (+10% бонуса).',
+    cashAmount: 500,
+  },
+  {
+    id: 'sku_cash_large',
+    category: 'cash',
+    stars: 150,
+    ruTitle: 'Кейс трейдера',
+    ruDesc: 'Мгновенно +$1,150 на игровой баланс (+15% бонуса).',
+    cashAmount: 1150,
+  },
+  {
+    id: 'sku_cash_whale',
+    category: 'cash',
+    stars: 300,
+    ruTitle: 'Чемодан кита',
+    ruDesc: 'Мгновенно +$2,600 на игровой баланс (+20% выгоды).',
+    cashAmount: 2600,
+  },
+];
+
+const SERVER_STAR_MAP: Record<string, ServerStarSku> = Object.fromEntries(
+  SERVER_STAR_CATALOG.map((item) => [item.id, item])
+);
+
+function getServerStarSku(skuId: string): ServerStarSku | null {
+  return SERVER_STAR_MAP[skuId] ?? null;
+}
+
+function utcDateKey(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function applyStarPurchaseToSnapshot(
+  rawState: Record<string, unknown> | null | undefined,
+  sku: ServerStarSku,
+  chargeId: string,
+  nowMs = Date.now()
+): { ok: boolean; error?: string; state: Record<string, unknown> } {
+  const base: Record<string, unknown> =
+    rawState && typeof rawState === 'object' && !Array.isArray(rawState)
+      ? structuredClone(rawState)
+      : {};
+
+  const donateRaw =
+    base.donate && typeof base.donate === 'object' && !Array.isArray(base.donate)
+      ? (base.donate as Record<string, unknown>)
+      : {};
+
+  const claimedChargeIds = Array.isArray(donateRaw.claimedChargeIds)
+    ? donateRaw.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+    : [];
+
+  if (claimedChargeIds.includes(chargeId)) {
+    return { ok: false, error: 'Покупка уже начислена.', state: base };
+  }
+
+  const ownedAvatars = Array.isArray(base.ownedAvatars)
+    ? base.ownedAvatars.filter((x): x is string => typeof x === 'string')
+    : [];
+  const ownedCosmetics = Array.isArray(base.ownedCosmetics)
+    ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
+    : [];
+
+  const activeBoostsRaw =
+    donateRaw.activeBoosts &&
+    typeof donateRaw.activeBoosts === 'object' &&
+    !Array.isArray(donateRaw.activeBoosts)
+      ? { ...(donateRaw.activeBoosts as Record<string, number>) }
+      : {};
+
+  const todayUtc = utcDateKey(nowMs);
+  const dailyDate = typeof donateRaw.dailyCashPacksDate === 'string' ? donateRaw.dailyCashPacksDate : todayUtc;
+  let dailyCount =
+    dailyDate === todayUtc && typeof donateRaw.dailyCashPacksCount === 'number'
+      ? Math.max(0, Math.floor(donateRaw.dailyCashPacksCount))
+      : 0;
+
+  if (sku.category === 'avatars' && sku.avatarId) {
+    if (ownedAvatars.includes(sku.avatarId)) {
+      return { ok: false, error: 'Этот аватар уже открыт в твоём профиле.', state: base };
+    }
+    ownedAvatars.push(sku.avatarId);
+    base.ownedAvatars = ownedAvatars;
+    base.avatar = sku.avatarId;
+  } else if (sku.category === 'cosmetics' && sku.cosmeticId) {
+    if (ownedCosmetics.includes(sku.cosmeticId)) {
+      return { ok: false, error: 'Эта рамка уже открыта в твоём профиле.', state: base };
+    }
+    ownedCosmetics.push(sku.cosmeticId);
+    base.ownedCosmetics = ownedCosmetics;
+    base.equippedCosmetic = sku.cosmeticId;
+  } else if (sku.category === 'boosts' && sku.boostId && sku.durationHours) {
+    const curExpiry = Number(activeBoostsRaw[sku.boostId] || 0);
+    const startFrom = curExpiry > nowMs ? curExpiry : nowMs;
+    activeBoostsRaw[sku.boostId] = startFrom + sku.durationHours * 3_600_000;
+  } else if (sku.category === 'cash' && sku.cashAmount) {
+    if (dailyCount >= MAX_CASH_PACKS_PER_UTC_DAY) {
+      return {
+        ok: false,
+        error: `Достигнут дневной лимит пакетов валюты (${MAX_CASH_PACKS_PER_UTC_DAY}/день).`,
+        state: base,
+      };
+    }
+    dailyCount += 1;
+    const prevBalance = typeof base.balance === 'number' && Number.isFinite(base.balance) ? base.balance : 100;
+    base.balance = Number((prevBalance + sku.cashAmount).toFixed(2));
+  } else {
+    return { ok: false, error: 'Некорректный товар.', state: base };
+  }
+
+  const prevStars =
+    typeof donateRaw.totalStarsSpent === 'number' && Number.isFinite(donateRaw.totalStarsSpent)
+      ? donateRaw.totalStarsSpent
+      : 0;
+
+  base.donate = {
+    activeBoosts: activeBoostsRaw,
+    dailyCashPacksDate: todayUtc,
+    dailyCashPacksCount: dailyCount,
+    totalStarsSpent: prevStars + sku.stars,
+    claimedChargeIds: [...claimedChargeIds, chargeId].slice(-50),
+  };
+
+  return { ok: true, state: base };
+}
 
 type Identity = { id: number; username: string; displayName: string };
 
@@ -588,21 +924,16 @@ Deno.serve(async (request) => {
         1,
         Math.min(1_000_000, Math.trunc(Number(snapshotState.activeSeasonNumber || snapshotState.seasonNumber) || 1))
       );
-      const syndicateMap: Record<string, string> = {
-        syn_moon: 'MOON',
-        syn_p2p: 'P2P',
-        syn_degen: 'DGNS',
-        syn_whale: 'WHLE',
-      };
       const rawSynId = typeof snapshotState.syndicateId === 'string' ? snapshotState.syndicateId : '';
       const customSyn =
         snapshotState.customSyndicate && typeof snapshotState.customSyndicate === 'object'
           ? (snapshotState.customSyndicate as Record<string, unknown>)
           : null;
+      const isLegacyPreset = ['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(rawSynId);
       const syndicateTag =
-        rawSynId === 'syn_custom' && typeof customSyn?.tag === 'string'
+        !isLegacyPreset && rawSynId && typeof customSyn?.tag === 'string'
           ? customSyn.tag.trim().toUpperCase().slice(0, 4)
-          : syndicateMap[rawSynId] || '';
+          : '';
 
       // Update safe public profile & live leaderboard fields
       const nick = typeof snapshotState.nick === 'string' ? snapshotState.nick.trim().slice(0, 32) : '';
@@ -1089,6 +1420,356 @@ Deno.serve(async (request) => {
         200,
         origin
       );
+    }
+
+    // --- Player-Created Clans Directory & Management ------------------------
+    if (action === 'clans' && request.method === 'GET') {
+      const { data: clanRows, error: clanErr } = await db
+        .from('clans')
+        .select('tag, name, icon, motto, founder_user_id, founder_name, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      const clanMap = new Map<
+        string,
+        {
+          tag: string;
+          name: string;
+          icon: string;
+          motto: string;
+          founderUserId: string;
+          founderName: string;
+          createdAt: string;
+        }
+      >();
+
+      if (!clanErr && Array.isArray(clanRows)) {
+        for (const c of clanRows) {
+          const tag = String(c.tag || '').trim().toUpperCase().slice(0, 4);
+          if (tag.length < 2) continue;
+          clanMap.set(tag, {
+            tag,
+            name: String(c.name || tag).slice(0, 20),
+            icon: String(c.icon || '🐺').slice(0, 8),
+            motto: String(c.motto || '').slice(0, 80),
+            founderUserId: String(c.founder_user_id || ''),
+            founderName: String(c.founder_name || 'CryptoBum').slice(0, 48),
+            createdAt: String(c.created_at || new Date().toISOString()),
+          });
+        }
+      }
+
+      // Also aggregate active members and fallback player-created clans from saves
+      const { data: activePlayers } = await db
+        .from('players')
+        .select('user_id, display_name, season_points, syndicate_tag, updated_at')
+        .not('syndicate_tag', 'is', null)
+        .limit(500);
+
+      const memberUserIds = (activePlayers || []).map((p) => p.user_id);
+      const saveMap = new Map<number, Record<string, unknown>>();
+      if (memberUserIds.length > 0) {
+        const { data: saveRows } = await db
+          .from('saves')
+          .select('user_id, state')
+          .in('user_id', memberUserIds);
+        for (const s of saveRows || []) {
+          if (s.state && typeof s.state === 'object' && !Array.isArray(s.state)) {
+            saveMap.set(Number(s.user_id), s.state as Record<string, unknown>);
+          }
+        }
+      }
+
+      const nowMs = Date.now();
+      const statsMap = new Map<
+        string,
+        { members: number; onlineCount: number; teamPnl: number; totalPoints: number }
+      >();
+
+      for (const p of activePlayers || []) {
+        const tag = typeof p.syndicate_tag === 'string' ? p.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+        if (tag.length < 2) continue;
+        const snap = saveMap.get(Number(p.user_id));
+        const customSyn =
+          snap?.customSyndicate && typeof snap.customSyndicate === 'object'
+            ? (snap.customSyndicate as Record<string, unknown>)
+            : null;
+        // Skip legacy preset tags that have no player-created clan record
+        if (!clanMap.has(tag)) {
+          if (typeof customSyn?.tag === 'string' && typeof customSyn?.name === 'string') {
+            clanMap.set(tag, {
+              tag,
+              name: String(customSyn.name).trim().slice(0, 20),
+              icon: typeof customSyn.icon === 'string' ? customSyn.icon.slice(0, 8) : '🐺',
+              motto: typeof customSyn.motto === 'string' ? customSyn.motto.slice(0, 80) : '',
+              founderUserId: String(customSyn.founderUserId || p.user_id),
+              founderName: String(customSyn.founderName || p.display_name || 'CryptoBum').slice(0, 48),
+              createdAt: String(p.updated_at || new Date().toISOString()),
+            });
+          } else {
+            continue;
+          }
+        }
+
+        const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
+        const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
+        const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+        const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
+        statsMap.set(tag, {
+          members: prev.members + 1,
+          onlineCount: prev.onlineCount + (isOnline ? 1 : 0),
+          teamPnl: Math.round((prev.teamPnl + (Number.isFinite(dailyPnl) ? dailyPnl : 0)) * 100) / 100,
+          totalPoints: prev.totalPoints + Math.max(0, Math.round(Number(p.season_points || 0))),
+        });
+      }
+
+      const clans = Array.from(clanMap.values())
+        .map((c) => {
+          const st = statsMap.get(c.tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
+          return { ...c, ...st };
+        })
+        .sort((a, b) => b.teamPnl - a.teamPnl || b.members - a.members || b.totalPoints - a.totalPoints);
+
+      return json({ clans }, 200, origin);
+    }
+
+    if (action === 'clan-roster' && request.method === 'GET') {
+      const requestedTag = (url.searchParams.get('tag') || '').trim().toUpperCase().slice(0, 4);
+      let clanTag = requestedTag;
+      if (!clanTag) {
+        const { data: me } = await db
+          .from('players')
+          .select('syndicate_tag')
+          .eq('user_id', userId)
+          .maybeSingle();
+        clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      }
+      if (!clanTag) return json({ members: [] }, 200, origin);
+
+      let founderId = '';
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('founder_user_id')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (clanRow?.founder_user_id) founderId = String(clanRow.founder_user_id);
+
+      const { data: memberRows, error: memErr } = await db
+        .from('players')
+        .select('user_id, display_name, avatar, syndicate_tag, updated_at')
+        .eq('syndicate_tag', clanTag)
+        .limit(100);
+      if (memErr) throw memErr;
+
+      const ids = (memberRows || []).map((m) => m.user_id);
+      const saveMap = new Map<number, Record<string, unknown>>();
+      if (ids.length > 0) {
+        const { data: saveRows } = await db.from('saves').select('user_id, state').in('user_id', ids);
+        for (const s of saveRows || []) {
+          if (s.state && typeof s.state === 'object' && !Array.isArray(s.state)) {
+            saveMap.set(Number(s.user_id), s.state as Record<string, unknown>);
+          }
+        }
+      }
+
+      const nowMs = Date.now();
+      const members = (memberRows || [])
+        .map((m) => {
+          const snap = saveMap.get(Number(m.user_id));
+          const isPlayer = String(m.user_id) === String(userId);
+          const hidden = Boolean(snap?.profileHidden) && !isPlayer;
+          const customSyn =
+            snap?.customSyndicate && typeof snap.customSyndicate === 'object'
+              ? (snap.customSyndicate as Record<string, unknown>)
+              : null;
+          const isFounder = founderId
+            ? String(m.user_id) === founderId
+            : Boolean(customSyn?.isFounder);
+          const contrib = Math.max(0, Math.round(Number(snap?.clanContribTotal || 0)));
+          const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
+          const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
+          const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+
+          let roleRu = 'Новобранец';
+          let roleEn = 'Recruit';
+          if (isFounder) {
+            roleRu = 'Основатель';
+            roleEn = 'Founder';
+          } else if (contrib >= 500) {
+            roleRu = 'Офицер';
+            roleEn = 'Officer';
+          } else if (contrib >= 150) {
+            roleRu = 'Ветеран';
+            roleEn = 'Veteran';
+          } else if (contrib >= 50) {
+            roleRu = 'Трейдер';
+            roleEn = 'Trader';
+          }
+
+          return {
+            id: String(m.user_id),
+            nick: hidden ? 'Скрытый трейдер' : m.display_name || 'CryptoBum',
+            avatar: hidden ? '🕵️' : m.avatar || '👤',
+            roleRu,
+            roleEn,
+            contrib,
+            dailyPnl: Number.isFinite(dailyPnl) ? Math.round(dailyPnl * 100) / 100 : 0,
+            isPlayer,
+            isOnline: hidden ? false : isOnline,
+            isFounder,
+            hidden,
+          };
+        })
+        .sort((a, b) => Number(b.isFounder) - Number(a.isFounder) || b.dailyPnl - a.dailyPnl || b.contrib - a.contrib);
+
+      return json({ members }, 200, origin);
+    }
+
+    if (action === 'clans/create' && request.method === 'POST') {
+      const body = await readBody(request, 2_048);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const tag = (typeof body.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+      const name = (typeof body.name === 'string' ? body.name : '').trim().slice(0, 20);
+      const icon = (typeof body.icon === 'string' ? body.icon : '🐺').trim().slice(0, 8) || '🐺';
+      const motto = (typeof body.motto === 'string' ? body.motto : '').trim().slice(0, 80);
+
+      if (tag.length < 2 || name.length < 2) {
+        return json({ ok: false, error: 'invalid_clan_fields' }, 400, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('display_name')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const founderName = (me?.display_name || 'CryptoBum').slice(0, 48);
+
+      const { data: existingTag } = await db
+        .from('clans')
+        .select('tag')
+        .eq('tag', tag)
+        .maybeSingle();
+      if (existingTag) {
+        return json({ ok: false, error: 'tag_taken' }, 409, origin);
+      }
+
+      const { data: created, error: createErr } = await db
+        .from('clans')
+        .insert({
+          tag,
+          name,
+          icon,
+          motto,
+          founder_user_id: userId,
+          founder_name: founderName,
+        })
+        .select('tag, name, icon, motto, founder_user_id, founder_name, created_at')
+        .maybeSingle();
+
+      if (createErr && (createErr as { code?: string }).code === '23505') {
+        return json({ ok: false, error: 'tag_taken' }, 409, origin);
+      }
+
+      await db.from('players').update({ syndicate_tag: tag }).eq('user_id', userId);
+
+      return json(
+        {
+          ok: true,
+          clan: {
+            tag,
+            name: created?.name || name,
+            icon: created?.icon || icon,
+            motto: created?.motto || motto,
+            founderUserId: String(created?.founder_user_id || userId),
+            founderName: created?.founder_name || founderName,
+            members: 1,
+            onlineCount: 1,
+            teamPnl: 0,
+            totalPoints: 0,
+            createdAt: created?.created_at || new Date().toISOString(),
+          },
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'clans/join' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const tag = (typeof body?.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+      if (tag.length < 2) {
+        return json({ ok: false, error: 'invalid_tag' }, 400, origin);
+      }
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('tag, name, icon, motto, founder_user_id, founder_name, created_at')
+        .eq('tag', tag)
+        .maybeSingle();
+
+      let resolved = clanRow
+        ? {
+            tag: clanRow.tag,
+            name: clanRow.name,
+            icon: clanRow.icon,
+            motto: clanRow.motto,
+            founderUserId: String(clanRow.founder_user_id),
+            founderName: clanRow.founder_name,
+            createdAt: clanRow.created_at,
+          }
+        : null;
+
+      if (!resolved) {
+        // Fallback if clans table wasn't migrated yet: look up from existing member's save
+        const { data: members } = await db
+          .from('players')
+          .select('user_id, display_name')
+          .eq('syndicate_tag', tag)
+          .limit(5);
+        for (const m of members || []) {
+          const { data: sRow } = await db.from('saves').select('state').eq('user_id', m.user_id).maybeSingle();
+          const snap = sRow?.state as Record<string, unknown> | null;
+          const cs = snap?.customSyndicate as Record<string, unknown> | null;
+          if (cs && typeof cs.name === 'string') {
+            resolved = {
+              tag,
+              name: cs.name.slice(0, 20),
+              icon: typeof cs.icon === 'string' ? cs.icon.slice(0, 8) : '🐺',
+              motto: typeof cs.motto === 'string' ? cs.motto.slice(0, 80) : '',
+              founderUserId: String(cs.founderUserId || m.user_id),
+              founderName: String(cs.founderName || m.display_name || 'CryptoBum'),
+              createdAt: new Date().toISOString(),
+            };
+            break;
+          }
+        }
+      }
+
+      if (!resolved) {
+        return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+      }
+
+      await db.from('players').update({ syndicate_tag: resolved.tag }).eq('user_id', userId);
+      return json(
+        {
+          ok: true,
+          clan: {
+            ...resolved,
+            members: 1,
+            onlineCount: 1,
+            teamPnl: 0,
+            totalPoints: 0,
+          },
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'clans/leave' && request.method === 'POST') {
+      await db.from('players').update({ syndicate_tag: null }).eq('user_id', userId);
+      return json({ ok: true }, 200, origin);
     }
 
     return json({ error: 'not_found' }, 404, origin);

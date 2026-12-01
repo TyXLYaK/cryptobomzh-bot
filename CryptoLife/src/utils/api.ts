@@ -302,3 +302,101 @@ export async function fetchPlayerProfile(playerId: string): Promise<PublicPlayer
   const res = await request(`/player?id=${numericId}`);
   return res?.profile ? (res.profile as PublicPlayerProfile) : null;
 }
+
+export interface RemoteClan {
+  tag: string;
+  name: string;
+  icon: string;
+  motto: string;
+  founderUserId: string;
+  founderName: string;
+  members: number;
+  onlineCount: number;
+  teamPnl: number;
+  totalPoints: number;
+  createdAt: string;
+}
+
+export interface RemoteClanMember {
+  id: string;
+  nick: string;
+  avatar: string;
+  roleRu: string;
+  roleEn: string;
+  contrib: number;
+  dailyPnl: number;
+  isPlayer: boolean;
+  isOnline: boolean;
+  isFounder: boolean;
+  hidden?: boolean;
+}
+
+export async function fetchClans(): Promise<RemoteClan[] | null> {
+  if (!token) return null;
+  const res = await request('/clans');
+  return res && Array.isArray(res.clans) ? (res.clans as RemoteClan[]) : null;
+}
+
+export async function fetchClanRoster(tag: string): Promise<RemoteClanMember[] | null> {
+  if (!token) return null;
+  const cleanTag = tag.trim().toUpperCase().slice(0, 4);
+  if (!cleanTag) return null;
+  const res = await request(`/clan-roster?tag=${encodeURIComponent(cleanTag)}`);
+  return res && Array.isArray(res.members) ? (res.members as RemoteClanMember[]) : null;
+}
+
+export async function createClanRemote(payload: {
+  tag: string;
+  name: string;
+  icon: string;
+  motto?: string;
+}): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/clans/create'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; clan?: RemoteClan; error?: string } | null;
+    if (res.ok && data?.ok && data.clan) {
+      return { ok: true, clan: data.clan };
+    }
+    return { ok: false, error: data?.error || 'create_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function joinClanRemote(tag: string): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/clans/join'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ tag }),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; clan?: RemoteClan; error?: string } | null;
+    if (res.ok && data?.ok && data.clan) {
+      return { ok: true, clan: data.clan };
+    }
+    return { ok: false, error: data?.error || 'join_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function leaveClanRemote(): Promise<boolean> {
+  if (!token) return false;
+  const res = await request('/clans/leave', { method: 'POST', body: '{}' });
+  return Boolean(res?.ok);
+}
+

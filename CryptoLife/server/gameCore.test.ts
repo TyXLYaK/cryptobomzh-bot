@@ -3,6 +3,7 @@ import { applyCommand } from '../src/core/commands';
 import { DONATE_CONFIG } from '../src/core/donate';
 import { REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
+import { SYNDICATES } from '../src/data/gameData';
 import {
   canWorkSideJob,
   createCrashRound,
@@ -11,6 +12,7 @@ import {
   getGrossAssets,
   getNetWorth,
   getSpotFeeRate,
+  hasClan,
   stepCrashRound,
 } from '../src/utils/gameEngine';
 
@@ -73,6 +75,8 @@ describe('spot, limit, futures & casino anti-abuse', () => {
     const coins = createInitialCoins();
     const state = {
       ...createInitialState(),
+      syndicateId: 'syn_custom',
+      customSyndicate: { tag: 'TEST', name: 'Test Clan', icon: '🚀', isFounder: true },
       selectedCoin: 'TON' as const,
       holdings: { ...createInitialState().holdings, TON: 1 },
       clanXp: 60,
@@ -124,7 +128,15 @@ describe('spot, limit, futures & casino anti-abuse', () => {
 
   test('futures rejects invalid TP/SL and blocks zero-PnL XP/task farming', () => {
     const coins = createInitialCoins();
-    const state = { ...createInitialState(), balance: 500, selectedCoin: 'BTC' as const, leverage: 10 };
+    const state = {
+      ...createInitialState(),
+      syndicateId: 'syn_custom',
+      customSyndicate: { tag: 'TEST', name: 'Test Clan', icon: '🚀', isFounder: true },
+      balance: 500,
+      selectedCoin: 'BTC' as const,
+      leverage: 10,
+      clanXp: 50,
+    };
 
     const badTp = applyCommand(
       state,
@@ -361,5 +373,73 @@ describe('save hydration & migration hardening', () => {
     const raw = serializeSave(corrupted.state, corrupted.coins);
     const parsed = parseSave(raw);
     expect(parsed.status).toBe('ok');
+  });
+
+  test('removes artificial preset clans, starts clanless, migrates legacy presets, and supports player-founded clans', () => {
+    expect(SYNDICATES.length).toBe(0);
+
+    const fresh = createInitialState();
+    expect(hasClan(fresh)).toBe(false);
+    expect(fresh.syndicateId).toBe('');
+    expect(fresh.customSyndicate).toBeNull();
+
+    // Legacy preset clan saves are reset cleanly to free agent
+    const legacy = hydrateState({
+      version: 3,
+      state: {
+        syndicateId: 'syn_moon',
+        clanXp: 180,
+        clanTreasury: 500,
+      },
+    });
+    expect(hasClan(legacy.state)).toBe(false);
+    expect(legacy.state.syndicateId).toBe('');
+    expect(legacy.state.clanXp).toBe(0);
+
+    const coins = createInitialCoins();
+    const nowMs = 1_700_000_000_000;
+    const richStarter = { ...fresh, balance: 200 };
+
+    const founded = applyCommand(
+      richStarter,
+      { type: 'createCustomSyndicate', tag: 'alpha', name: 'Alpha Wolves', icon: '🐺', motto: 'Hold strong', nowMs },
+      { coins }
+    );
+    expect(founded.ok).toBe(true);
+    expect(hasClan(founded.state)).toBe(true);
+    expect(founded.state.customSyndicate?.tag).toBe('ALPH');
+    expect(founded.state.customSyndicate?.isFounder).toBe(true);
+    expect(founded.state.balance).toBe(150);
+
+    const left = applyCommand(founded.state, { type: 'leaveSyndicate', nowMs }, { coins });
+    expect(left.ok).toBe(true);
+    expect(hasClan(left.state)).toBe(false);
+
+    // Cooldown prevents instant re-join; once elapsed, joining a player-created clan succeeds
+    const blockedJoin = applyCommand(
+      left.state,
+      {
+        type: 'joinSyndicate',
+        syndicateId: 'syn_custom',
+        clan: { tag: 'BETA', name: 'Beta Guild', icon: '💎', isFounder: false },
+        nowMs: nowMs + 1000,
+      },
+      { coins }
+    );
+    expect(blockedJoin.ok).toBe(false);
+
+    const joined = applyCommand(
+      left.state,
+      {
+        type: 'joinSyndicate',
+        syndicateId: 'syn_custom',
+        clan: { tag: 'BETA', name: 'Beta Guild', icon: '💎', isFounder: false },
+        nowMs: left.state.clanCooldownUntilMs + 1,
+      },
+      { coins }
+    );
+    expect(joined.ok).toBe(true);
+    expect(hasClan(joined.state)).toBe(true);
+    expect(joined.state.customSyndicate?.tag).toBe('BETA');
   });
 });

@@ -61,6 +61,7 @@ import type {
   CoinId,
   CrashBetHistoryEntry,
   CrashRoundState,
+  CustomSyndicate,
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
@@ -110,19 +111,26 @@ import { telegram } from './utils/telegram';
 import {
   auth,
   bindReferralRemote,
+  createClanRemote,
   createStarsInvoice,
   fetchChatMessages,
+  fetchClanRoster,
+  fetchClans,
   fetchLeaderboard,
   fetchPlayerProfile,
   fetchReferralStatus,
   fetchSavedState,
   getServerReferralCode,
   hasSession,
+  joinClanRemote,
+  leaveClanRemote,
   queueSync,
   sendChatMessage,
   type LeaderRow,
   type PublicPlayerProfile,
   type RemoteChatMessage,
+  type RemoteClan,
+  type RemoteClanMember,
   type SyncPayload,
 } from './utils/api';
 import type { DonateSkuDef } from './core/donate';
@@ -361,6 +369,10 @@ export default function App() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
+  const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
+  const [liveClanRoster, setLiveClanRoster] = useState<RemoteClanMember[] | null>(null);
+  const [creatingClan, setCreatingClan] = useState(false);
+  const [joiningClanTag, setJoiningClanTag] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [inspectedTarget, setInspectedTarget] = useState<{
     id: string;
@@ -603,6 +615,44 @@ export default function App() {
     };
   }, [state.activeTab, state.socialSubtab]);
 
+  // Живой список кланов, созданных реальными игроками.
+  useEffect(() => {
+    const viewingClans =
+      state.activeTab === 'clans' || (state.activeTab === 'social' && state.socialSubtab === 'top');
+    if (!viewingClans) return;
+    let cancelled = false;
+    const loadClans = async () => {
+      const list = await fetchClans();
+      if (!cancelled && list) setLiveClans(list);
+    };
+    void loadClans();
+    const id = window.setInterval(loadClans, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [state.activeTab, state.socialSubtab]);
+
+  // Живой состав клана с реальными статусами онлайн/офлайн.
+  const myClanTag = state.customSyndicate?.tag || '';
+  useEffect(() => {
+    if (state.activeTab !== 'clans' || !hasClan(state) || !myClanTag) {
+      if (!hasClan(state)) setLiveClanRoster(null);
+      return;
+    }
+    let cancelled = false;
+    const loadRoster = async () => {
+      const members = await fetchClanRoster(myClanTag);
+      if (!cancelled && members) setLiveClanRoster(members);
+    };
+    void loadRoster();
+    const id = window.setInterval(loadRoster, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [state.activeTab, state.syndicateId, myClanTag]);
+
   // Живой онлайн-чат (общий + клановый): быстрый опрос при открытом окне и редкий в фоне для индикатора непрочитанных.
   const refreshRemoteChat = useCallback(async (channels: Array<'global' | 'clan'>) => {
     if (!hasSession()) return;
@@ -704,7 +754,6 @@ export default function App() {
     (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => {
       playSfx('click');
       if (player.isPlayer) {
-        setChatOpen(false);
         setProfileOpen(true);
         return;
       }
@@ -1661,6 +1710,7 @@ export default function App() {
       ...(role ? { role } : {}),
       text: trimmed,
       time: `${hh}:${mm}`,
+      isSelf: true,
     };
 
     setState((s) => {
@@ -1814,19 +1864,153 @@ export default function App() {
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
 
-  const handleJoinSyndicate = (syndicateId: string) => {
-    const res = dispatch({ type: 'joinSyndicate', syndicateId, nowMs: Date.now() });
-    if (res.ok) queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+  const handleJoinSyndicate = async (clan: CustomSyndicate) => {
+    if (joiningClanTag) return;
+    const now = Date.now();
+    const cur = stateRef.current;
+
+    if (hasClan(cur) || (cur.clanCooldownUntilMs || 0) > now) {
+      dispatch({ type: 'joinSyndicate', syndicateId: 'syn_custom', clan, nowMs: now });
+      return;
+    }
+
+    let nextClan: CustomSyndicate = clan;
+    if (hasSession()) {
+      setJoiningClanTag(clan.tag);
+      const remote = await joinClanRemote(clan.tag);
+      setJoiningClanTag(null);
+      if (!remote.ok || !remote.clan) {
+        playSfx('loss');
+        notify(
+          cur.lang === 'en'
+            ? 'Could not join clan. Refresh the list and try again.'
+            : 'Не удалось вступить в клан. Обнови список и попробуй снова.'
+        );
+        return;
+      }
+      nextClan = {
+        tag: remote.clan.tag,
+        name: remote.clan.name,
+        icon: remote.clan.icon,
+        ...(remote.clan.motto ? { motto: remote.clan.motto } : {}),
+        ...(remote.clan.founderUserId ? { founderUserId: remote.clan.founderUserId } : {}),
+        ...(remote.clan.founderName ? { founderName: remote.clan.founderName } : {}),
+        isFounder: false,
+      };
+    }
+
+    const res = dispatch({
+      type: 'joinSyndicate',
+      syndicateId: 'syn_custom',
+      clan: nextClan,
+      nowMs: Date.now(),
+    });
+    if (res.ok) {
+      queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+      if (hasSession()) {
+        void fetchClans().then((list) => list && setLiveClans(list));
+        void fetchClanRoster(nextClan.tag).then((members) => members && setLiveClanRoster(members));
+      }
+    }
   };
 
   const handleLeaveSyndicate = () => {
     const res = dispatch({ type: 'leaveSyndicate', nowMs: Date.now() });
-    if (res.ok) queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+    if (res.ok) {
+      setLiveClanRoster(null);
+      queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+      if (hasSession()) {
+        void leaveClanRemote().then(() => {
+          void fetchClans().then((list) => list && setLiveClans(list));
+        });
+      }
+    }
   };
 
-  const handleCreateCustomSyndicate = (tagRaw: string, nameRaw: string, icon: string) => {
-    const res = dispatch({ type: 'createCustomSyndicate', tag: tagRaw, name: nameRaw, icon, nowMs: Date.now() });
-    if (res.ok) queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+  const handleCreateCustomSyndicate = async (
+    tagRaw: string,
+    nameRaw: string,
+    icon: string,
+    mottoRaw?: string
+  ): Promise<boolean> => {
+    if (creatingClan) return false;
+    const now = Date.now();
+    const cur = stateRef.current;
+    const cleanTag = tagRaw.trim().toUpperCase().slice(0, 4);
+    const cleanName = nameRaw.trim().slice(0, 20);
+    const cleanMotto = (mottoRaw || '').trim().slice(0, 80);
+
+    if (
+      hasClan(cur) ||
+      (cur.clanCooldownUntilMs || 0) > now ||
+      cleanTag.length < 2 ||
+      cleanName.length < 2 ||
+      cur.balance < 50
+    ) {
+      dispatch({
+        type: 'createCustomSyndicate',
+        tag: cleanTag,
+        name: cleanName,
+        icon,
+        motto: cleanMotto,
+        nowMs: now,
+      });
+      return false;
+    }
+
+    let finalTag = cleanTag;
+    let finalName = cleanName;
+    let finalIcon = icon || '🐺';
+    let finalMotto = cleanMotto;
+
+    if (hasSession()) {
+      setCreatingClan(true);
+      const remote = await createClanRemote({
+        tag: cleanTag,
+        name: cleanName,
+        icon: finalIcon,
+        ...(cleanMotto ? { motto: cleanMotto } : {}),
+      });
+      setCreatingClan(false);
+      if (!remote.ok || !remote.clan) {
+        playSfx('loss');
+        if (remote.error === 'tag_taken') {
+          notify(
+            cur.lang === 'en'
+              ? `Tag [${cleanTag}] is already taken`
+              : `Тег [${cleanTag}] уже занят другим кланом`
+          );
+        } else {
+          notify(
+            cur.lang === 'en'
+              ? 'Could not create clan. Try again.'
+              : 'Не удалось создать клан. Попробуй снова.'
+          );
+        }
+        return false;
+      }
+      finalTag = remote.clan.tag;
+      finalName = remote.clan.name;
+      finalIcon = remote.clan.icon;
+      finalMotto = remote.clan.motto || cleanMotto;
+    }
+
+    const res = dispatch({
+      type: 'createCustomSyndicate',
+      tag: finalTag,
+      name: finalName,
+      icon: finalIcon,
+      motto: finalMotto,
+      nowMs: Date.now(),
+    });
+    if (res.ok) {
+      queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+      if (hasSession()) {
+        void fetchClans().then((list) => list && setLiveClans(list));
+        void fetchClanRoster(finalTag).then((members) => members && setLiveClanRoster(members));
+      }
+    }
+    return res.ok;
   };
 
   const handleContributeClan = (amountUsd: number) => {
@@ -2481,6 +2665,7 @@ export default function App() {
                 playerName={playerName}
                 nowMs={nowMs}
                 liveTop={liveTop}
+                liveClans={liveClans}
                 onSetSubtab={(sub: SocialSubtab) => {
                   playSfx('click');
                   updateAndSave((s) => ({ ...s, socialSubtab: sub }));
@@ -2497,6 +2682,10 @@ export default function App() {
                 coins={coins}
                 playerName={playerName}
                 nowMs={nowMs}
+                liveClans={liveClans}
+                liveRoster={liveClanRoster}
+                creatingClan={creatingClan}
+                joiningTag={joiningClanTag}
                 onJoinSyndicate={handleJoinSyndicate}
                 onLeaveSyndicate={handleLeaveSyndicate}
                 onCreateSyndicate={handleCreateCustomSyndicate}
@@ -2504,6 +2693,7 @@ export default function App() {
                 onBuyClanUpgrade={handleBuyClanUpgrade}
                 onOpenClanChat={handleOpenClanChat}
                 onJumpToWhale={handleJumpToWhale}
+                onInspectPlayer={handleInspectPlayer}
               />
             )}
           </main>
@@ -2679,6 +2869,7 @@ export default function App() {
         onShare={handleShareProfile}
         onOpenDonate={() => {
           setProfileOpen(false);
+          setChatOpen(false);
           handleSwitchTab('donate');
         }}
       />

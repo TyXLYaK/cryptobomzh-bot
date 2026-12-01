@@ -15,7 +15,6 @@ import {
   SEASON_EPOCH_MS,
   SIDE_JOB_MAX_GROSS_ASSETS,
   STARTING_BALANCE,
-  SYNDICATES,
   UPGRADES,
 } from '../data/gameData';
 import type {
@@ -52,9 +51,7 @@ export const CRASH_CONFIG = {
 export const CLAN_REJOIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export function hasClan(state: GameState): boolean {
-  if (!state.syndicateId) return false;
-  if (state.syndicateId === 'syn_custom') return Boolean(state.customSyndicate);
-  return SYNDICATES.some((s) => s.id === state.syndicateId);
+  return Boolean(state.syndicateId && state.customSyndicate?.tag);
 }
 
 export function formatDurationHhMmSs(ms: number, lang: 'ru' | 'en' = 'ru'): string {
@@ -162,11 +159,11 @@ export function createInitialState(): GameState {
     unlockedCosmetics: ['cos_default', 'cos_bronze'],
     equippedCosmeticId: 'cos_default',
     unlockedAvatars: [],
-    syndicateId: 'syn_moon',
+    syndicateId: '',
     customSyndicate: null,
     clanCooldownUntilMs: 0,
-    clanXp: 60,
-    clanTreasury: 80,
+    clanXp: 0,
+    clanTreasury: 0,
     clanContribTotal: 0,
     clanUpgrades: {},
     dailyTournamentDate: getUtcDateKey(),
@@ -753,7 +750,7 @@ export function getPlayerClanRole(state: GameState): { ru: string; en: string } 
   if (!hasClan(state)) {
     return { ru: 'Без клана', en: 'No Clan' };
   }
-  if (state.syndicateId === 'syn_custom') {
+  if (state.customSyndicate?.isFounder) {
     return { ru: 'Основатель', en: 'Founder' };
   }
   const c = Number(state.clanContribTotal || 0);
@@ -777,23 +774,21 @@ export function getClanRoster(state: GameState, playerName: string, _nowMs = Dat
       contrib: Math.round(state.clanContribTotal || 0),
       dailyPnl: Number(state.dailyTournamentPnl || 0),
       isPlayer: true,
+      isOnline: true,
     },
   ];
 }
 
 export function getTournamentBonusMult(
   state: GameState,
-  kind: 'spot' | 'limit' | 'futures',
+  _kind: 'spot' | 'limit' | 'futures',
   coinId: CoinId,
   nowMs: number
 ): { mult: number; whaleHit: boolean } {
   const inClan = hasClan(state);
   let mult = 1 + (inClan ? getClanLevelProgress(state.clanXp || 0).current.pnlMultBonus : 0);
   if (inClan) {
-    if (state.syndicateId === 'syn_moon' && kind === 'spot') mult += 0.1;
-    else if (state.syndicateId === 'syn_p2p' && kind === 'limit') mult += 0.12;
-    else if (state.syndicateId === 'syn_degen' && kind === 'futures') mult += 0.12;
-    else if (state.syndicateId === 'syn_custom') mult += 0.12;
+    mult += 0.12;
     if (state.clanUpgrades?.clan_fee_cut) mult += 0.02;
   }
 
@@ -801,7 +796,6 @@ export function getTournamentBonusMult(
   const whaleHit = whale.isActive && whale.coinId === coinId;
   if (whaleHit) {
     mult += 0.2;
-    if (inClan && state.syndicateId === 'syn_whale') mult += 0.2;
     if (inClan && state.clanUpgrades?.clan_whale_radar) mult += 0.25;
   }
   return { mult, whaleHit };
@@ -852,34 +846,31 @@ export function getPlayerSyndicateInfo(state: GameState): {
   bonusRu: string;
   bonusEn: string;
 } {
-  if (!hasClan(state)) {
+  if (!hasClan(state) || !state.customSyndicate) {
     return {
       id: '',
       tag: '',
       icon: '🚶',
       ruName: 'Без клана',
       enName: 'No Clan',
-      ruMotto: 'Ты свободный трейдер. Выбери клан или создай свой.',
-      enMotto: 'Free agent trader. Join a clan or found your own.',
+      ruMotto: 'Ты свободный трейдер. Вступи в клан игроков или создай первый!',
+      enMotto: 'Free agent trader. Join a player clan or found one!',
       bonusRu: 'Нет кланового бонуса',
       bonusEn: 'No clan bonus',
     };
   }
-  if (state.syndicateId === 'syn_custom' && state.customSyndicate) {
-    return {
-      id: 'syn_custom',
-      tag: state.customSyndicate.tag,
-      icon: state.customSyndicate.icon,
-      ruName: state.customSyndicate.name,
-      enName: state.customSyndicate.name,
-      ruMotto: 'Собственный синдикат: играем по своим правилам.',
-      enMotto: 'Custom syndicate: trading by our own rules.',
-      bonusRu: '+12% к турнирному PnL по всем сделкам',
-      bonusEn: '+12% tournament PnL on all trades',
-    };
-  }
-  const found = SYNDICATES.find((s) => s.id === state.syndicateId) || SYNDICATES[0];
-  return found;
+  const motto = state.customSyndicate.motto?.trim();
+  return {
+    id: state.syndicateId || 'syn_custom',
+    tag: state.customSyndicate.tag,
+    icon: state.customSyndicate.icon,
+    ruName: state.customSyndicate.name,
+    enName: state.customSyndicate.name,
+    ruMotto: motto || 'Клан игроков: играем по своим правилам.',
+    enMotto: motto || 'Player-founded clan: trading by our own rules.',
+    bonusRu: '+12% к турнирному PnL по всем сделкам',
+    bonusEn: '+12% tournament PnL on all trades',
+  };
 }
 
 export function getSeasonLeaderboard(
@@ -907,24 +898,13 @@ export function getSeasonLeaderboard(
 }
 
 export function getSyndicateLeaderboard(state: GameState, _nowMs = Date.now()) {
-  const rows = SYNDICATES.map((syn) => {
-    const isMine = state.syndicateId === syn.id;
-    const totalPnl = isMine ? Number(state.dailyTournamentPnl.toFixed(2)) : 0;
-    return {
-      id: syn.id,
-      tag: syn.tag,
-      icon: syn.icon,
-      ruName: syn.ruName,
-      enName: syn.enName,
-      members: isMine ? 1 : 0,
-      teamPnl: totalPnl,
-      isPlayerSyndicate: isMine,
-    };
-  });
+  if (!hasClan(state) || !state.customSyndicate) {
+    return [];
+  }
 
-  if (state.syndicateId === 'syn_custom' && state.customSyndicate) {
-    rows.push({
-      id: 'syn_custom',
+  return [
+    {
+      id: state.syndicateId || 'syn_custom',
       tag: state.customSyndicate.tag,
       icon: state.customSyndicate.icon,
       ruName: state.customSyndicate.name,
@@ -932,8 +912,6 @@ export function getSyndicateLeaderboard(state: GameState, _nowMs = Date.now()) {
       members: 1,
       teamPnl: Number(state.dailyTournamentPnl.toFixed(2)),
       isPlayerSyndicate: true,
-    });
-  }
-
-  return rows.sort((a, b) => b.teamPnl - a.teamPnl || b.members - a.members);
+    },
+  ];
 }

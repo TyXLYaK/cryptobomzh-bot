@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { I18N, UPGRADES } from '../data/gameData';
 import type { CitySubtab, Coin, GameState, SocialSubtab, TabId } from '../types/game';
-import { formatUsd, getNetWorth } from '../utils/gameEngine';
+import { formatUsd, getNetWorth, hasClan } from '../utils/gameEngine';
 
 interface RoadmapPanelProps {
   state: GameState;
@@ -47,7 +47,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
   const netWorth = getNetWorth(state, coins);
   const hasHoldings = coins.some((c) => Number(state.holdings[c.id] || 0) > 0);
   const upgradesOwned = UPGRADES.filter((u) => Boolean(state.upgrades[u.id])).length;
-  const hasJoinedSyndicate = state.syndicateId !== 'syn_moon' || Boolean(state.customSyndicate);
+  const hasJoinedSyndicate = hasClan(state);
   const hasTradedTournament = Math.abs(state.dailyTournamentPnl) > 0.01;
   const hasLimitActivity =
     state.spotLimitOrders.length > 0 ||

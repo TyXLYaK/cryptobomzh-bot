@@ -106,6 +106,10 @@ export interface CustomSyndicate {
   tag: string;
   name: string;
   icon: string;
+  motto?: string;
+  founderUserId?: string;
+  founderName?: string;
+  isFounder?: boolean;
 }
 
 export interface WhaleWaveState {

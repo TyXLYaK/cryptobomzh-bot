@@ -137,12 +137,34 @@ const server = Bun.serve({
         }
 
         const coins = Array.isArray(body.coins) ? body.coins.slice(0, 20) : [];
+        const snapshotState = body.state as Record<string, unknown>;
+        const rawSynId = typeof snapshotState.syndicateId === 'string' ? snapshotState.syndicateId : '';
+        const customSyn =
+          snapshotState.customSyndicate && typeof snapshotState.customSyndicate === 'object'
+            ? (snapshotState.customSyndicate as Record<string, unknown>)
+            : null;
+        const isLegacyPreset = ['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(rawSynId);
+        const syndicateTag =
+          !isLegacyPreset && rawSynId && typeof customSyn?.tag === 'string'
+            ? customSyn.tag.trim().toUpperCase().slice(0, 4)
+            : '';
+        const avatar = typeof snapshotState.avatar === 'string' ? snapshotState.avatar.slice(0, 64) : null;
+
         await db.query(
           `insert into saves (user_id, state, coins, updated_at)
            values ($1, $2::jsonb, $3::jsonb, now())
            on conflict (user_id) do update set
              state = excluded.state, coins = excluded.coins, updated_at = now()`,
           [uid, JSON.stringify(body.state), JSON.stringify(coins)]
+        );
+
+        await db.query(
+          `update players
+           set syndicate_tag = $2,
+               avatar = coalesce($3, avatar),
+               updated_at = now()
+           where user_id = $1`,
+          [uid, syndicateTag || null, avatar]
         );
 
         // Snapshot fields are client-controlled until economic actions move server-side.
@@ -641,6 +663,224 @@ const server = Bun.serve({
             joinedAt: player.created_at || null,
           },
         });
+      }
+
+      if (path === '/api/clans' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const clanRes = await db.query<{
+          tag: string;
+          name: string;
+          icon: string;
+          motto: string;
+          founder_user_id: string;
+          founder_name: string;
+          created_at: string;
+        }>(
+          `select tag, name, icon, motto, founder_user_id, founder_name, created_at
+           from clans order by created_at desc limit 100`
+        );
+
+        const membersRes = await db.query<{
+          user_id: string;
+          season_points: number;
+          syndicate_tag: string;
+          updated_at: string;
+          state: Record<string, unknown> | null;
+        }>(
+          `select p.user_id, p.season_points, p.syndicate_tag, p.updated_at, s.state
+           from players p
+           left join saves s on s.user_id = p.user_id
+           where p.syndicate_tag is not null`
+        );
+
+        const nowMs = Date.now();
+        const statsMap = new Map<string, { members: number; onlineCount: number; teamPnl: number; totalPoints: number }>();
+        for (const m of membersRes.rows) {
+          const tag = (m.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+          if (!tag) continue;
+          const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
+          const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
+          const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+          const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
+          statsMap.set(tag, {
+            members: prev.members + 1,
+            onlineCount: prev.onlineCount + (isOnline ? 1 : 0),
+            teamPnl: Math.round((prev.teamPnl + (Number.isFinite(dailyPnl) ? dailyPnl : 0)) * 100) / 100,
+            totalPoints: prev.totalPoints + Math.max(0, Math.round(Number(m.season_points || 0))),
+          });
+        }
+
+        const clans = clanRes.rows
+          .map((c) => {
+            const st = statsMap.get(c.tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
+            return {
+              tag: c.tag,
+              name: c.name,
+              icon: c.icon,
+              motto: c.motto,
+              founderUserId: String(c.founder_user_id),
+              founderName: c.founder_name,
+              createdAt: c.created_at,
+              ...st,
+            };
+          })
+          .sort((a, b) => b.teamPnl - a.teamPnl || b.members - a.members || b.totalPoints - a.totalPoints);
+
+        return sendJson({ clans });
+      }
+
+      if (path === '/api/clan-roster' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        let clanTag = (url.searchParams.get('tag') || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) {
+          const meRes = await db.query<{ syndicate_tag: string | null }>(
+            `select syndicate_tag from players where user_id = $1`,
+            [uid]
+          );
+          clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        }
+        if (!clanTag) return sendJson({ members: [] });
+
+        const clanInfoRes = await db.query<{ founder_user_id: string }>(
+          `select founder_user_id from clans where tag = $1`,
+          [clanTag]
+        );
+        const founderId = clanInfoRes.rows[0]?.founder_user_id ? String(clanInfoRes.rows[0].founder_user_id) : '';
+
+        const memRes = await db.query<{
+          user_id: string;
+          display_name: string;
+          avatar: string | null;
+          updated_at: string;
+          state: Record<string, unknown> | null;
+        }>(
+          `select p.user_id, p.display_name, p.avatar, p.updated_at, s.state
+           from players p
+           left join saves s on s.user_id = p.user_id
+           where p.syndicate_tag = $1
+           limit 100`,
+          [clanTag]
+        );
+
+        const nowMs = Date.now();
+        const members = memRes.rows.map((m) => {
+          const isPlayer = String(m.user_id) === String(uid);
+          const hidden = Boolean(m.state?.profileHidden) && !isPlayer;
+          const isFounder = founderId ? String(m.user_id) === founderId : false;
+          const contrib = Math.max(0, Math.round(Number(m.state?.clanContribTotal || 0)));
+          const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
+          const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
+          const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+          return {
+            id: String(m.user_id),
+            nick: hidden ? 'Скрытый трейдер' : m.display_name || 'CryptoBum',
+            avatar: hidden ? '🕵️' : m.avatar || '👤',
+            roleRu: isFounder ? 'Основатель' : contrib >= 500 ? 'Офицер' : contrib >= 150 ? 'Ветеран' : contrib >= 50 ? 'Трейдер' : 'Новобранец',
+            roleEn: isFounder ? 'Founder' : contrib >= 500 ? 'Officer' : contrib >= 150 ? 'Veteran' : contrib >= 50 ? 'Trader' : 'Recruit',
+            contrib,
+            dailyPnl: Number.isFinite(dailyPnl) ? Math.round(dailyPnl * 100) / 100 : 0,
+            isPlayer,
+            isOnline: hidden ? false : isOnline,
+            isFounder,
+            hidden,
+          };
+        });
+
+        return sendJson({ members });
+      }
+
+      if (path === '/api/clans/create' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const body = await readJson(req, 2_048);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const tag = (typeof body.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+        const name = (typeof body.name === 'string' ? body.name : '').trim().slice(0, 20);
+        const icon = (typeof body.icon === 'string' ? body.icon : '🐺').trim().slice(0, 8) || '🐺';
+        const motto = (typeof body.motto === 'string' ? body.motto : '').trim().slice(0, 80);
+        if (tag.length < 2 || name.length < 2) return sendJson({ ok: false, error: 'invalid_clan_fields' }, 400);
+
+        const existing = await db.query<{ tag: string }>(`select tag from clans where tag = $1`, [tag]);
+        if (existing.rows.length > 0) return sendJson({ ok: false, error: 'tag_taken' }, 409);
+
+        const meRes = await db.query<{ display_name: string }>(`select display_name from players where user_id = $1`, [uid]);
+        const founderName = (meRes.rows[0]?.display_name || 'CryptoBum').slice(0, 48);
+
+        const insRes = await db.query<{ created_at: string }>(
+          `insert into clans (tag, name, icon, motto, founder_user_id, founder_name)
+           values ($1, $2, $3, $4, $5, $6)
+           returning created_at`,
+          [tag, name, icon, motto, uid, founderName]
+        );
+        await db.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, tag]);
+
+        return sendJson({
+          ok: true,
+          clan: {
+            tag,
+            name,
+            icon,
+            motto,
+            founderUserId: String(uid),
+            founderName,
+            members: 1,
+            onlineCount: 1,
+            teamPnl: 0,
+            totalPoints: 0,
+            createdAt: insRes.rows[0]?.created_at || new Date().toISOString(),
+          },
+        });
+      }
+
+      if (path === '/api/clans/join' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const tag = (typeof body?.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+        if (tag.length < 2) return sendJson({ ok: false, error: 'invalid_tag' }, 400);
+
+        const clanRes = await db.query<{
+          tag: string;
+          name: string;
+          icon: string;
+          motto: string;
+          founder_user_id: string;
+          founder_name: string;
+          created_at: string;
+        }>(`select tag, name, icon, motto, founder_user_id, founder_name, created_at from clans where tag = $1`, [tag]);
+        const row = clanRes.rows[0];
+        if (!row) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+
+        await db.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, row.tag]);
+        return sendJson({
+          ok: true,
+          clan: {
+            tag: row.tag,
+            name: row.name,
+            icon: row.icon,
+            motto: row.motto,
+            founderUserId: String(row.founder_user_id),
+            founderName: row.founder_name,
+            members: 1,
+            onlineCount: 1,
+            teamPnl: 0,
+            totalPoints: 0,
+            createdAt: row.created_at,
+          },
+        });
+      }
+
+      if (path === '/api/clans/leave' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        await db.query(`update players set syndicate_tag = null where user_id = $1`, [uid]);
+        return sendJson({ ok: true });
       }
 
       return sendJson({ error: 'not_found' }, 404);
