@@ -520,7 +520,7 @@ export default function App() {
       }
     });
 
-    void telegram.loadCloud(CLOUD_KEY).then(async (cloudRaw) => {
+    const cloudPromise = telegram.loadCloud(CLOUD_KEY).then((cloudRaw) => {
       if (cloudRaw) {
         try {
           const localRaw = localStorage.getItem(STORAGE_KEY);
@@ -535,14 +535,21 @@ export default function App() {
           // Ignore invalid cloud snapshot
         }
       }
+    });
 
-      // Refresh the cloud save only when it is newer than the local snapshot.
+    void (async () => {
+      // Authenticate immediately in parallel with Telegram CloudStorage lookup.
       const authenticated = await auth(telegram.getInitData(), telegram.getUserInfo()?.displayName);
       if (!authenticated && !hasSession()) return;
       setSessionReady(true);
 
+      const season = getSeasonClockState(Date.now()).seasonNumber;
       const serverRefCode = getServerReferralCode();
-      const remote = await fetchSavedState();
+      void fetchLeaderboard(season, 25).then((initialTop) => {
+        if (initialTop) setLiveTop(initialTop);
+      });
+      const [remote] = await Promise.all([fetchSavedState(), cloudPromise]);
+
       let localSavedAtMs = 0;
       try {
         const localRaw = localStorage.getItem(STORAGE_KEY);
@@ -583,7 +590,7 @@ export default function App() {
       if (stateRef.current.referral.referredByCode) {
         void bindReferralRemote(stateRef.current.referral.referredByCode);
       }
-    });
+    })();
 
     const unlockAudio = () => soundFx.ensureContext();
     document.addEventListener('pointerdown', unlockAudio, { once: true });
@@ -596,7 +603,7 @@ export default function App() {
 
   // Синхронизация реальных приглашённых друзей из Supabase при открытии вкладки «Рефералы».
   useEffect(() => {
-    if (state.activeTab !== 'referral' || !hasSession()) return;
+    if (state.activeTab !== 'referral' || !sessionReady || !hasSession()) return;
     let cancelled = false;
     void fetchReferralStatus().then((remoteInvitees) => {
       if (cancelled || !remoteInvitees || remoteInvitees.length === 0) return;
@@ -631,13 +638,13 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [state.activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.activeTab, sessionReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Реальный лидерборд и пул трейдеров для копитрейдинга.
   useEffect(() => {
     const viewingTop = state.activeTab === 'social' && state.socialSubtab === 'top';
     const viewingCopy = state.activeTab === 'market' && state.marketTradeTab === 'copy';
-    if (!viewingTop && !viewingCopy) return;
+    if (!sessionReady || (!viewingTop && !viewingCopy)) return;
     let cancelled = false;
     const load = async () => {
       const season = getSeasonClockState(Date.now()).seasonNumber;
@@ -654,13 +661,13 @@ export default function App() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.socialSubtab, state.marketTradeTab]);
+  }, [state.activeTab, state.socialSubtab, state.marketTradeTab, sessionReady]);
 
   // Живой список кланов, созданных реальными игроками.
   useEffect(() => {
     const viewingClans =
       state.activeTab === 'clans' || (state.activeTab === 'social' && state.socialSubtab === 'top');
-    if (!viewingClans) return;
+    if (!sessionReady || !viewingClans) return;
     let cancelled = false;
     const loadClans = async () => {
       const list = await fetchClans();
@@ -672,12 +679,12 @@ export default function App() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.socialSubtab]);
+  }, [state.activeTab, state.socialSubtab, sessionReady]);
 
   // Живой состав клана с реальными статусами онлайн/офлайн.
   const myClanTag = state.customSyndicate?.tag || '';
   useEffect(() => {
-    if (state.activeTab !== 'clans' || !hasClan(state) || !myClanTag) {
+    if (!sessionReady || state.activeTab !== 'clans' || !hasClan(state) || !myClanTag) {
       if (!hasClan(state)) setLiveClanRoster(null);
       return;
     }
@@ -692,7 +699,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.syndicateId, myClanTag]);
+  }, [state.activeTab, state.syndicateId, myClanTag, sessionReady]);
 
   // Живой онлайн-чат (общий + клановый): быстрый опрос при открытом окне и редкий в фоне для индикатора непрочитанных.
   const refreshRemoteChat = useCallback(async (channels: Array<'global' | 'clan'>) => {
