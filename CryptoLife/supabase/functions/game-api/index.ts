@@ -11,6 +11,7 @@ interface ServerStarSku {
   ruDesc: string;
   avatarId?: string;
   cosmeticId?: string;
+  messageFrameId?: string;
   boostId?: StarBoostId;
   durationHours?: number;
   cashAmount?: number;
@@ -167,6 +168,56 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     cosmeticId: 'cos_star_satoshi',
   },
 
+  // Exclusive Chat Message Frames
+  {
+    id: 'sku_msg_neon',
+    category: 'cosmetics',
+    stars: 40,
+    ruTitle: 'Неоновый импульс',
+    ruDesc: 'Фиолетово-неоновая рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_neon',
+  },
+  {
+    id: 'sku_msg_emerald',
+    category: 'cosmetics',
+    stars: 60,
+    ruTitle: 'Зелёная свеча',
+    ruDesc: 'Изумрудная терминальная рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_emerald',
+  },
+  {
+    id: 'sku_msg_crimson',
+    category: 'cosmetics',
+    stars: 85,
+    ruTitle: 'Огонь ликвидации',
+    ruDesc: 'Рубиново-огненная рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_crimson',
+  },
+  {
+    id: 'sku_msg_gold',
+    category: 'cosmetics',
+    stars: 110,
+    ruTitle: 'Золотой тикер',
+    ruDesc: 'Премиальная золотая рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_gold',
+  },
+  {
+    id: 'sku_msg_obsidian',
+    category: 'cosmetics',
+    stars: 150,
+    ruTitle: 'Обсидиан VIP',
+    ruDesc: 'Строгая чёрно-бирюзовая VIP-рамка сообщений.',
+    messageFrameId: 'msg_star_obsidian',
+  },
+  {
+    id: 'sku_msg_satoshi',
+    category: 'cosmetics',
+    stars: 220,
+    ruTitle: 'Генезис Сатоши',
+    ruDesc: 'Легендарная платиново-бирюзовая рамка сообщений.',
+    messageFrameId: 'msg_star_satoshi',
+  },
+
   // Soft Boosts
   {
     id: 'sku_boost_focus_24h',
@@ -277,6 +328,9 @@ function applyStarPurchaseToSnapshot(
   const ownedCosmetics = Array.isArray(base.ownedCosmetics)
     ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
     : [];
+  const unlockedMessageFrames = Array.isArray(base.unlockedMessageFrames)
+    ? Array.from(new Set(['msg_default', ...base.unlockedMessageFrames.filter((x): x is string => typeof x === 'string')]))
+    : ['msg_default'];
 
   const activeBoostsRaw =
     donateRaw.activeBoosts &&
@@ -299,6 +353,13 @@ function applyStarPurchaseToSnapshot(
     ownedAvatars.push(sku.avatarId);
     base.ownedAvatars = ownedAvatars;
     base.avatar = sku.avatarId;
+  } else if (sku.category === 'cosmetics' && sku.messageFrameId) {
+    if (unlockedMessageFrames.includes(sku.messageFrameId)) {
+      return { ok: false, error: 'Эта рамка сообщений уже открыта в твоём профиле.', state: base };
+    }
+    unlockedMessageFrames.push(sku.messageFrameId);
+    base.unlockedMessageFrames = unlockedMessageFrames;
+    base.equippedMessageFrameId = sku.messageFrameId;
   } else if (sku.category === 'cosmetics' && sku.cosmeticId) {
     if (ownedCosmetics.includes(sku.cosmeticId)) {
       return { ok: false, error: 'Эта рамка уже открыта в твоём профиле.', state: base };
@@ -377,6 +438,86 @@ const ADMIN_ALL_COSMETIC_IDS = [
   'cos_star_prism',
   'cos_star_satoshi',
 ];
+const ADMIN_ALL_MESSAGE_FRAME_IDS = [
+  'msg_default',
+  'msg_star_neon',
+  'msg_star_emerald',
+  'msg_star_crimson',
+  'msg_star_gold',
+  'msg_star_obsidian',
+  'msg_star_satoshi',
+];
+const ALLOWED_MESSAGE_FRAME_SET = new Set(ADMIN_ALL_MESSAGE_FRAME_IDS);
+
+function resolveVerifiedMessageFrameId(snap: Record<string, unknown> | null | undefined): string {
+  if (!snap || typeof snap !== 'object') return 'msg_default';
+  const eq = typeof snap.equippedMessageFrameId === 'string' ? snap.equippedMessageFrameId.trim() : '';
+  if (!eq || !ALLOWED_MESSAGE_FRAME_SET.has(eq) || eq === 'msg_default') return 'msg_default';
+  const unlocked = Array.isArray(snap.unlockedMessageFrames) ? snap.unlockedMessageFrames : [];
+  return unlocked.includes(eq) ? eq : 'msg_default';
+}
+
+type ClanRoleId = 'leader' | 'deputy' | 'officer' | 'veteran' | 'member';
+const CLAN_ROLE_RANK: Record<ClanRoleId, number> = {
+  leader: 5,
+  deputy: 4,
+  officer: 3,
+  veteran: 2,
+  member: 1,
+};
+const CLAN_ROLE_DEFAULTS: Record<ClanRoleId, { ru: string; en: string }> = {
+  leader: { ru: 'Глава', en: 'Leader' },
+  deputy: { ru: 'Заместитель', en: 'Deputy' },
+  officer: { ru: 'Вербовщик', en: 'Recruiter' },
+  veteran: { ru: 'Ветеран', en: 'Veteran' },
+  member: { ru: 'Участник', en: 'Member' },
+};
+const VALID_ASSIGNABLE_ROLES = new Set<ClanRoleId>(['deputy', 'officer', 'veteran', 'member']);
+const ALL_CLAN_ROLE_IDS: ClanRoleId[] = ['leader', 'deputy', 'officer', 'veteran', 'member'];
+
+function normalizeClanRole(raw: unknown): ClanRoleId {
+  return raw === 'deputy' || raw === 'officer' || raw === 'veteran' || raw === 'member' ? raw : 'member';
+}
+
+function sanitizeRoleLabels(raw: unknown): Partial<Record<ClanRoleId, string>> {
+  const out: Partial<Record<ClanRoleId, string>> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const rec = raw as Record<string, unknown>;
+  for (const key of ALL_CLAN_ROLE_IDS) {
+    if (typeof rec[key] !== 'string') continue;
+    const clean = rec[key]
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 22);
+    if (clean) out[key] = clean;
+  }
+  return out;
+}
+
+function getMemberRoleFromClan(
+  founderId: string,
+  memberRoles: unknown,
+  targetUid: string
+): ClanRoleId {
+  if (founderId && String(targetUid) === String(founderId)) return 'leader';
+  if (memberRoles && typeof memberRoles === 'object' && !Array.isArray(memberRoles)) {
+    return normalizeClanRole((memberRoles as Record<string, unknown>)[String(targetUid)]);
+  }
+  return 'member';
+}
+
+function getRoleDisplayTitles(
+  roleId: ClanRoleId,
+  roleLabels: Partial<Record<ClanRoleId, string>>
+): { roleRu: string; roleEn: string } {
+  const custom = roleLabels[roleId];
+  const def = CLAN_ROLE_DEFAULTS[roleId] || CLAN_ROLE_DEFAULTS.member;
+  return {
+    roleRu: custom || def.ru,
+    roleEn: custom || def.en,
+  };
+}
 const ADMIN_ALL_UPGRADE_IDS = [
   'upg_coffee_press',
   'upg_ergo_chair',
@@ -454,8 +595,29 @@ function applyAdminGrantToSnapshot(
     changed = true;
   }
 
+  const unlockedMessageFrames = new Set<string>(
+    Array.isArray(base.unlockedMessageFrames)
+      ? base.unlockedMessageFrames.filter((x): x is string => typeof x === 'string')
+      : ['msg_default']
+  );
+  unlockedMessageFrames.add('msg_default');
+
+  if (payload.grantAllMessageFrames === true) {
+    for (const id of ADMIN_ALL_MESSAGE_FRAME_IDS) unlockedMessageFrames.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.messageFrameId === 'string' && payload.messageFrameId.trim()) {
+    const cleanFrame = payload.messageFrameId.trim();
+    if (!ADMIN_ALL_MESSAGE_FRAME_IDS.includes(cleanFrame)) return { ok: false, error: 'invalid_message_frame' };
+    unlockedMessageFrames.add(cleanFrame);
+    base.equippedMessageFrameId = cleanFrame;
+    changed = true;
+  }
+
   base.unlockedAvatars = Array.from(unlockedAvatars);
   base.unlockedCosmetics = Array.from(unlockedCosmetics);
+  base.unlockedMessageFrames = Array.from(unlockedMessageFrames);
 
   if (payload.grantAllUpgrades === true) {
     const curUpgrades =
@@ -1528,7 +1690,7 @@ Deno.serve(async (request) => {
 
       const { data: rows, error: chatErr } = await db
         .from('chat_messages')
-        .select('id, user_id, sender_name, avatar, role, text, created_at')
+        .select('id, user_id, sender_name, avatar, role, text, message_frame_id, created_at')
         .eq('channel', channel)
         .eq('clan_tag', clanTag)
         .order('id', { ascending: false })
@@ -1542,6 +1704,10 @@ Deno.serve(async (request) => {
         avatar: row.avatar || '👤',
         role: row.role || undefined,
         text: row.text,
+        messageFrameId:
+          typeof row.message_frame_id === 'string' && ALLOWED_MESSAGE_FRAME_SET.has(row.message_frame_id)
+            ? row.message_frame_id
+            : 'msg_default',
         createdAt: row.created_at,
         isSelf: String(row.user_id) === String(userId),
       }));
@@ -1565,7 +1731,7 @@ Deno.serve(async (request) => {
       }
 
       const rawRole = typeof body.role === 'string' ? body.role : '';
-      const cleanRole =
+      let cleanRole =
         channel === 'clan'
           ? rawRole
               .replace(/[\u0000-\u001F\u007F]/g, '')
@@ -1586,6 +1752,28 @@ Deno.serve(async (request) => {
       if (channel === 'clan' && !clanTag) {
         return json({ ok: false, error: 'not_in_clan' }, 403, origin);
       }
+
+      if (channel === 'clan' && clanTag) {
+        const { data: clanInfo } = await db
+          .from('clans')
+          .select('founder_user_id, role_labels, member_roles')
+          .eq('tag', clanTag)
+          .maybeSingle();
+        if (clanInfo) {
+          const rId = getMemberRoleFromClan(String(clanInfo.founder_user_id || ''), clanInfo.member_roles, String(userId));
+          const rLabels = sanitizeRoleLabels(clanInfo.role_labels);
+          cleanRole = getRoleDisplayTitles(rId, rLabels).roleRu;
+        }
+      }
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const messageFrameId = resolveVerifiedMessageFrameId(
+        saveRow?.state && typeof saveRow.state === 'object' ? (saveRow.state as Record<string, unknown>) : null
+      );
 
       const { data: latestMsg } = await db
         .from('chat_messages')
@@ -1608,8 +1796,9 @@ Deno.serve(async (request) => {
           avatar: (me?.avatar || '👤').slice(0, 64),
           role: cleanRole,
           text: cleanText,
+          message_frame_id: messageFrameId,
         })
-        .select('id, user_id, sender_name, avatar, role, text, created_at')
+        .select('id, user_id, sender_name, avatar, role, text, message_frame_id, created_at')
         .single();
       if (insErr) throw insErr;
 
@@ -1623,6 +1812,7 @@ Deno.serve(async (request) => {
             avatar: inserted.avatar || '👤',
             role: inserted.role || undefined,
             text: inserted.text,
+            messageFrameId: inserted.message_frame_id || 'msg_default',
             createdAt: inserted.created_at,
             isSelf: true,
           },
@@ -1777,7 +1967,7 @@ Deno.serve(async (request) => {
     if (action === 'clans' && request.method === 'GET') {
       const { data: clanRows, error: clanErr } = await db
         .from('clans')
-        .select('tag, name, icon, motto, founder_user_id, founder_name, created_at')
+        .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -1790,6 +1980,7 @@ Deno.serve(async (request) => {
           motto: string;
           founderUserId: string;
           founderName: string;
+          roleLabels: Partial<Record<ClanRoleId, string>>;
           createdAt: string;
         }
       >();
@@ -1801,16 +1992,16 @@ Deno.serve(async (request) => {
           clanMap.set(tag, {
             tag,
             name: String(c.name || tag).slice(0, 20),
-            icon: String(c.icon || '🐺').slice(0, 8),
-            motto: String(c.motto || '').slice(0, 80),
+            icon: String(c.icon || '⚔️').slice(0, 8),
+            motto: String(c.motto || '').slice(0, 120),
             founderUserId: String(c.founder_user_id || ''),
             founderName: String(c.founder_name || 'CryptoBum').slice(0, 48),
+            roleLabels: sanitizeRoleLabels(c.role_labels),
             createdAt: String(c.created_at || new Date().toISOString()),
           });
         }
       }
 
-      // Also aggregate active members and fallback player-created clans from saves
       const { data: activePlayers } = await db
         .from('players')
         .select('user_id, display_name, season_points, syndicate_tag, updated_at')
@@ -1845,16 +2036,16 @@ Deno.serve(async (request) => {
           snap?.customSyndicate && typeof snap.customSyndicate === 'object'
             ? (snap.customSyndicate as Record<string, unknown>)
             : null;
-        // Skip legacy preset tags that have no player-created clan record
         if (!clanMap.has(tag)) {
           if (typeof customSyn?.tag === 'string' && typeof customSyn?.name === 'string') {
             clanMap.set(tag, {
               tag,
               name: String(customSyn.name).trim().slice(0, 20),
-              icon: typeof customSyn.icon === 'string' ? customSyn.icon.slice(0, 8) : '🐺',
-              motto: typeof customSyn.motto === 'string' ? customSyn.motto.slice(0, 80) : '',
+              icon: typeof customSyn.icon === 'string' ? customSyn.icon.slice(0, 8) : '⚔️',
+              motto: typeof customSyn.motto === 'string' ? customSyn.motto.slice(0, 120) : '',
               founderUserId: String(customSyn.founderUserId || p.user_id),
               founderName: String(customSyn.founderName || p.display_name || 'CryptoBum').slice(0, 48),
+              roleLabels: {},
               createdAt: String(p.updated_at || new Date().toISOString()),
             });
           } else {
@@ -1886,24 +2077,23 @@ Deno.serve(async (request) => {
 
     if (action === 'clan-roster' && request.method === 'GET') {
       const requestedTag = (url.searchParams.get('tag') || '').trim().toUpperCase().slice(0, 4);
-      let clanTag = requestedTag;
-      if (!clanTag) {
-        const { data: me } = await db
-          .from('players')
-          .select('syndicate_tag')
-          .eq('user_id', userId)
-          .maybeSingle();
-        clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
-      }
-      if (!clanTag) return json({ members: [] }, 200, origin);
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const myTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      const clanTag = requestedTag || myTag;
+      if (!clanTag) return json({ members: [], myTag: '', isMember: false }, 200, origin);
 
-      let founderId = '';
       const { data: clanRow } = await db
         .from('clans')
-        .select('founder_user_id')
+        .select('founder_user_id, motto, icon, role_labels, member_roles')
         .eq('tag', clanTag)
         .maybeSingle();
-      if (clanRow?.founder_user_id) founderId = String(clanRow.founder_user_id);
+      const founderId = clanRow?.founder_user_id ? String(clanRow.founder_user_id) : '';
+      const roleLabels = sanitizeRoleLabels(clanRow?.role_labels);
+      const memberRoles = clanRow?.member_roles || {};
 
       const { data: memberRows, error: memErr } = await db
         .from('players')
@@ -1936,31 +2126,20 @@ Deno.serve(async (request) => {
           const isFounder = founderId
             ? String(m.user_id) === founderId
             : Boolean(customSyn?.isFounder);
+          const roleId: ClanRoleId = isFounder
+            ? 'leader'
+            : getMemberRoleFromClan(founderId, memberRoles, String(m.user_id));
+          const { roleRu, roleEn } = getRoleDisplayTitles(roleId, roleLabels);
           const contrib = Math.max(0, Math.round(Number(snap?.clanContribTotal || 0)));
           const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
           const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
           const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
 
-          let roleRu = 'Новобранец';
-          let roleEn = 'Recruit';
-          if (isFounder) {
-            roleRu = 'Основатель';
-            roleEn = 'Founder';
-          } else if (contrib >= 500) {
-            roleRu = 'Офицер';
-            roleEn = 'Officer';
-          } else if (contrib >= 150) {
-            roleRu = 'Ветеран';
-            roleEn = 'Veteran';
-          } else if (contrib >= 50) {
-            roleRu = 'Трейдер';
-            roleEn = 'Trader';
-          }
-
           return {
             id: String(m.user_id),
             nick: hidden ? 'Скрытый трейдер' : m.display_name || 'CryptoBum',
             avatar: hidden ? '🕵️' : m.avatar || '👤',
+            roleId,
             roleRu,
             roleEn,
             contrib,
@@ -1971,9 +2150,31 @@ Deno.serve(async (request) => {
             hidden,
           };
         })
-        .sort((a, b) => Number(b.isFounder) - Number(a.isFounder) || b.dailyPnl - a.dailyPnl || b.contrib - a.contrib);
+        .sort(
+          (a, b) =>
+            CLAN_ROLE_RANK[b.roleId] - CLAN_ROLE_RANK[a.roleId] ||
+            b.dailyPnl - a.dailyPnl ||
+            b.contrib - a.contrib
+        );
 
-      return json({ members }, 200, origin);
+      const isMember = myTag === clanTag;
+      const myRole = isMember
+        ? getMemberRoleFromClan(founderId, memberRoles, String(userId))
+        : undefined;
+
+      return json(
+        {
+          members,
+          clanMotto: typeof clanRow?.motto === 'string' ? clanRow.motto : '',
+          clanIcon: typeof clanRow?.icon === 'string' ? clanRow.icon : '⚔️',
+          roleLabels,
+          myRole,
+          myTag,
+          isMember,
+        },
+        200,
+        origin
+      );
     }
 
     if (action === 'clans/create' && request.method === 'POST') {
@@ -1982,8 +2183,11 @@ Deno.serve(async (request) => {
 
       const tag = (typeof body.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
       const name = (typeof body.name === 'string' ? body.name : '').trim().slice(0, 20);
-      const icon = (typeof body.icon === 'string' ? body.icon : '🐺').trim().slice(0, 8) || '🐺';
-      const motto = (typeof body.motto === 'string' ? body.motto : '').trim().slice(0, 80);
+      const icon = (typeof body.icon === 'string' ? body.icon : '⚔️').trim().slice(0, 8) || '⚔️';
+      const motto = (typeof body.motto === 'string' ? body.motto : '')
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .trim()
+        .slice(0, 120);
 
       if (tag.length < 2 || name.length < 2) {
         return json({ ok: false, error: 'invalid_clan_fields' }, 400, origin);
@@ -2014,8 +2218,10 @@ Deno.serve(async (request) => {
           motto,
           founder_user_id: userId,
           founder_name: founderName,
+          role_labels: {},
+          member_roles: {},
         })
-        .select('tag, name, icon, motto, founder_user_id, founder_name, created_at')
+        .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
         .maybeSingle();
 
       if (createErr && (createErr as { code?: string }).code === '23505') {
@@ -2034,6 +2240,7 @@ Deno.serve(async (request) => {
             motto: created?.motto || motto,
             founderUserId: String(created?.founder_user_id || userId),
             founderName: created?.founder_name || founderName,
+            roleLabels: sanitizeRoleLabels(created?.role_labels),
             members: 1,
             onlineCount: 1,
             teamPnl: 0,
@@ -2055,7 +2262,7 @@ Deno.serve(async (request) => {
 
       const { data: clanRow } = await db
         .from('clans')
-        .select('tag, name, icon, motto, founder_user_id, founder_name, created_at')
+        .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
         .eq('tag', tag)
         .maybeSingle();
 
@@ -2067,12 +2274,12 @@ Deno.serve(async (request) => {
             motto: clanRow.motto,
             founderUserId: String(clanRow.founder_user_id),
             founderName: clanRow.founder_name,
+            roleLabels: sanitizeRoleLabels(clanRow.role_labels),
             createdAt: clanRow.created_at,
           }
         : null;
 
       if (!resolved) {
-        // Fallback if clans table wasn't migrated yet: look up from existing member's save
         const { data: members } = await db
           .from('players')
           .select('user_id, display_name')
@@ -2086,10 +2293,11 @@ Deno.serve(async (request) => {
             resolved = {
               tag,
               name: cs.name.slice(0, 20),
-              icon: typeof cs.icon === 'string' ? cs.icon.slice(0, 8) : '🐺',
-              motto: typeof cs.motto === 'string' ? cs.motto.slice(0, 80) : '',
+              icon: typeof cs.icon === 'string' ? cs.icon.slice(0, 8) : '⚔️',
+              motto: typeof cs.motto === 'string' ? cs.motto.slice(0, 120) : '',
               founderUserId: String(cs.founderUserId || m.user_id),
               founderName: String(cs.founderName || m.display_name || 'CryptoBum'),
+              roleLabels: {},
               createdAt: new Date().toISOString(),
             };
             break;
@@ -2102,6 +2310,13 @@ Deno.serve(async (request) => {
       }
 
       await db.from('players').update({ syndicate_tag: resolved.tag }).eq('user_id', userId);
+      await db
+        .from('clan_invites')
+        .update({ status: 'accepted' })
+        .eq('clan_tag', resolved.tag)
+        .eq('invitee_user_id', userId)
+        .eq('status', 'pending');
+
       return json(
         {
           ok: true,
@@ -2119,8 +2334,461 @@ Deno.serve(async (request) => {
     }
 
     if (action === 'clans/leave' && request.method === 'POST') {
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const prevTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (prevTag) {
+        const { data: clanRow } = await db
+          .from('clans')
+          .select('member_roles')
+          .eq('tag', prevTag)
+          .maybeSingle();
+        if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
+          const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
+          delete nextRoles[String(userId)];
+          await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
+        }
+      }
       await db.from('players').update({ syndicate_tag: null }).eq('user_id', userId);
       return json({ ok: true }, 200, origin);
+    }
+
+    if (action === 'clans/update' && request.method === 'POST') {
+      const body = await readBody(request, 2_048);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('tag, icon, motto, founder_user_id, member_roles')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+
+      const myRole = getMemberRoleFromClan(String(clanRow.founder_user_id || ''), clanRow.member_roles, String(userId));
+      if (myRole !== 'leader' && myRole !== 'deputy') {
+        return json({ ok: false, error: 'forbidden' }, 403, origin);
+      }
+
+      const updates: Record<string, unknown> = {};
+      if (typeof body.motto === 'string') {
+        updates.motto = body.motto
+          .replace(/[\u0000-\u001F\u007F]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 120);
+      }
+      if (typeof body.icon === 'string' && myRole === 'leader') {
+        const cleanIcon = body.icon.trim().slice(0, 8);
+        if (cleanIcon) updates.icon = cleanIcon;
+      }
+      if (Object.keys(updates).length === 0) {
+        return json({ ok: false, error: 'nothing_to_update' }, 400, origin);
+      }
+
+      const { error: updErr } = await db.from('clans').update(updates).eq('tag', clanTag);
+      if (updErr) throw updErr;
+
+      return json(
+        {
+          ok: true,
+          motto: typeof updates.motto === 'string' ? updates.motto : clanRow.motto,
+          icon: typeof updates.icon === 'string' ? updates.icon : clanRow.icon,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'clans/kick' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const targetUserId = Number(body?.targetUserId || 0);
+      if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId === userId) {
+        return json({ ok: false, error: 'invalid_target' }, 400, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('tag, founder_user_id, member_roles')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+
+      const founderId = String(clanRow.founder_user_id || '');
+      if (String(targetUserId) === founderId) {
+        return json({ ok: false, error: 'cannot_kick_leader' }, 403, origin);
+      }
+
+      const callerRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(userId));
+      const targetRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(targetUserId));
+      if (
+        (callerRole !== 'leader' && callerRole !== 'deputy') ||
+        CLAN_ROLE_RANK[callerRole] <= CLAN_ROLE_RANK[targetRole]
+      ) {
+        return json({ ok: false, error: 'forbidden' }, 403, origin);
+      }
+
+      const { data: targetRow } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      const targetTag =
+        typeof targetRow?.syndicate_tag === 'string' ? targetRow.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (targetTag !== clanTag) {
+        return json({ ok: false, error: 'not_in_same_clan' }, 404, origin);
+      }
+
+      const nextRoles =
+        clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+          ? { ...(clanRow.member_roles as Record<string, unknown>) }
+          : {};
+      delete nextRoles[String(targetUserId)];
+      await db.from('clans').update({ member_roles: nextRoles }).eq('tag', clanTag);
+      await db.from('players').update({ syndicate_tag: null }).eq('user_id', targetUserId);
+
+      // Clear clan fields from target's cloud snapshot so they cleanly sync out
+      const { data: targetSave } = await db
+        .from('saves')
+        .select('state, coins')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      if (targetSave?.state && typeof targetSave.state === 'object' && !Array.isArray(targetSave.state)) {
+        const nextState = {
+          ...(targetSave.state as Record<string, unknown>),
+          syndicateId: '',
+          customSyndicate: null,
+          clanXp: 0,
+          clanTreasury: 0,
+          clanContribTotal: 0,
+          clanUpgrades: {},
+          clanChatMessages: [],
+          unreadClanChat: false,
+        };
+        await db
+          .from('saves')
+          .update({ state: nextState, updated_at: new Date().toISOString() })
+          .eq('user_id', targetUserId);
+      }
+
+      return json({ ok: true }, 200, origin);
+    }
+
+    if (action === 'clans/role' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const targetUserId = Number(body?.targetUserId || 0);
+      const nextRoleRaw = String(body?.role || '').trim() as ClanRoleId;
+      if (
+        !Number.isSafeInteger(targetUserId) ||
+        targetUserId <= 0 ||
+        targetUserId === userId ||
+        !VALID_ASSIGNABLE_ROLES.has(nextRoleRaw)
+      ) {
+        return json({ ok: false, error: 'invalid_role_payload' }, 400, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('tag, founder_user_id, member_roles')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+
+      const founderId = String(clanRow.founder_user_id || '');
+      if (String(targetUserId) === founderId) {
+        return json({ ok: false, error: 'cannot_change_leader' }, 403, origin);
+      }
+
+      const callerRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(userId));
+      const targetRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(targetUserId));
+      if (
+        (callerRole !== 'leader' && callerRole !== 'deputy') ||
+        CLAN_ROLE_RANK[callerRole] <= CLAN_ROLE_RANK[targetRole] ||
+        CLAN_ROLE_RANK[callerRole] <= CLAN_ROLE_RANK[nextRoleRaw]
+      ) {
+        return json({ ok: false, error: 'forbidden' }, 403, origin);
+      }
+
+      const { data: targetRow } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      const targetTag =
+        typeof targetRow?.syndicate_tag === 'string' ? targetRow.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (targetTag !== clanTag) {
+        return json({ ok: false, error: 'not_in_same_clan' }, 404, origin);
+      }
+
+      const nextRoles =
+        clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+          ? { ...(clanRow.member_roles as Record<string, unknown>) }
+          : {};
+      if (nextRoleRaw === 'member') {
+        delete nextRoles[String(targetUserId)];
+      } else {
+        nextRoles[String(targetUserId)] = nextRoleRaw;
+      }
+
+      const { error: updErr } = await db.from('clans').update({ member_roles: nextRoles }).eq('tag', clanTag);
+      if (updErr) throw updErr;
+
+      return json({ ok: true, role: nextRoleRaw }, 200, origin);
+    }
+
+    if (action === 'clans/role-names' && request.method === 'POST') {
+      const body = await readBody(request, 2_048);
+      if (!body || typeof body.roleLabels !== 'object' || Array.isArray(body.roleLabels)) {
+        return json({ ok: false, error: 'invalid_request' }, 400, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('tag, founder_user_id')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+
+      // STRICT: Only the clan leader (founder) may rename role titles
+      if (String(clanRow.founder_user_id || '') !== String(userId)) {
+        return json({ ok: false, error: 'leader_only' }, 403, origin);
+      }
+
+      const cleanLabels = sanitizeRoleLabels(body.roleLabels);
+      const { error: updErr } = await db.from('clans').update({ role_labels: cleanLabels }).eq('tag', clanTag);
+      if (updErr) throw updErr;
+
+      return json({ ok: true, roleLabels: cleanLabels }, 200, origin);
+    }
+
+    if (action === 'clans/invite' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const targetUserId = Number(body?.targetUserId || 0);
+      if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId === userId) {
+        return json({ ok: false, error: 'invalid_target' }, 400, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('tag, founder_user_id, member_roles')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+
+      const callerRole = getMemberRoleFromClan(String(clanRow.founder_user_id || ''), clanRow.member_roles, String(userId));
+      if (CLAN_ROLE_RANK[callerRole] < CLAN_ROLE_RANK.officer) {
+        return json({ ok: false, error: 'forbidden' }, 403, origin);
+      }
+
+      const { data: targetRow } = await db
+        .from('players')
+        .select('user_id, syndicate_tag')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      if (!targetRow) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      if (typeof targetRow.syndicate_tag === 'string' && targetRow.syndicate_tag.trim().length > 0) {
+        return json({ ok: false, error: 'already_in_clan' }, 409, origin);
+      }
+
+      const { data: existingInvite } = await db
+        .from('clan_invites')
+        .select('id')
+        .eq('clan_tag', clanTag)
+        .eq('invitee_user_id', targetUserId)
+        .eq('status', 'pending')
+        .maybeSingle();
+      if (existingInvite) {
+        return json({ ok: true, alreadyInvited: true }, 200, origin);
+      }
+
+      const { error: insErr } = await db.from('clan_invites').insert({
+        clan_tag: clanTag,
+        inviter_user_id: userId,
+        invitee_user_id: targetUserId,
+        status: 'pending',
+      });
+      if (insErr && (insErr as { code?: string }).code !== '23505') {
+        throw insErr;
+      }
+
+      return json({ ok: true }, 200, origin);
+    }
+
+    if (action === 'clans/invites' && request.method === 'GET') {
+      const { data: invRows, error: invErr } = await db
+        .from('clan_invites')
+        .select('id, clan_tag, inviter_user_id, created_at')
+        .eq('invitee_user_id', userId)
+        .eq('status', 'pending')
+        .order('id', { ascending: false })
+        .limit(20);
+
+      if (invErr || !Array.isArray(invRows) || invRows.length === 0) {
+        return json({ invites: [] }, 200, origin);
+      }
+
+      const tags = Array.from(new Set(invRows.map((r) => String(r.clan_tag || '').toUpperCase()).filter(Boolean)));
+      const inviterIds = Array.from(new Set(invRows.map((r) => Number(r.inviter_user_id)).filter((n) => n > 0)));
+
+      const [{ data: clanRows }, { data: inviterRows }, { data: memberRows }] = await Promise.all([
+        db.from('clans').select('tag, name, icon, motto').in('tag', tags),
+        db.from('players').select('user_id, display_name').in('user_id', inviterIds),
+        db.from('players').select('syndicate_tag').in('syndicate_tag', tags),
+      ]);
+
+      const clanMap = new Map<string, { name: string; icon: string; motto: string }>();
+      for (const c of clanRows || []) {
+        clanMap.set(String(c.tag).toUpperCase(), {
+          name: String(c.name || c.tag).slice(0, 20),
+          icon: String(c.icon || '⚔️').slice(0, 8),
+          motto: String(c.motto || '').slice(0, 120),
+        });
+      }
+      const inviterMap = new Map<string, string>();
+      for (const p of inviterRows || []) {
+        inviterMap.set(String(p.user_id), String(p.display_name || 'CryptoBum').slice(0, 48));
+      }
+      const countMap = new Map<string, number>();
+      for (const m of memberRows || []) {
+        const t = String(m.syndicate_tag || '').toUpperCase();
+        if (t) countMap.set(t, (countMap.get(t) || 0) + 1);
+      }
+
+      const invites = invRows
+        .map((r) => {
+          const tag = String(r.clan_tag || '').toUpperCase();
+          const c = clanMap.get(tag);
+          if (!c) return null;
+          return {
+            id: String(r.id),
+            clanTag: tag,
+            clanName: c.name,
+            clanIcon: c.icon,
+            clanMotto: c.motto,
+            members: countMap.get(tag) || 1,
+            inviterId: String(r.inviter_user_id),
+            inviterNick: inviterMap.get(String(r.inviter_user_id)) || 'CryptoBum',
+            createdAt: r.created_at,
+          };
+        })
+        .filter(Boolean);
+
+      return json({ invites }, 200, origin);
+    }
+
+    if (action === 'clans/invite/respond' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const inviteId = Number(body?.inviteId || 0);
+      const accept = Boolean(body?.accept);
+      if (!Number.isSafeInteger(inviteId) || inviteId <= 0) {
+        return json({ ok: false, error: 'invalid_invite_id' }, 400, origin);
+      }
+
+      const { data: invRow } = await db
+        .from('clan_invites')
+        .select('id, clan_tag, invitee_user_id, status')
+        .eq('id', inviteId)
+        .eq('invitee_user_id', userId)
+        .maybeSingle();
+      if (!invRow || invRow.status !== 'pending') {
+        return json({ ok: false, error: 'invite_not_found' }, 404, origin);
+      }
+
+      if (!accept) {
+        await db.from('clan_invites').update({ status: 'declined' }).eq('id', inviteId);
+        return json({ ok: true }, 200, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (typeof me?.syndicate_tag === 'string' && me.syndicate_tag.trim().length > 0) {
+        return json({ ok: false, error: 'already_in_clan' }, 409, origin);
+      }
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
+        .eq('tag', invRow.clan_tag)
+        .maybeSingle();
+      if (!clanRow) {
+        await db.from('clan_invites').update({ status: 'declined' }).eq('id', inviteId);
+        return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+      }
+
+      await db.from('players').update({ syndicate_tag: clanRow.tag }).eq('user_id', userId);
+      await db.from('clan_invites').update({ status: 'accepted' }).eq('id', inviteId);
+      await db
+        .from('clan_invites')
+        .update({ status: 'declined' })
+        .eq('invitee_user_id', userId)
+        .eq('status', 'pending');
+
+      return json(
+        {
+          ok: true,
+          clan: {
+            tag: clanRow.tag,
+            name: clanRow.name,
+            icon: clanRow.icon,
+            motto: clanRow.motto,
+            founderUserId: String(clanRow.founder_user_id),
+            founderName: clanRow.founder_name,
+            roleLabels: sanitizeRoleLabels(clanRow.role_labels),
+            members: 1,
+            onlineCount: 1,
+            teamPnl: 0,
+            totalPoints: 0,
+            createdAt: clanRow.created_at,
+          },
+        },
+        200,
+        origin
+      );
     }
 
     // --- Private Direct Messages (1-to-1) -----------------------------------
@@ -2223,7 +2891,7 @@ Deno.serve(async (request) => {
 
       const { data: rows, error: dmErr } = await db
         .from('direct_messages')
-        .select('id, sender_user_id, recipient_user_id, text, read_at, created_at')
+        .select('id, sender_user_id, recipient_user_id, text, message_frame_id, read_at, created_at')
         .or(
           `and(sender_user_id.eq.${userId},recipient_user_id.eq.${peerId}),and(sender_user_id.eq.${peerId},recipient_user_id.eq.${userId})`
         )
@@ -2246,6 +2914,10 @@ Deno.serve(async (request) => {
             senderId: String(row.sender_user_id),
             recipientId: String(row.recipient_user_id),
             text: row.text,
+            messageFrameId:
+              typeof row.message_frame_id === 'string' && ALLOWED_MESSAGE_FRAME_SET.has(row.message_frame_id)
+                ? row.message_frame_id
+                : 'msg_default',
             createdAt: row.created_at,
             readAt: row.read_at,
             isSelf: String(row.sender_user_id) === String(userId),
@@ -2284,6 +2956,15 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'player_not_found' }, 404, origin);
       }
 
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const messageFrameId = resolveVerifiedMessageFrameId(
+        saveRow?.state && typeof saveRow.state === 'object' ? (saveRow.state as Record<string, unknown>) : null
+      );
+
       const { data: latestDm } = await db
         .from('direct_messages')
         .select('created_at')
@@ -2301,8 +2982,9 @@ Deno.serve(async (request) => {
           sender_user_id: userId,
           recipient_user_id: peerId,
           text: cleanText,
+          message_frame_id: messageFrameId,
         })
-        .select('id, sender_user_id, recipient_user_id, text, read_at, created_at')
+        .select('id, sender_user_id, recipient_user_id, text, message_frame_id, read_at, created_at')
         .single();
       if (insErr) throw insErr;
 
@@ -2314,6 +2996,7 @@ Deno.serve(async (request) => {
             senderId: String(inserted.sender_user_id),
             recipientId: String(inserted.recipient_user_id),
             text: inserted.text,
+            messageFrameId: inserted.message_frame_id || 'msg_default',
             createdAt: inserted.created_at,
             readAt: inserted.read_at,
             isSelf: true,

@@ -128,7 +128,7 @@ export const BALANCE = {
     minFaces: 1,
     maxFaces: 5,
     defaultFaces: [4, 5, 6] as const,
-    rollDurationMs: 1100,
+    rollDurationMs: 900,
     rtp: 0.87,
     minLossStress: 2,
     winStressRelief: 2,

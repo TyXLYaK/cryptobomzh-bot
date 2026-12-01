@@ -99,7 +99,7 @@ interface CasinoPanelProps {
   lastMinesReveal: { mines: number[]; explodedIdx: number | null; won: boolean } | null;
   lastDiceRoll: DiceRollData | null;
   diceHistory: DiceRollData[];
-  diceRotation: { x: number; y: number };
+  diceFace: DiceFace;
   diceRolling: boolean;
   wheelRotationDeg: number;
   wheelSelectedSector: WheelSectorId;
@@ -125,7 +125,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   lastMinesReveal,
   lastDiceRoll,
   diceHistory,
-  diceRotation,
+  diceFace,
   diceRolling,
   wheelRotationDeg,
   wheelSelectedSector,
@@ -891,14 +891,14 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
 
         {mode === 'dice' && (
           <div className="space-y-2.5">
-            {/* 3D Six-Sided Die Arena */}
+            {/* 2D Animated Six-Sided Die Arena */}
             <div className="rounded-xl bg-[#050811] border border-slate-800/90 p-3 space-y-3">
               <div className="flex items-center justify-between gap-3">
-                {/* 3D Animated Die */}
-                <div className="relative flex flex-col items-center justify-center pl-2 sm:pl-4 py-2 shrink-0">
+                {/* 2D Tumble Die */}
+                <div className="relative flex flex-col items-center justify-center pl-2 sm:pl-4 py-1.5 shrink-0">
                   <div
                     aria-hidden="true"
-                    className={`absolute w-24 h-24 rounded-full blur-2xl pointer-events-none transition-colors duration-300 ${
+                    className={`absolute w-24 h-24 rounded-full blur-2xl pointer-events-none transition-colors duration-200 ${
                       diceRolling
                         ? 'bg-cyan-500/25'
                         : lastDiceRoll
@@ -908,36 +908,23 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                           : 'bg-cyan-500/15'
                     }`}
                   />
-                  <div className="dice-scene relative z-10">
-                    <div className={diceRolling ? 'dice-hopping' : ''}>
-                      <div
-                        className="dice-cube"
-                        style={{
-                          transform: `rotateX(${diceRotation.x}deg) rotateY(${diceRotation.y}deg)`,
-                        }}
-                      >
-                        {([1, 2, 3, 4, 5, 6] as const).map((face) => {
-                          const isLandedFace = !diceRolling && lastDiceRoll?.roll === face;
-                          const faceBorder = isLandedFace
-                            ? lastDiceRoll?.won
-                              ? 'border-emerald-400/80 shadow-[inset_0_2px_8px_rgba(16,185,129,0.22)]'
-                              : 'border-rose-400/75 shadow-[inset_0_2px_8px_rgba(244,63,94,0.22)]'
-                            : 'border-cyan-400/30 shadow-[inset_0_2px_8px_rgba(255,255,255,0.07)]';
-                          return (
-                            <div
-                              key={face}
-                              className={`dice-face dice-face-${face} bg-gradient-to-br from-[#1b2742] via-[#11192e] to-[#0a101f] border-2 ${faceBorder}`}
-                            >
-                              <DiePipGrid face={face} />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                  <div
+                    key={diceRolling ? 'rolling' : `settled_${diceHistory.length}`}
+                    className={`relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-br from-[#1b2742] via-[#11192e] to-[#0a101f] border-2 transition-colors ${
+                      diceRolling
+                        ? 'dice-tumble-2d border-cyan-400/75 shadow-[0_0_22px_rgba(34,211,238,0.22),inset_0_2px_10px_rgba(255,255,255,0.09)]'
+                        : lastDiceRoll
+                          ? lastDiceRoll.won
+                            ? 'dice-land-pop border-emerald-400/85 shadow-[0_0_22px_rgba(16,185,129,0.28),inset_0_2px_10px_rgba(16,185,129,0.2)]'
+                            : 'dice-land-pop border-rose-400/80 shadow-[0_0_20px_rgba(244,63,94,0.24),inset_0_2px_10px_rgba(244,63,94,0.2)]'
+                          : 'border-cyan-400/35 shadow-[inset_0_2px_10px_rgba(255,255,255,0.08)]'
+                    }`}
+                  >
+                    <DiePipGrid face={diceRolling ? diceFace : (lastDiceRoll?.roll ?? diceFace)} />
                   </div>
                   <div
                     aria-hidden="true"
-                    className={`w-16 h-2.5 mt-3 rounded-full bg-black/75 blur-[3px] ${
+                    className={`w-16 h-2.5 mt-2 rounded-full bg-black/75 blur-[3px] ${
                       diceRolling ? 'dice-shadow-hopping' : ''
                     }`}
                   />
@@ -1193,10 +1180,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                         </div>
                       </>
                     ) : (
-                      <>
-                        <div className="text-xs font-extrabold text-amber-300">{selectedWheelDef.mult}x</div>
-                        <div className="text-[10px] text-slate-400">RTP 87%</div>
-                      </>
+                      <div className="text-sm font-extrabold text-amber-300">{selectedWheelDef.mult}x</div>
                     )}
                   </div>
                 </div>

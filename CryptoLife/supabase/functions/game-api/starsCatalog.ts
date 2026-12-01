@@ -13,6 +13,7 @@ export interface ServerStarSku {
   ruDesc: string;
   avatarId?: string;
   cosmeticId?: string;
+  messageFrameId?: string;
   boostId?: StarBoostId;
   durationHours?: number;
   cashAmount?: number;
@@ -169,6 +170,56 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     cosmeticId: 'cos_star_satoshi',
   },
 
+  // Exclusive Chat Message Frames
+  {
+    id: 'sku_msg_neon',
+    category: 'cosmetics',
+    stars: 40,
+    ruTitle: 'Неоновый импульс',
+    ruDesc: 'Фиолетово-неоновая рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_neon',
+  },
+  {
+    id: 'sku_msg_emerald',
+    category: 'cosmetics',
+    stars: 60,
+    ruTitle: 'Зелёная свеча',
+    ruDesc: 'Изумрудная терминальная рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_emerald',
+  },
+  {
+    id: 'sku_msg_crimson',
+    category: 'cosmetics',
+    stars: 85,
+    ruTitle: 'Огонь ликвидации',
+    ruDesc: 'Рубиново-огненная рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_crimson',
+  },
+  {
+    id: 'sku_msg_gold',
+    category: 'cosmetics',
+    stars: 110,
+    ruTitle: 'Золотой тикер',
+    ruDesc: 'Премиальная золотая рамка сообщений в чатах.',
+    messageFrameId: 'msg_star_gold',
+  },
+  {
+    id: 'sku_msg_obsidian',
+    category: 'cosmetics',
+    stars: 150,
+    ruTitle: 'Обсидиан VIP',
+    ruDesc: 'Строгая чёрно-бирюзовая VIP-рамка сообщений.',
+    messageFrameId: 'msg_star_obsidian',
+  },
+  {
+    id: 'sku_msg_satoshi',
+    category: 'cosmetics',
+    stars: 220,
+    ruTitle: 'Генезис Сатоши',
+    ruDesc: 'Легендарная платиново-бирюзовая рамка сообщений.',
+    messageFrameId: 'msg_star_satoshi',
+  },
+
   // Soft Boosts
   {
     id: 'sku_boost_focus_24h',
@@ -289,6 +340,9 @@ export function applyStarPurchaseToSnapshot(
   const ownedCosmetics = Array.isArray(base.ownedCosmetics)
     ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
     : [];
+  const unlockedMessageFrames = Array.isArray(base.unlockedMessageFrames)
+    ? Array.from(new Set(['msg_default', ...base.unlockedMessageFrames.filter((x): x is string => typeof x === 'string')]))
+    : ['msg_default'];
 
   const activeBoostsRaw =
     donateRaw.activeBoosts &&
@@ -311,6 +365,13 @@ export function applyStarPurchaseToSnapshot(
     ownedAvatars.push(sku.avatarId);
     base.ownedAvatars = ownedAvatars;
     base.avatar = sku.avatarId;
+  } else if (sku.category === 'cosmetics' && sku.messageFrameId) {
+    if (unlockedMessageFrames.includes(sku.messageFrameId)) {
+      return { ok: false, error: 'Эта рамка сообщений уже открыта в твоём профиле.', state: base };
+    }
+    unlockedMessageFrames.push(sku.messageFrameId);
+    base.unlockedMessageFrames = unlockedMessageFrames;
+    base.equippedMessageFrameId = sku.messageFrameId;
   } else if (sku.category === 'cosmetics' && sku.cosmeticId) {
     if (ownedCosmetics.includes(sku.cosmeticId)) {
       return { ok: false, error: 'Эта рамка уже открыта в твоём профиле.', state: base };

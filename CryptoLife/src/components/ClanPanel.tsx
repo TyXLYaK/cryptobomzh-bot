@@ -15,19 +15,35 @@ import {
   Lock,
   ChevronRight,
   Search,
+  Pencil,
+  UserMinus,
+  Mail,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
 } from 'lucide-react';
-import { CLAN_UPGRADES, I18N } from '../data/gameData';
+import { CLAN_ICONS, CLAN_LEVELS, CLAN_ROLES, CLAN_UPGRADES, I18N } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AvatarDisplay } from './AvatarDisplay';
-import type { Coin, CustomSyndicate, GameState, CoinId } from '../types/game';
-import type { RemoteClan, RemoteClanMember } from '../utils/api';
+import type {
+  ClanRoleId,
+  ClanRoleLabels,
+  Coin,
+  CustomSyndicate,
+  GameState,
+  CoinId,
+} from '../types/game';
+import type { ClanInviteRow, RemoteClan, RemoteClanMember } from '../utils/api';
 import {
   formatDurationHhMmSs,
   formatMmSs,
   formatUsd,
   getClanLevelProgress,
+  getClanRoleDef,
+  getClanRoleLabel,
   getClanRoster,
   getPlayerClanRole,
+  getPlayerClanRoleId,
   getPlayerSyndicateInfo,
   getSyndicateLeaderboard,
   getUtcDayCountdown,
@@ -42,6 +58,7 @@ interface ClanPanelProps {
   nowMs: number;
   liveClans?: RemoteClan[] | null;
   liveRoster?: RemoteClanMember[] | null;
+  clanInvites?: ClanInviteRow[];
   creatingClan?: boolean;
   joiningTag?: string | null;
   onJoinSyndicate: (clan: CustomSyndicate) => void;
@@ -52,9 +69,13 @@ interface ClanPanelProps {
   onOpenClanChat: () => void;
   onJumpToWhale: (coinId: CoinId) => void;
   onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onRespondClanInvite?: (inviteId: string, accept: boolean) => Promise<void> | void;
+  onUpdateClanMotto?: (motto: string) => Promise<boolean>;
+  onKickClanMember?: (targetUserId: string, nick: string) => Promise<boolean>;
+  onSetClanMemberRole?: (targetUserId: string, role: ClanRoleId) => Promise<boolean>;
+  onUpdateClanRoleNames?: (labels: ClanRoleLabels) => Promise<boolean>;
 }
 
-const SYNDICATE_ICONS = ['🐺', '🚀', '🐋', '⚡', '🤝', '💎', '🔥', '👑'];
 const DONATE_PRESETS = [25, 50, 100, 250];
 
 export const ClanPanel: React.FC<ClanPanelProps> = ({
@@ -63,6 +84,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   nowMs,
   liveClans,
   liveRoster,
+  clanInvites = [],
   creatingClan = false,
   joiningTag = null,
   onJoinSyndicate,
@@ -73,6 +95,11 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   onOpenClanChat,
   onJumpToWhale,
   onInspectPlayer,
+  onRespondClanInvite,
+  onUpdateClanMotto,
+  onKickClanMember,
+  onSetClanMemberRole,
+  onUpdateClanRoleNames,
 }) => {
   const t = I18N[state.lang];
   const isEn = state.lang === 'en';
@@ -84,12 +111,26 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   const [customTag, setCustomTag] = useState('');
   const [customName, setCustomName] = useState('');
   const [customMotto, setCustomMotto] = useState('');
-  const [customIcon, setCustomIcon] = useState('🐺');
+  const [customIcon, setCustomIcon] = useState(CLAN_ICONS[0]);
   const [searchQuery, setSearchQuery] = useState('');
   const [clanView, setClanView] = useState<'hq' | 'roster' | 'war' | 'browse'>(() =>
     inClan ? 'hq' : 'browse'
   );
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+
+  // Clan management UI state
+  const [editingMotto, setEditingMotto] = useState(false);
+  const [mottoDraft, setMottoDraft] = useState('');
+  const [savingMotto, setSavingMotto] = useState(false);
+
+  const [editingRoles, setEditingRoles] = useState(false);
+  const [roleDrafts, setRoleDrafts] = useState<ClanRoleLabels>({});
+  const [savingRoles, setSavingRoles] = useState(false);
+
+  const [showAllUpgrades, setShowAllUpgrades] = useState(false);
+  const [kickConfirmId, setKickConfirmId] = useState<string | null>(null);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!inClan && (clanView === 'hq' || clanView === 'roster')) {
@@ -99,13 +140,17 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
   const mySyndicate = getPlayerSyndicateInfo(state);
   const clanLv = getClanLevelProgress(state.clanXp || 0);
+  const myRoleId = getPlayerClanRoleId(state);
+  const myRoleDef = getClanRoleDef(myRoleId);
   const clanRole = getPlayerClanRole(state);
+  const roleLabels = state.customSyndicate?.roleLabels;
   const localRoster = getClanRoster(state, playerName, nowMs);
-  const clanRoster =
+  const clanRoster: RemoteClanMember[] =
     liveRoster && liveRoster.length > 0
       ? liveRoster
       : localRoster.map((m) => ({
           ...m,
+          roleId: myRoleId,
           isFounder: Boolean(state.customSyndicate?.isFounder),
           hidden: false,
         }));
@@ -156,6 +201,67 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
     }
   };
 
+  const handleStartEditMotto = () => {
+    setMottoDraft(state.customSyndicate?.motto || '');
+    setEditingMotto(true);
+  };
+
+  const handleSaveMotto = async () => {
+    if (!onUpdateClanMotto || savingMotto) return;
+    setSavingMotto(true);
+    const ok = await onUpdateClanMotto(mottoDraft.trim().slice(0, 120));
+    setSavingMotto(false);
+    if (ok) setEditingMotto(false);
+  };
+
+  const handleStartEditRoles = () => {
+    const initial: ClanRoleLabels = {};
+    for (const r of CLAN_ROLES) {
+      initial[r.id] = roleLabels?.[r.id] || '';
+    }
+    setRoleDrafts(initial);
+    setEditingRoles(true);
+  };
+
+  const handleSaveRoles = async () => {
+    if (!onUpdateClanRoleNames || savingRoles) return;
+    setSavingRoles(true);
+    const cleaned: ClanRoleLabels = {};
+    for (const r of CLAN_ROLES) {
+      const val = (roleDrafts[r.id] || '').trim().slice(0, 22);
+      if (val) cleaned[r.id] = val;
+    }
+    const ok = await onUpdateClanRoleNames(cleaned);
+    setSavingRoles(false);
+    if (ok) setEditingRoles(false);
+  };
+
+  const handleResetRoles = async () => {
+    if (!onUpdateClanRoleNames || savingRoles) return;
+    setSavingRoles(true);
+    const ok = await onUpdateClanRoleNames({});
+    setSavingRoles(false);
+    if (ok) {
+      setRoleDrafts({});
+      setEditingRoles(false);
+    }
+  };
+
+  const boughtUpgradesCount = CLAN_UPGRADES.filter((u) => Boolean(state.clanUpgrades[u.id])).length;
+  const visibleUpgrades = showAllUpgrades
+    ? CLAN_UPGRADES
+    : (() => {
+        const unboughtUnlocked = CLAN_UPGRADES.filter(
+          (u) => !state.clanUpgrades[u.id] && clanLv.current.level >= u.minLevel
+        );
+        const upcoming = CLAN_UPGRADES.filter(
+          (u) => !state.clanUpgrades[u.id] && clanLv.current.level < u.minLevel
+        );
+        const owned = CLAN_UPGRADES.filter((u) => Boolean(state.clanUpgrades[u.id]));
+        const picked = [...unboughtUnlocked, ...upcoming, ...owned].slice(0, 4);
+        return picked;
+      })();
+
   return (
     <div className="screen-enter space-y-3">
       {/* Active Clan or Free-Agent Hero Card */}
@@ -191,12 +297,12 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 {inClan ? (
                   <>
                     <span className="text-sky-300 font-semibold">
-                      {t.clanLevelLabel} {clanLv.current.level} ·{' '}
+                      {t.clanLevelLabel} {clanLv.current.level}/{CLAN_LEVELS.length} ·{' '}
                       {isEn ? clanLv.current.enTitle : clanLv.current.ruTitle}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-slate-300 font-medium">
-                      {isEn ? clanRole.en : clanRole.ru}
+                    <span className="text-slate-200 font-semibold">
+                      {myRoleDef.icon} {isEn ? clanRole.en : clanRole.ru}
                     </span>
                   </>
                 ) : isOnCooldown ? (
@@ -327,14 +433,143 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
         </div>
       </div>
 
+      {/* Pending Clan Invitations (shown when player is clanless and has invites) */}
+      {!inClan && clanInvites.length > 0 && (
+        <div className="rounded-2xl bg-indigo-950/35 border border-indigo-400/45 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold text-indigo-100 flex items-center gap-1.5">
+              <Mail className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{isEn ? 'Clan invitations' : 'Приглашения в клан'}</span>
+            </div>
+            <span className="text-[11px] font-mono-num font-bold text-amber-300">
+              {clanInvites.length}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {clanInvites.map((inv) => {
+              const busy = busyInviteId === inv.id;
+              return (
+                <div
+                  key={inv.id}
+                  className="rounded-xl bg-[#070a12]/90 border border-indigo-400/30 p-3 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xl shrink-0">{inv.clanIcon}</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          [{inv.clanTag}] {inv.clanName}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {isEn ? 'Invited by' : 'Пригласил'}{' '}
+                          <strong className="text-indigo-200">{inv.inviterNick}</strong> ·{' '}
+                          {inv.members} {isEn ? 'm.' : 'уч.'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  {inv.clanMotto && (
+                    <p className="text-[11px] text-slate-300 leading-snug line-clamp-2">
+                      {inv.clanMotto}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || isOnCooldown}
+                      onClick={async () => {
+                        if (!onRespondClanInvite) return;
+                        setBusyInviteId(inv.id);
+                        await onRespondClanInvite(inv.id, true);
+                        setBusyInviteId(null);
+                        setClanView('hq');
+                      }}
+                      className="min-h-[36px] rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold transition disabled:opacity-50"
+                    >
+                      {isOnCooldown
+                        ? `⏳ ${cooldownText}`
+                        : isEn
+                          ? 'Accept'
+                          : 'Принять'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (!onRespondClanInvite) return;
+                        setBusyInviteId(inv.id);
+                        await onRespondClanInvite(inv.id, false);
+                        setBusyInviteId(null);
+                      }}
+                      className="min-h-[36px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition disabled:opacity-50"
+                    >
+                      {isEn ? 'Decline' : 'Отклонить'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* SUBVIEW 1: CLAN HQ */}
       {clanView === 'hq' && (
         inClan ? (
           <div className="space-y-3">
+            {/* Clan Motto & Bonuses Card */}
             <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
-              <div className="text-xs text-slate-300 leading-relaxed">
-                {isEn ? mySyndicate.enMotto : mySyndicate.ruMotto}
-              </div>
+              {editingMotto ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>{isEn ? 'Clan description (up to 120 chars)' : 'Описание клана (до 120 символов)'}</span>
+                    <span className="font-mono-num">{mottoDraft.length}/120</span>
+                  </div>
+                  <textarea
+                    rows={2}
+                    maxLength={120}
+                    value={mottoDraft}
+                    onChange={(e) => setMottoDraft(e.target.value)}
+                    placeholder={isEn ? 'Write clan description or rules...' : 'Напиши описание или правила клана...'}
+                    className="w-full rounded-xl bg-[#070a12] border border-sky-500/50 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400 resize-none"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={savingMotto}
+                      onClick={() => setEditingMotto(false)}
+                      className="min-h-[34px] px-3 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-xs font-bold"
+                    >
+                      {t.cancelBtn}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingMotto}
+                      onClick={handleSaveMotto}
+                      className="min-h-[34px] px-3.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/40 border border-sky-400/50 text-sky-100 text-xs font-bold disabled:opacity-50"
+                    >
+                      {savingMotto ? '...' : isEn ? 'Save' : 'Сохранить'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-xs text-slate-300 leading-relaxed min-w-0 break-words">
+                    {isEn ? mySyndicate.enMotto : mySyndicate.ruMotto}
+                  </div>
+                  {myRoleDef.canEditMotto && onUpdateClanMotto && (
+                    <button
+                      type="button"
+                      onClick={handleStartEditMotto}
+                      className="h-7 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 transition"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>{isEn ? 'Edit' : 'Изм.'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center gap-2 flex-wrap text-xs">
                 <span className="text-emerald-300 font-semibold">
                   {isEn ? mySyndicate.bonusEn : mySyndicate.bonusRu}
@@ -386,19 +621,130 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
               </div>
             </div>
 
-            {/* Clan Upgrades */}
+            {/* Clan Roles & Leader Custom Titles */}
+            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                  <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>{isEn ? 'Clan Roles' : 'Роли клана'}</span>
+                </div>
+                {myRoleDef.canRenameRoles && onUpdateClanRoleNames && !editingRoles && (
+                  <button
+                    type="button"
+                    onClick={handleStartEditRoles}
+                    className="h-7 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1 transition"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>{isEn ? 'Rename roles' : 'Названия ролей'}</span>
+                  </button>
+                )}
+              </div>
+
+              {editingRoles ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {isEn
+                      ? 'Only the clan leader can rename role titles. Role permissions stay fixed.'
+                      : 'Только глава клана может переименовывать роли (например, Заместитель → Полководец). Права ролей фиксированы.'}
+                  </p>
+                  <div className="space-y-1.5">
+                    {CLAN_ROLES.map((r) => (
+                      <div key={r.id} className="flex items-center gap-2">
+                        <span className="w-6 text-center text-sm shrink-0">{r.icon}</span>
+                        <input
+                          type="text"
+                          maxLength={22}
+                          value={roleDrafts[r.id] ?? ''}
+                          onChange={(e) =>
+                            setRoleDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))
+                          }
+                          placeholder={isEn ? r.defaultEn : r.defaultRu}
+                          className="flex-1 h-9 rounded-xl bg-[#070a12] border border-slate-700 px-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={savingRoles}
+                      onClick={handleResetRoles}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{isEn ? 'Reset' : 'Сброс'}</span>
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={savingRoles}
+                        onClick={() => setEditingRoles(false)}
+                        className="min-h-[34px] px-3 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-xs font-bold"
+                      >
+                        {t.cancelBtn}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingRoles}
+                        onClick={handleSaveRoles}
+                        className="min-h-[34px] px-3.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-bold disabled:opacity-50"
+                      >
+                        {savingRoles ? '...' : isEn ? 'Save' : 'Сохранить'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {CLAN_ROLES.map((r) => {
+                    const isMine = r.id === myRoleId;
+                    const resolvedName = getClanRoleLabel(r.id, roleLabels, state.lang);
+                    return (
+                      <div
+                        key={r.id}
+                        className={`rounded-xl px-2.5 py-2 border flex items-start justify-between gap-2 ${
+                          isMine
+                            ? 'bg-sky-500/10 border-sky-400/40'
+                            : 'bg-[#070a12] border-slate-800/80'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <span>{r.icon}</span>
+                            <span className="truncate">{resolvedName}</span>
+                            {isMine && (
+                              <span className="text-[10px] font-semibold text-sky-300">
+                                ({isEn ? 'you' : 'ты'})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                            {isEn ? r.enPerms : r.ruPerms}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Clan Upgrades (Compact 20-Level Milestones) */}
             <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="font-bold text-xs text-white flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>{t.clanBuffsTitle}</span>
+                  <span className="text-[11px] font-mono-num text-slate-400 font-normal">
+                    ({boughtUpgradesCount}/{CLAN_UPGRADES.length})
+                  </span>
                 </div>
                 <span className="text-xs font-bold font-mono-num text-emerald-400">
                   {formatUsd(state.clanTreasury, 0)}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {CLAN_UPGRADES.map((upg) => {
+                {visibleUpgrades.map((upg) => {
                   const bought = Boolean(state.clanUpgrades[upg.id]);
                   const levelMet = clanLv.current.level >= upg.minLevel;
                   const canBuy = !bought && levelMet && state.clanTreasury >= upg.costTreasury;
@@ -408,7 +754,9 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                       className={`rounded-xl p-3 border flex flex-col justify-between gap-2 ${
                         bought
                           ? 'bg-emerald-950/20 border-emerald-500/45'
-                          : 'bg-[#070a12] border-slate-800/80'
+                          : levelMet
+                            ? 'bg-[#070a12] border-sky-500/30'
+                            : 'bg-[#070a12] border-slate-800/80 opacity-85'
                       }`}
                     >
                       <div className="space-y-1">
@@ -450,6 +798,30 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   );
                 })}
               </div>
+
+              {CLAN_UPGRADES.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllUpgrades((v) => !v)}
+                  className="w-full min-h-[34px] rounded-xl bg-[#070a12] hover:bg-slate-900 border border-slate-800 text-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  {showAllUpgrades ? (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Collapse upgrades' : 'Свернуть улучшения'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      <span>
+                        {isEn
+                          ? `Show all milestones (${CLAN_UPGRADES.length}, Lv.1–${CLAN_LEVELS.length})`
+                          : `Показать все улучшения (${CLAN_UPGRADES.length}, Lv.1–${CLAN_LEVELS.length})`}
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
             {/* Leave Current Clan Action */}
@@ -516,82 +888,178 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
             <div className="space-y-2">
               {clanRoster.map((m) => {
                 const canInspect = Boolean(onInspectPlayer && (m.isPlayer || /^\d+$/.test(m.id)));
+                const targetRoleId: ClanRoleId = m.roleId || (m.isFounder ? 'leader' : 'member');
+                const targetRoleDef = getClanRoleDef(targetRoleId);
+                const canManageTarget =
+                  !m.isPlayer &&
+                  !m.isFounder &&
+                  /^\d+$/.test(m.id) &&
+                  myRoleDef.rank > targetRoleDef.rank;
+                const assignableRoles = CLAN_ROLES.filter(
+                  (r) => r.id !== 'leader' && r.rank < myRoleDef.rank
+                );
+                const showRolePicker =
+                  canManageTarget &&
+                  myRoleDef.canAssignRolesBelow &&
+                  Boolean(onSetClanMemberRole) &&
+                  assignableRoles.length > 0;
+                const showKickBtn =
+                  canManageTarget && myRoleDef.canKickBelow && Boolean(onKickClanMember);
+                const isBusy = busyMemberId === m.id;
+                const confirmingKick = kickConfirmId === m.id;
+
                 return (
-                  <button
+                  <div
                     key={m.id}
-                    type="button"
-                    disabled={!canInspect}
-                    onClick={() =>
-                      onInspectPlayer?.({
-                        id: m.id,
-                        nick: m.nick,
-                        avatar: m.avatar,
-                        isPlayer: m.isPlayer,
-                      })
-                    }
-                    className={`w-full text-left flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border transition ${
+                    className={`rounded-xl border overflow-hidden ${
                       m.isPlayer
-                        ? 'bg-emerald-500/10 border-emerald-500/45 hover:bg-emerald-500/15'
-                        : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600/80 active:scale-[0.99]'
-                    } disabled:cursor-default`}
+                        ? 'bg-emerald-500/10 border-emerald-500/45'
+                        : 'bg-[#070a12] border-slate-800/80'
+                    }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="relative w-8 h-8 shrink-0">
-                        <span className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 overflow-hidden flex items-center justify-center">
-                          <AvatarDisplay
-                            avatar={m.isPlayer && state.profileHidden ? '🕵️' : m.avatar}
-                            emojiClassName="text-base"
-                          />
-                        </span>
-                        {m.isOnline && !(m.isPlayer && state.profileHidden) && (
-                          <span
-                            title={isEn ? 'Online' : 'Онлайн'}
-                            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#070a12]"
-                          />
-                        )}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-xs">
-                          <span className="font-bold text-white truncate">
-                            {m.isPlayer && state.profileHidden
-                              ? isEn
-                                ? 'Hidden Trader'
-                                : 'Скрытый трейдер'
-                              : m.nick}
+                    <button
+                      type="button"
+                      disabled={!canInspect}
+                      onClick={() =>
+                        onInspectPlayer?.({
+                          id: m.id,
+                          nick: m.nick,
+                          avatar: m.avatar,
+                          isPlayer: m.isPlayer,
+                        })
+                      }
+                      className="w-full text-left flex items-center justify-between gap-2 px-3 py-2.5 transition hover:bg-white/[0.02] disabled:cursor-default"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="relative w-8 h-8 shrink-0">
+                          <span className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 overflow-hidden flex items-center justify-center">
+                            <AvatarDisplay
+                              avatar={m.isPlayer && state.profileHidden ? '🕵️' : m.avatar}
+                              emojiClassName="text-base"
+                            />
                           </span>
-                          {m.isPlayer && state.profileHidden && (
-                            <EyeOff className="w-3 h-3 text-slate-400 shrink-0" />
-                          )}
-                          <span className="text-slate-600" aria-hidden="true">·</span>
-                          <span className="text-[11px] text-sky-300 font-medium shrink-0">
-                            {isEn ? m.roleEn : m.roleRu}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
-                          {isEn ? 'Treasury:' : 'Взнос:'} {formatUsd(m.contrib, 0)}
                           {m.isOnline && !(m.isPlayer && state.profileHidden) && (
-                            <span className="text-emerald-400 ml-1.5">
-                              · {isEn ? 'Online' : 'Онлайн'}
-                            </span>
+                            <span
+                              title={isEn ? 'Online' : 'Онлайн'}
+                              className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#070a12]"
+                            />
                           )}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <span className="font-bold text-white truncate">
+                              {m.isPlayer && state.profileHidden
+                                ? isEn
+                                  ? 'Hidden Trader'
+                                  : 'Скрытый трейдер'
+                                : m.nick}
+                            </span>
+                            {m.isPlayer && state.profileHidden && (
+                              <EyeOff className="w-3 h-3 text-slate-400 shrink-0" />
+                            )}
+                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-[11px] text-sky-300 font-medium shrink-0">
+                              {targetRoleDef.icon} {isEn ? m.roleEn : m.roleRu}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                            {isEn ? 'Treasury:' : 'Взнос:'} {formatUsd(m.contrib, 0)}
+                            {m.isOnline && !(m.isPlayer && state.profileHidden) && (
+                              <span className="text-emerald-400 ml-1.5">
+                                · {isEn ? 'Online' : 'Онлайн'}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="text-right font-mono-num">
-                        <div
-                          className={`text-xs font-bold ${
-                            m.dailyPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {m.dailyPnl >= 0 ? '+' : ''}
-                          {formatUsd(m.dailyPnl, 0)}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="text-right font-mono-num">
+                          <div
+                            className={`text-xs font-bold ${
+                              m.dailyPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {m.dailyPnl >= 0 ? '+' : ''}
+                            {formatUsd(m.dailyPnl, 0)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">PnL</div>
                         </div>
-                        <div className="text-[10px] text-slate-500">PnL</div>
+                        {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
                       </div>
-                      {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
-                    </div>
-                  </button>
+                    </button>
+
+                    {(showRolePicker || showKickBtn) && (
+                      <div className="px-3 py-2 bg-[#090d17] border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
+                        {showRolePicker ? (
+                          <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <span>{isEn ? 'Role:' : 'Роль:'}</span>
+                            <select
+                              disabled={isBusy}
+                              value={targetRoleId}
+                              onChange={async (e) => {
+                                const nextRole = e.target.value as ClanRoleId;
+                                if (!onSetClanMemberRole || nextRole === targetRoleId) return;
+                                setBusyMemberId(m.id);
+                                await onSetClanMemberRole(m.id, nextRole);
+                                setBusyMemberId(null);
+                              }}
+                              className="h-7 rounded-lg bg-slate-900 border border-slate-700 px-2 text-[11px] font-semibold text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
+                            >
+                              {assignableRoles.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.icon} {getClanRoleLabel(r.id, roleLabels, state.lang)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          <span />
+                        )}
+
+                        {showKickBtn && (
+                          confirmingKick ? (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] text-rose-300 font-semibold">
+                                {isEn ? 'Kick?' : 'Кикнуть?'}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  if (!onKickClanMember) return;
+                                  setBusyMemberId(m.id);
+                                  await onKickClanMember(m.id, m.nick);
+                                  setBusyMemberId(null);
+                                  setKickConfirmId(null);
+                                }}
+                                className="h-7 px-2.5 rounded-lg bg-rose-600/35 hover:bg-rose-600/50 border border-rose-400/60 text-rose-100 text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {isEn ? 'Yes' : 'Да'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setKickConfirmId(null)}
+                                className="h-7 px-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold"
+                              >
+                                {t.cancelBtn}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setKickConfirmId(m.id)}
+                              className="h-7 px-2.5 rounded-lg bg-rose-950/45 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1 transition disabled:opacity-50"
+                            >
+                              <UserMinus className="w-3 h-3" />
+                              <span>{isEn ? 'Kick' : 'Кикнуть'}</span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -786,17 +1254,17 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {SYNDICATE_ICONS.map((ic) => (
+              <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5">
+                {CLAN_ICONS.map((ic) => (
                   <button
                     key={ic}
                     type="button"
                     disabled={isOnCooldown || creatingClan}
                     onClick={() => setCustomIcon(ic)}
-                    className={`w-9 h-9 rounded-lg border text-base flex items-center justify-center transition disabled:opacity-45 ${
+                    className={`h-9 rounded-lg border text-base flex items-center justify-center transition disabled:opacity-45 ${
                       customIcon === ic
                         ? 'bg-amber-500/25 border-amber-400'
-                        : 'bg-slate-900 border-slate-800'
+                        : 'bg-slate-900 border-slate-800 hover:border-slate-600'
                     }`}
                   >
                     {ic}
@@ -827,11 +1295,11 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
               <input
                 type="text"
-                maxLength={60}
+                maxLength={120}
                 disabled={isOnCooldown || creatingClan}
                 value={customMotto}
                 onChange={(e) => setCustomMotto(e.target.value)}
-                placeholder={isEn ? 'Clan motto (optional)' : 'Девиз клана (необязательно)'}
+                placeholder={isEn ? 'Clan description (optional, up to 120 chars)' : 'Описание клана (необязательно, до 120 символов)'}
                 className="w-full h-9 rounded-xl bg-slate-900 border border-slate-800 px-3 text-xs text-slate-200 focus:outline-none focus:border-amber-400 disabled:opacity-45"
               />
 

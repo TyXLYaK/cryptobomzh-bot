@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
 import { PREMIUM_AVATARS } from '../core/donate';
-import { CARS, COSMETICS, HOUSING, INITIAL_COINS } from '../data/gameData';
+import { CARS, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES } from '../data/gameData';
 import type { CoinId, Lang } from '../types/game';
 import { fetchAdminPlayers, grantAdminRewards } from '../utils/api';
 import { AvatarDisplay } from './AvatarDisplay';
@@ -46,6 +46,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [coinId, setCoinId] = useState<CoinId>('BTC');
   const [coinQty, setCoinQty] = useState('1');
   const [selectedCosmetic, setSelectedCosmetic] = useState('cos_star_satoshi');
+  const [selectedMessageFrame, setSelectedMessageFrame] = useState('msg_star_satoshi');
   const [selectedHousing, setSelectedHousing] = useState('home_penthouse');
   const [selectedCar, setSelectedCar] = useState('car_hyper');
 
@@ -336,9 +337,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 disabled={busy || !effectiveTargetId}
                 onClick={() =>
                   void runGrant(
+                    { grantAllMessageFrames: true },
+                    isEn ? 'All chat frames granted' : 'Выданы все рамки чата'
+                  )
+                }
+                className="min-h-[44px] px-2.5 rounded-xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-100 text-xs font-bold disabled:opacity-50"
+              >
+                💬 {isEn ? 'All Chat Frames' : 'Все рамки чата'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
                     {
                       grantAllAvatars: true,
                       grantAllCosmetics: true,
+                      grantAllMessageFrames: true,
                       grantAllUpgrades: true,
                       grantAllBoostsDays: 30,
                       housingId: 'home_penthouse',
@@ -354,20 +369,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 <Crown className="w-3.5 h-3.5 text-amber-300" />
                 <span>{isEn ? 'Full Oligarch Pack' : 'Фулл-набор + $50k'}</span>
               </button>
-              <button
-                type="button"
-                disabled={busy || !effectiveTargetId}
-                onClick={() =>
-                  void runGrant(
-                    { resetDebtAndStress: true },
-                    isEn ? 'Debt & stress cleared' : 'Долг и стресс сняты'
-                  )
-                }
-                className="min-h-[44px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold disabled:opacity-50"
-              >
-                🧘 {isEn ? 'Clear Debt & Stress' : 'Сброс долга/стресса'}
-              </button>
             </div>
+            <button
+              type="button"
+              disabled={busy || !effectiveTargetId}
+              onClick={() =>
+                void runGrant(
+                  { resetDebtAndStress: true },
+                  isEn ? 'Debt & stress cleared' : 'Долг и стресс сняты'
+                )
+              }
+              className="w-full min-h-[40px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold disabled:opacity-50"
+            >
+              🧘 {isEn ? 'Clear Debt & Stress' : 'Сброс долга/стресса'}
+            </button>
           </div>
 
           {/* 3. Balance & Crypto */}
@@ -511,6 +526,33 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   )
                 }
                 className="min-h-[40px] px-3 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/40 border border-indigo-400/50 text-indigo-100 text-xs font-bold shrink-0 disabled:opacity-50"
+              >
+                {isEn ? 'Equip' : 'Выдать'}
+              </button>
+            </div>
+
+            <div className="flex gap-1.5">
+              <select
+                value={selectedMessageFrame}
+                onChange={(e) => setSelectedMessageFrame(e.target.value)}
+                className="flex-1 min-h-[40px] px-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-white"
+              >
+                {MESSAGE_FRAMES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.icon} {isEn ? m.enTitle : m.ruTitle}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { messageFrameId: selectedMessageFrame },
+                    isEn ? 'Chat frame equipped' : 'Рамка чата выдана'
+                  )
+                }
+                className="min-h-[40px] px-3 rounded-xl bg-fuchsia-600/30 hover:bg-fuchsia-600/40 border border-fuchsia-400/50 text-fuchsia-100 text-xs font-bold shrink-0 disabled:opacity-50"
               >
                 {isEn ? 'Equip' : 'Выдать'}
               </button>

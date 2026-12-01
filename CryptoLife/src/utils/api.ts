@@ -1,6 +1,6 @@
 // Клиентский слой синхронизации с backend.
 // Игра остаётся local-first: локальное сохранение главное, сервер — фон и лидерборд.
-import type { CoinId, CopyTraderProfile } from '../types/game';
+import type { ClanRoleId, ClanRoleLabels, CoinId, CopyTraderProfile } from '../types/game';
 import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
@@ -233,6 +233,7 @@ export interface RemoteChatMessage {
   text: string;
   createdAt: string;
   isSelf?: boolean;
+  messageFrameId?: string;
 }
 
 export interface SendChatResponse {
@@ -333,6 +334,7 @@ export interface RemoteClan {
   motto: string;
   founderUserId: string;
   founderName: string;
+  roleLabels?: ClanRoleLabels;
   members: number;
   onlineCount: number;
   teamPnl: number;
@@ -344,6 +346,7 @@ export interface RemoteClanMember {
   id: string;
   nick: string;
   avatar: string;
+  roleId?: ClanRoleId;
   roleRu: string;
   roleEn: string;
   contrib: number;
@@ -354,18 +357,55 @@ export interface RemoteClanMember {
   hidden?: boolean;
 }
 
+export interface ClanRosterDetails {
+  members: RemoteClanMember[];
+  clanMotto?: string;
+  clanIcon?: string;
+  roleLabels?: ClanRoleLabels;
+  myRole?: ClanRoleId;
+  myTag?: string;
+  isMember?: boolean;
+}
+
+export interface ClanInviteRow {
+  id: string;
+  clanTag: string;
+  clanName: string;
+  clanIcon: string;
+  clanMotto: string;
+  members: number;
+  inviterId: string;
+  inviterNick: string;
+  createdAt: string;
+}
+
 export async function fetchClans(): Promise<RemoteClan[] | null> {
   if (!token) return null;
   const res = await request('/clans');
   return res && Array.isArray(res.clans) ? (res.clans as RemoteClan[]) : null;
 }
 
-export async function fetchClanRoster(tag: string): Promise<RemoteClanMember[] | null> {
+export async function fetchClanRosterDetails(tag: string): Promise<ClanRosterDetails | null> {
   if (!token) return null;
   const cleanTag = tag.trim().toUpperCase().slice(0, 4);
   if (!cleanTag) return null;
   const res = await request(`/clan-roster?tag=${encodeURIComponent(cleanTag)}`);
-  return res && Array.isArray(res.members) ? (res.members as RemoteClanMember[]) : null;
+  if (!res || !Array.isArray(res.members)) return null;
+  return {
+    members: res.members as RemoteClanMember[],
+    clanMotto: typeof res.clanMotto === 'string' ? res.clanMotto : undefined,
+    clanIcon: typeof res.clanIcon === 'string' ? res.clanIcon : undefined,
+    roleLabels:
+      res.roleLabels && typeof res.roleLabels === 'object' ? (res.roleLabels as ClanRoleLabels) : undefined,
+    myRole: typeof res.myRole === 'string' ? (res.myRole as ClanRoleId) : undefined,
+    myTag: typeof res.myTag === 'string' ? res.myTag : undefined,
+    isMember: typeof res.isMember === 'boolean' ? res.isMember : undefined,
+  };
+}
+
+export async function fetchClanRoster(tag: string): Promise<RemoteClanMember[] | null> {
+  const details = await fetchClanRosterDetails(tag);
+  return details ? details.members : null;
 }
 
 export async function createClanRemote(payload: {
@@ -423,6 +463,74 @@ export async function leaveClanRemote(): Promise<boolean> {
   return Boolean(res?.ok);
 }
 
+async function postClanAction<T extends { ok?: boolean; error?: string }>(
+  path: string,
+  payload: Record<string, unknown>
+): Promise<T & { ok: boolean; error?: string }> {
+  if (!token) return { ok: false, error: 'offline' } as T & { ok: boolean; error?: string };
+  try {
+    const res = await fetch(endpoint(path), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as T | null;
+    if (res.ok && data?.ok) {
+      return { ...data, ok: true };
+    }
+    return { ...(data || ({} as T)), ok: false, error: data?.error || 'request_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' } as T & { ok: boolean; error?: string };
+  }
+}
+
+export async function updateClanRemote(payload: {
+  motto?: string;
+  icon?: string;
+}): Promise<{ ok: boolean; motto?: string; icon?: string; error?: string }> {
+  return postClanAction('/clans/update', payload);
+}
+
+export async function kickClanMemberRemote(targetUserId: string): Promise<{ ok: boolean; error?: string }> {
+  return postClanAction('/clans/kick', { targetUserId: Number(targetUserId) });
+}
+
+export async function setClanMemberRoleRemote(
+  targetUserId: string,
+  role: ClanRoleId
+): Promise<{ ok: boolean; role?: ClanRoleId; error?: string }> {
+  return postClanAction('/clans/role', { targetUserId: Number(targetUserId), role });
+}
+
+export async function updateClanRoleNamesRemote(
+  roleLabels: ClanRoleLabels
+): Promise<{ ok: boolean; roleLabels?: ClanRoleLabels; error?: string }> {
+  return postClanAction('/clans/role-names', { roleLabels });
+}
+
+export async function inviteToClanRemote(
+  targetUserId: string
+): Promise<{ ok: boolean; error?: string }> {
+  return postClanAction('/clans/invite', { targetUserId: Number(targetUserId) });
+}
+
+export async function fetchClanInvites(): Promise<ClanInviteRow[] | null> {
+  if (!token) return null;
+  const res = await request('/clans/invites');
+  return res && Array.isArray(res.invites) ? (res.invites as ClanInviteRow[]) : null;
+}
+
+export async function respondClanInviteRemote(
+  inviteId: string,
+  accept: boolean
+): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
+  return postClanAction('/clans/invite/respond', { inviteId: Number(inviteId), accept });
+}
+
 export interface DmPeer {
   id: string;
   nick: string;
@@ -451,6 +559,7 @@ export interface RemoteDirectMessage {
   createdAt: string;
   readAt: string | null;
   isSelf: boolean;
+  messageFrameId?: string;
 }
 
 export interface DmThreadsResponse {

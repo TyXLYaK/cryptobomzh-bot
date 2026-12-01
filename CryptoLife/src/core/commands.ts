@@ -8,6 +8,7 @@ import {
   DAY_SECONDS,
   HOUSING,
   I18N,
+  MESSAGE_FRAMES,
   NEWS_ITEMS,
   P2P_SELLERS,
   STREAK_REWARDS,
@@ -133,6 +134,7 @@ export type GameCommand =
   | { type: 'contributeClan'; amountUsd: number }
   | { type: 'buyClanUpgrade'; upgradeId: string }
   | { type: 'equipCosmetic'; cosmeticId: string }
+  | { type: 'equipMessageFrame'; frameId: string }
   | { type: 'equipAvatar'; avatar: string }
   | { type: 'claimStreak'; nowMs: number }
   | { type: 'bindReferralCode'; code: string; nowMs: number }
@@ -264,6 +266,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     cmd.type === 'diceSettle' ||
     cmd.type === 'wheelSettle' ||
     cmd.type === 'equipCosmetic' ||
+    cmd.type === 'equipMessageFrame' ||
     cmd.type === 'equipAvatar';
   if (state.activeSideJob && !allowedWhileBusy) {
     return fail(state, 'busy', {
@@ -1451,7 +1454,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
       const nowTime = formatShortTime();
-      const motto = clanData.motto?.trim().slice(0, 80);
+      const motto = clanData.motto?.trim().slice(0, 120);
       return {
         ok: true,
         sfx: 'trade',
@@ -1465,11 +1468,13 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           customSyndicate: {
             tag,
             name,
-            icon: clanData.icon || '🐺',
+            icon: clanData.icon || '⚔️',
             ...(motto ? { motto } : {}),
             ...(clanData.founderUserId ? { founderUserId: clanData.founderUserId } : {}),
             ...(clanData.founderName ? { founderName: clanData.founderName } : {}),
             isFounder: Boolean(clanData.isFounder),
+            role: clanData.isFounder ? 'leader' : (clanData.role || 'member'),
+            ...(clanData.roleLabels ? { roleLabels: clanData.roleLabels } : {}),
           },
           clanCooldownUntilMs: 0,
           clanXp: 60,
@@ -1480,7 +1485,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             {
               id: `cm_join_${nowMs}`,
               sender: name,
-              avatar: clanData.icon || '🐺',
+              avatar: clanData.icon || '⚔️',
               role: state.lang === 'en' ? 'Clan' : 'Клан',
               text:
                 state.lang === 'en'
@@ -1511,7 +1516,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       const tag = cmd.tag.trim().toUpperCase().slice(0, 4);
       const name = cmd.name.trim().slice(0, 20);
-      const motto = (cmd.motto || '').trim().slice(0, 80);
+      const motto = (cmd.motto || '').trim().slice(0, 120);
       if (tag.length < 2 || name.length < 2) {
         return fail(state, 'invalid', {
           ru: 'Укажи тег (2–4 символа) и название',
@@ -1533,9 +1538,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           customSyndicate: {
             tag,
             name,
-            icon: cmd.icon || '🐺',
+            icon: cmd.icon || '⚔️',
             ...(motto ? { motto } : {}),
             isFounder: true,
+            role: 'leader',
           },
           clanCooldownUntilMs: 0,
           clanXp: 100,
@@ -1546,7 +1552,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             {
               id: `cm_found_${nowMs}`,
               sender: name,
-              avatar: cmd.icon || '🐺',
+              avatar: cmd.icon || '⚔️',
               role: state.lang === 'en' ? 'System' : 'Штаб',
               text:
                 state.lang === 'en'
@@ -1636,6 +1642,20 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         sfx: 'trade',
         msg: def ? { ru: `${def.icon} ${def.ruTitle}`, en: `${def.icon} ${def.enTitle}` } : undefined,
         state: { ...state, equippedCosmeticId: cmd.cosmeticId },
+      };
+    }
+
+    case 'equipMessageFrame': {
+      const targetId = String(cmd.frameId || '').trim();
+      const def = MESSAGE_FRAMES.find((f) => f.id === targetId);
+      if (!def) return fail(state, 'invalid');
+      const owned = targetId === 'msg_default' || state.unlockedMessageFrames.includes(targetId);
+      if (!owned) return fail(state, 'locked');
+      return {
+        ok: true,
+        sfx: 'trade',
+        msg: { ru: `${def.icon} ${def.ruTitle}`, en: `${def.icon} ${def.enTitle}` },
+        state: { ...state, equippedMessageFrameId: targetId },
       };
     }
 
@@ -2116,6 +2136,33 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             unlockedAvatars: [...state.unlockedAvatars, sku.avatarId],
             avatar: sku.avatarId,
+            donate: {
+              ...state.donate,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.category === 'cosmetics' && sku.messageFrameId) {
+        if (state.unlockedMessageFrames.includes(sku.messageFrameId)) {
+          return fail(state, 'already', {
+            ru: 'Эта рамка сообщений уже открыта',
+            en: 'Message frame already owned',
+          });
+        }
+        return {
+          ok: true,
+          sfx: 'win',
+          msg: {
+            ru: `Открыта рамка сообщений «${sku.ruTitle}»!`,
+            en: `Unlocked "${sku.enTitle}" message frame!`,
+          },
+          state: {
+            ...state,
+            unlockedMessageFrames: [...state.unlockedMessageFrames, sku.messageFrameId],
+            equippedMessageFrameId: sku.messageFrameId,
             donate: {
               ...state.donate,
               totalStarsSpent: state.donate.totalStarsSpent + sku.stars,

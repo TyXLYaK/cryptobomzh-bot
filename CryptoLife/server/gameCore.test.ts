@@ -13,7 +13,7 @@ import {
   applyAdminGrantToSnapshot,
   parseAdminUserIds,
 } from '../src/core/admin';
-import { DONATE_CONFIG } from '../src/core/donate';
+import { DONATE_CONFIG, PREMIUM_AVATARS } from '../src/core/donate';
 import {
   buildCopyTraderFromLeaderRow,
   computeCopySessionState,
@@ -21,7 +21,15 @@ import {
 import { getListingRoundOutcome } from '../src/core/listing';
 import { REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
-import { SYNDICATES } from '../src/data/gameData';
+import {
+  AVATARS,
+  CLAN_ICONS,
+  CLAN_LEVELS,
+  CLAN_ROLES,
+  CLAN_UPGRADES,
+  MESSAGE_FRAMES,
+  SYNDICATES,
+} from '../src/data/gameData';
 import {
   canWorkSideJob,
   createCrashRound,
@@ -1022,6 +1030,100 @@ describe('secret admin grant logic & allowlists', () => {
     expect(hydrated.state.unlockedAvatars.length).toBe(ADMIN_PREMIUM_AVATAR_IDS.length);
   });
 });
+
+describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message frames', () => {
+  test('defines 20 clan levels with strictly increasing XP and compact milestone upgrades', () => {
+    expect(CLAN_LEVELS.length).toBe(20);
+    for (let i = 0; i < CLAN_LEVELS.length; i++) {
+      expect(CLAN_LEVELS[i].level).toBe(i + 1);
+      if (i > 0) {
+        expect(CLAN_LEVELS[i].minXp).toBeGreaterThan(CLAN_LEVELS[i - 1].minXp);
+        expect(CLAN_LEVELS[i].pnlMultBonus).toBeGreaterThanOrEqual(CLAN_LEVELS[i - 1].pnlMultBonus);
+      }
+    }
+    expect(CLAN_UPGRADES.length).toBe(9);
+    for (const upg of CLAN_UPGRADES) {
+      expect(upg.minLevel).toBeGreaterThanOrEqual(1);
+      expect(upg.minLevel).toBeLessThanOrEqual(20);
+    }
+  });
+
+  test('provides 24 clan icons with zero overlap against free and premium profile avatars', () => {
+    expect(CLAN_ICONS.length).toBe(24);
+    expect(new Set(CLAN_ICONS).size).toBe(24);
+    const profileAvatarSet = new Set<string>([
+      ...AVATARS,
+      ...PREMIUM_AVATARS.map((a) => a.emoji),
+    ]);
+    for (const icon of CLAN_ICONS) {
+      expect(profileAvatarSet.has(icon)).toBe(false);
+    }
+  });
+
+  test('enforces 5 clan roles where only leader can rename role titles', () => {
+    expect(CLAN_ROLES.length).toBe(5);
+    const leader = CLAN_ROLES.find((r) => r.id === 'leader')!;
+    const deputy = CLAN_ROLES.find((r) => r.id === 'deputy')!;
+    const officer = CLAN_ROLES.find((r) => r.id === 'officer')!;
+    const member = CLAN_ROLES.find((r) => r.id === 'member')!;
+    expect(leader.canRenameRoles).toBe(true);
+    expect(leader.canEditMotto).toBe(true);
+    expect(leader.canKickBelow).toBe(true);
+    expect(deputy.canRenameRoles).toBe(false);
+    expect(deputy.canEditMotto).toBe(true);
+    expect(deputy.canKickBelow).toBe(true);
+    expect(officer.canInvite).toBe(true);
+    expect(officer.canKickBelow).toBe(false);
+    expect(member.canInvite).toBe(false);
+  });
+
+  test('supports unlocking and equipping Stars chat message frames and preserves citySubtab=jobs', () => {
+    const coins = createInitialCoins();
+    const base = createInitialState();
+    expect(MESSAGE_FRAMES.length).toBe(7);
+    expect(base.equippedMessageFrameId).toBe('msg_default');
+
+    // Cannot equip locked frame
+    const lockedRes = applyCommand(
+      base,
+      { type: 'equipMessageFrame', frameId: 'msg_star_gold' },
+      { coins }
+    );
+    expect(lockedRes.ok).toBe(false);
+
+    // Purchasing Stars SKU unlocks and auto-equips frame
+    const bought = applyCommand(
+      base,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_msg_gold',
+        chargeId: 'chg_frame_1',
+        nowMs: Date.UTC(2026, 11, 1, 10, 0, 0),
+      },
+      { coins }
+    );
+    expect(bought.ok).toBe(true);
+    expect(bought.state.unlockedMessageFrames).toContain('msg_star_gold');
+    expect(bought.state.equippedMessageFrameId).toBe('msg_star_gold');
+
+    // Switching back to classic works
+    const classic = applyCommand(
+      bought.state,
+      { type: 'equipMessageFrame', frameId: 'msg_default' },
+      { coins }
+    );
+    expect(classic.ok).toBe(true);
+    expect(classic.state.equippedMessageFrameId).toBe('msg_default');
+
+    // Hydrating citySubtab='jobs' works cleanly
+    const hydrated = hydrateState({
+      version: 3,
+      state: { activeTab: 'city', citySubtab: 'jobs' },
+    });
+    expect(hydrated.state.citySubtab).toBe('jobs');
+  });
+});
+
 
 
 

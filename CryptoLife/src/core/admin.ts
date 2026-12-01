@@ -1,10 +1,11 @@
-import { AVATARS, CARS, COSMETICS, HOUSING, INITIAL_COINS, UPGRADES } from '../data/gameData';
+import { AVATARS, CARS, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES, UPGRADES } from '../data/gameData';
 import type { CoinId } from '../types/game';
 import { PREMIUM_AVATARS } from './donate';
 
 export const ADMIN_PREMIUM_AVATAR_IDS = PREMIUM_AVATARS.map((a) => a.id);
 export const ADMIN_ALL_AVATAR_IDS = [...AVATARS, ...ADMIN_PREMIUM_AVATAR_IDS];
 export const ADMIN_ALL_COSMETIC_IDS = COSMETICS.map((c) => c.id);
+export const ADMIN_ALL_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.map((m) => m.id);
 export const ADMIN_ALL_UPGRADE_IDS = UPGRADES.map((u) => u.id);
 export const ADMIN_ALL_HOUSING_IDS = HOUSING.map((h) => h.id);
 export const ADMIN_ALL_CAR_IDS = CARS.map((c) => c.id);
@@ -15,10 +16,12 @@ export interface AdminGrantPayload {
   targetUserId: number;
   grantAllAvatars?: boolean;
   grantAllCosmetics?: boolean;
+  grantAllMessageFrames?: boolean;
   grantAllUpgrades?: boolean;
   grantAllBoostsDays?: number;
   avatarId?: string;
   cosmeticId?: string;
+  messageFrameId?: string;
   addBalance?: number;
   setBalance?: number;
   housingId?: string;
@@ -109,8 +112,31 @@ export function applyAdminGrantToSnapshot(
     changed = true;
   }
 
+  const unlockedMessageFrames = new Set<string>(
+    Array.isArray(base.unlockedMessageFrames)
+      ? base.unlockedMessageFrames.filter((x): x is string => typeof x === 'string')
+      : ['msg_default']
+  );
+  unlockedMessageFrames.add('msg_default');
+
+  if (payload.grantAllMessageFrames) {
+    for (const id of ADMIN_ALL_MESSAGE_FRAME_IDS) unlockedMessageFrames.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.messageFrameId === 'string' && payload.messageFrameId.trim()) {
+    const cleanFrame = payload.messageFrameId.trim();
+    if (!ADMIN_ALL_MESSAGE_FRAME_IDS.includes(cleanFrame)) {
+      return { ok: false, error: 'invalid_message_frame' };
+    }
+    unlockedMessageFrames.add(cleanFrame);
+    base.equippedMessageFrameId = cleanFrame;
+    changed = true;
+  }
+
   base.unlockedAvatars = Array.from(unlockedAvatars);
   base.unlockedCosmetics = Array.from(unlockedCosmetics);
+  base.unlockedMessageFrames = Array.from(unlockedMessageFrames);
 
   if (payload.grantAllUpgrades) {
     const curUpgrades =

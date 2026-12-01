@@ -34,6 +34,7 @@ import {
   Mail,
   Check,
   CheckCheck,
+  UserPlus,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -64,6 +65,7 @@ import {
   getCosmeticDef,
   getGrossAssets,
   getLeagueProgress,
+  getMessageFrameDef,
   getNetWorth,
   getNextStreakDay,
   getPlayerClanRole,
@@ -1412,6 +1414,8 @@ interface PlayerActionModalProps {
   open: boolean;
   lang: Lang;
   target: PlayerActionTarget | null;
+  canInviteToClan?: boolean;
+  onInviteToClan?: () => void;
   onOpenProfile: () => void;
   onOpenDm: () => void;
   onClose: () => void;
@@ -1421,6 +1425,8 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
   open,
   lang,
   target,
+  canInviteToClan = false,
+  onInviteToClan,
   onOpenProfile,
   onOpenDm,
   onClose,
@@ -1428,6 +1434,7 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
   if (!open || !target) return null;
   const isEn = lang === 'en';
   const canDm = /^\d+$/.test(target.id);
+  const showInvite = Boolean(canInviteToClan && canDm && !target.tag && onInviteToClan);
 
   return (
     <div
@@ -1491,6 +1498,20 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
             </span>
             <ChevronRight className="w-4 h-4 text-indigo-300/70 shrink-0" />
           </button>
+
+          {showInvite && (
+            <button
+              type="button"
+              onClick={onInviteToClan}
+              className="w-full min-h-[46px] px-3.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/45 text-emerald-100 text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.99]"
+            >
+              <span className="flex items-center gap-2.5">
+                <UserPlus className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span>{isEn ? 'Invite to Clan' : 'Пригласить в клан'}</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-emerald-300/70 shrink-0" />
+            </button>
+          )}
 
           {!canDm && (
             <p className="text-[11px] text-slate-500 text-center pt-0.5">
@@ -1884,31 +1905,39 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 </p>
               </div>
             ) : (
-              dmMessages.map((dm) => (
-                <div
-                  key={dm.id}
-                  className={`flex ${dm.isSelf ? 'justify-end' : 'justify-start'}`}
-                >
+              dmMessages.map((dm) => {
+                const frame = getMessageFrameDef(dm.messageFrameId);
+                const hasCustomFrame = frame.id !== 'msg_default';
+                const bubbleTone = hasCustomFrame
+                  ? `${dm.isSelf ? frame.selfBubbleClass : frame.bubbleClass} text-slate-100`
+                  : dm.isSelf
+                    ? 'bg-indigo-600/20 border-indigo-400/40 text-slate-100'
+                    : 'bg-[#070a12] border-slate-800/90 text-slate-200';
+                return (
                   <div
-                    className={`max-w-[82%] rounded-2xl px-3 py-2 border space-y-1 ${
-                      dm.isSelf
-                        ? 'bg-indigo-600/20 border-indigo-400/40 text-slate-100 rounded-br-sm'
-                        : 'bg-[#070a12] border-slate-800/90 text-slate-200 rounded-bl-sm'
-                    }`}
+                    key={dm.id}
+                    className={`flex ${dm.isSelf ? 'justify-end' : 'justify-start'}`}
                   >
-                    <div className="break-words leading-relaxed">{dm.text}</div>
-                    <div className="flex items-center justify-end gap-1 text-[10px] font-mono-num text-slate-400">
-                      <span>{formatDmClock(dm.createdAt)}</span>
-                      {dm.isSelf &&
-                        (dm.readAt ? (
-                          <CheckCheck className="w-3 h-3 text-emerald-400" />
-                        ) : (
-                          <Check className="w-3 h-3 text-slate-500" />
-                        ))}
+                    <div
+                      className={`max-w-[82%] rounded-2xl px-3 py-2 border space-y-1 ${bubbleTone} ${
+                        dm.isSelf ? 'rounded-br-sm' : 'rounded-bl-sm'
+                      }`}
+                    >
+                      <div className="break-words leading-relaxed">{dm.text}</div>
+                      <div className="flex items-center justify-end gap-1 text-[10px] font-mono-num text-slate-400">
+                        {hasCustomFrame && frame.badge && <span className="text-[10px]">{frame.badge}</span>}
+                        <span>{formatDmClock(dm.createdAt)}</span>
+                        {dm.isSelf &&
+                          (dm.readAt ? (
+                            <CheckCheck className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Check className="w-3 h-3 text-slate-500" />
+                          ))}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )
           ) : channel === 'clan' && !inClan ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-slate-400">
@@ -1935,6 +1964,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           ) : (
             activeMessages.map((m) => {
               const canInspect = Boolean(onInspectPlayer && (m.userId || m.isSelf));
+              const frame = getMessageFrameDef(m.messageFrameId);
+              const hasCustomFrame = frame.id !== 'msg_default';
+              const boxClass = hasCustomFrame
+                ? m.isSelf
+                  ? frame.selfBubbleClass
+                  : frame.bubbleClass
+                : channel === 'clan'
+                  ? 'bg-[#070a12] border-sky-900/40 hover:border-sky-500/50'
+                  : m.isSelf
+                    ? 'bg-emerald-500/5 border-emerald-500/30 hover:border-emerald-400/55'
+                    : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600/80';
+
               const cardContent = (
                 <>
                   <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
@@ -1944,11 +1985,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       </span>
                       <span
                         className={`font-bold truncate ${
-                          m.isSelf ? 'text-emerald-300' : 'text-slate-200'
+                          hasCustomFrame
+                            ? frame.senderClass
+                            : m.isSelf
+                              ? 'text-emerald-300'
+                              : 'text-slate-200'
                         }`}
                       >
                         {m.sender}
                       </span>
+                      {hasCustomFrame && frame.badge && (
+                        <span className="text-[11px] shrink-0">{frame.badge}</span>
+                      )}
                       {m.role && (
                         <span className="text-[10px] font-semibold text-sky-300 shrink-0">
                           · {m.role}
@@ -1976,24 +2024,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       isPlayer: Boolean(m.isSelf),
                     })
                   }
-                  className={`w-full text-left rounded-xl border p-2.5 transition active:scale-[0.99] ${
-                    channel === 'clan'
-                      ? 'bg-[#070a12] border-sky-900/40 hover:border-sky-500/50'
-                      : m.isSelf
-                        ? 'bg-emerald-500/5 border-emerald-500/30 hover:border-emerald-400/55'
-                        : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600/80'
-                  }`}
+                  className={`w-full text-left rounded-xl border p-2.5 transition active:scale-[0.99] ${boxClass}`}
                 >
                   {cardContent}
                 </button>
               ) : (
                 <div
                   key={m.id}
-                  className={`rounded-xl border p-2.5 ${
-                    channel === 'clan'
-                      ? 'bg-[#070a12] border-sky-900/40'
-                      : 'bg-[#070a12] border-slate-800/80'
-                  }`}
+                  className={`rounded-xl border p-2.5 ${boxClass}`}
                 >
                   {cardContent}
                 </div>

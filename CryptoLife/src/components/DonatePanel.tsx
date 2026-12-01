@@ -5,6 +5,7 @@ import {
   Clock,
   Crown,
   Eye,
+  MessageSquare,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -12,6 +13,7 @@ import {
   UserCircle2,
   Zap,
 } from 'lucide-react';
+import { MESSAGE_FRAMES } from '../data/gameData';
 import type { AvatarRarity, DonateTab, GameState } from '../types/game';
 import {
   DONATE_CATALOG,
@@ -27,6 +29,7 @@ import {
   formatDurationHhMmSs,
   formatUsd,
   getCosmeticDef,
+  getMessageFrameDef,
   getPlayerSyndicateInfo,
   hasClan,
 } from '../utils/gameEngine';
@@ -39,6 +42,7 @@ interface DonatePanelProps {
   busySkuId: string | null;
   onBuySku: (sku: DonateSkuDef) => void;
   onEquipCosmetic: (cosmeticId: string) => void;
+  onEquipMessageFrame: (frameId: string) => void;
   onEquipAvatar: (avatarId: string) => void;
 }
 
@@ -65,12 +69,15 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   busySkuId,
   onBuySku,
   onEquipCosmetic,
+  onEquipMessageFrame,
   onEquipAvatar,
 }) => {
   const [tab, setTab] = useState<DonateTab>('avatars');
+  const [framesSubtab, setFramesSubtab] = useState<'profile' | 'messages'>('profile');
   const [avatarFilter, setAvatarFilter] = useState<AvatarFilter>('all');
   const [previewAvatarId, setPreviewAvatarId] = useState<string | null>(null);
   const [previewCosmeticId, setPreviewCosmeticId] = useState<string | null>(null);
+  const [previewMessageFrameId, setPreviewMessageFrameId] = useState<string | null>(null);
 
   const isEn = state.lang === 'en';
   const syndicate = getPlayerSyndicateInfo(state);
@@ -80,8 +87,12 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
     () => DONATE_CATALOG.filter((item) => item.category === 'avatars'),
     []
   );
-  const cosmeticsSkus = useMemo(
-    () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics'),
+  const profileFrameSkus = useMemo(
+    () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.cosmeticId)),
+    []
+  );
+  const messageFrameSkus = useMemo(
+    () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.messageFrameId)),
     []
   );
   const boostSkus = useMemo(
@@ -113,9 +124,14 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   const isTryingOn = Boolean(previewAvatarId || previewCosmeticId);
 
   const ownedAvatarCount = state.unlockedAvatars.length;
-  const ownedStarFramesCount = cosmeticsSkus.filter(
+  const ownedStarFramesCount = profileFrameSkus.filter(
     (sku) => sku.cosmeticId && state.unlockedCosmetics.includes(sku.cosmeticId)
   ).length;
+  const ownedMessageFramesCount = messageFrameSkus.filter(
+    (sku) => sku.messageFrameId && state.unlockedMessageFrames.includes(sku.messageFrameId)
+  ).length;
+  const shownMessageFrame = getMessageFrameDef(previewMessageFrameId ?? state.equippedMessageFrameId);
+  const defaultMsgFrame = MESSAGE_FRAMES[0];
 
   const tabs: Array<{ id: DonateTab; label: string; icon: React.ReactNode }> = [
     {
@@ -436,136 +452,371 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
         </div>
       )}
 
-      {/* TAB 2: EXCLUSIVE FRAMES */}
+      {/* TAB 2: EXCLUSIVE FRAMES (Profile & Chat Messages) */}
       {tab === 'cosmetics' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-sm text-white">
-              {isEn ? 'Exclusive Profile Frames' : 'Эксклюзивные рамки профиля'}
-            </span>
-            <span className="text-slate-400 font-mono-num whitespace-nowrap">
-              {ownedStarFramesCount}/{cosmeticsSkus.length}
-            </span>
+          {/* Subtab Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+            <button
+              type="button"
+              onClick={() => setFramesSubtab('profile')}
+              className={`min-h-[38px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                framesSubtab === 'profile'
+                  ? 'bg-amber-500/20 border border-amber-400/45 text-amber-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {isEn ? 'Profile Frames' : 'Рамки профиля'} ({ownedStarFramesCount}/{profileFrameSkus.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFramesSubtab('messages')}
+              className={`min-h-[38px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                framesSubtab === 'messages'
+                  ? 'bg-indigo-500/20 border border-indigo-400/45 text-indigo-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {isEn ? 'Chat Frames' : 'Рамки чата'} ({ownedMessageFramesCount}/{messageFrameSkus.length})
+              </span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {cosmeticsSkus.map((sku) => {
-              const owned = Boolean(
-                sku.cosmeticId && state.unlockedCosmetics.includes(sku.cosmeticId)
-              );
-              const equipped = Boolean(
-                sku.cosmeticId && state.equippedCosmeticId === sku.cosmeticId
-              );
-              const previewing = Boolean(
-                sku.cosmeticId && previewCosmeticId === sku.cosmeticId
-              );
-              const busy = busySkuId === sku.id;
+          {framesSubtab === 'profile' ? (
+            <>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-sm text-white">
+                  {isEn ? 'Exclusive Profile Frames' : 'Эксклюзивные рамки профиля'}
+                </span>
+                <span className="text-slate-400 font-mono-num whitespace-nowrap">
+                  {ownedStarFramesCount}/{profileFrameSkus.length}
+                </span>
+              </div>
 
-              return (
-                <div
-                  key={sku.id}
-                  className={`rounded-xl bg-[#070a12] border p-3.5 flex flex-col justify-between gap-3 transition ${
-                    equipped
-                      ? 'border-emerald-400/50'
-                      : previewing
-                        ? 'border-amber-400/65'
-                        : 'border-slate-800/90'
-                  }`}
-                >
-                  <div className="space-y-2.5">
-                    {/* Live Avatar Frame Preview (tap to try on) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!sku.cosmeticId) return;
-                        setPreviewCosmeticId((cur) =>
-                          cur === sku.cosmeticId ? null : sku.cosmeticId!
-                        );
-                      }}
-                      className="w-full flex items-center gap-3 text-left group"
-                    >
-                      <div
-                        className={`w-12 h-12 rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center shrink-0 transition group-active:scale-95 ${
-                          sku.previewRingClass || 'border-slate-700'
-                        }`}
-                      >
-                        <AvatarDisplay
-                          avatar={shownAvatar}
-                          emojiClassName="text-2xl"
-                          alt={playerName}
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-white truncate">
-                            {isEn ? sku.enTitle : sku.ruTitle}
-                          </span>
-                          <span className="text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
-                            {sku.stars} ⭐
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 truncate">
-                          <span
-                            className={`font-semibold truncate ${sku.previewAccentClass || 'text-slate-300'}`}
-                          >
-                            {playerName}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="shrink-0">{isEn ? sku.enTag : sku.ruTag}</span>
-                        </div>
-                      </div>
-                    </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {profileFrameSkus.map((sku) => {
+                  const owned = Boolean(
+                    sku.cosmeticId && state.unlockedCosmetics.includes(sku.cosmeticId)
+                  );
+                  const equipped = Boolean(
+                    sku.cosmeticId && state.equippedCosmeticId === sku.cosmeticId
+                  );
+                  const previewing = Boolean(
+                    sku.cosmeticId && previewCosmeticId === sku.cosmeticId
+                  );
+                  const busy = busySkuId === sku.id;
 
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      {isEn ? sku.enDesc : sku.ruDesc}
-                    </p>
-                  </div>
-
-                  {owned && sku.cosmeticId ? (
-                    <button
-                      type="button"
-                      disabled={equipped}
-                      onClick={() => {
-                        setPreviewCosmeticId(null);
-                        onEquipCosmetic(sku.cosmeticId!);
-                      }}
-                      className={`w-full min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                  return (
+                    <div
+                      key={sku.id}
+                      className={`rounded-xl bg-[#070a12] border p-3.5 flex flex-col justify-between gap-3 transition ${
                         equipped
-                          ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                          : 'bg-slate-800 hover:bg-slate-700 text-white'
+                          ? 'border-emerald-400/50'
+                          : previewing
+                            ? 'border-amber-400/65'
+                            : 'border-slate-800/90'
                       }`}
                     >
-                      {equipped && <Check className="w-3.5 h-3.5" />}
-                      <span>
-                        {equipped
-                          ? isEn
-                            ? 'Equipped'
-                            : 'Надето'
-                          : isEn
-                            ? 'Equip Frame'
-                            : 'Надеть рамку'}
-                      </span>
-                    </button>
-                  ) : (
+                      <div className="space-y-2.5">
+                        {/* Live Avatar Frame Preview (tap to try on) */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!sku.cosmeticId) return;
+                            setPreviewCosmeticId((cur) =>
+                              cur === sku.cosmeticId ? null : sku.cosmeticId!
+                            );
+                          }}
+                          className="w-full flex items-center gap-3 text-left group"
+                        >
+                          <div
+                            className={`w-12 h-12 rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center shrink-0 transition group-active:scale-95 ${
+                              sku.previewRingClass || 'border-slate-700'
+                            }`}
+                          >
+                            <AvatarDisplay
+                              avatar={shownAvatar}
+                              emojiClassName="text-2xl"
+                              alt={playerName}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-white truncate">
+                                {isEn ? sku.enTitle : sku.ruTitle}
+                              </span>
+                              <span className="text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
+                                {sku.stars} ⭐
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 truncate">
+                              <span
+                                className={`font-semibold truncate ${sku.previewAccentClass || 'text-slate-300'}`}
+                              >
+                                {playerName}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="shrink-0">{isEn ? sku.enTag : sku.ruTag}</span>
+                            </div>
+                          </div>
+                        </button>
+
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          {isEn ? sku.enDesc : sku.ruDesc}
+                        </p>
+                      </div>
+
+                      {owned && sku.cosmeticId ? (
+                        <button
+                          type="button"
+                          disabled={equipped}
+                          onClick={() => {
+                            setPreviewCosmeticId(null);
+                            onEquipCosmetic(sku.cosmeticId!);
+                          }}
+                          className={`w-full min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                            equipped
+                              ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-800 hover:bg-slate-700 text-white'
+                          }`}
+                        >
+                          {equipped && <Check className="w-3.5 h-3.5" />}
+                          <span>
+                            {equipped
+                              ? isEn
+                                ? 'Equipped'
+                                : 'Надето'
+                              : isEn
+                                ? 'Equip Frame'
+                                : 'Надеть рамку'}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onBuySku(sku)}
+                          className="w-full min-h-[44px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {busy
+                            ? isEn
+                              ? 'Opening Telegram...'
+                              : 'Открываем оплату...'
+                            : isEn
+                              ? `Unlock · ${sku.stars} ⭐`
+                              : `Купить · ${sku.stars} ⭐`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-sm text-white">
+                  {isEn ? 'Custom Chat Message Frames' : 'Кастомные рамки сообщений'}
+                </span>
+                <span className="text-slate-400 font-mono-num whitespace-nowrap">
+                  {ownedMessageFramesCount}/{messageFrameSkus.length}
+                </span>
+              </div>
+
+              {/* Live Chat Bubble Preview */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <span>
+                    {previewMessageFrameId
+                      ? isEn
+                        ? `Preview: ${shownMessageFrame.enTitle}`
+                        : `Примерка: ${shownMessageFrame.ruTitle}`
+                      : isEn
+                        ? `Active in chat: ${shownMessageFrame.enTitle}`
+                        : `Активно в чате: ${shownMessageFrame.ruTitle}`}
+                  </span>
+                  {previewMessageFrameId && (
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => onBuySku(sku)}
-                      className="w-full min-h-[44px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                      onClick={() => setPreviewMessageFrameId(null)}
+                      className="text-amber-300 font-bold hover:text-amber-200 flex items-center gap-1"
                     >
-                      {busy
-                        ? isEn
-                          ? 'Opening Telegram...'
-                          : 'Открываем оплату...'
-                        : isEn
-                          ? `Unlock · ${sku.stars} ⭐`
-                          : `Купить · ${sku.stars} ⭐`}
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{isEn ? 'Reset' : 'Сброс'}</span>
                     </button>
                   )}
                 </div>
-              );
-            })}
-          </div>
+                <div className={`rounded-xl border p-2.5 text-xs ${shownMessageFrame.selfBubbleClass}`}>
+                  <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
+                        <AvatarDisplay avatar={shownAvatar} emojiClassName="text-xs" alt={playerName} />
+                      </span>
+                      <span className={`font-bold truncate ${shownMessageFrame.senderClass}`}>
+                        {playerName}
+                      </span>
+                      {shownMessageFrame.badge && (
+                        <span className="text-[11px] shrink-0">{shownMessageFrame.badge}</span>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-mono-num text-slate-400 shrink-0">12:42</span>
+                  </div>
+                  <div className="text-slate-100">
+                    {isEn
+                      ? 'BTC breaking out — see you at the top of the leaderboard!'
+                      : 'BTC летит на туземун — встречаемся в топе рейтинга!'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Free Default Bubble Option */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 flex items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">
+                    {defaultMsgFrame.icon} {isEn ? defaultMsgFrame.enTitle : defaultMsgFrame.ruTitle}
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {isEn ? defaultMsgFrame.enDesc : defaultMsgFrame.ruDesc}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={state.equippedMessageFrameId === 'msg_default'}
+                  onClick={() => {
+                    setPreviewMessageFrameId(null);
+                    onEquipMessageFrame('msg_default');
+                  }}
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition ${
+                    state.equippedMessageFrameId === 'msg_default'
+                      ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
+                      : 'bg-slate-800 hover:bg-slate-700 text-white'
+                  }`}
+                >
+                  {state.equippedMessageFrameId === 'msg_default'
+                    ? isEn
+                      ? 'Active'
+                      : 'Активно'
+                    : isEn
+                      ? 'Use Classic'
+                      : 'Выбрать'}
+                </button>
+              </div>
+
+              {/* Premium Message Frame Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {messageFrameSkus.map((sku) => {
+                  const frameId = sku.messageFrameId!;
+                  const frameDef = getMessageFrameDef(frameId);
+                  const owned = state.unlockedMessageFrames.includes(frameId);
+                  const equipped = state.equippedMessageFrameId === frameId;
+                  const previewing = previewMessageFrameId === frameId;
+                  const busy = busySkuId === sku.id;
+
+                  return (
+                    <div
+                      key={sku.id}
+                      className={`rounded-xl bg-[#070a12] border p-3.5 flex flex-col justify-between gap-3 transition ${
+                        equipped
+                          ? 'border-emerald-400/50'
+                          : previewing
+                            ? 'border-amber-400/65'
+                            : 'border-slate-800/90'
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewMessageFrameId((cur) => (cur === frameId ? null : frameId))
+                          }
+                          className="w-full text-left space-y-2 group"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-white truncate">
+                              {sku.icon} {isEn ? sku.enTitle : sku.ruTitle}
+                            </span>
+                            <span className="text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
+                              {sku.stars} ⭐
+                            </span>
+                          </div>
+                          <div
+                            className={`rounded-xl border px-2.5 py-2 text-[11px] transition group-active:scale-[0.99] ${
+                              sku.previewBubbleClass || frameDef.selfBubbleClass
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                              <span
+                                className={`font-bold truncate ${
+                                  sku.previewAccentClass || frameDef.senderClass
+                                }`}
+                              >
+                                {playerName} {frameDef.badge || ''}
+                              </span>
+                              <Eye className="w-3 h-3 text-slate-300/80 shrink-0" />
+                            </div>
+                            <div className="text-slate-200 truncate">
+                              {isEn ? 'Tap to try on in chat' : 'Нажми для примерки стиля'}
+                            </div>
+                          </div>
+                        </button>
+
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          {isEn ? sku.enDesc : sku.ruDesc}
+                        </p>
+                      </div>
+
+                      {owned ? (
+                        <button
+                          type="button"
+                          disabled={equipped}
+                          onClick={() => {
+                            setPreviewMessageFrameId(null);
+                            onEquipMessageFrame(frameId);
+                          }}
+                          className={`w-full min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                            equipped
+                              ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-800 hover:bg-slate-700 text-white'
+                          }`}
+                        >
+                          {equipped && <Check className="w-3.5 h-3.5" />}
+                          <span>
+                            {equipped
+                              ? isEn
+                                ? 'Equipped'
+                                : 'Надето'
+                              : isEn
+                                ? 'Equip Style'
+                                : 'Применить'}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onBuySku(sku)}
+                          className="w-full min-h-[44px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {busy
+                            ? isEn
+                              ? 'Opening Telegram...'
+                              : 'Открываем оплату...'
+                            : isEn
+                              ? `Unlock · ${sku.stars} ⭐`
+                              : `Купить · ${sku.stars} ⭐`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
 

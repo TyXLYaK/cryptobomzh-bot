@@ -3,12 +3,14 @@ import {
   CAREER_TIERS,
   CARS,
   CLAN_LEVELS,
+  CLAN_ROLES,
   COSMETICS,
   DAILY_EVENTS,
   DAY_SECONDS,
   HOUSING,
   INITIAL_COINS,
   LEAGUES,
+  MESSAGE_FRAMES,
   NEWS_INTERVAL_SEC,
   SCAM_P2P_TEMPLATES,
   SEASON_DAYS,
@@ -19,6 +21,9 @@ import {
 } from '../data/gameData';
 import type {
   CareerTier,
+  ClanRoleDef,
+  ClanRoleId,
+  ClanRoleLabels,
   Coin,
   CoinId,
   CosmeticDef,
@@ -26,7 +31,9 @@ import type {
   DailyEvent,
   FuturesPosition,
   GameState,
+  Lang,
   LeagueDef,
+  MessageFrameDef,
   P2POfferResolved,
   SeasonClockState,
   ShopBonus,
@@ -172,6 +179,8 @@ export function createInitialState(): GameState {
     seasonMedals: [],
     unlockedCosmetics: ['cos_default', 'cos_bronze'],
     equippedCosmeticId: 'cos_default',
+    unlockedMessageFrames: ['msg_default'],
+    equippedMessageFrameId: 'msg_default',
     unlockedAvatars: [],
     syndicateId: '',
     customSyndicate: null,
@@ -378,6 +387,25 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     if (state.clanUpgrades?.clan_p2p_desk) {
       b.p2pEdge += 0.015;
     }
+    if (state.clanUpgrades?.clan_sleep_suite) {
+      b.sleepFocusBonus += 6;
+      b.sleepStressRelief += 5;
+    }
+    if (state.clanUpgrades?.clan_job_agency) {
+      b.jobMult *= 1.08;
+      b.jobFocusMult *= 0.92;
+    }
+    if (state.clanUpgrades?.clan_slip_desk) {
+      b.slipCut = Math.max(b.slipCut, 0.2);
+      b.tradeEdge += 0.015;
+    }
+    if (state.clanUpgrades?.clan_vip_lounge) {
+      b.dayFocusBonus += 5;
+      b.stressMult *= 0.92;
+    }
+    if (state.clanUpgrades?.clan_citadel) {
+      b.p2pEdge += 0.01;
+    }
   }
 
   // Soft Telegram Stars boosts (bounded by caps below to avoid pay-to-win)
@@ -487,6 +515,9 @@ export function getSpotFeeRate(state: GameState): number {
   let discounted = BALANCE.spot.baseFeeRate * (1 - sb.tradeEdge * 5);
   if (hasClan(state) && state.clanUpgrades?.clan_fee_cut) {
     discounted *= 0.88;
+  }
+  if (hasClan(state) && state.clanUpgrades?.clan_citadel) {
+    discounted *= 0.9;
   }
   return Math.max(BALANCE.spot.minFeeRate, Number(discounted.toFixed(4)));
 }
@@ -768,18 +799,40 @@ export function getClanLevelProgress(xp: number) {
   return { current, next, progressPct };
 }
 
+export function getClanRoleDef(roleId?: string | null): ClanRoleDef {
+  return CLAN_ROLES.find((r) => r.id === roleId) || CLAN_ROLES[CLAN_ROLES.length - 1];
+}
+
+export function getClanRoleLabel(
+  roleId: ClanRoleId | string | undefined | null,
+  roleLabels?: ClanRoleLabels | null,
+  lang: Lang = 'ru'
+): string {
+  const def = getClanRoleDef(roleId);
+  const custom = roleLabels?.[def.id]?.trim();
+  if (custom) return custom;
+  return lang === 'en' ? def.defaultEn : def.defaultRu;
+}
+
+export function getPlayerClanRoleId(state: GameState): ClanRoleId {
+  if (state.customSyndicate?.isFounder) return 'leader';
+  const r = state.customSyndicate?.role;
+  if (r === 'leader' || r === 'deputy' || r === 'officer' || r === 'veteran' || r === 'member') {
+    return r;
+  }
+  return 'member';
+}
+
 export function getPlayerClanRole(state: GameState): { ru: string; en: string } {
   if (!hasClan(state)) {
     return { ru: 'Без клана', en: 'No Clan' };
   }
-  if (state.customSyndicate?.isFounder) {
-    return { ru: 'Основатель', en: 'Founder' };
-  }
-  const c = Number(state.clanContribTotal || 0);
-  if (c >= 500) return { ru: 'Офицер', en: 'Officer' };
-  if (c >= 150) return { ru: 'Ветеран', en: 'Veteran' };
-  if (c >= 50) return { ru: 'Трейдер', en: 'Trader' };
-  return { ru: 'Новобранец', en: 'Recruit' };
+  const roleId = getPlayerClanRoleId(state);
+  const labels = state.customSyndicate?.roleLabels;
+  return {
+    ru: getClanRoleLabel(roleId, labels, 'ru'),
+    en: getClanRoleLabel(roleId, labels, 'en'),
+  };
 }
 
 export function getClanRoster(state: GameState, playerName: string, _nowMs = Date.now()) {
@@ -812,6 +865,8 @@ export function getTournamentBonusMult(
   if (inClan) {
     mult += 0.12;
     if (state.clanUpgrades?.clan_fee_cut) mult += 0.02;
+    if (state.clanUpgrades?.clan_vip_lounge) mult += 0.04;
+    if (state.clanUpgrades?.clan_citadel) mult += 0.08;
   }
 
   const whale = getWhaleWaveState(nowMs);
@@ -855,6 +910,10 @@ export function getLeagueProgress(points: number): {
 
 export function getCosmeticDef(cosmeticId?: string): CosmeticDef {
   return COSMETICS.find((c) => c.id === cosmeticId) || COSMETICS[0];
+}
+
+export function getMessageFrameDef(frameId?: string | null): MessageFrameDef {
+  return MESSAGE_FRAMES.find((f) => f.id === frameId) || MESSAGE_FRAMES[0];
 }
 
 export function getPlayerSyndicateInfo(state: GameState): {

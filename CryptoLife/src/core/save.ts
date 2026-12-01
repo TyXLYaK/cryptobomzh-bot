@@ -54,7 +54,7 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       ? 'money'
       : rawTab === 'shop'
         ? 'shop'
-        : rawCitySubtab === 'money' || rawCitySubtab === 'shop'
+        : rawCitySubtab === 'money' || rawCitySubtab === 'shop' || rawCitySubtab === 'jobs'
           ? rawCitySubtab
           : baseState.citySubtab;
 
@@ -351,6 +351,16 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
         ? parsed.state.unlockedCosmetics
         : baseState.unlockedCosmetics,
     equippedCosmeticId: parsed.state.equippedCosmeticId || 'cos_default',
+    unlockedMessageFrames: (() => {
+      const list = Array.isArray(parsed.state.unlockedMessageFrames)
+        ? parsed.state.unlockedMessageFrames.filter((x): x is string => typeof x === 'string')
+        : [];
+      return Array.from(new Set(['msg_default', ...list]));
+    })(),
+    equippedMessageFrameId:
+      typeof parsed.state.equippedMessageFrameId === 'string' && parsed.state.equippedMessageFrameId.trim()
+        ? parsed.state.equippedMessageFrameId.trim()
+        : 'msg_default',
     unlockedAvatars: Array.isArray(parsed.state.unlockedAvatars)
       ? parsed.state.unlockedAvatars.filter((x): x is string => typeof x === 'string')
       : [],

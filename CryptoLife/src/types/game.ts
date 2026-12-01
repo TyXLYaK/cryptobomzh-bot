@@ -21,7 +21,7 @@ export type CoinId =
   | 'SHIB'
   | 'WIF';
 export type TabId = 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
-export type CitySubtab = 'shop' | 'money';
+export type CitySubtab = 'shop' | 'money' | 'jobs';
 export type SocialSubtab = 'top' | 'season' | 'medals';
 export type DonateTab = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
@@ -81,6 +81,38 @@ export interface CosmeticDef {
   donateOnly?: boolean;
 }
 
+export interface MessageFrameDef {
+  id: string;
+  icon: string;
+  ruTitle: string;
+  enTitle: string;
+  ruDesc: string;
+  enDesc: string;
+  bubbleClass: string;
+  selfBubbleClass: string;
+  senderClass: string;
+  badge?: string;
+  donateOnly?: boolean;
+}
+
+export type ClanRoleId = 'leader' | 'deputy' | 'officer' | 'veteran' | 'member';
+export type ClanRoleLabels = Partial<Record<ClanRoleId, string>>;
+
+export interface ClanRoleDef {
+  id: ClanRoleId;
+  rank: number;
+  icon: string;
+  defaultRu: string;
+  defaultEn: string;
+  ruPerms: string;
+  enPerms: string;
+  canEditMotto: boolean;
+  canInvite: boolean;
+  canKickBelow: boolean;
+  canAssignRolesBelow: boolean;
+  canRenameRoles: boolean;
+}
+
 export interface DonateState {
   activeBoosts: Partial<Record<'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d', number>>;
   dailyCashPacksDate: string;
@@ -123,6 +155,8 @@ export interface CustomSyndicate {
   founderUserId?: string;
   founderName?: string;
   isFounder?: boolean;
+  role?: ClanRoleId;
+  roleLabels?: ClanRoleLabels;
 }
 
 export interface WhaleWaveState {
@@ -598,6 +632,7 @@ export interface ChatMessage {
   time: string;
   role?: string;
   isSelf?: boolean;
+  messageFrameId?: string;
 }
 
 export interface AchievementDef {
@@ -702,6 +737,8 @@ export interface GameState {
   seasonMedals: SeasonMedal[];
   unlockedCosmetics: string[];
   equippedCosmeticId: string;
+  unlockedMessageFrames: string[];
+  equippedMessageFrameId: string;
   unlockedAvatars: string[];
   syndicateId: string;
   customSyndicate: CustomSyndicate | null;

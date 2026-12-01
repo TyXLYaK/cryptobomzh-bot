@@ -3,6 +3,7 @@ import type {
   CareerTier,
   CarItem,
   CitySubtab,
+  ClanRoleDef,
   Coin,
   ConsumableItem,
   CosmeticDef,
@@ -11,6 +12,7 @@ import type {
   HousingItem,
   Lang,
   LeagueDef,
+  MessageFrameDef,
   NewsItem,
   P2PSeller,
   ScamTemplate,
@@ -849,6 +851,110 @@ export const COSMETICS: CosmeticDef[] = [
   },
 ];
 
+export const MESSAGE_FRAMES: MessageFrameDef[] = [
+  {
+    id: 'msg_default',
+    icon: '💬',
+    ruTitle: 'Стандартный стиль',
+    enTitle: 'Classic Bubble',
+    ruDesc: 'Обычное оформление сообщений в чате.',
+    enDesc: 'Standard chat message styling.',
+    bubbleClass: 'bg-slate-800/80 border-slate-700/70',
+    selfBubbleClass: 'bg-emerald-500/15 border-emerald-500/35',
+    senderClass: 'text-slate-200',
+  },
+  {
+    id: 'msg_star_neon',
+    icon: '💜',
+    ruTitle: 'Неоновый импульс',
+    enTitle: 'Neon Pulse Bubble',
+    ruDesc: 'Фиолетово-неоновая рамка сообщений за Telegram Stars.',
+    enDesc: 'Violet-neon Telegram Stars message bubble.',
+    bubbleClass:
+      'border-fuchsia-400/75 bg-gradient-to-br from-fuchsia-950/75 via-slate-900/95 to-indigo-950/80 shadow-[0_0_12px_rgba(232,121,249,0.2)]',
+    selfBubbleClass:
+      'border-fuchsia-400/85 bg-gradient-to-br from-fuchsia-950/85 via-slate-900/95 to-indigo-950/85 shadow-[0_0_14px_rgba(232,121,249,0.28)]',
+    senderClass: 'text-fuchsia-300',
+    badge: '💜',
+    donateOnly: true,
+  },
+  {
+    id: 'msg_star_emerald',
+    icon: '💹',
+    ruTitle: 'Зелёная свеча',
+    enTitle: 'Green Candle Frame',
+    ruDesc: 'Изумрудная терминальная рамка сообщений за Telegram Stars.',
+    enDesc: 'Emerald trading-terminal message frame via Telegram Stars.',
+    bubbleClass:
+      'border-emerald-400/75 bg-gradient-to-br from-emerald-950/80 via-slate-900/95 to-teal-950/80 shadow-[0_0_12px_rgba(52,211,153,0.2)]',
+    selfBubbleClass:
+      'border-emerald-300/85 bg-gradient-to-br from-emerald-950/90 via-slate-900/95 to-teal-950/85 shadow-[0_0_14px_rgba(52,211,153,0.28)]',
+    senderClass: 'text-emerald-300',
+    badge: '💹',
+    donateOnly: true,
+  },
+  {
+    id: 'msg_star_crimson',
+    icon: '🔥',
+    ruTitle: 'Огонь ликвидации',
+    enTitle: 'Liquidation Flame',
+    ruDesc: 'Рубиново-огненная рамка сообщений за Telegram Stars.',
+    enDesc: 'Ruby-ember message frame via Telegram Stars.',
+    bubbleClass:
+      'border-rose-400/80 bg-gradient-to-br from-rose-950/80 via-slate-900/95 to-orange-950/75 shadow-[0_0_12px_rgba(251,113,133,0.22)]',
+    selfBubbleClass:
+      'border-rose-300/90 bg-gradient-to-br from-rose-950/90 via-slate-900/95 to-orange-950/80 shadow-[0_0_14px_rgba(251,113,133,0.3)]',
+    senderClass: 'text-rose-300',
+    badge: '🔥',
+    donateOnly: true,
+  },
+  {
+    id: 'msg_star_gold',
+    icon: '👑',
+    ruTitle: 'Золотой тикер',
+    enTitle: 'Golden Ticker',
+    ruDesc: 'Премиальная золотая рамка сообщений за Telegram Stars.',
+    enDesc: 'Premium gold-trimmed message bubble via Telegram Stars.',
+    bubbleClass:
+      'border-amber-300/85 bg-gradient-to-br from-amber-950/75 via-slate-900/95 to-yellow-950/70 shadow-[0_0_14px_rgba(251,191,36,0.22)]',
+    selfBubbleClass:
+      'border-amber-300 bg-gradient-to-br from-amber-950/85 via-slate-900/95 to-yellow-950/80 shadow-[0_0_16px_rgba(251,191,36,0.3)]',
+    senderClass: 'text-amber-300',
+    badge: '👑',
+    donateOnly: true,
+  },
+  {
+    id: 'msg_star_obsidian',
+    icon: '🖤',
+    ruTitle: 'Обсидиан VIP',
+    enTitle: 'Obsidian VIP',
+    ruDesc: 'Строгая чёрно-бирюзовая VIP-рамка сообщений за Telegram Stars.',
+    enDesc: 'Sleek dark obsidian VIP chat frame via Telegram Stars.',
+    bubbleClass:
+      'border-teal-300/80 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950/80 shadow-[0_0_14px_rgba(45,212,191,0.22)]',
+    selfBubbleClass:
+      'border-teal-300 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950/90 shadow-[0_0_16px_rgba(45,212,191,0.3)]',
+    senderClass: 'text-teal-300',
+    badge: '🖤',
+    donateOnly: true,
+  },
+  {
+    id: 'msg_star_satoshi',
+    icon: '💠',
+    ruTitle: 'Генезис Сатоши',
+    enTitle: 'Satoshi Genesis',
+    ruDesc: 'Легендарная платиново-бирюзовая рамка сообщений за Telegram Stars.',
+    enDesc: 'Legendary platinum-cyan genesis chat frame via Telegram Stars.',
+    bubbleClass:
+      'border-cyan-300/90 ring-1 ring-emerald-400/35 bg-gradient-to-br from-cyan-950/80 via-slate-900/95 to-emerald-950/80 shadow-[0_0_16px_rgba(34,211,238,0.24)]',
+    selfBubbleClass:
+      'border-cyan-200 ring-1 ring-emerald-300/50 bg-gradient-to-br from-cyan-950/90 via-slate-900/95 to-emerald-950/90 shadow-[0_0_18px_rgba(34,211,238,0.34)]',
+    senderClass: 'text-cyan-200',
+    badge: '💠',
+    donateOnly: true,
+  },
+];
+
 export const LEAGUES: LeagueDef[] = [
   {
     id: 'league_bronze',
@@ -908,6 +1014,87 @@ export const SEASON_BOT_RIVALS = [
 // All clans are founded by real players — zero pre-created artificial clans.
 export const SYNDICATES: SyndicateDef[] = [];
 
+/** 24 clan emblems with strict zero overlap with free AVATARS and PREMIUM_AVATARS. */
+export const CLAN_ICONS: string[] = [
+  '⚔️', '🛡️', '🏴‍☠️', '🦅', '🦁', '🦂',
+  '🐍', '🦈', '🐙', '🐻', '🦉', '🐝',
+  '🔱', '⚜️', '🏛️', '🌋', '☄️', '🌪️',
+  '🧭', '⚓', '♟️', '🎯', '⚡', '🚀',
+];
+
+export const CLAN_ROLES: ClanRoleDef[] = [
+  {
+    id: 'leader',
+    rank: 5,
+    icon: '⚜️',
+    defaultRu: 'Глава',
+    defaultEn: 'Leader',
+    ruPerms: 'Полное управление, переименование ролей, роли, описание, инвайты и кик',
+    enPerms: 'Full control, rename roles, assign ranks, edit motto, invite & kick',
+    canEditMotto: true,
+    canInvite: true,
+    canKickBelow: true,
+    canAssignRolesBelow: true,
+    canRenameRoles: true,
+  },
+  {
+    id: 'deputy',
+    rank: 4,
+    icon: '⚔️',
+    defaultRu: 'Заместитель',
+    defaultEn: 'Deputy',
+    ruPerms: 'Меняет описание, приглашает, кикает и назначает роли ниже зама',
+    enPerms: 'Edits description, invites, kicks & assigns roles below deputy',
+    canEditMotto: true,
+    canInvite: true,
+    canKickBelow: true,
+    canAssignRolesBelow: true,
+    canRenameRoles: false,
+  },
+  {
+    id: 'officer',
+    rank: 3,
+    icon: '📣',
+    defaultRu: 'Вербовщик',
+    defaultEn: 'Recruiter',
+    ruPerms: 'Приглашает свободных игроков в клан из чата и профилей',
+    enPerms: 'Invites clanless players from chat and player profiles',
+    canEditMotto: false,
+    canInvite: true,
+    canKickBelow: false,
+    canAssignRolesBelow: false,
+    canRenameRoles: false,
+  },
+  {
+    id: 'veteran',
+    rank: 2,
+    icon: '🎖️',
+    defaultRu: 'Ветеран',
+    defaultEn: 'Veteran',
+    ruPerms: 'Почётный статус проверенного участника в составе и чате клана',
+    enPerms: 'Trusted senior status badge in clan roster & clan chat',
+    canEditMotto: false,
+    canInvite: false,
+    canKickBelow: false,
+    canAssignRolesBelow: false,
+    canRenameRoles: false,
+  },
+  {
+    id: 'member',
+    rank: 1,
+    icon: '🔹',
+    defaultRu: 'Участник',
+    defaultEn: 'Member',
+    ruPerms: 'Доступ к казне, бонусам клана, турниру дня и чату клана',
+    enPerms: 'Access to clan treasury, buffs, daily tournament & clan chat',
+    canEditMotto: false,
+    canInvite: false,
+    canKickBelow: false,
+    canAssignRolesBelow: false,
+    canRenameRoles: false,
+  },
+];
+
 export interface ClanLevelDef {
   level: number;
   minXp: number;
@@ -918,11 +1105,25 @@ export interface ClanLevelDef {
 
 export const CLAN_LEVELS: ClanLevelDef[] = [
   { level: 1, minXp: 0, pnlMultBonus: 0, ruTitle: 'Сходка', enTitle: 'Crew' },
-  { level: 2, minXp: 150, pnlMultBonus: 0.04, ruTitle: 'Бригада', enTitle: 'Squad' },
-  { level: 3, minXp: 400, pnlMultBonus: 0.08, ruTitle: 'Синдикат', enTitle: 'Syndicate' },
-  { level: 4, minXp: 800, pnlMultBonus: 0.12, ruTitle: 'Картель', enTitle: 'Cartel' },
-  { level: 5, minXp: 1400, pnlMultBonus: 0.16, ruTitle: 'Китовый пул', enTitle: 'Whale Pool' },
-  { level: 6, minXp: 2200, pnlMultBonus: 0.22, ruTitle: 'Легенды Сити', enTitle: 'City Legends' },
+  { level: 2, minXp: 150, pnlMultBonus: 0.02, ruTitle: 'Дворовая бригада', enTitle: 'Street Squad' },
+  { level: 3, minXp: 350, pnlMultBonus: 0.04, ruTitle: 'Артель', enTitle: 'Guild' },
+  { level: 4, minXp: 650, pnlMultBonus: 0.06, ruTitle: 'Братство', enTitle: 'Brotherhood' },
+  { level: 5, minXp: 1050, pnlMultBonus: 0.08, ruTitle: 'Синдикат', enTitle: 'Syndicate' },
+  { level: 6, minXp: 1550, pnlMultBonus: 0.1, ruTitle: 'Консорциум', enTitle: 'Consortium' },
+  { level: 7, minXp: 2150, pnlMultBonus: 0.12, ruTitle: 'Картель', enTitle: 'Cartel' },
+  { level: 8, minXp: 2900, pnlMultBonus: 0.14, ruTitle: 'Альянс', enTitle: 'Alliance' },
+  { level: 9, minXp: 3800, pnlMultBonus: 0.16, ruTitle: 'Трест', enTitle: 'Trust' },
+  { level: 10, minXp: 4900, pnlMultBonus: 0.18, ruTitle: 'Трейд-дом', enTitle: 'Trading House' },
+  { level: 11, minXp: 6200, pnlMultBonus: 0.2, ruTitle: 'Китовый пул', enTitle: 'Whale Pool' },
+  { level: 12, minXp: 7800, pnlMultBonus: 0.22, ruTitle: 'Биржевой орден', enTitle: 'Market Order' },
+  { level: 13, minXp: 9700, pnlMultBonus: 0.24, ruTitle: 'Хедж-фонд', enTitle: 'Hedge Fund' },
+  { level: 14, minXp: 12000, pnlMultBonus: 0.26, ruTitle: 'Маркетмейкеры', enTitle: 'Market Makers' },
+  { level: 15, minXp: 14800, pnlMultBonus: 0.28, ruTitle: 'Совет Сити', enTitle: 'City Council' },
+  { level: 16, minXp: 18200, pnlMultBonus: 0.3, ruTitle: 'Олигархат', enTitle: 'Oligarchy' },
+  { level: 17, minXp: 22400, pnlMultBonus: 0.32, ruTitle: 'Империя', enTitle: 'Empire' },
+  { level: 18, minXp: 27800, pnlMultBonus: 0.35, ruTitle: 'Цитадель', enTitle: 'Citadel' },
+  { level: 19, minXp: 35000, pnlMultBonus: 0.38, ruTitle: 'Пантеон Сити', enTitle: 'City Pantheon' },
+  { level: 20, minXp: 45000, pnlMultBonus: 0.42, ruTitle: 'Легенды Туземуна', enTitle: 'Moon Legends' },
 ];
 
 export interface ClanUpgradeDef {
@@ -944,8 +1145,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Клановый терминал',
     enName: 'Clan Trading Desk',
-    ruDesc: '-12% к комиссии спота и +2% к бонусу сделок',
-    enDesc: '-12% spot fee discount across all pairs',
+    ruDesc: '-12% к комиссии спота и +2% к турниру дня',
+    enDesc: '-12% spot fee discount & +2% daily tournament PnL',
   },
   {
     id: 'clan_stress_lounge',
@@ -954,14 +1155,14 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 2,
     ruName: 'Штаб и лаунж',
     enName: 'HQ Chill Lounge',
-    ruDesc: '-12% к стрессу при сделках и +3⚡ в начале нового дня',
-    enDesc: '-12% stress gain on trades and +3⚡ daily focus',
+    ruDesc: '-12% к стрессу при сделках и +3⚡ утром',
+    enDesc: '-12% stress gain on trades & +3⚡ morning focus',
   },
   {
     id: 'clan_p2p_desk',
     icon: '🤝',
     costTreasury: 400,
-    minLevel: 3,
+    minLevel: 4,
     ruName: 'P2P-пул клана',
     enName: 'Clan P2P Pool',
     ruDesc: '+1.5% монет сверху в эскроу P2P',
@@ -969,13 +1170,63 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
   },
   {
     id: 'clan_whale_radar',
-    icon: '🐋',
-    costTreasury: 600,
-    minLevel: 4,
+    icon: '📡',
+    costTreasury: 650,
+    minLevel: 6,
     ruName: 'Китовый радар',
     enName: 'Whale Radar',
     ruDesc: '+25% к очкам турнира дня во время волны китов',
     enDesc: '+25% daily tournament PnL during Whale Waves',
+  },
+  {
+    id: 'clan_sleep_suite',
+    icon: '🌙',
+    costTreasury: 950,
+    minLevel: 8,
+    ruName: 'Комната отдыха',
+    enName: 'Recovery Suite',
+    ruDesc: '+6⚡ фокуса и -5🧠 стресса после каждого сна',
+    enDesc: '+6⚡ focus & -5🧠 stress relief after every sleep',
+  },
+  {
+    id: 'clan_job_agency',
+    icon: '🛵',
+    costTreasury: 1350,
+    minLevel: 11,
+    ruName: 'Биржа смен',
+    enName: 'Shift Dispatch',
+    ruDesc: '+8% к оплате подработок и -8% расхода фокуса',
+    enDesc: '+8% side-job payouts & -8% shift focus cost',
+  },
+  {
+    id: 'clan_slip_desk',
+    icon: '⚡',
+    costTreasury: 1900,
+    minLevel: 14,
+    ruName: 'Прямой шлюз биржи',
+    enName: 'Direct Exchange Gateway',
+    ruDesc: '-20% проскальзывания и +1.5% торговое преимущество',
+    enDesc: '-20% spot slippage & +1.5% trading edge',
+  },
+  {
+    id: 'clan_vip_lounge',
+    icon: '🏛️',
+    costTreasury: 2600,
+    minLevel: 17,
+    ruName: 'Совет стратегов',
+    enName: 'Strategy Council',
+    ruDesc: '+5⚡ каждое утро, -8% стресса и +4% к турниру',
+    enDesc: '+5⚡ daily focus, -8% stress & +4% tournament PnL',
+  },
+  {
+    id: 'clan_citadel',
+    icon: '⚜️',
+    costTreasury: 3800,
+    minLevel: 20,
+    ruName: 'Цитадель клана',
+    enName: 'Clan Citadel',
+    ruDesc: 'Доп. -10% комиссии спота, +1% P2P и +8% к турниру',
+    enDesc: 'Extra -10% spot fee, +1% P2P edge & +8% tournament PnL',
   },
 ];
 
@@ -1203,18 +1454,18 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     tour: 'market-spot-panel',
   },
   {
-    ruTitle: '5. Город: подработки, банк и апгрейды',
-    enTitle: '5. City: side jobs, bank & upgrades',
+    ruTitle: '5. Город: магазин, банк и подработки',
+    enTitle: '5. City: shop, bank & side jobs',
     ruBody:
-      'Во вкладке «Город» два раздела. В «Банк и работа» при активах ≤ $400 доступны подработки курьером и промоутером — это надёжный кэш без риска, плюс кредит (осторожно: +5%/день, банкротство при долге $1,800). В «Магазине» — еда, постоянные апгрейды и жильё.',
+      'Во вкладке «Город» три раздела: «Магазин» (еда, апгрейды и жильё), «Банк» (кредиты +5%/день, банкротство при долге $1,800) и «Подработки» — при активах ≤ $400 курьер и промоутер дают надёжный кэш без риска.',
     enBody:
-      'City has two tabs. "Bank & Jobs" offers risk-free side gigs while gross assets are ≤ $400, plus bank loans (+5%/day, bankruptcy at $1,800 debt). "Shop" sells food, permanent trader upgrades, and better housing.',
+      'City has three tabs: "Shop" (food, upgrades & housing), "Bank" (loans at +5%/day, bankruptcy at $1,800 debt), and "Side Jobs" — risk-free cash gigs while gross assets are ≤ $400.',
     ruAction:
-      'Если на рынке затишье или просадка — сбегай пару раз курьером, а первую прибыль вложи в апгрейд или переезд из коробки.',
+      'Если на рынке затишье или просадка — сбегай пару раз курьером в «Подработках», а первую прибыль вложи в апгрейд или переезд из коробки.',
     enAction:
-      'If the market is slow or you took a dip, run a courier gig, then invest early profits into upgrades or leaving the cardboard box.',
+      'If the market is slow or you took a dip, run a courier gig in Side Jobs, then invest early profits into upgrades or leaving the cardboard box.',
     tab: 'city',
-    citySubtab: 'money',
+    citySubtab: 'jobs',
     tour: 'nav-city',
   },
   {
@@ -1340,12 +1591,12 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
   ],
   city: [
     {
-      ruTitle: '1. Магазин и Банк',
-      enTitle: '1. Shop & Bank',
+      ruTitle: '1. Магазин, Банк и Подработки',
+      enTitle: '1. Shop, Bank & Side Jobs',
       ruBody:
-        'Нажми на кнопку «Город», чтобы переключаться между «Магазином» (еда, апгрейды, жильё, авто) и «Банком» (подработки и кредиты).',
+        'Нажми на кнопку «Город», чтобы переключаться между «Магазином» (еда, апгрейды, жильё, авто), «Банком» (кредиты) и «Подработками» (быстрый кэш без риска).',
       enBody:
-        'Tap the City button to switch between Shop (food, upgrades, housing, cars) and Bank (side gigs and loans).',
+        'Tap the City button to switch between Shop (food, upgrades, housing, cars), Bank (loans), and Side Jobs (risk-free cash gigs).',
       tour: 'nav-city',
     },
     {
@@ -1629,7 +1880,9 @@ export const I18N: Record<Lang, Record<string, string>> = {
     heldCoinsFilter: 'В портфеле',
     profileQuickBtn: 'Профиль',
     cityShopTab: 'Магазин и статус',
-    cityMoneyTab: 'Банк и работа',
+    cityMoneyTab: 'Банк',
+    cityJobsTab: 'Подработки',
+    navJobs: 'Подработки',
     weeklyUpkeepLabel: 'Расходы/нед',
     roiLabel: 'ROI',
     spotFeeLabel: 'Комиссия',
@@ -1858,7 +2111,9 @@ export const I18N: Record<Lang, Record<string, string>> = {
     heldCoinsFilter: 'In Portfolio',
     profileQuickBtn: 'Profile',
     cityShopTab: 'Shop & Status',
-    cityMoneyTab: 'Bank & Jobs',
+    cityMoneyTab: 'Bank',
+    cityJobsTab: 'Side Jobs',
+    navJobs: 'Jobs',
     weeklyUpkeepLabel: 'Upkeep/wk',
     roiLabel: 'ROI',
     spotFeeLabel: 'Fee',

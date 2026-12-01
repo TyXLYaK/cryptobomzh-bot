@@ -9,7 +9,68 @@ import {
 } from '../src/core/copytrade';
 import { applyCommand } from '../src/core/commands';
 import { hydrateState, type SavedCoin } from '../src/core/save';
-import { applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
+import { ADMIN_ALL_MESSAGE_FRAME_IDS, applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
+import type { ClanRoleId, ClanRoleLabels } from '../src/types/game';
+
+const ALLOWED_MESSAGE_FRAME_SET = new Set<string>(ADMIN_ALL_MESSAGE_FRAME_IDS);
+function resolveVerifiedMessageFrameId(snap: Record<string, unknown> | null | undefined): string {
+  if (!snap || typeof snap !== 'object') return 'msg_default';
+  const eq = typeof snap.equippedMessageFrameId === 'string' ? snap.equippedMessageFrameId.trim() : '';
+  if (!eq || !ALLOWED_MESSAGE_FRAME_SET.has(eq) || eq === 'msg_default') return 'msg_default';
+  const unlocked = Array.isArray(snap.unlockedMessageFrames) ? snap.unlockedMessageFrames : [];
+  return unlocked.includes(eq) ? eq : 'msg_default';
+}
+
+const CLAN_ROLE_RANK: Record<ClanRoleId, number> = {
+  leader: 5,
+  deputy: 4,
+  officer: 3,
+  veteran: 2,
+  member: 1,
+};
+const CLAN_ROLE_DEFAULTS: Record<ClanRoleId, { ru: string; en: string }> = {
+  leader: { ru: 'Глава', en: 'Leader' },
+  deputy: { ru: 'Заместитель', en: 'Deputy' },
+  officer: { ru: 'Вербовщик', en: 'Recruiter' },
+  veteran: { ru: 'Ветеран', en: 'Veteran' },
+  member: { ru: 'Участник', en: 'Member' },
+};
+const VALID_ASSIGNABLE_ROLES = new Set<ClanRoleId>(['deputy', 'officer', 'veteran', 'member']);
+const ALL_CLAN_ROLE_IDS: ClanRoleId[] = ['leader', 'deputy', 'officer', 'veteran', 'member'];
+
+function normalizeClanRole(raw: unknown): ClanRoleId {
+  return raw === 'deputy' || raw === 'officer' || raw === 'veteran' || raw === 'member' ? raw : 'member';
+}
+
+function sanitizeRoleLabels(raw: unknown): ClanRoleLabels {
+  const out: ClanRoleLabels = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const rec = raw as Record<string, unknown>;
+  for (const key of ALL_CLAN_ROLE_IDS) {
+    if (typeof rec[key] !== 'string') continue;
+    const clean = rec[key]
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 22);
+    if (clean) out[key] = clean;
+  }
+  return out;
+}
+
+function getMemberRoleFromClan(founderId: string, memberRoles: unknown, targetUid: string): ClanRoleId {
+  if (founderId && String(targetUid) === String(founderId)) return 'leader';
+  if (memberRoles && typeof memberRoles === 'object' && !Array.isArray(memberRoles)) {
+    return normalizeClanRole((memberRoles as Record<string, unknown>)[String(targetUid)]);
+  }
+  return 'member';
+}
+
+function getRoleDisplayTitles(roleId: ClanRoleId, roleLabels: ClanRoleLabels): { roleRu: string; roleEn: string } {
+  const custom = roleLabels[roleId];
+  const def = CLAN_ROLE_DEFAULTS[roleId] || CLAN_ROLE_DEFAULTS.member;
+  return { roleRu: custom || def.ru, roleEn: custom || def.en };
+}
 import type { CoinId, CopyTraderRecentTrade, CopyTraderStyle, GameState } from '../src/types/game';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -599,9 +660,10 @@ const server = Bun.serve({
           avatar: string;
           role: string | null;
           text: string;
+          message_frame_id: string | null;
           created_at: string;
         }>(
-          `select id, user_id, sender_name, avatar, role, text, created_at
+          `select id, user_id, sender_name, avatar, role, text, message_frame_id, created_at
            from chat_messages
            where channel = $1 and clan_tag = $2
            order by id desc
@@ -619,6 +681,10 @@ const server = Bun.serve({
             avatar: row.avatar || '👤',
             role: row.role || undefined,
             text: row.text,
+            messageFrameId:
+              row.message_frame_id && ALLOWED_MESSAGE_FRAME_SET.has(row.message_frame_id)
+                ? row.message_frame_id
+                : 'msg_default',
             createdAt: row.created_at,
             isSelf: String(row.user_id) === String(uid),
           })),
@@ -642,7 +708,7 @@ const server = Bun.serve({
         if (!cleanText) return sendJson({ ok: false, error: 'empty_message' }, 400);
 
         const rawRole = typeof body.role === 'string' ? body.role : '';
-        const cleanRole =
+        let cleanRole =
           channel === 'clan'
             ? rawRole
                 .replace(/[\u0000-\u001F\u007F]/g, '')
@@ -661,17 +727,37 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'not_in_clan' }, 403);
         }
 
+        if (channel === 'clan' && clanTag) {
+          const cRes = await db.query<{
+            founder_user_id: string;
+            role_labels: unknown;
+            member_roles: unknown;
+          }>(`select founder_user_id, role_labels, member_roles from clans where tag = $1`, [clanTag]);
+          const ci = cRes.rows[0];
+          if (ci) {
+            const rId = getMemberRoleFromClan(String(ci.founder_user_id || ''), ci.member_roles, String(uid));
+            cleanRole = getRoleDisplayTitles(rId, sanitizeRoleLabels(ci.role_labels)).roleRu;
+          }
+        }
+
+        const saveRes = await db.query<{ state: Record<string, unknown> | null }>(
+          `select state from saves where user_id = $1`,
+          [uid]
+        );
+        const messageFrameId = resolveVerifiedMessageFrameId(saveRes.rows[0]?.state);
+
         const inserted = await db.query<{
           id: number;
           sender_name: string;
           avatar: string;
           role: string | null;
           text: string;
+          message_frame_id: string | null;
           created_at: string;
         }>(
-          `insert into chat_messages (channel, clan_tag, user_id, sender_name, avatar, role, text)
-           values ($1, $2, $3, $4, $5, $6, $7)
-           returning id, sender_name, avatar, role, text, created_at`,
+          `insert into chat_messages (channel, clan_tag, user_id, sender_name, avatar, role, text, message_frame_id)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)
+           returning id, sender_name, avatar, role, text, message_frame_id, created_at`,
           [
             channel,
             clanTag,
@@ -680,6 +766,7 @@ const server = Bun.serve({
             (me?.avatar || '👤').slice(0, 64),
             cleanRole,
             cleanText,
+            messageFrameId,
           ]
         );
         const row = inserted.rows[0];
@@ -692,6 +779,7 @@ const server = Bun.serve({
             avatar: row.avatar,
             role: row.role || undefined,
             text: row.text,
+            messageFrameId: row.message_frame_id || 'msg_default',
             createdAt: row.created_at,
             isSelf: true,
           },
@@ -821,9 +909,10 @@ const server = Bun.serve({
           motto: string;
           founder_user_id: string;
           founder_name: string;
+          role_labels: unknown;
           created_at: string;
         }>(
-          `select tag, name, icon, motto, founder_user_id, founder_name, created_at
+          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at
            from clans order by created_at desc limit 100`
         );
 
@@ -867,6 +956,7 @@ const server = Bun.serve({
               motto: c.motto,
               founderUserId: String(c.founder_user_id),
               founderName: c.founder_name,
+              roleLabels: sanitizeRoleLabels(c.role_labels),
               createdAt: c.created_at,
               ...st,
             };
@@ -880,21 +970,29 @@ const server = Bun.serve({
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
 
-        let clanTag = (url.searchParams.get('tag') || '').trim().toUpperCase().slice(0, 4);
-        if (!clanTag) {
-          const meRes = await db.query<{ syndicate_tag: string | null }>(
-            `select syndicate_tag from players where user_id = $1`,
-            [uid]
-          );
-          clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
-        }
-        if (!clanTag) return sendJson({ members: [] });
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        const myTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        const requestedTag = (url.searchParams.get('tag') || '').trim().toUpperCase().slice(0, 4);
+        const clanTag = requestedTag || myTag;
+        if (!clanTag) return sendJson({ members: [], myTag: '', isMember: false });
 
-        const clanInfoRes = await db.query<{ founder_user_id: string }>(
-          `select founder_user_id from clans where tag = $1`,
+        const clanInfoRes = await db.query<{
+          founder_user_id: string;
+          motto: string;
+          icon: string;
+          role_labels: unknown;
+          member_roles: unknown;
+        }>(
+          `select founder_user_id, motto, icon, role_labels, member_roles from clans where tag = $1`,
           [clanTag]
         );
-        const founderId = clanInfoRes.rows[0]?.founder_user_id ? String(clanInfoRes.rows[0].founder_user_id) : '';
+        const clanInfo = clanInfoRes.rows[0];
+        const founderId = clanInfo?.founder_user_id ? String(clanInfo.founder_user_id) : '';
+        const roleLabels = sanitizeRoleLabels(clanInfo?.role_labels);
+        const memberRoles = clanInfo?.member_roles || {};
 
         const memRes = await db.query<{
           user_id: string;
@@ -912,30 +1010,53 @@ const server = Bun.serve({
         );
 
         const nowMs = Date.now();
-        const members = memRes.rows.map((m) => {
-          const isPlayer = String(m.user_id) === String(uid);
-          const hidden = Boolean(m.state?.profileHidden) && !isPlayer;
-          const isFounder = founderId ? String(m.user_id) === founderId : false;
-          const contrib = Math.max(0, Math.round(Number(m.state?.clanContribTotal || 0)));
-          const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
-          const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
-          const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
-          return {
-            id: String(m.user_id),
-            nick: hidden ? 'Скрытый трейдер' : m.display_name || 'CryptoBum',
-            avatar: hidden ? '🕵️' : m.avatar || '👤',
-            roleRu: isFounder ? 'Основатель' : contrib >= 500 ? 'Офицер' : contrib >= 150 ? 'Ветеран' : contrib >= 50 ? 'Трейдер' : 'Новобранец',
-            roleEn: isFounder ? 'Founder' : contrib >= 500 ? 'Officer' : contrib >= 150 ? 'Veteran' : contrib >= 50 ? 'Trader' : 'Recruit',
-            contrib,
-            dailyPnl: Number.isFinite(dailyPnl) ? Math.round(dailyPnl * 100) / 100 : 0,
-            isPlayer,
-            isOnline: hidden ? false : isOnline,
-            isFounder,
-            hidden,
-          };
-        });
+        const members = memRes.rows
+          .map((m) => {
+            const isPlayer = String(m.user_id) === String(uid);
+            const hidden = Boolean(m.state?.profileHidden) && !isPlayer;
+            const isFounder = founderId ? String(m.user_id) === founderId : false;
+            const roleId: ClanRoleId = isFounder
+              ? 'leader'
+              : getMemberRoleFromClan(founderId, memberRoles, String(m.user_id));
+            const { roleRu, roleEn } = getRoleDisplayTitles(roleId, roleLabels);
+            const contrib = Math.max(0, Math.round(Number(m.state?.clanContribTotal || 0)));
+            const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
+            const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
+            const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+            return {
+              id: String(m.user_id),
+              nick: hidden ? 'Скрытый трейдер' : m.display_name || 'CryptoBum',
+              avatar: hidden ? '🕵️' : m.avatar || '👤',
+              roleId,
+              roleRu,
+              roleEn,
+              contrib,
+              dailyPnl: Number.isFinite(dailyPnl) ? Math.round(dailyPnl * 100) / 100 : 0,
+              isPlayer,
+              isOnline: hidden ? false : isOnline,
+              isFounder,
+              hidden,
+            };
+          })
+          .sort(
+            (a, b) =>
+              CLAN_ROLE_RANK[b.roleId] - CLAN_ROLE_RANK[a.roleId] ||
+              b.dailyPnl - a.dailyPnl ||
+              b.contrib - a.contrib
+          );
 
-        return sendJson({ members });
+        const isMember = myTag === clanTag;
+        const myRole = isMember ? getMemberRoleFromClan(founderId, memberRoles, String(uid)) : undefined;
+
+        return sendJson({
+          members,
+          clanMotto: clanInfo?.motto || '',
+          clanIcon: clanInfo?.icon || '⚔️',
+          roleLabels,
+          myRole,
+          myTag,
+          isMember,
+        });
       }
 
       if (path === '/api/clans/create' && req.method === 'POST') {
@@ -947,8 +1068,11 @@ const server = Bun.serve({
 
         const tag = (typeof body.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
         const name = (typeof body.name === 'string' ? body.name : '').trim().slice(0, 20);
-        const icon = (typeof body.icon === 'string' ? body.icon : '🐺').trim().slice(0, 8) || '🐺';
-        const motto = (typeof body.motto === 'string' ? body.motto : '').trim().slice(0, 80);
+        const icon = (typeof body.icon === 'string' ? body.icon : '⚔️').trim().slice(0, 8) || '⚔️';
+        const motto = (typeof body.motto === 'string' ? body.motto : '')
+          .replace(/[\u0000-\u001F\u007F]/g, ' ')
+          .trim()
+          .slice(0, 120);
         if (tag.length < 2 || name.length < 2) return sendJson({ ok: false, error: 'invalid_clan_fields' }, 400);
 
         const existing = await db.query<{ tag: string }>(`select tag from clans where tag = $1`, [tag]);
@@ -958,8 +1082,8 @@ const server = Bun.serve({
         const founderName = (meRes.rows[0]?.display_name || 'CryptoBum').slice(0, 48);
 
         const insRes = await db.query<{ created_at: string }>(
-          `insert into clans (tag, name, icon, motto, founder_user_id, founder_name)
-           values ($1, $2, $3, $4, $5, $6)
+          `insert into clans (tag, name, icon, motto, founder_user_id, founder_name, role_labels, member_roles)
+           values ($1, $2, $3, $4, $5, $6, '{}'::jsonb, '{}'::jsonb)
            returning created_at`,
           [tag, name, icon, motto, uid, founderName]
         );
@@ -974,6 +1098,7 @@ const server = Bun.serve({
             motto,
             founderUserId: String(uid),
             founderName,
+            roleLabels: {},
             members: 1,
             onlineCount: 1,
             teamPnl: 0,
@@ -997,12 +1122,20 @@ const server = Bun.serve({
           motto: string;
           founder_user_id: string;
           founder_name: string;
+          role_labels: unknown;
           created_at: string;
-        }>(`select tag, name, icon, motto, founder_user_id, founder_name, created_at from clans where tag = $1`, [tag]);
+        }>(
+          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at from clans where tag = $1`,
+          [tag]
+        );
         const row = clanRes.rows[0];
         if (!row) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
 
         await db.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, row.tag]);
+        await db.query(
+          `update clan_invites set status = 'accepted' where clan_tag = $1 and invitee_user_id = $2 and status = 'pending'`,
+          [row.tag, uid]
+        );
         return sendJson({
           ok: true,
           clan: {
@@ -1012,6 +1145,7 @@ const server = Bun.serve({
             motto: row.motto,
             founderUserId: String(row.founder_user_id),
             founderName: row.founder_name,
+            roleLabels: sanitizeRoleLabels(row.role_labels),
             members: 1,
             onlineCount: 1,
             teamPnl: 0,
@@ -1024,8 +1158,391 @@ const server = Bun.serve({
       if (path === '/api/clans/leave' && req.method === 'POST') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        const prevTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (prevTag) {
+          const cRes = await db.query<{ member_roles: unknown }>(`select member_roles from clans where tag = $1`, [prevTag]);
+          if (cRes.rows[0]?.member_roles && typeof cRes.rows[0].member_roles === 'object') {
+            const nextRoles = { ...(cRes.rows[0].member_roles as Record<string, unknown>) };
+            delete nextRoles[String(uid)];
+            await db.query(`update clans set member_roles = $2::jsonb where tag = $1`, [prevTag, JSON.stringify(nextRoles)]);
+          }
+        }
         await db.query(`update players set syndicate_tag = null where user_id = $1`, [uid]);
         return sendJson({ ok: true });
+      }
+
+      if (path === '/api/clans/update' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_048);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const cRes = await db.query<{
+          icon: string;
+          motto: string;
+          founder_user_id: string;
+          member_roles: unknown;
+        }>(`select icon, motto, founder_user_id, member_roles from clans where tag = $1`, [clanTag]);
+        const clanRow = cRes.rows[0];
+        if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+
+        const myRole = getMemberRoleFromClan(String(clanRow.founder_user_id || ''), clanRow.member_roles, String(uid));
+        if (myRole !== 'leader' && myRole !== 'deputy') return sendJson({ ok: false, error: 'forbidden' }, 403);
+
+        const nextMotto =
+          typeof body.motto === 'string'
+            ? body.motto.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+            : clanRow.motto;
+        const nextIcon =
+          typeof body.icon === 'string' && myRole === 'leader' && body.icon.trim()
+            ? body.icon.trim().slice(0, 8)
+            : clanRow.icon;
+
+        await db.query(`update clans set motto = $2, icon = $3 where tag = $1`, [clanTag, nextMotto, nextIcon]);
+        return sendJson({ ok: true, motto: nextMotto, icon: nextIcon });
+      }
+
+      if (path === '/api/clans/kick' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const targetUserId = Number(body?.targetUserId || 0);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId === uid) {
+          return sendJson({ ok: false, error: 'invalid_target' }, 400);
+        }
+
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const cRes = await db.query<{ founder_user_id: string; member_roles: unknown }>(
+          `select founder_user_id, member_roles from clans where tag = $1`,
+          [clanTag]
+        );
+        const clanRow = cRes.rows[0];
+        if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+
+        const founderId = String(clanRow.founder_user_id || '');
+        if (String(targetUserId) === founderId) return sendJson({ ok: false, error: 'cannot_kick_leader' }, 403);
+
+        const callerRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(uid));
+        const targetRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(targetUserId));
+        if (
+          (callerRole !== 'leader' && callerRole !== 'deputy') ||
+          CLAN_ROLE_RANK[callerRole] <= CLAN_ROLE_RANK[targetRole]
+        ) {
+          return sendJson({ ok: false, error: 'forbidden' }, 403);
+        }
+
+        const tRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [targetUserId]
+        );
+        if ((tRes.rows[0]?.syndicate_tag || '').trim().toUpperCase() !== clanTag) {
+          return sendJson({ ok: false, error: 'not_in_same_clan' }, 404);
+        }
+
+        const nextRoles =
+          clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+            ? { ...(clanRow.member_roles as Record<string, unknown>) }
+            : {};
+        delete nextRoles[String(targetUserId)];
+        await db.query(`update clans set member_roles = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(nextRoles)]);
+        await db.query(`update players set syndicate_tag = null where user_id = $1`, [targetUserId]);
+
+        const tSave = await db.query<{ state: Record<string, unknown> | null }>(
+          `select state from saves where user_id = $1`,
+          [targetUserId]
+        );
+        if (tSave.rows[0]?.state && typeof tSave.rows[0].state === 'object') {
+          const nextState = {
+            ...tSave.rows[0].state,
+            syndicateId: '',
+            customSyndicate: null,
+            clanXp: 0,
+            clanTreasury: 0,
+            clanContribTotal: 0,
+            clanUpgrades: {},
+            clanChatMessages: [],
+            unreadClanChat: false,
+          };
+          await db.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
+            targetUserId,
+            JSON.stringify(nextState),
+          ]);
+        }
+        return sendJson({ ok: true });
+      }
+
+      if (path === '/api/clans/role' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const targetUserId = Number(body?.targetUserId || 0);
+        const nextRoleRaw = String(body?.role || '').trim() as ClanRoleId;
+        if (
+          !Number.isSafeInteger(targetUserId) ||
+          targetUserId <= 0 ||
+          targetUserId === uid ||
+          !VALID_ASSIGNABLE_ROLES.has(nextRoleRaw)
+        ) {
+          return sendJson({ ok: false, error: 'invalid_role_payload' }, 400);
+        }
+
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const cRes = await db.query<{ founder_user_id: string; member_roles: unknown }>(
+          `select founder_user_id, member_roles from clans where tag = $1`,
+          [clanTag]
+        );
+        const clanRow = cRes.rows[0];
+        if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+
+        const founderId = String(clanRow.founder_user_id || '');
+        if (String(targetUserId) === founderId) return sendJson({ ok: false, error: 'cannot_change_leader' }, 403);
+
+        const callerRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(uid));
+        const targetRole = getMemberRoleFromClan(founderId, clanRow.member_roles, String(targetUserId));
+        if (
+          (callerRole !== 'leader' && callerRole !== 'deputy') ||
+          CLAN_ROLE_RANK[callerRole] <= CLAN_ROLE_RANK[targetRole] ||
+          CLAN_ROLE_RANK[callerRole] <= CLAN_ROLE_RANK[nextRoleRaw]
+        ) {
+          return sendJson({ ok: false, error: 'forbidden' }, 403);
+        }
+
+        const tRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [targetUserId]
+        );
+        if ((tRes.rows[0]?.syndicate_tag || '').trim().toUpperCase() !== clanTag) {
+          return sendJson({ ok: false, error: 'not_in_same_clan' }, 404);
+        }
+
+        const nextRoles =
+          clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+            ? { ...(clanRow.member_roles as Record<string, unknown>) }
+            : {};
+        if (nextRoleRaw === 'member') delete nextRoles[String(targetUserId)];
+        else nextRoles[String(targetUserId)] = nextRoleRaw;
+
+        await db.query(`update clans set member_roles = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(nextRoles)]);
+        return sendJson({ ok: true, role: nextRoleRaw });
+      }
+
+      if (path === '/api/clans/role-names' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_048);
+        if (!body || typeof body.roleLabels !== 'object' || Array.isArray(body.roleLabels)) {
+          return sendJson({ ok: false, error: 'invalid_request' }, 400);
+        }
+
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const cRes = await db.query<{ founder_user_id: string }>(`select founder_user_id from clans where tag = $1`, [clanTag]);
+        const clanRow = cRes.rows[0];
+        if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+        if (String(clanRow.founder_user_id || '') !== String(uid)) {
+          return sendJson({ ok: false, error: 'leader_only' }, 403);
+        }
+
+        const cleanLabels = sanitizeRoleLabels(body.roleLabels);
+        await db.query(`update clans set role_labels = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(cleanLabels)]);
+        return sendJson({ ok: true, roleLabels: cleanLabels });
+      }
+
+      if (path === '/api/clans/invite' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const targetUserId = Number(body?.targetUserId || 0);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId === uid) {
+          return sendJson({ ok: false, error: 'invalid_target' }, 400);
+        }
+
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const cRes = await db.query<{ founder_user_id: string; member_roles: unknown }>(
+          `select founder_user_id, member_roles from clans where tag = $1`,
+          [clanTag]
+        );
+        const clanRow = cRes.rows[0];
+        if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+
+        const callerRole = getMemberRoleFromClan(String(clanRow.founder_user_id || ''), clanRow.member_roles, String(uid));
+        if (CLAN_ROLE_RANK[callerRole] < CLAN_ROLE_RANK.officer) {
+          return sendJson({ ok: false, error: 'forbidden' }, 403);
+        }
+
+        const tRes = await db.query<{ user_id: string; syndicate_tag: string | null }>(
+          `select user_id, syndicate_tag from players where user_id = $1`,
+          [targetUserId]
+        );
+        if (tRes.rows.length === 0) return sendJson({ ok: false, error: 'player_not_found' }, 404);
+        if ((tRes.rows[0].syndicate_tag || '').trim().length > 0) {
+          return sendJson({ ok: false, error: 'already_in_clan' }, 409);
+        }
+
+        const existRes = await db.query<{ id: number }>(
+          `select id from clan_invites where clan_tag = $1 and invitee_user_id = $2 and status = 'pending'`,
+          [clanTag, targetUserId]
+        );
+        if (existRes.rows.length > 0) return sendJson({ ok: true, alreadyInvited: true });
+
+        await db.query(
+          `insert into clan_invites (clan_tag, inviter_user_id, invitee_user_id, status)
+           values ($1, $2, $3, 'pending')`,
+          [clanTag, uid, targetUserId]
+        );
+        return sendJson({ ok: true });
+      }
+
+      if (path === '/api/clans/invites' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const res = await db.query<{
+          id: number;
+          clan_tag: string;
+          clan_name: string;
+          clan_icon: string;
+          clan_motto: string;
+          inviter_user_id: string;
+          inviter_nick: string;
+          created_at: string;
+          members: number;
+        }>(
+          `select ci.id, ci.clan_tag, c.name as clan_name, c.icon as clan_icon, c.motto as clan_motto,
+                  ci.inviter_user_id, coalesce(p.display_name, 'CryptoBum') as inviter_nick, ci.created_at,
+                  (select count(*)::int from players pm where pm.syndicate_tag = ci.clan_tag) as members
+           from clan_invites ci
+           join clans c on c.tag = ci.clan_tag
+           left join players p on p.user_id = ci.inviter_user_id
+           where ci.invitee_user_id = $1 and ci.status = 'pending'
+           order by ci.id desc
+           limit 20`,
+          [uid]
+        );
+        return sendJson({
+          invites: res.rows.map((r) => ({
+            id: String(r.id),
+            clanTag: r.clan_tag,
+            clanName: r.clan_name,
+            clanIcon: r.clan_icon,
+            clanMotto: r.clan_motto,
+            members: Math.max(1, Number(r.members || 1)),
+            inviterId: String(r.inviter_user_id),
+            inviterNick: r.inviter_nick,
+            createdAt: r.created_at,
+          })),
+        });
+      }
+
+      if (path === '/api/clans/invite/respond' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const inviteId = Number(body?.inviteId || 0);
+        const accept = Boolean(body?.accept);
+        if (!Number.isSafeInteger(inviteId) || inviteId <= 0) {
+          return sendJson({ ok: false, error: 'invalid_invite_id' }, 400);
+        }
+
+        const invRes = await db.query<{ id: number; clan_tag: string; status: string }>(
+          `select id, clan_tag, status from clan_invites where id = $1 and invitee_user_id = $2`,
+          [inviteId, uid]
+        );
+        const invRow = invRes.rows[0];
+        if (!invRow || invRow.status !== 'pending') {
+          return sendJson({ ok: false, error: 'invite_not_found' }, 404);
+        }
+
+        if (!accept) {
+          await db.query(`update clan_invites set status = 'declined' where id = $1`, [inviteId]);
+          return sendJson({ ok: true });
+        }
+
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [uid]
+        );
+        if ((meRes.rows[0]?.syndicate_tag || '').trim().length > 0) {
+          return sendJson({ ok: false, error: 'already_in_clan' }, 409);
+        }
+
+        const cRes = await db.query<{
+          tag: string;
+          name: string;
+          icon: string;
+          motto: string;
+          founder_user_id: string;
+          founder_name: string;
+          role_labels: unknown;
+          created_at: string;
+        }>(
+          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at from clans where tag = $1`,
+          [invRow.clan_tag]
+        );
+        const clanRow = cRes.rows[0];
+        if (!clanRow) {
+          await db.query(`update clan_invites set status = 'declined' where id = $1`, [inviteId]);
+          return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+        }
+
+        await db.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, clanRow.tag]);
+        await db.query(`update clan_invites set status = 'accepted' where id = $1`, [inviteId]);
+        await db.query(
+          `update clan_invites set status = 'declined' where invitee_user_id = $1 and status = 'pending'`,
+          [uid]
+        );
+
+        return sendJson({
+          ok: true,
+          clan: {
+            tag: clanRow.tag,
+            name: clanRow.name,
+            icon: clanRow.icon,
+            motto: clanRow.motto,
+            founderUserId: String(clanRow.founder_user_id),
+            founderName: clanRow.founder_name,
+            roleLabels: sanitizeRoleLabels(clanRow.role_labels),
+            members: 1,
+            onlineCount: 1,
+            teamPnl: 0,
+            totalPoints: 0,
+            createdAt: clanRow.created_at,
+          },
+        });
       }
 
       if (path === '/api/dm/threads' && req.method === 'GET') {
@@ -1150,10 +1667,11 @@ const server = Bun.serve({
           sender_user_id: string;
           recipient_user_id: string;
           text: string;
+          message_frame_id: string | null;
           read_at: string | null;
           created_at: string;
         }>(
-          `select id, sender_user_id, recipient_user_id, text, read_at, created_at
+          `select id, sender_user_id, recipient_user_id, text, message_frame_id, read_at, created_at
            from direct_messages
            where (sender_user_id = $1 and recipient_user_id = $2)
               or (sender_user_id = $2 and recipient_user_id = $1)
@@ -1176,6 +1694,10 @@ const server = Bun.serve({
             senderId: String(row.sender_user_id),
             recipientId: String(row.recipient_user_id),
             text: row.text,
+            messageFrameId:
+              row.message_frame_id && ALLOWED_MESSAGE_FRAME_SET.has(row.message_frame_id)
+                ? row.message_frame_id
+                : 'msg_default',
             createdAt: row.created_at,
             readAt: row.read_at,
             isSelf: String(row.sender_user_id) === String(uid),
@@ -1219,18 +1741,25 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'rate_limited' }, 429);
         }
 
+        const saveRes = await db.query<{ state: Record<string, unknown> | null }>(
+          `select state from saves where user_id = $1`,
+          [uid]
+        );
+        const messageFrameId = resolveVerifiedMessageFrameId(saveRes.rows[0]?.state);
+
         const ins = await db.query<{
           id: number;
           sender_user_id: string;
           recipient_user_id: string;
           text: string;
+          message_frame_id: string | null;
           read_at: string | null;
           created_at: string;
         }>(
-          `insert into direct_messages (sender_user_id, recipient_user_id, text)
-           values ($1, $2, $3)
-           returning id, sender_user_id, recipient_user_id, text, read_at, created_at`,
-          [uid, peerId, cleanText]
+          `insert into direct_messages (sender_user_id, recipient_user_id, text, message_frame_id)
+           values ($1, $2, $3, $4)
+           returning id, sender_user_id, recipient_user_id, text, message_frame_id, read_at, created_at`,
+          [uid, peerId, cleanText, messageFrameId]
         );
         const row = ins.rows[0];
         return sendJson({
@@ -1240,6 +1769,7 @@ const server = Bun.serve({
             senderId: String(row.sender_user_id),
             recipientId: String(row.recipient_user_id),
             text: row.text,
+            messageFrameId: row.message_frame_id || 'msg_default',
             createdAt: row.created_at,
             readAt: row.read_at,
             isSelf: true,

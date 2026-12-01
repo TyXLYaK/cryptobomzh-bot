@@ -87,6 +87,18 @@ const SCHEMA_DIRECT_MESSAGES = `
   );
 `;
 
+const SCHEMA_CLAN_INVITES = `
+  create table if not exists clan_invites (
+    id              serial primary key,
+    clan_tag        text not null references clans(tag) on delete cascade,
+    inviter_user_id bigint not null references players(user_id) on delete cascade,
+    invitee_user_id bigint not null references players(user_id) on delete cascade,
+    status          text not null default 'pending' check (status in ('pending', 'accepted', 'declined')),
+    created_at      timestamptz not null default now(),
+    constraint clan_invites_no_self check (inviter_user_id <> invitee_user_id)
+  );
+`;
+
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
@@ -100,6 +112,11 @@ const SCHEMA_INDEX = `
     on direct_messages (least(sender_user_id, recipient_user_id), greatest(sender_user_id, recipient_user_id), id desc);
   create index if not exists dm_recipient_unread_idx
     on direct_messages (recipient_user_id, read_at, id desc);
+  create unique index if not exists clan_invites_unique_pending_idx
+    on clan_invites (clan_tag, invitee_user_id)
+    where status = 'pending';
+  create index if not exists clan_invites_invitee_idx
+    on clan_invites (invitee_user_id, status, id desc);
 `;
 
 export async function initSchema(): Promise<void> {
@@ -108,7 +125,12 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_SAVES);
   await db.exec(SCHEMA_STAR_PURCHASES);
   await db.exec(SCHEMA_CHAT_MESSAGES);
+  await db.exec(`alter table chat_messages add column if not exists message_frame_id text not null default 'msg_default';`);
   await db.exec(SCHEMA_CLANS);
+  await db.exec(`alter table clans add column if not exists role_labels jsonb not null default '{}'::jsonb;`);
+  await db.exec(`alter table clans add column if not exists member_roles jsonb not null default '{}'::jsonb;`);
   await db.exec(SCHEMA_DIRECT_MESSAGES);
+  await db.exec(`alter table direct_messages add column if not exists message_frame_id text not null default 'msg_default';`);
+  await db.exec(SCHEMA_CLAN_INVITES);
   await db.exec(SCHEMA_INDEX);
 }

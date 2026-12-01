@@ -30,6 +30,10 @@ const dmMigrationUrl = new URL(
   '../supabase/migrations/202611300005_direct_messages.sql',
   import.meta.url
 );
+const clanMgmtFramesMigrationUrl = new URL(
+  '../supabase/migrations/202612010006_clan_management_and_chat_frames.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -41,10 +45,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(chatMigrationUrl, 'utf8'));
       await db.exec(await readFile(clansMigrationUrl, 'utf8'));
       await db.exec(await readFile(dmMigrationUrl, 'utf8'));
+      await db.exec(await readFile(clanMgmtFramesMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'direct_messages')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('players.score_verified')).toBe(true);
@@ -56,45 +61,59 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('referrals.invitee_user_id')).toBe(true);
       expect(names.has('referrals.inviter_user_id')).toBe(true);
       expect(names.has('chat_messages.channel')).toBe(true);
+      expect(names.has('chat_messages.message_frame_id')).toBe(true);
       expect(names.has('clans.tag')).toBe(true);
       expect(names.has('clans.founder_user_id')).toBe(true);
+      expect(names.has('clans.role_labels')).toBe(true);
+      expect(names.has('clans.member_roles')).toBe(true);
+      expect(names.has('clan_invites.clan_tag')).toBe(true);
+      expect(names.has('clan_invites.inviter_user_id')).toBe(true);
+      expect(names.has('clan_invites.invitee_user_id')).toBe(true);
+      expect(names.has('clan_invites.status')).toBe(true);
       expect(names.has('direct_messages.sender_user_id')).toBe(true);
       expect(names.has('direct_messages.recipient_user_id')).toBe(true);
       expect(names.has('direct_messages.text')).toBe(true);
       expect(names.has('direct_messages.read_at')).toBe(true);
+      expect(names.has('direct_messages.message_frame_id')).toBe(true);
 
       const grants = await db.query<{
         anon_saves: boolean;
         anon_stars: boolean;
         anon_refs: boolean;
         anon_clans: boolean;
+        anon_invites: boolean;
         anon_dm: boolean;
         service_saves: boolean;
         service_stars: boolean;
         service_refs: boolean;
         service_clans: boolean;
+        service_invites: boolean;
         service_dm: boolean;
       }>(
         `select has_table_privilege('anon', 'public.saves', 'SELECT') as anon_saves,
                 has_table_privilege('anon', 'public.star_purchases', 'SELECT') as anon_stars,
                 has_table_privilege('anon', 'public.referrals', 'SELECT') as anon_refs,
                 has_table_privilege('anon', 'public.clans', 'SELECT') as anon_clans,
+                has_table_privilege('anon', 'public.clan_invites', 'SELECT') as anon_invites,
                 has_table_privilege('anon', 'public.direct_messages', 'SELECT') as anon_dm,
                 has_table_privilege('service_role', 'public.saves', 'SELECT') as service_saves,
                 has_table_privilege('service_role', 'public.star_purchases', 'INSERT') as service_stars,
                 has_table_privilege('service_role', 'public.referrals', 'INSERT') as service_refs,
                 has_table_privilege('service_role', 'public.clans', 'INSERT') as service_clans,
+                has_table_privilege('service_role', 'public.clan_invites', 'INSERT') as service_invites,
                 has_table_privilege('service_role', 'public.direct_messages', 'INSERT') as service_dm`
       );
       expect(grants.rows[0]?.anon_saves).toBe(false);
       expect(grants.rows[0]?.anon_stars).toBe(false);
       expect(grants.rows[0]?.anon_refs).toBe(false);
       expect(grants.rows[0]?.anon_clans).toBe(false);
+      expect(grants.rows[0]?.anon_invites).toBe(false);
       expect(grants.rows[0]?.anon_dm).toBe(false);
       expect(grants.rows[0]?.service_saves).toBe(true);
       expect(grants.rows[0]?.service_stars).toBe(true);
       expect(grants.rows[0]?.service_refs).toBe(true);
       expect(grants.rows[0]?.service_clans).toBe(true);
+      expect(grants.rows[0]?.service_invites).toBe(true);
       expect(grants.rows[0]?.service_dm).toBe(true);
 
       // Constraint check: self-referral must be rejected by Postgres
@@ -121,6 +140,22 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         selfDmBlocked = true;
       }
       expect(selfDmBlocked).toBe(true);
+
+      // Constraint check: self-clan-invite must be rejected by Postgres
+      await db.query(
+        `insert into public.clans (tag, name, icon, founder_user_id, founder_name)
+         values ('TEST', 'Test Clan', '⚔️', 1001, 'Founder')`
+      );
+      let selfInviteBlocked = false;
+      try {
+        await db.query(
+          `insert into public.clan_invites (clan_tag, inviter_user_id, inviter_name, invitee_user_id)
+           values ('TEST', 1001, 'Founder', 1001)`
+        );
+      } catch {
+        selfInviteBlocked = true;
+      }
+      expect(selfInviteBlocked).toBe(true);
     } finally {
       await db.close();
     }
@@ -143,6 +178,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(serverSku?.stars).toBe(clientSku.stars);
       expect(serverSku?.avatarId).toBe(clientSku.avatarId);
       expect(serverSku?.cosmeticId).toBe(clientSku.cosmeticId);
+      expect(serverSku?.messageFrameId).toBe(clientSku.messageFrameId);
       expect(serverSku?.boostId).toBe(clientSku.boostId);
       expect(serverSku?.durationHours).toBe(clientSku.durationHours);
       expect(serverSku?.cashAmount).toBe(clientSku.cashAmount);
@@ -198,6 +234,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       ADMIN_ALL_CAR_IDS,
       ADMIN_ALL_COSMETIC_IDS,
       ADMIN_ALL_HOUSING_IDS,
+      ADMIN_ALL_MESSAGE_FRAME_IDS,
       ADMIN_ALL_UPGRADE_IDS,
       ADMIN_PREMIUM_AVATAR_IDS,
     } = await import('../src/core/admin');
@@ -205,6 +242,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     for (const id of [
       ...ADMIN_PREMIUM_AVATAR_IDS,
       ...ADMIN_ALL_COSMETIC_IDS,
+      ...ADMIN_ALL_MESSAGE_FRAME_IDS,
       ...ADMIN_ALL_UPGRADE_IDS,
       ...ADMIN_ALL_HOUSING_IDS,
       ...ADMIN_ALL_CAR_IDS,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, User, Shield, Home, Car, Trophy, EyeOff, Calendar, MessageSquare } from 'lucide-react';
+import { X, User, Shield, Home, Car, Trophy, EyeOff, Calendar, MessageSquare, UserPlus } from 'lucide-react';
 import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
 import type { Lang } from '../types/game';
 import type { PublicPlayerProfile } from '../utils/api';
@@ -19,6 +19,8 @@ interface PlayerProfileModalProps {
   error: boolean;
   fallbackNick?: string;
   fallbackAvatar?: string;
+  canInviteToClan?: boolean;
+  onInviteToClan?: (player: { id: string; nick: string }) => void;
   onMessagePlayer?: (player: { id: string; nick: string; avatar: string; tag?: string }) => void;
   onClose: () => void;
 }
@@ -73,6 +75,8 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   error,
   fallbackNick,
   fallbackAvatar,
+  canInviteToClan = false,
+  onInviteToClan,
   onMessagePlayer,
   onClose,
 }) => {
@@ -351,23 +355,45 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             </>
           )}
 
-          {profile && !profile.isSelf && onMessagePlayer && /^\d+$/.test(profile.id) && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onMessagePlayer({
-                  id: profile.id,
-                  nick: profile.nick,
-                  avatar: profile.avatar,
-                  tag: profile.tag || undefined,
-                });
-              }}
-              className="w-full min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>{isEn ? 'Send Direct Message' : 'Написать в ЛС'}</span>
-            </button>
+          {profile && !profile.isSelf && /^\d+$/.test(profile.id) && (
+            <div className="space-y-2">
+              {canInviteToClan &&
+                !profile.hidden &&
+                !profile.tag &&
+                !profile.customSyndicate &&
+                onInviteToClan && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onInviteToClan({ id: profile.id, nick: profile.nick });
+                      onClose();
+                    }}
+                    className="w-full min-h-[44px] rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{isEn ? 'Invite to Clan' : 'Пригласить в клан'}</span>
+                  </button>
+                )}
+
+              {onMessagePlayer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onMessagePlayer({
+                      id: profile.id,
+                      nick: profile.nick,
+                      avatar: profile.avatar,
+                      tag: profile.tag || undefined,
+                    });
+                  }}
+                  className="w-full min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>{isEn ? 'Send Direct Message' : 'Написать в ЛС'}</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
