@@ -33,7 +33,7 @@ export const STREET_EVENT_DURATION_SEC = 35;
 export const SIDE_JOB_MAX_GROSS_ASSETS = 400;
 export const BANK_LOAN_LIMIT = 1000;
 export const BANKRUPTCY_DEBT_LIMIT = 1800;
-export const TUTORIAL_STEPS = 6;
+export const TUTORIAL_STEPS = 9;
 export const SEASON_DAYS = 21;
 export const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
 
@@ -1388,6 +1388,9 @@ export interface TutorialContentItem {
   enTitle: string;
   ruBody: string;
   enBody: string;
+  /** Optional scannable beginner bullet points. */
+  ruBullets?: string[];
+  enBullets?: string[];
   /** Concrete 1-sentence tactical hint shown in a highlighted strip. */
   ruAction: string;
   enAction: string;
@@ -1401,84 +1404,209 @@ export interface TutorialContentItem {
 
 export const TUTORIAL_CONTENT: TutorialContentItem[] = [
   {
-    ruTitle: '1. Старт с $100: как выбраться со дна',
-    enTitle: '1. Starting with $100: the climb up',
+    ruTitle: '1. Старт с $100 и плавное открытие игры',
+    enTitle: '1. Starting with $100 & Gradual Unlocks',
     ruBody:
-      'Тебя сократили с биржи труда — в кармане старый телефон, $100 на карте и коробка у теплотрассы. Твоя задача: вырасти до пентхауса и топа сезона, зарабатывая на рынке, подработках и удачных сделках.',
+      'Ты начинаешь со старым телефоном, $100 на карте и коробкой у теплотрассы. Чтобы голова не кружилась от кучи кнопок, в начале открыто только главное: Рынок (Спот), Магазин, Подработки, Чат и Задачи дня.',
     enBody:
-      'You got laid off with an old phone, $100 on your card, and a cardboard box. Your goal: climb to a penthouse and the seasonal leaderboard through smart trades and hustling.',
+      'You start with an old phone, $100, and a cardboard box. So you do not get overwhelmed, only the essentials are open at first: Spot Market, Shop, Side Jobs, Chat, and Daily Tasks.',
+    ruBullets: [
+      'Все остальные режимы (Банк, P2P, Лимитки, Опционы, Казино, Листинг, Фьючерсы, Копитрейд и Кланы) открываются по шагам — ровно 10 этапов по мере сделок и роста капитала.',
+      'На любой закрытой кнопке с замком 🔒 можно нажать — игра сразу покажет, чего именно не хватает до открытия.',
+    ],
+    enBullets: [
+      'All advanced features (Bank, P2P, Limit Orders, Options, Casino, Listing, Futures, Copy Trade, Clans) unlock across 10 progressive stages as you trade and grow.',
+      'Tap any locked 🔒 button anytime to see the exact requirement to unlock it.',
+    ],
     ruAction:
-      'Сложные режимы (P2P, лимитные ордера, фьючерсы, казино и кланы) откроются сами по мере прокачки — с отдельным разбором каждого.',
+      'Не торопись: уже после 1–2 простых сделок начнут открываться новые разделы с подробной инструкцией к каждому.',
     enAction:
-      'Advanced tools (P2P, Limit Orders, Futures, Casino & Clans) unlock naturally as you grow — each with its own quick guide.',
+      'Take it step by step: your very first 1–2 trades start unlocking new modes, each with a built-in guide.',
   },
   {
-    ruTitle: '2. Три шкалы: Баланс, Фокус и Стресс',
-    enTitle: '2. Three bars: Balance, Focus & Stress',
+    ruTitle: '2. Четыре индикатора сверху и бесплатный сон',
+    enTitle: '2. Top Indicators & Free Daily Sleep',
     ruBody:
-      'Раз в 7 игровых дней списывается аренда (старт $25/нед). ⚡ Фокус — твоя энергия для подработок: упадёт ниже 35% — оплата труда срежется до -30%. 🧠 Стресс растёт от риска: выше 70% появятся скрытые потери цены при сделках.',
+      'В верхней панели всегда видно твоё состояние. Запомни простую логику каждой шкалы, чтобы не терять деньги на ровном месте:',
     enBody:
-      'Every 7 game days rent is charged (starts at $25/wk). ⚡ Focus powers side jobs: below 35% cuts payouts by up to 30%. 🧠 Stress rises with risk: above 70% adds extra trading slippage.',
+      'Your top status bar tracks four vital numbers. Knowing how they interact prevents needless losses:',
+    ruBullets: [
+      '💵 Баланс — свободные деньги на покупки и аренду (она списывается раз в 7 дней).',
+      '🏦 Долг — кредит +5% в день. Старайся не копить долг до $1,800 (это банкротство).',
+      '⚡ Фокус — энергия для подработок. Если он ниже 35%, платят меньше на -30%.',
+      '🧠 Стресс — растёт от азарта и риска. Выше 70% сделки становятся чуть менее выгодными.',
+    ],
+    enBullets: [
+      '💵 Balance — free cash for trades and weekly rent (charged every 7 game days).',
+      '🏦 Debt — grows +5% daily once you unlock the Bank. Avoid hitting $1,800 debt (bankruptcy).',
+      '⚡ Focus — energy spent on Side Jobs. Below 35% cuts payouts by up to 30%.',
+      '🧠 Stress — builds with risky bets. Above 70% adds extra trading slippage.',
+    ],
     ruAction:
-      'Раз в день жми кнопку сна «🌙 10s» в правом верхнем углу — сон бесплатный и сразу вернёт +45% фокуса и снимет -25% стресса.',
+      'Раз в игровой день нажимай кнопку сна «🌙 10с» справа вверху: это бесплатно, даёт +45% фокуса и снимает -25% стресса.',
     enAction:
-      'Tap the daily sleep button "🌙 10s" in the top-right once per day — it freely restores +45% focus and -25% stress.',
+      'Tap the daily sleep button "🌙 10s" top-right once per day — it freely restores +45% focus and -25% stress.',
     tour: 'header-stats',
   },
   {
-    ruTitle: '3. Как читать график и новости',
-    enTitle: '3. How to read charts & news',
+    ruTitle: '3. Старт без риска: Подработки в Городе',
+    enTitle: '3. Risk-Free Cash: City Side Jobs',
     ruBody:
-      'Цены всех 20 монет обновляются каждую секунду: BTC и ETH движутся плавнее, а PEPE/WIF резче. Полоска новостей над графиком двигает рынок — за $15 кнопка «Разбор» заранее подскажет, какая монета пойдёт вверх или вниз.',
+      'Если боишься сразу идти на биржу или не хватает денег — зайди в «Город» → «Подработки». Пока твои общие активы ≤ $400, доступны смены курьером на самокате и промоутером.',
     enBody:
-      'All 20 coins update every second: BTC & ETH move steadier, while PEPE/WIF swing harder. The news strip moves prices — pay $15 on Analyze to see which coins are about to pump or dump.',
+      'Not ready to risk cash yet, or running low? Open City → Side Jobs. As long as your gross assets are ≤ $400, Courier and Promoter shifts pay guaranteed cash.',
+    ruBullets: [
+      'Подработка не может уйти в минус — ты просто тратишь немного ⚡ Фокуса и времени и получаешь чистые доллары.',
+      'Стартовый лимит $400 считается по сумме кэша, монет и вещей. Если поймал просадку на бирже — подработки снова помогут выбраться!',
+    ],
+    enBullets: [
+      'Side jobs have zero risk of loss — spend a bit of ⚡ Focus and seconds to earn clean dollars.',
+      'The $400 cap checks your total cash, coins, and items. If a trade dips, side jobs are always a safety net!',
+    ],
     ruAction:
-      'Нажми на название монеты (₿ BTC), чтобы переключить пару, и ищи откат цены вниз перед покупкой.',
+      'Сделай хотя бы 1 смену курьером, чтобы понять, как просто пополнять кэш на первые покупки и аренду.',
     enAction:
-      'Tap the coin selector (₿ BTC) to switch pairs, and look for a price dip before buying.',
-    tab: 'market',
-    tour: 'market-chart',
-  },
-  {
-    ruTitle: '4. Как сделать первую сделку в плюс',
-    enTitle: '4. How to close your first profit',
-    ruBody:
-      'На вкладке «Спот» выбери «Купить монету», задай 25% или 50% от баланса и подтверди покупку. Справа вверху появится твоя средняя цена входа и живой плюс/минус — как только выйдешь в плюс, переключись на «Продать монету» и забери прибыль.',
-    enBody:
-      'On Spot, choose Buy, select 25% or 50% of your balance, and confirm. Your average entry price and live profit/loss appear above — once green, switch to Sell and lock in your gain.',
-    ruAction:
-      'Не входи на 100% (ALL-IN) с первой сделки — держи резерв кэша на аренду и докупку на просадке. Первая сделка сразу откроет P2P!',
-    enAction:
-      'Avoid going ALL-IN on trade #1 — keep spare cash for rent and dip buying. Your very first trade unlocks P2P!',
-    tab: 'market',
-    tour: 'market-spot-panel',
-  },
-  {
-    ruTitle: '5. Город: магазин, банк и подработки',
-    enTitle: '5. City: shop, bank & side jobs',
-    ruBody:
-      'Во вкладке «Город» три раздела: «Магазин» (еда, апгрейды и жильё), «Банк» (кредиты +5%/день, банкротство при долге $1,800) и «Подработки» — при активах ≤ $400 курьер и промоутер дают надёжный кэш без риска.',
-    enBody:
-      'City has three tabs: "Shop" (food, upgrades & housing), "Bank" (loans at +5%/day, bankruptcy at $1,800 debt), and "Side Jobs" — risk-free cash gigs while gross assets are ≤ $400.',
-    ruAction:
-      'Если на рынке затишье или просадка — сбегай пару раз курьером в «Подработках», а первую прибыль вложи в апгрейд или переезд из коробки.',
-    enAction:
-      'If the market is slow or you took a dip, run a courier gig in Side Jobs, then invest early profits into upgrades or leaving the cardboard box.',
+      'Try one Courier shift anytime you want risk-free cash for early trades or weekly rent.',
     tab: 'city',
     citySubtab: 'jobs',
     tour: 'nav-city',
   },
   {
-    ruTitle: '6. План роста и подсказки под рукой',
-    enTitle: '6. Roadmap & help anytime',
+    ruTitle: '4. Как читать график и новости рынка',
+    enTitle: '4. Reading Charts & Market News',
     ruBody:
-      'Полоска статуса в шапке открывает план «Что дальше» — там видно ближайшие цели и награды за уровни. А иконка шапки выпускника (🎓) в правом верхнем углу всегда откроет краткий гид по текущему экрану.',
+      'Цены 20 монет обновляются каждую секунду. Вверху Рынка можно переключать монеты: крупные (₿ BTC, Ξ ETH) двигаются спокойнее, а мемы (🐸 PEPE, 🧢 WIF) скачут сильнее.',
     enBody:
-      'Tap the status strip in the header to open your "What\'s Next" roadmap with clear milestones. Tap the graduation cap (🎓) top-right anytime for a walkthrough of the current tab.',
+      'All 20 coins update every second. Tap the coin badge at the top of Market to switch pairs: giants (BTC, ETH) move steadily, while memes (PEPE, WIF) swing sharply.',
+    ruBullets: [
+      'Переключатель «Линия / Свечи»: зелёная свеча/рост = цена пошла вверх, красная = вниз.',
+      'Сверху бежит полоса «Новости рынка». Нажми «Разбор ($15)», чтобы заранее увидеть подсказку: какая монета сейчас начнёт расти или падать.',
+    ],
+    enBullets: [
+      'Line / Candles toggle: green means price is rising, red means price is dropping.',
+      'Watch the Market News strip above the chart. Tap Analyze ($15) to uncover which coin is about to pump or dump.',
+    ],
     ruAction:
-      'Всё готово! Сделай первую покупку на споте или заработай курьером — погнали на Туземун!',
+      'Простое правило новичка: покупай на откате (когда график недавно упал) или после зелёного сигнала в «Разборе».',
     enAction:
-      'You\'re ready! Make your first Spot trade or run a quick side job — let\'s climb to the Moon!',
+      'Beginner rule of thumb: buy after a dip or when a paid News Analysis signals a bullish impulse.',
+    tab: 'market',
+    tour: 'market-chart',
+  },
+  {
+    ruTitle: '5. Первая сделка на «Спот» по шагам',
+    enTitle: '5. Your First Spot Trade Step by Step',
+    ruBody:
+      '«Спот» — это обычная покупка настоящей монеты. Здесь нельзя потерять всё за секунду от ликвидации, и можно спокойно переждать откат.',
+    enBody:
+      'Spot is straightforward coin buying. There is no instant liquidation here — you own the coins until you decide to sell.',
+    ruBullets: [
+      'Шаг 1: Выбери вкладку «Купить монету» и нажми 25% или 50% (никогда не ставь 100% на одну монету!).',
+      'Шаг 2: Нажми «Купить монету» — она появится у тебя в портфеле, а сверху покажется твоя средняя цена входа.',
+      'Шаг 3: Когда цена монеты вырастет и цифра прибыли станет зелёной, нажми «Продать монету» и забери плюс!',
+    ],
+    enBullets: [
+      'Step 1: Pick Buy Coin and tap 25% or 50% (avoid going 100% all-in on one trade!).',
+      'Step 2: Confirm Buy — your coins enter your portfolio and your average entry price appears.',
+      'Step 3: Once market price climbs above your entry and turns green, switch to Sell Coin to lock profit!',
+    ],
+    ruAction:
+      'Уже самая первая сделка на Споте откроет тебе Городской Банк и P2P-обменник!',
+    enAction:
+      'Completing just 1 Spot trade immediately unlocks both the City Bank and P2P Exchange!',
+    tab: 'market',
+    tour: 'market-spot-panel',
+  },
+  {
+    ruTitle: '6. Магазин в Городе: еда, апгрейды и жильё',
+    enTitle: '6. City Shop: Food, Upgrades & Housing',
+    ruBody:
+      'Во вкладке «Город» → «Магазин» ты тратишь заработанные деньги на комфорт и постоянные бонусы для торговли:',
+    enBody:
+      'In City → Shop, reinvest your trading profits into permanent advantages and better living:',
+    ruBullets: [
+      'Тонус (еда/кофе) — быстро восстанавливает ⚡ Фокус и снимает 🧠 Стресс прямо посреди дня.',
+      'Апгрейды (телефон, ноут, софт) — навсегда снижают комиссию биржи и тормозят рост стресса.',
+      'Жильё и Авто — убирают штрафы жизни в коробке, увеличивают слоты лимитных ордеров и поднимают потолок кредита в Банке.',
+    ],
+    enBullets: [
+      'Tone (snacks/coffee) — restores ⚡ Focus and calms 🧠 Stress right away.',
+      'Upgrades (phone, laptop, tools) — permanently reduce exchange fees and stress gain.',
+      'Housing & Cars — eliminate cardboard-box penalties, add Limit Order slots, and raise your Bank credit cap.',
+    ],
+    ruAction:
+      'Как только накопишь свободный кэш — сначала купи первый апгрейд и выбери жильё получше коробки.',
+    enAction:
+      'Once you have spare profit, grab an early trader upgrade and move out of the cardboard box.',
+    tab: 'city',
+    citySubtab: 'shop',
+    tour: 'nav-city',
+  },
+  {
+    ruTitle: '7. Аренда, Банк и правило банкротства',
+    enTitle: '7. Rent, Bank Loans & Bankruptcy Rule',
+    ruBody:
+      'Каждые 7 игровых дней списывается оплата жилья и авто. Если на балансе в этот момент не хватает кэша — недостающая сумма уйдёт в Долг Банку.',
+    enBody:
+      'Every 7 game days housing & car upkeep is charged automatically. If your cash is short, the remainder becomes Bank Debt.',
+    ruBullets: [
+      'Долг растёт на +5% каждый новый игровой день — гаси его, как только выведешь прибыль с рынка.',
+      'Критическая черта — $1,800 долга. Перешагнёшь её — придут коллекторы, и забег придётся начать заново.',
+    ],
+    enBullets: [
+      'Unpaid debt compounds +5% each game day — pay it back promptly after profitable trades.',
+      'Critical limit is $1,800 debt: crossing it triggers bankruptcy and resets your current run.',
+    ],
+    ruAction:
+      'Всегда оставляй хотя бы $25–$50 на карте к дню оплаты аренды и не играй в казино на деньги для аренды.',
+    enAction:
+      'Always keep $25–$50 cash reserve before Rent Day, and never gamble your rent budget.',
+    tab: 'market',
+    tour: 'header-stats',
+  },
+  {
+    ruTitle: '8. Задачи дня, План роста, Чат и Рефералы',
+    enTitle: '8. Daily Tasks, Roadmap, Chat & Referrals',
+    ruBody:
+      'В меню «Ещё» (и по полоске статуса сверху) спрятаны главные ускорители роста и общение с реальными игроками:',
+    enBody:
+      'Inside More (and the top progress strip) are your fastest growth boosters and community tools:',
+    ruBullets: [
+      'Задачи дня и стрик — простые задания с мгновенной наградой наличными каждый день.',
+      'План «Что дальше» — показывает следующую цель по капиталу, жилью и новым этапам.',
+      'Чат района и Личка — общайся с живыми игроками, делись сделками и позже принимай приглашения в клан.',
+    ],
+    enBullets: [
+      'Daily Tasks & Login Streak — quick daily objectives that pay instant cash bonuses.',
+      'What Next Roadmap — clear milestones for your next housing, car, and net-worth tier.',
+      'District Chat & DMs — chat with live players, share trades, and receive clan invitations.',
+    ],
+    ruAction:
+      'Не забывай каждый день заглядывать в «Задачи дня» — в начале это самые лёгкие $15–$40 в день.',
+    enAction:
+      'Check Daily Tasks every day — early on they are the easiest $15–$40 bonus in the game.',
+    tab: 'market',
+    tour: 'header-roadmap',
+  },
+  {
+    ruTitle: '9. Обучение и подсказки всегда под рукой',
+    enTitle: '9. Guides & Help Always One Tap Away',
+    ruBody:
+      'Если что-то забыл — не переживай. В любой момент ты можешь подсмотреть термины, запустить тур по текущей вкладке или перепройти это обучение целиком.',
+    enBody:
+      'Forgot how something works? You can inspect any term, tour the active screen, or replay this full beginner guide anytime.',
+    ruBullets: [
+      'Кнопка 🎓 (шапка выпускника) в правом верхнем углу проведёт по кнопкам открытого экрана.',
+      'В меню «Ещё» → «Настройки» есть «Справка по разделам» со словарём терминов и кнопка «Пройти обучение заново».',
+    ],
+    enBullets: [
+      'The graduation cap (🎓) top-right gives an interactive spotlight tour of whichever tab is open.',
+      'In More → Settings you will find the full Game Guide + Glossary and a "Replay Tutorial" button.',
+    ],
+    ruAction:
+      'Всё готово! Сделай первую покупку на Споте (или сбегай курьером в Городе) — погнали к миллионам!',
+    enAction:
+      'You are all set! Make your first Spot buy (or run a Side Job in City) — let\'s climb to the Moon!',
     tab: 'market',
     tour: 'header-tour',
   },
@@ -1495,57 +1623,57 @@ export interface TourStep {
 export const TAB_TOURS: Record<TabId, TourStep[]> = {
   market: [
     {
-      ruTitle: '1. График и новости',
-      enTitle: '1. Chart & News',
+      ruTitle: '1. График, монеты и новости',
+      enTitle: '1. Chart, Coins & News',
       ruBody:
-        'Следи за ценой и новостями сверху: «Разбор» за $15 подскажет направление импульса. Нажми на монету, чтобы выбрать любую из 20 пар.',
+        'Следи за ценой (Линия или Свечи) и полоской новостей сверху: «Разбор» за $15 подскажет, куда пойдёт монета. Нажми на значок монеты, чтобы выбрать любую из 20 пар.',
       enBody:
-        'Watch price action and the top news bar: Analyze ($15) reveals market direction. Tap the coin button to switch between all 20 pairs.',
+        'Watch price action (Line or Candles) and the top news bar: Analyze ($15) reveals which coin moves next. Tap the coin badge to switch between all 20 pairs.',
       tour: 'market-chart',
     },
     {
-      ruTitle: '2. Покупка и продажа',
-      enTitle: '2. Buy & Sell',
+      ruTitle: '2. Покупка и продажа на Споте',
+      enTitle: '2. Buy & Sell on Spot',
       ruBody:
-        '«Купить» добавляет монету в портфель. «Продать» фиксирует результат — рядом сразу показан твой живой плюс или минус от цены входа.',
+        '«Купить монету» добавляет её в портфель и запоминает цену входа. Когда цена вырастет — нажми «Продать», чтобы зафиксировать прибыль в долларах.',
       enBody:
-        'Buy adds coins to your portfolio. Sell locks in your result — live profit or loss vs. your entry is shown right above.',
+        'Buy Coin adds coins and tracks your average entry. Once price rises above entry, switch to Sell Coin to lock in USD profit.',
       tour: 'market-side',
     },
     {
-      ruTitle: '3. Размер сделки',
-      enTitle: '3. Position size',
+      ruTitle: '3. Размер сделки и запас кэша',
+      enTitle: '3. Position size & cash reserve',
       ruBody:
-        'Задай долю ползунком или кнопками 25% / 50% / 75%. Держи запас кэша на аренду и докупку на откатах.',
+        'Задай долю ползунком или кнопками 25% / 50% / 75%. Не входи на 100% — всегда держи запас кэша на аренду и докупку на откатах.',
       enBody:
-        'Pick your share with the slider or 25% / 50% / 75% buttons. Keep reserve cash for rent and buying dips.',
+        'Pick your share with the slider or 25% / 50% / 75% buttons. Avoid going 100% — keep reserve cash for rent and dip buying.',
       tour: 'market-pct',
     },
     {
-      ruTitle: '4. Подтверждение и новые режимы',
-      enTitle: '4. Execute & unlock modes',
+      ruTitle: '4. Что откроется дальше на Рынке',
+      enTitle: '4. What unlocks next on Market',
       ruBody:
-        'Жми кнопку, чтобы закрыть сделку по рынку (комиссия от 0.4%). По мере сделок и роста капитала здесь откроются Лимитные ордера и Фьючерсы с плечом.',
+        'По мере сделок на Споте здесь откроются: Лимитные ордера (авто-сделка по твоей цене), Опционы (30с/60с), Листинг токенов, Фьючерсы с плечом и Копитрейд лидеров.',
       enBody:
-        'Tap to execute instantly (from 0.4% fee). As you trade and grow, Limit Orders and leveraged Futures unlock right here.',
+        'As you complete Spot trades, Limit Orders, Turbo Options, Token Listings, leveraged Futures, and Copy Trading unlock right here.',
       tour: 'market-confirm',
     },
   ],
   p2p: [
     {
-      ruTitle: '1. Разделы P2P',
-      enTitle: '1. P2P sections',
+      ruTitle: '1. Разделы P2P-обменника',
+      enTitle: '1. P2P Desk sections',
       ruBody:
-        'Нажми на кнопку «P2P» внизу, чтобы выбрать раздел: «Сделки» — моментальная покупка, «Ордера» — твой курс (±1.5%), «Журнал» — история обменов.',
+        'Нажми на кнопку «Обмен» внизу, чтобы выбрать раздел: «Сделки» — покупка у продавцов со скидкой, «Ордера» — свой курс (±1.5%), «Журнал» — история обменов.',
       enBody:
-        'Tap the P2P button to switch between Deals (instant escrow), Orders (post your ±1.5% rate), and Log (trade history).',
+        'Tap Trade at the bottom to switch between Deals (discounted sellers), Orders (post your ±1.5% rate), and Log (trade history).',
       tour: 'nav-p2p',
     },
     {
       ruTitle: '2. Безопасный арбитраж (Эскроу)',
       enTitle: '2. Safe escrow arbitrage',
       ruBody:
-        'Проверенные продавцы отдают монеты со скидкой без риска обмана, но с дневным лимитом. Купи здесь дешевле и сразу продай на Споте в плюс!',
+        'Проверенные продавцы отдают монеты дешевле биржи без риска обмана (есть дневной лимит). Купи здесь со скидкой и сразу продай на Споте в чистый плюс!',
       enBody:
         'Verified sellers offer discounted coins safely within daily caps. Buy cheaper here and resell on Spot for instant profit!',
       tour: 'p2p-deals',
@@ -1554,36 +1682,36 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
       ruTitle: '3. Рисковые предложения',
       enTitle: '3. Risky offers',
       ruBody:
-        'Большой дисконт без эскроу: можно сорвать жирный профит, но есть шанс кидка (чем выше твой стресс 🧠, тем выше риск).',
+        'Огромный дисконт без защиты эскроу: можно сорвать жирный профит, но есть шанс кидка (чем выше твой стресс 🧠, тем чаще кидают). Не рискуй последним кэшем!',
       enBody:
-        'Deep discounts without escrow: big upside, real scam risk (higher stress 🧠 increases scam chance).',
+        'Deep discounts without escrow: big upside, real scam risk (higher stress 🧠 increases scam chance). Never risk your last cash!',
       tour: 'p2p-risky',
     },
   ],
   casino: [
     {
-      ruTitle: '1. 5 игр в Казино',
-      enTitle: '1. 5 Casino Games',
+      ruTitle: '1. 5 игр в Казино (RTP 87%)',
+      enTitle: '1. 5 Casino Games (87% RTP)',
       ruBody:
-        'Нажми на кнопку «Казино», чтобы переключаться между Слотами, Крашем, Минами, Костями и Колесом. Во всех играх возврат (RTP) 87%, поэтому на дистанции биржа всегда надёжнее.',
+        'Нажми на кнопку «Казино», чтобы переключаться между Слотами, Крашем, Минами, Кубиком и Колесом. Во всех играх возврат (RTP) 87% — это азарт на свободные деньги, а не стабильный доход.',
       enBody:
-        'Tap the Casino button to switch between Slots, Crash, Mines, Dice, and Wheel. Every game runs at 87% RTP, so trading always beats the house long-term.',
+        'Tap Casino to switch between Slots, Crash, Mines, Dice, and Wheel. Every game runs at 87% RTP — play for fun with spare cash only.',
       tour: 'nav-casino',
     },
     {
-      ruTitle: '2. Ставка и вращение',
-      enTitle: '2. Stake & spin',
+      ruTitle: '2. Ставка и влияние на стресс',
+      enTitle: '2. Stake & stress impact',
       ruBody:
-        'Победа даёт кэш и снимает стресс 🧠, а проигрыш бьёт по нервам. Играй только на свободные деньги.',
+        'Победа даёт кэш и снимает стресс 🧠, а проигрыш бьёт по нервам. В Кубике выбирай от 1 до 5 граней: меньше граней — выше множитель выигрыша!',
       enBody:
-        'Wins pay cash and reduce stress 🧠, while losses add stress. Only wager spare cash.',
+        'Wins pay cash and relieve stress 🧠, while losses add stress. In Dice, pick 1–5 faces: fewer faces mean higher multipliers!',
       tour: 'casino-spin',
     },
     {
-      ruTitle: '3. Как играть в Краш',
+      ruTitle: '3. Как играть в Краш-ракету',
       enTitle: '3. How to play Crash',
       ruBody:
-        'Сделай ставку за 5 секунд до старта ракеты и успей нажать «Забрать» до обвала множителя.',
+        'Поставь за 5 секунд до старта ракеты и успей нажать «Забрать» до того, как график рухнет.',
       enBody:
         'Place your bet during the 5s window and tap Cash Out before the multiplier crashes.',
       tour: 'casino-crash',
@@ -1594,16 +1722,16 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
       ruTitle: '1. Магазин, Банк и Подработки',
       enTitle: '1. Shop, Bank & Side Jobs',
       ruBody:
-        'Нажми на кнопку «Город», чтобы переключаться между «Магазином» (еда, апгрейды, жильё, авто), «Банком» (кредиты) и «Подработками» (быстрый кэш без риска).',
+        'Нажми на кнопку «Город», чтобы переключаться между «Магазином» (еда, апгрейды, жильё, авто), «Банком» (кредиты) и «Подработками» (гарантированный кэш без риска).',
       enBody:
-        'Tap the City button to switch between Shop (food, upgrades, housing, cars), Bank (loans), and Side Jobs (risk-free cash gigs).',
+        'Tap City to switch between Shop (food, upgrades, housing, cars), Bank (loans), and Side Jobs (risk-free cash gigs).',
       tour: 'nav-city',
     },
     {
       ruTitle: '2. Во что вложиться в Магазине',
       enTitle: '2. What to buy in Shop',
       ruBody:
-        'Апгрейды дают вечные бонусы (меньше комиссии и стресс). Новое жильё убирает штрафы коробки, даёт больше лимитных ордеров и выше кредитный лимит.',
+        'Апгрейды дают вечные бонусы (меньше комиссии и стресс). Новое жильё убирает штрафы коробки, добавляет слоты лимитных ордеров и повышает кредитный лимит.',
       enBody:
         'Upgrades grant permanent buffs (lower fees & stress). Better housing removes box penalties and expands limit order & credit slots.',
       tour: 'shop-tabs',
@@ -1612,16 +1740,16 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
       ruTitle: '3. Займ в банке',
       enTitle: '3. Bank loan',
       ruBody:
-        'Кредит помогает на крупную сделку, но долг растёт на 5% каждый день. При долге $1,800 наступает банкротство — гаси вовремя!',
+        'Кредит помогает на крупную сделку, но долг растёт на +5% каждый день. При долге $1,800 наступает банкротство — гаси вовремя!',
       enBody:
-        'Loans help fund bigger moves, but debt compounds 5% daily. Debt at $1,800 triggers bankruptcy — repay early!',
+        'Loans help fund bigger moves, but debt compounds +5% daily. Debt at $1,800 triggers bankruptcy — repay early!',
       tour: 'bank-loan',
     },
     {
       ruTitle: '4. Подработки без риска',
       enTitle: '4. Risk-free side jobs',
       ruBody:
-        'Пока активы ≤ $400, курьер и промоутер приносят гарантированный кэш за энергию ⚡. Лучший способ стартовать или вылезти из минуса.',
+        'Пока общие активы ≤ $400, курьер и промоутер приносят гарантированный кэш за энергию ⚡. Лучший способ стартовать или вылезти из минуса.',
       enBody:
         'While gross assets are ≤ $400, side jobs turn ⚡ focus into guaranteed cash — ideal for starting out or recovering.',
       tour: 'bank-job',
@@ -1632,20 +1760,20 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
       ruTitle: '1. Лиги, рейтинг и медали',
       enTitle: '1. Leagues, top & medals',
       ruBody:
-        'Отслеживай место в 21-дневном сезоне, сравнивай капитал с лидерами и забирай вечные медали с косметикой за лиги.',
+        'Отслеживай место в 21-дневном сезоне, сравнивай капитал с лидерами (их можно копировать в Копитрейде!) и забирай вечные медали с рамками профиля.',
       enBody:
-        'Track your rank in the 21-day season, compare net worth with rivals, and earn eternal medals & cosmetics.',
+        'Track your rank in the 21-day season, compare net worth with rivals (mirror them via Copy Trade!), and earn eternal medals & frames.',
       tour: 'social-tabs',
     },
   ],
   clans: [
     {
-      ruTitle: '1. Клан, казна и бонусы',
-      enTitle: '1. Clan, treasury & buffs',
+      ruTitle: '1. Кланы до 20 уровня и Турнир дня',
+      enTitle: '1. 20-Level Clans & Daily Tournament',
       ruBody:
-        'Выбери клан под свой стиль или создай свой за $50. Вклады в казну открывают постоянные баффы на комиссии, стресс и турнир дня.',
+        'Вступи в клан или создай свой за $50. Качай 20 уровней ради скидок на комиссии и снижения стресса, настраивай роли, приглашай друзей и побеждай в турнире дня.',
       enBody:
-        'Join a clan or found your own for $50. Treasury upgrades unlock permanent buffs for fees, stress, and daily tournaments.',
+        'Join a clan or found your own for $50. Level up to 20 for fee & stress perks, customize role titles, invite players, and win daily PnL tournaments.',
       tour: 'social-join',
     },
   ],
@@ -1654,9 +1782,9 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
       ruTitle: '1. Магазин Telegram Stars',
       enTitle: '1. Telegram Stars Store',
       ruBody:
-        'Примеряй коллекционные аватарки и рамки прямо на своём профиле, подключай мягкие бусты комфорта или пополняй кэш в рамках честного дневного лимита.',
+        'Примеряй коллекционные аватарки, рамки профиля и донатные рамки сообщений в чате, подключай мягкие бусты или бери кэш-пакеты в рамках дневного лимита.',
       enBody:
-        'Preview collector avatars and frames live on your profile, activate gentle comfort boosts, or grab daily-capped cash packs.',
+        'Preview collector avatars, profile frames, and chat message frames, activate comfort boosts, or grab daily-capped cash packs.',
       tour: 'donate-tabs',
     },
   ],
@@ -1686,15 +1814,15 @@ export const GLOSSARY: GlossaryEntry[] = [
     id: 'spot',
     ruTerm: 'Спот',
     enTerm: 'Spot',
-    ruBody: 'Покупка монеты по текущей цене. Прибыль только когда цена вырастет.',
-    enBody: 'Buying a coin at the current price. You profit only when the price rises.',
+    ruBody: 'Обычная покупка монеты по текущей цене. Без ликвидации — прибыль появляется, когда цена растёт выше средней цены входа.',
+    enBody: 'Simple coin purchase at market price. No liquidation — you profit when price rises above your entry.',
   },
   {
-    id: 'futures',
-    ruTerm: 'Фьючерсы',
-    enTerm: 'Futures',
-    ruBody: 'Ставка на рост или падение цены с плечом. И прибыль, и убыток умножаются.',
-    enBody: 'A bet on price going up or down with leverage. Both profit and loss are multiplied.',
+    id: 'limit_orders',
+    ruTerm: 'Лимитный ордер',
+    enTerm: 'Limit Order',
+    ruBody: 'Отложенная заявка на покупку или продажу: задай целевую цену, и биржа сама исполнит сделку при касании курса.',
+    enBody: 'Auto-executing order at your chosen price: set a target dip to buy or target peak to sell automatically.',
   },
   {
     id: 'options',
@@ -1704,11 +1832,25 @@ export const GLOSSARY: GlossaryEntry[] = [
     enBody: 'Predict Higher or Lower than strike price in 30s or 60s for a fixed payout.',
   },
   {
+    id: 'listing',
+    ruTerm: 'Листинг токена',
+    enTerm: 'Token Listing',
+    ruBody: 'Ранний вход в новый токен на этапе подписки и фиксация иксов в первые секунды торгов.',
+    enBody: 'Early allocation in a fresh token launch during subscription, then sell the opening wave for gains.',
+  },
+  {
+    id: 'futures',
+    ruTerm: 'Фьючерсы',
+    enTerm: 'Futures',
+    ruBody: 'Ставка на рост (LONG) или падение (SHORT) цены с плечом. Умножает и прибыль, и риск ликвидации.',
+    enBody: 'Bet on rising (LONG) or falling (SHORT) prices with leverage. Multiplies both profit and liquidation risk.',
+  },
+  {
     id: 'copytrade',
     ruTerm: 'Копитрейдинг',
     enTerm: 'Copy Trading',
-    ruBody: 'Выделение бюджета под сделки мастер-трейдера со стоп-лоссом и комиссией только с чистой прибыли.',
-    enBody: 'Allocate capital to mirror a lead trader with Stop-Loss protection and profit-only fees.',
+    ruBody: 'Выделение бюджета под серию из 6 авто-сделок лидера рейтинга со Стоп-Лоссом и комиссией только с чистой прибыли.',
+    enBody: 'Allocate budget to mirror 6 trades of a top player with Stop-Loss protection and profit-only fees.',
   },
   {
     id: 'leverage',
@@ -1716,6 +1858,27 @@ export const GLOSSARY: GlossaryEntry[] = [
     enTerm: 'Leverage',
     ruBody: 'Во сколько раз увеличивается ставка и риск. x10 при $100 = позиция на $1000.',
     enBody: 'How many times your stake (and risk) is multiplied. x10 on $100 = a $1000 position.',
+  },
+  {
+    id: 'focus',
+    ruTerm: '⚡ Фокус',
+    enTerm: '⚡ Focus',
+    ruBody: 'Энергия для подработок. Ниже 35% снижает оплату смен. Восстанавливается бесплатным сном или едой в Магазине.',
+    enBody: 'Energy used for side jobs. Below 35% cuts payouts. Restored by free daily Sleep or Shop consumables.',
+  },
+  {
+    id: 'stress',
+    ruTerm: '🧠 Стресс',
+    enTerm: '🧠 Stress',
+    ruBody: 'Растёт от азарта и крупных плеч. Выше 70% ухудшает цену исполнения (проскальзывание) и повышает риск в P2P.',
+    enBody: 'Grows from gambling and high leverage. Above 70% increases slippage and P2P scam risk.',
+  },
+  {
+    id: 'bankruptcy',
+    ruTerm: 'Банкротство',
+    enTerm: 'Bankruptcy',
+    ruBody: 'Наступает, если долг банку достигает $1,800 (+5%/день). Весь прогресс текущего забега обнуляется, медали и донат остаются.',
+    enBody: 'Triggered at $1,800 bank debt (+5%/day). Wipes the current run while keeping eternal medals & Stars purchases.',
   },
   {
     id: 'rtp',
@@ -1742,15 +1905,15 @@ export const GLOSSARY: GlossaryEntry[] = [
     id: 'slip',
     ruTerm: 'Проскальзывание',
     enTerm: 'Slippage',
-    ruBody: 'Небольшая потеря цены в момент исполнения сделки.',
-    enBody: 'A small price loss at the moment a trade is executed.',
+    ruBody: 'Небольшая потеря цены в момент исполнения сделки (растёт при высоком стрессе).',
+    enBody: 'A small price loss at execution (grows when stress is high).',
   },
   {
     id: 'syndicate',
-    ruTerm: 'Синдикат',
-    enTerm: 'Syndicate',
-    ruBody: 'Клан игроков: даёт бонус к очкам и место в турнире дня по PnL.',
-    enBody: 'A player clan: grants a points bonus and a spot in the daily PnL tournament.',
+    ruTerm: 'Клан / Синдикат',
+    enTerm: 'Clan / Syndicate',
+    ruBody: 'Клан игроков до 20 уровня: даёт скидки на комиссии, защиту от стресса, чат клана и награды турнира дня.',
+    enBody: 'Player clan up to level 20: grants fee discounts, stress reduction, clan chat, and daily tournament rewards.',
   },
   {
     id: 'gross',
@@ -1763,8 +1926,8 @@ export const GLOSSARY: GlossaryEntry[] = [
     id: 'whale',
     ruTerm: 'Движуха китов',
     enTerm: 'Whale wave',
-    ruBody: 'Часовая волна: крупные игроки качают цену в последние 15 минут каждого часа.',
-    enBody: 'An hourly wave: big players move the price in the last 15 minutes of each hour.',
+    ruBody: 'Часовая волна: крупные игроки качают цену в последние 15 минут каждого часа (+20% очков турнира дня).',
+    enBody: 'An hourly wave: big players move the price in the last 15 minutes of each hour (+20% tournament score).',
   },
 ];
 
@@ -2005,6 +2168,7 @@ export const I18N: Record<Lang, Record<string, string>> = {
     clanSubWar: 'Турнир',
     clanSubBrowse: 'Сменить',
     clanContribLabel: 'Твой вклад',
+    replayTutorialBtn: 'Пройти обучение заново',
   },
   en: {
     appTitle: 'CryptoBum',
@@ -2236,5 +2400,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     clanSubWar: 'Tournament',
     clanSubBrowse: 'Switch',
     clanContribLabel: 'Your contrib',
+    replayTutorialBtn: 'Replay Tutorial',
   },
 };

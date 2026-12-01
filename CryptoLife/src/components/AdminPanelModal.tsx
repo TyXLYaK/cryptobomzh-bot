@@ -228,6 +228,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           <div className="text-xs font-bold text-white truncate flex items-center gap-1">
                             <span className="truncate">{p.nick}</span>
                             {p.vipActive && <span className="text-amber-300 text-[10px]">⭐</span>}
+                            {p.isBanned && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[9px] font-black uppercase">
+                                BANNED
+                              </span>
+                            )}
+                            {!p.isBanned && (p.cheatStrikes || 0) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[9px] font-bold">
+                                ⚠️ {p.cheatStrikes}
+                              </span>
+                            )}
                             {Number(p.id) === selfUserId && (
                               <span className="text-[10px] text-emerald-300 font-normal">
                                 ({isEn ? 'you' : 'вы'})
@@ -255,18 +265,57 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             </div>
 
             {effectiveTargetId && (
-              <div className="text-[11px] text-slate-300 flex items-center justify-between gap-2 pt-0.5 font-mono-num">
-                <span>
-                  {isEn ? 'Selected:' : 'Выбран:'}{' '}
-                  <strong className="text-amber-300">
-                    {activePlayer ? `${activePlayer.nick} (ID ${effectiveTargetId})` : `ID ${effectiveTargetId}`}
-                  </strong>
-                </span>
-                {activePlayer && (
-                  <span className="text-slate-400">
-                    🖼️ {activePlayer.avatarsCount}/12 · 🎨 {activePlayer.cosmeticsCount}
+              <div className="space-y-1.5 pt-0.5">
+                <div className="text-[11px] text-slate-300 flex items-center justify-between gap-2 font-mono-num">
+                  <span>
+                    {isEn ? 'Selected:' : 'Выбран:'}{' '}
+                    <strong className="text-amber-300">
+                      {activePlayer ? `${activePlayer.nick} (ID ${effectiveTargetId})` : `ID ${effectiveTargetId}`}
+                    </strong>
                   </span>
+                  {activePlayer && (
+                    <span className="text-slate-400">
+                      🖼️ {activePlayer.avatarsCount}/12 · 🎨 {activePlayer.cosmeticsCount}
+                    </span>
+                  )}
+                </div>
+                {activePlayer && (activePlayer.isBanned || (activePlayer.cheatStrikes || 0) > 0 || activePlayer.cheatReason) && (
+                  <div className="rounded-xl px-2.5 py-1.5 bg-rose-500/10 border border-rose-500/30 text-[10px] text-rose-200 flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {activePlayer.isBanned ? (isEn ? 'Banned' : 'Заблокирован') : isEn ? 'Anti-cheat flags' : 'Предупреждения'}:{' '}
+                      <strong>{activePlayer.cheatStrikes || 0}</strong>
+                      {activePlayer.cheatReason ? ` (${activePlayer.cheatReason})` : ''}
+                    </span>
+                  </div>
                 )}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy || !effectiveTargetId}
+                    onClick={() =>
+                      void runGrant(
+                        { clearStrikes: true, setBanned: false },
+                        isEn ? 'Strikes cleared & unbanned' : 'Предупреждения сняты / разбан'
+                      )
+                    }
+                    className="min-h-[36px] px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[11px] font-bold disabled:opacity-50"
+                  >
+                    🛡️ {isEn ? 'Clear Strikes & Unban' : 'Снять страйки / Разбан'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !effectiveTargetId || effectiveTargetId === selfUserId}
+                    onClick={() =>
+                      void runGrant(
+                        { setBanned: true },
+                        isEn ? 'Player banned' : 'Игрок заблокирован'
+                      )
+                    }
+                    className="min-h-[36px] px-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 text-[11px] font-bold disabled:opacity-50"
+                  >
+                    ⛔ {isEn ? 'Ban Player' : 'Забанить игрока'}
+                  </button>
+                </div>
               </div>
             )}
           </div>

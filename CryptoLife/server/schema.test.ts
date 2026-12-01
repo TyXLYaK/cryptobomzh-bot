@@ -34,6 +34,10 @@ const clanMgmtFramesMigrationUrl = new URL(
   '../supabase/migrations/202612010006_clan_management_and_chat_frames.sql',
   import.meta.url
 );
+const anticheatMigrationUrl = new URL(
+  '../supabase/migrations/202612010007_anticheat_hardening.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -46,6 +50,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(clansMigrationUrl, 'utf8'));
       await db.exec(await readFile(dmMigrationUrl, 'utf8'));
       await db.exec(await readFile(clanMgmtFramesMigrationUrl, 'utf8'));
+      await db.exec(await readFile(anticheatMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
@@ -53,6 +58,10 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('players.score_verified')).toBe(true);
+      expect(names.has('players.cheat_strikes')).toBe(true);
+      expect(names.has('players.cheat_reason')).toBe(true);
+      expect(names.has('players.is_banned')).toBe(true);
+      expect(names.has('players.last_verified_at')).toBe(true);
       expect(names.has('players.referral_code')).toBe(true);
       expect(names.has('saves.state')).toBe(true);
       expect(names.has('saves.coins')).toBe(true);
@@ -167,6 +176,10 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       'utf8'
     );
     expect(indexSource.includes('./starsCatalog.ts')).toBe(false);
+    expect(indexSource.includes("from './")).toBe(false);
+    expect(indexSource.includes('sanitizeAndVerifySync')).toBe(true);
+    expect(indexSource.includes('ANTI_CHEAT_BAN_THRESHOLD')).toBe(true);
+    expect(indexSource.includes('integrity_violation')).toBe(true);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
 

@@ -40,9 +40,11 @@ import {
   sendChatMessage,
   sendDirectMessage,
   setClanMemberRoleRemote,
+  setSyncViolationHandler,
   updateClanRemote,
   updateClanRoleNamesRemote,
   type ClanInviteRow,
+  type SyncViolationInfo,
   type DmPeer,
   type DmThread,
   type LeaderRow,
@@ -221,10 +223,43 @@ export function useSocialSync({
       }
     })();
 
+    const handleSyncViolation = (info: SyncViolationInfo) => {
+      if (info.serverState && typeof info.serverState === 'object') {
+        const parsed = parseSave(
+          JSON.stringify({
+            state: info.serverState,
+            coins: Array.isArray(info.serverCoins) ? info.serverCoins : [],
+          })
+        );
+        if (parsed.bundle) {
+          const hydrated = hydrateState(parsed.bundle);
+          setState(hydrated.state);
+          setCoins(hydrated.coins);
+          persist(hydrated.state, hydrated.coins);
+        }
+      }
+      const isEn = stateRef.current.lang === 'en';
+      if (info.banned || info.error === 'account_banned') {
+        notify(
+          isEn
+            ? '⛔ Account blocked for data tampering'
+            : '⛔ Аккаунт заблокирован за вмешательство в данные'
+        );
+      } else {
+        notify(
+          isEn
+            ? '🛡️ Progress synchronized with verified server state'
+            : '🛡️ Прогресс синхронизирован с сервером'
+        );
+      }
+    };
+    setSyncViolationHandler(handleSyncViolation);
+
     const unlockAudio = () => soundFx.ensureContext();
     document.addEventListener('pointerdown', unlockAudio, { once: true });
     return () => {
       authCancelled = true;
+      setSyncViolationHandler(null);
       telegram.cleanup();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

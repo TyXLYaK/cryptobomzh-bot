@@ -56,6 +56,7 @@ interface MarketPanelProps {
   priceTickSeq: number;
   futuresUnlocked: boolean;
   limitOrdersUnlocked: boolean;
+  optionsUnlocked: boolean;
   onLockedFeature: (id: FeatureUnlockId) => void;
   onSelectCoin: (id: CoinId) => void;
   onSetMarketTab: (tab: MarketTradeTab) => void;
@@ -80,6 +81,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   priceTickSeq,
   futuresUnlocked,
   limitOrdersUnlocked,
+  optionsUnlocked,
   onLockedFeature,
   onSelectCoin,
   onSetMarketTab,
@@ -129,14 +131,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const unrealizedPct =
     heldQty > 0 && avgEntry && avgEntry > 0 ? ((activeCoin.price - avgEntry) / avgEntry) * 100 : null;
   const effectiveMarketTab: MarketTradeTab =
-    state.marketTradeTab === 'options'
+    optionsUnlocked && state.marketTradeTab === 'options'
       ? 'options'
       : futuresUnlocked && state.marketTradeTab === 'futures'
         ? 'futures'
         : 'spot';
   const effectiveSpotMode: SpotOrderMode =
     limitOrdersUnlocked && spotOrderMode === 'limit' ? 'limit' : 'market';
-  const nextMarketUnlock = getNextLockedFeature(state, coins, ['limit_orders', 'futures']);
+  const nextMarketUnlock = getNextLockedFeature(state, coins, ['limit_orders', 'options', 'futures']);
 
   const currentNews = NEWS_ITEMS[state.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
   const newsUnlocked = state.newsAnalyzedIds.includes(currentNews.id);
@@ -698,18 +700,26 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onSetMarketTab('options')}
+            onClick={() => {
+              if (!optionsUnlocked) {
+                onLockedFeature('options');
+                return;
+              }
+              onSetMarketTab('options');
+            }}
             className={`relative h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
               effectiveMarketTab === 'options'
                 ? 'bg-amber-500/25 border border-amber-400/50 text-amber-100'
-                : 'text-slate-400 hover:text-slate-200'
+                : optionsUnlocked
+                  ? 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-500 hover:text-slate-300'
             }`}
           >
-            <Timer className="w-3.5 h-3.5 shrink-0" />
+            {optionsUnlocked ? <Timer className="w-3.5 h-3.5 shrink-0" /> : <Lock className="w-3.5 h-3.5 shrink-0" />}
             <span className="truncate" title={getGlossaryBody('options', state.lang)}>
               {t.marketTabOptions}
             </span>
-            {state.activeOption && (
+            {optionsUnlocked && state.activeOption && (
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
             )}
           </button>

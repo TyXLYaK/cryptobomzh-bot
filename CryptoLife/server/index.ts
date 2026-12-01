@@ -10,6 +10,7 @@ import {
 import { applyCommand } from '../src/core/commands';
 import { hydrateState, type SavedCoin } from '../src/core/save';
 import { ADMIN_ALL_MESSAGE_FRAME_IDS, applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
+import { ANTI_CHEAT_BAN_THRESHOLD, sanitizeAndVerifySync } from '../src/core/antiCheat';
 import type { ClanRoleId, ClanRoleLabels } from '../src/types/game';
 
 const ALLOWED_MESSAGE_FRAME_SET = new Set<string>(ADMIN_ALL_MESSAGE_FRAME_IDS);
@@ -185,15 +186,25 @@ const server = Bun.serve({
 
         if (!identity) return sendJson({ error: 'invalid_init_data' }, 401);
 
-        await db.query(
+        const upsertPlayerRes = await db.query<{ is_banned: boolean; cheat_reason: string | null }>(
           `insert into players (user_id, username, display_name)
            values ($1, $2, $3)
            on conflict (user_id) do update set
              username = excluded.username,
              display_name = excluded.display_name,
-             updated_at = now()`,
+             updated_at = now()
+           returning is_banned, cheat_reason`,
           [identity.id, identity.username, identity.displayName]
         );
+        if (upsertPlayerRes.rows[0]?.is_banned) {
+          return sendJson(
+            {
+              error: 'account_banned',
+              reason: upsertPlayerRes.rows[0].cheat_reason || 'integrity_violation',
+            },
+            403
+          );
+        }
 
         return sendJson({
           token: signToken(identity.id),
@@ -216,26 +227,110 @@ const server = Bun.serve({
 
         const coins = Array.isArray(body.coins) ? body.coins.slice(0, 20) : [];
         const snapshotState = body.state as Record<string, unknown>;
-        const rawSynId = typeof snapshotState.syndicateId === 'string' ? snapshotState.syndicateId : '';
-        const customSyn =
-          snapshotState.customSyndicate && typeof snapshotState.customSyndicate === 'object'
-            ? (snapshotState.customSyndicate as Record<string, unknown>)
-            : null;
-        const isLegacyPreset = ['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(rawSynId);
-        const syndicateTag =
-          !isLegacyPreset && rawSynId && typeof customSyn?.tag === 'string'
-            ? customSyn.tag.trim().toUpperCase().slice(0, 4)
-            : '';
-        const avatar = typeof snapshotState.avatar === 'string' ? snapshotState.avatar.slice(0, 64) : null;
 
-        const existingSaveRes = await db.query<{ state: Record<string, unknown> | null }>(
-          `select state from saves where user_id = $1`,
-          [uid]
-        );
-        const existingAdminRev = Math.floor(Number(existingSaveRes.rows[0]?.state?.adminRevision) || 0);
+        const [playerRes, existingSaveRes] = await Promise.all([
+          db.query<{
+            is_banned: boolean;
+            cheat_strikes: number;
+            cheat_reason: string | null;
+            syndicate_tag: string | null;
+            referral_code: string | null;
+          }>(
+            `select is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code
+             from players where user_id = $1`,
+            [uid]
+          ),
+          db.query<{
+            state: Record<string, unknown> | null;
+            coins: unknown[] | null;
+            updated_at: string | null;
+          }>(`select state, coins, updated_at from saves where user_id = $1`, [uid]),
+        ]);
+
+        const playerRow = playerRes.rows[0];
+        if (playerRow?.is_banned) {
+          return sendJson(
+            {
+              ok: false,
+              error: 'account_banned',
+              reason: playerRow.cheat_reason || 'integrity_violation',
+            },
+            403
+          );
+        }
+
+        const existingSave = existingSaveRes.rows[0] ?? null;
+        const existingState =
+          existingSave?.state && typeof existingSave.state === 'object' ? existingSave.state : null;
+        const existingAdminRev = Math.floor(Number(existingState?.adminRevision) || 0);
         const clientAdminRev = Math.floor(Number(snapshotState.adminRevision) || 0);
         if (existingAdminRev > clientAdminRev) {
           return sendJson({ ok: true, authoritative: false, skippedStale: true });
+        }
+
+        const existingDonate =
+          existingState?.donate && typeof existingState.donate === 'object'
+            ? (existingState.donate as Record<string, unknown>)
+            : null;
+        const serverChargeIds = Array.isArray(existingDonate?.claimedChargeIds)
+          ? existingDonate.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+          : [];
+        const clientDonate =
+          snapshotState.donate && typeof snapshotState.donate === 'object'
+            ? (snapshotState.donate as Record<string, unknown>)
+            : null;
+        const clientChargeSet = new Set(
+          Array.isArray(clientDonate?.claimedChargeIds)
+            ? clientDonate.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+            : []
+        );
+        if (serverChargeIds.some((cid) => !clientChargeSet.has(cid))) {
+          return sendJson({ ok: true, authoritative: false, skippedStale: true });
+        }
+
+        const nowMs = Date.now();
+        const existingUpdatedAtMs = existingSave?.updated_at ? Date.parse(existingSave.updated_at) || nowMs : nowMs;
+        const isInClan = Boolean(
+          typeof playerRow?.syndicate_tag === 'string' && playerRow.syndicate_tag.trim().length > 0
+        );
+
+        const verified = sanitizeAndVerifySync({
+          existingState,
+          existingCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : null,
+          existingUpdatedAtMs,
+          incomingState: snapshotState,
+          incomingCoins: coins,
+          isInClan,
+          serverReferralCode: playerRow?.referral_code ?? null,
+          nowMs,
+          isAdmin: isAdminUser(uid),
+        });
+
+        if (!verified.ok) {
+          const nextStrikes = (Number(playerRow?.cheat_strikes) || 0) + 1;
+          const nowBanned = nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
+          await db.query(
+            `update players
+             set cheat_strikes = $2,
+                 cheat_reason = $3,
+                 score_verified = false,
+                 is_banned = $4,
+                 updated_at = now()
+             where user_id = $1`,
+            [uid, nextStrikes, verified.reason || 'integrity_violation', nowBanned]
+          );
+          return sendJson(
+            {
+              ok: false,
+              error: 'integrity_violation',
+              reason: verified.reason || 'integrity_violation',
+              banned: nowBanned,
+              strikes: nextStrikes,
+              serverState: existingState,
+              serverCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : null,
+            },
+            422
+          );
         }
 
         await db.query(
@@ -243,21 +338,39 @@ const server = Bun.serve({
            values ($1, $2::jsonb, $3::jsonb, now())
            on conflict (user_id) do update set
              state = excluded.state, coins = excluded.coins, updated_at = now()`,
-          [uid, JSON.stringify(body.state), JSON.stringify(coins)]
+          [uid, JSON.stringify(verified.verifiedState), JSON.stringify(verified.verifiedCoins)]
         );
 
         await db.query(
           `update players
-           set syndicate_tag = $2,
-               avatar = coalesce($3, avatar),
+           set lang = $2,
+               balance = $3,
+               net_worth = $4,
+               season_points = $5,
+               season_number = $6,
+               league_id = $7,
+               syndicate_tag = $8,
+               avatar = coalesce($9, avatar),
+               display_name = coalesce(nullif($10, ''), display_name),
+               score_verified = true,
+               last_verified_at = now(),
                updated_at = now()
            where user_id = $1`,
-          [uid, syndicateTag || null, avatar]
+          [
+            uid,
+            verified.lang,
+            verified.balance,
+            verified.netWorth,
+            verified.seasonPoints,
+            verified.seasonNumber,
+            verified.leagueId,
+            verified.syndicateTag || null,
+            verified.avatar,
+            verified.nick,
+          ]
         );
 
-        // Snapshot fields are client-controlled until economic actions move server-side.
-        // Never use them to calculate or publish leaderboard scores.
-        return sendJson({ ok: true, authoritative: false });
+        return sendJson({ ok: true, authoritative: true });
       }
 
       if (path === '/api/state' && req.method === 'GET') {
@@ -298,7 +411,7 @@ const server = Bun.serve({
         }>(
           `select user_id, display_name, avatar, season_points, league_id, syndicate_tag, updated_at
            from players
-           where season_number = $1 and score_verified = true
+           where season_number = $1 and score_verified = true and is_banned = false
            order by season_points desc, updated_at asc
            limit $2`,
           [seasonNumber, limit]
@@ -344,7 +457,7 @@ const server = Bun.serve({
           `select p.user_id, p.display_name, p.avatar, p.net_worth, p.season_points, p.syndicate_tag, p.updated_at, s.state
            from players p
            left join saves s on s.user_id = p.user_id
-           where p.season_number = $1 and p.score_verified = true
+           where p.season_number = $1 and p.score_verified = true and p.is_banned = false
            order by p.season_points desc, p.updated_at asc
            limit $2`,
           [seasonNumber, limit + 5]
@@ -720,8 +833,12 @@ const server = Bun.serve({
           display_name: string;
           avatar: string | null;
           syndicate_tag: string | null;
-        }>(`select display_name, avatar, syndicate_tag from players where user_id = $1`, [uid]);
+          is_banned: boolean;
+        }>(`select display_name, avatar, syndicate_tag, is_banned from players where user_id = $1`, [uid]);
         const me = meRes.rows[0];
+        if (me?.is_banned) {
+          return sendJson({ ok: false, error: 'account_banned' }, 403);
+        }
         const clanTag = channel === 'clan' ? (me?.syndicate_tag || '').trim().toUpperCase().slice(0, 6) : '';
         if (channel === 'clan' && !clanTag) {
           return sendJson({ ok: false, error: 'not_in_clan' }, 403);
@@ -926,7 +1043,7 @@ const server = Bun.serve({
           `select p.user_id, p.season_points, p.syndicate_tag, p.updated_at, s.state
            from players p
            left join saves s on s.user_id = p.user_id
-           where p.syndicate_tag is not null`
+           where p.syndicate_tag is not null and p.is_banned = false`
         );
 
         const nowMs = Date.now();
@@ -1004,7 +1121,7 @@ const server = Bun.serve({
           `select p.user_id, p.display_name, p.avatar, p.updated_at, s.state
            from players p
            left join saves s on s.user_id = p.user_id
-           where p.syndicate_tag = $1
+           where p.syndicate_tag = $1 and p.is_banned = false
            limit 100`,
           [clanTag]
         );
@@ -1075,10 +1192,14 @@ const server = Bun.serve({
           .slice(0, 120);
         if (tag.length < 2 || name.length < 2) return sendJson({ ok: false, error: 'invalid_clan_fields' }, 400);
 
+        const meRes = await db.query<{ display_name: string; is_banned: boolean }>(
+          `select display_name, is_banned from players where user_id = $1`,
+          [uid]
+        );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const existing = await db.query<{ tag: string }>(`select tag from clans where tag = $1`, [tag]);
         if (existing.rows.length > 0) return sendJson({ ok: false, error: 'tag_taken' }, 409);
 
-        const meRes = await db.query<{ display_name: string }>(`select display_name from players where user_id = $1`, [uid]);
         const founderName = (meRes.rows[0]?.display_name || 'CryptoBum').slice(0, 48);
 
         const insRes = await db.query<{ created_at: string }>(
@@ -1111,6 +1232,8 @@ const server = Bun.serve({
       if (path === '/api/clans/join' && req.method === 'POST') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const banRes = await db.query<{ is_banned: boolean }>(`select is_banned from players where user_id = $1`, [uid]);
+        if (banRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const body = await readJson(req, 1_024);
         const tag = (typeof body?.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
         if (tag.length < 2) return sendJson({ ok: false, error: 'invalid_tag' }, 400);
@@ -1158,10 +1281,11 @@ const server = Bun.serve({
       if (path === '/api/clans/leave' && req.method === 'POST') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
-        const meRes = await db.query<{ syndicate_tag: string | null }>(
-          `select syndicate_tag from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const prevTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (prevTag) {
           const cRes = await db.query<{ member_roles: unknown }>(`select member_roles from clans where tag = $1`, [prevTag]);
@@ -1181,10 +1305,11 @@ const server = Bun.serve({
         const body = await readJson(req, 2_048);
         if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
 
-        const meRes = await db.query<{ syndicate_tag: string | null }>(
-          `select syndicate_tag from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
@@ -1222,10 +1347,11 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'invalid_target' }, 400);
         }
 
-        const meRes = await db.query<{ syndicate_tag: string | null }>(
-          `select syndicate_tag from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
@@ -1303,10 +1429,11 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'invalid_role_payload' }, 400);
         }
 
-        const meRes = await db.query<{ syndicate_tag: string | null }>(
-          `select syndicate_tag from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
@@ -1357,10 +1484,11 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'invalid_request' }, 400);
         }
 
-        const meRes = await db.query<{ syndicate_tag: string | null }>(
-          `select syndicate_tag from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
@@ -1385,10 +1513,11 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'invalid_target' }, 400);
         }
 
-        const meRes = await db.query<{ syndicate_tag: string | null }>(
-          `select syndicate_tag from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
@@ -1492,10 +1621,11 @@ const server = Bun.serve({
           return sendJson({ ok: true });
         }
 
-        const meRes = await db.query<{ syndicate_tag: string | null }>(
-          `select syndicate_tag from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         if ((meRes.rows[0]?.syndicate_tag || '').trim().length > 0) {
           return sendJson({ ok: false, error: 'already_in_clan' }, 409);
         }
@@ -1725,10 +1855,13 @@ const server = Bun.serve({
           .slice(0, 280);
         if (!cleanText) return sendJson({ ok: false, error: 'empty_message' }, 400);
 
-        const peerCheck = await db.query<{ user_id: string }>(
-          `select user_id from players where user_id = $1`,
-          [peerId]
-        );
+        const [senderRes, peerCheck] = await Promise.all([
+          db.query<{ is_banned: boolean }>(`select is_banned from players where user_id = $1`, [uid]),
+          db.query<{ user_id: string }>(`select user_id from players where user_id = $1`, [peerId]),
+        ]);
+        if (senderRes.rows[0]?.is_banned) {
+          return sendJson({ ok: false, error: 'account_banned' }, 403);
+        }
         if (peerCheck.rows.length === 0) {
           return sendJson({ ok: false, error: 'player_not_found' }, 404);
         }
@@ -1795,9 +1928,14 @@ const server = Bun.serve({
               net_worth: number;
               season_points: number;
               syndicate_tag: string | null;
+              cheat_strikes: number;
+              cheat_reason: string | null;
+              is_banned: boolean;
+              score_verified: boolean;
               updated_at: string;
             }>(
-              `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag, updated_at
+              `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag,
+                      cheat_strikes, cheat_reason, is_banned, score_verified, updated_at
                from players where user_id = $1 limit 5`,
               [numericQ]
             )
@@ -1810,9 +1948,14 @@ const server = Bun.serve({
               net_worth: number;
               season_points: number;
               syndicate_tag: string | null;
+              cheat_strikes: number;
+              cheat_reason: string | null;
+              is_banned: boolean;
+              score_verified: boolean;
               updated_at: string;
             }>(
-              `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag, updated_at
+              `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag,
+                      cheat_strikes, cheat_reason, is_banned, score_verified, updated_at
                from players order by updated_at desc limit 200`
             );
 
@@ -1879,6 +2022,10 @@ const server = Bun.serve({
               housingId: sum?.housingId ?? 'home_box',
               carId: sum?.carId ?? 'car_none',
               vipActive: Boolean(sum?.vipActive),
+              cheatStrikes: Number(r.cheat_strikes || 0),
+              cheatReason: r.cheat_reason || null,
+              isBanned: Boolean(r.is_banned),
+              scoreVerified: Boolean(r.score_verified),
             };
           }),
         });
@@ -1935,13 +2082,19 @@ const server = Bun.serve({
           typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
             ? applied.state.balance
             : null;
+        const clearStrikes = Boolean(body.clearStrikes) || body.setBanned === false;
+        const banSet = body.setBanned === true ? true : body.setBanned === false ? false : null;
         await db.query(
           `update players
            set avatar = coalesce($2, avatar),
                balance = coalesce($3, balance),
+               cheat_strikes = case when $4 then 0 else cheat_strikes end,
+               cheat_reason = case when $4 then null else cheat_reason end,
+               is_banned = coalesce($5, is_banned),
+               score_verified = case when $5 = true then false when $4 then true else score_verified end,
                updated_at = now()
            where user_id = $1`,
-          [targetUserId, nextAvatar, nextBalance]
+          [targetUserId, nextAvatar, nextBalance, clearStrikes, banSet]
         );
 
         return sendJson({ ok: true, targetUserId, state: applied.state });

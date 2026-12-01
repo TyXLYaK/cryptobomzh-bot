@@ -541,7 +541,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'spin',
         slots: { reels: outcome.reels, mult: outcome.mult, bet },
-        state: { ...state, spinning: true, balance: round2(state.balance - bet) },
+        state: { ...state, bet, spinning: true, balance: round2(state.balance - bet) },
       };
     }
 
@@ -552,6 +552,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'invalid');
       }
       const bet = getSlotBetAmount(cmd.bet);
+      if (bet !== getSlotBetAmount(state.bet)) return fail(state, 'invalid');
       if (cmd.mult > 0) {
         const winAmt = round2(bet * cmd.mult);
         const relief =
@@ -777,6 +778,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'invalid');
       }
       const bet = getSlotBetAmount(cmd.bet);
+      if (bet !== getSlotBetAmount(state.bet)) return fail(state, 'invalid');
       if (cmd.mult > 0) {
         const winAmt = round2(bet * cmd.mult);
         const relief =
@@ -841,6 +843,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'invalid');
       }
       const bet = getSlotBetAmount(cmd.bet);
+      if (bet !== getSlotBetAmount(state.bet)) return fail(state, 'invalid');
       if (cmd.mult > 0) {
         const winAmt = round2(bet * cmd.mult);
         const relief =

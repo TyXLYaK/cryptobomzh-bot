@@ -1,0 +1,603 @@
+import {
+  AVATARS,
+  CARS,
+  COSMETICS,
+  HOUSING,
+  INITIAL_COINS,
+  LEAGUES,
+  MESSAGE_FRAMES,
+  UPGRADES,
+} from '../data/gameData';
+import type { CoinId } from '../types/game';
+import { PREMIUM_AVATARS } from './donate';
+import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
+
+export const VALID_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
+const VALID_COIN_SET = new Set<string>(VALID_COIN_IDS);
+
+export const VALID_UPGRADE_IDS = UPGRADES.map((u) => u.id);
+const UPGRADE_COST_MAP = new Map<string, number>(UPGRADES.map((u) => [u.id, u.price]));
+
+export const VALID_HOUSING_IDS = HOUSING.map((h) => h.id);
+const HOUSING_COST_MAP = new Map<string, number>(HOUSING.map((h) => [h.id, h.price]));
+
+export const VALID_CAR_IDS = CARS.map((c) => c.id);
+const CAR_COST_MAP = new Map<string, number>(CARS.map((c) => [c.id, c.price]));
+
+export const FREE_AVATAR_IDS = [...AVATARS];
+const FREE_AVATAR_SET = new Set<string>(FREE_AVATAR_IDS);
+
+export const STARS_AVATAR_IDS = PREMIUM_AVATARS.map((a) => a.id);
+const STARS_AVATAR_SET = new Set<string>(STARS_AVATAR_IDS);
+
+export const EARNABLE_COSMETIC_IDS = COSMETICS.filter((c) => !c.donateOnly).map((c) => c.id);
+const EARNABLE_COSMETIC_SET = new Set<string>(EARNABLE_COSMETIC_IDS);
+
+export const STARS_COSMETIC_IDS = COSMETICS.filter((c) => c.donateOnly).map((c) => c.id);
+const STARS_COSMETIC_SET = new Set<string>(STARS_COSMETIC_IDS);
+
+export const ALL_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.map((m) => m.id);
+export const STARS_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.filter((m) => m.donateOnly).map((m) => m.id);
+const STARS_MESSAGE_FRAME_SET = new Set<string>(STARS_MESSAGE_FRAME_IDS);
+const FREE_MESSAGE_FRAME_SET = new Set<string>(
+  MESSAGE_FRAMES.filter((m) => !m.donateOnly).map((m) => m.id)
+);
+
+export const VALID_BOOST_IDS = ['boost_focus_24h', 'boost_job_24h', 'boost_vip_7d'] as const;
+const VALID_LEVERAGES = new Set([2, 5, 10, 25, 50]);
+const LEGACY_PRESET_CLAN_IDS = new Set(['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale']);
+
+export const ANTI_CHEAT_BAN_THRESHOLD = 3;
+
+export type SyncViolationReason =
+  | 'invalid_payload_values'
+  | 'unauthorized_stars_tamper'
+  | 'time_warp_detected'
+  | 'zero_activity_wealth_injection'
+  | 'impossible_wealth_velocity'
+  | 'unearned_asset_injection';
+
+export interface VerifySyncInput {
+  existingState: Record<string, unknown> | null;
+  existingCoins?: unknown[] | null;
+  existingUpdatedAtMs: number;
+  incomingState: Record<string, unknown>;
+  incomingCoins: unknown[];
+  isInClan: boolean;
+  serverReferralCode?: string | null;
+  nowMs?: number;
+  isAdmin?: boolean;
+}
+
+export interface VerifySyncResult {
+  ok: boolean;
+  reason?: SyncViolationReason;
+  verifiedState: Record<string, unknown>;
+  verifiedCoins: Array<{ id: CoinId; price: number; prevPrice: number; history: number[] }>;
+  balance: number;
+  netWorth: number;
+  seasonPoints: number;
+  seasonNumber: number;
+  leagueId: string;
+  syndicateTag: string;
+  avatar: string | null;
+  lang: 'ru' | 'en';
+  nick: string;
+  day: number;
+  tradesCount: number;
+  grossAssets: number;
+}
+
+function asObj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function finiteOrNaN(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function resolveLeagueId(seasonPoints: number): string {
+  let id = LEAGUES[0]?.id || 'league_bronze';
+  for (const lg of LEAGUES) {
+    if (seasonPoints >= lg.minSeasonPoints) id = lg.id;
+  }
+  return id;
+}
+
+function computeGrossAndNetWorth(
+  stateObj: Record<string, unknown>,
+  coins: Array<{ id: CoinId; price: number }>
+): { grossAssets: number; netWorth: number; balance: number; debt: number; holdingsSum: number } {
+  const priceMap = new Map<string, number>(coins.map((c) => [c.id, c.price]));
+  for (const baseC of INITIAL_COINS) {
+    if (!priceMap.has(baseC.id)) priceMap.set(baseC.id, baseC.price);
+  }
+
+  const balance = clamp(Number(stateObj.balance) || 0, 0, 1_000_000_000);
+  const debt = clamp(Number(stateObj.debt) || 0, 0, 1_000_000_000);
+
+  const holdings = asObj(stateObj.holdings) || asObj(stateObj.portfolio) || {};
+  let holdingsVal = 0;
+  let holdingsSum = 0;
+  for (const cid of VALID_COIN_IDS) {
+    const qty = Math.max(0, Number(holdings[cid]) || 0);
+    const p = priceMap.get(cid) || 0;
+    if (qty > 0 && p > 0 && Number.isFinite(qty * p)) {
+      holdingsSum += qty;
+      holdingsVal += qty * p;
+    }
+  }
+
+  let futuresVal = 0;
+  const fut = asObj(stateObj.futuresPos);
+  if (fut) {
+    const margin = Math.max(0, Number(fut.margin) || 0);
+    const entryPrice = Number(fut.entryPrice) || 0;
+    const lev = Math.max(1, Number(fut.leverage) || 1);
+    const cid = String(fut.coinId || '');
+    const curPrice = priceMap.get(cid) || entryPrice;
+    if (margin > 0 && entryPrice > 0 && curPrice > 0) {
+      const pctMove = (curPrice - entryPrice) / entryPrice;
+      const sideMult = fut.side === 'short' ? -1 : 1;
+      const pnl = margin * pctMove * sideMult * lev;
+      futuresVal = Math.max(0, margin + (Number.isFinite(pnl) ? pnl : 0));
+    } else {
+      futuresVal = margin;
+    }
+  }
+
+  const limitOrders = Array.isArray(stateObj.spotLimitOrders) ? stateObj.spotLimitOrders : [];
+  let limitVal = 0;
+  for (const raw of limitOrders) {
+    const ord = asObj(raw);
+    if (!ord) continue;
+    const p = priceMap.get(String(ord.coinId || '')) || 0;
+    limitVal += Math.max(0, Number(ord.lockedUsd) || 0) + Math.max(0, Number(ord.lockedCoinQty) || 0) * p;
+  }
+
+  const p2pOrders = Array.isArray(stateObj.userP2pOrders) ? stateObj.userP2pOrders : [];
+  let p2pVal = 0;
+  for (const raw of p2pOrders) {
+    const ord = asObj(raw);
+    if (!ord) continue;
+    const p = priceMap.get(String(ord.coinId || '')) || 0;
+    p2pVal += Math.max(0, Number(ord.lockedUsd) || 0) + Math.max(0, Number(ord.lockedCoinQty) || 0) * p;
+  }
+
+  const crashBet = asObj(stateObj.crashBet);
+  const crashVal = crashBet && !crashBet.cashedOut ? Math.max(0, Number(crashBet.stake) || 0) : 0;
+  const activeMines = asObj(stateObj.activeMines);
+  const minesVal = activeMines ? Math.max(0, Number(activeMines.stake) || 0) : 0;
+  const activeListing = asObj(stateObj.activeListing);
+  const listingVal = activeListing ? Math.max(0, Number(activeListing.investedUsd) || 0) : 0;
+  const activeOption = asObj(stateObj.activeOption);
+  const optionVal = activeOption ? Math.max(0, Number(activeOption.stake) || 0) : 0;
+  const activeCopy = asObj(stateObj.activeCopy);
+  const copyVal = activeCopy ? Math.max(0, Number(activeCopy.investedUsd) || 0) : 0;
+
+  const grossAssets = clamp(
+    Math.round(
+      (balance +
+        holdingsVal +
+        futuresVal +
+        limitVal +
+        p2pVal +
+        crashVal +
+        minesVal +
+        listingVal +
+        optionVal +
+        copyVal) *
+        100
+    ) / 100,
+    0,
+    1_000_000_000
+  );
+  const netWorth = clamp(Math.round((grossAssets - debt) * 100) / 100, 0, 1_000_000_000);
+  return { grossAssets, netWorth, balance, debt, holdingsSum };
+}
+
+function getActivityScore(stateObj: Record<string, unknown>): number {
+  const stats = asObj(stateObj.stats) || {};
+  const daily = asObj(stateObj.dailyStats) || {};
+  const optHist = Array.isArray(stateObj.optionHistory) ? stateObj.optionHistory.length : 0;
+  const listHist = Array.isArray(stateObj.listingHistory) ? stateObj.listingHistory.length : 0;
+  const copyHist = Array.isArray(stateObj.copyHistory) ? stateObj.copyHistory.length : 0;
+  const tradeHist = Array.isArray(stateObj.tradeHistory) ? stateObj.tradeHistory.length : 0;
+  return (
+    Math.max(0, Number(stats.tradesCount) || 0) +
+    Math.max(0, Number(stats.futuresOpened) || 0) +
+    Math.max(0, Number(stats.p2pDealsCount) || 0) +
+    Math.max(0, Number(stats.streetEventsResolved) || 0) +
+    Math.max(0, Number(daily.jobsToday) || 0) +
+    optHist +
+    listHist +
+    copyHist +
+    tradeHist
+  );
+}
+
+function hasAnyOpenExposure(stateObj: Record<string, unknown>, holdingsSum: number): boolean {
+  if (holdingsSum > 0) return true;
+  if (asObj(stateObj.futuresPos)) return true;
+  if (asObj(stateObj.crashBet) || asObj(stateObj.activeMines)) return true;
+  if (asObj(stateObj.activeOption) || asObj(stateObj.activeListing) || asObj(stateObj.activeCopy)) return true;
+  if (Array.isArray(stateObj.spotLimitOrders) && stateObj.spotLimitOrders.length > 0) return true;
+  if (Array.isArray(stateObj.userP2pOrders) && stateObj.userP2pOrders.length > 0) return true;
+  return false;
+}
+
+export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult {
+  const nowMs = input.nowMs ?? Date.now();
+  const isAdmin = Boolean(input.isAdmin);
+  const existing = asObj(input.existingState);
+  const nextState: Record<string, unknown> = structuredClone(input.incomingState);
+
+  let violation: SyncViolationReason | undefined;
+  const flag = (reason: SyncViolationReason) => {
+    if (!violation) violation = reason;
+  };
+
+  // 1. Validate numeric sanity & coin price bounds before clamping
+  const rawBalance = finiteOrNaN(nextState.balance);
+  const rawDebt = nextState.debt === undefined ? 0 : finiteOrNaN(nextState.debt);
+  const rawDay = nextState.day === undefined ? 1 : finiteOrNaN(nextState.day);
+  const rawBet = nextState.bet === undefined ? 10 : finiteOrNaN(nextState.bet);
+  const rawCrashBetAmt = nextState.crashBetAmount === undefined ? 10 : finiteOrNaN(nextState.crashBetAmount);
+
+  if (
+    !Number.isFinite(rawBalance) ||
+    rawBalance < 0 ||
+    rawBalance > 1_000_000_000 ||
+    !Number.isFinite(rawDebt) ||
+    rawDebt < 0 ||
+    rawDebt > 1_000_000_000 ||
+    !Number.isFinite(rawDay) ||
+    rawDay < 1 ||
+    !Number.isFinite(rawBet) ||
+    rawBet < 1 ||
+    rawBet > 100 ||
+    !Number.isFinite(rawCrashBetAmt) ||
+    rawCrashBetAmt < 1 ||
+    rawCrashBetAmt > 100
+  ) {
+    flag('invalid_payload_values');
+  }
+
+  if (nextState.leverage !== undefined) {
+    const lev = Number(nextState.leverage);
+    if (!VALID_LEVERAGES.has(lev)) flag('invalid_payload_values');
+  }
+
+  const rawHoldings = asObj(nextState.holdings) || {};
+  const cleanHoldings: Record<string, number> = {};
+  for (const cid of VALID_COIN_IDS) {
+    const rawQty = rawHoldings[cid] === undefined ? 0 : finiteOrNaN(rawHoldings[cid]);
+    if (!Number.isFinite(rawQty) || rawQty < 0 || rawQty > 1_000_000_000) {
+      flag('invalid_payload_values');
+      cleanHoldings[cid] = 0;
+    } else {
+      cleanHoldings[cid] = Number(rawQty.toFixed(6));
+    }
+  }
+  nextState.holdings = cleanHoldings;
+
+  // Validate & sanitize incoming coins against world bounds
+  const rawCoinMap = new Map<string, Record<string, unknown>>();
+  for (const item of input.incomingCoins) {
+    const c = asObj(item);
+    if (!c) continue;
+    const cid = String(c.id || '');
+    if (VALID_COIN_SET.has(cid)) rawCoinMap.set(cid, c);
+  }
+  const verifiedCoins = INITIAL_COINS.map((baseC) => {
+    const rawC = rawCoinMap.get(baseC.id);
+    const { floor, ceiling } = getCoinPriceBounds(baseC.id);
+    if (!rawC) {
+      return {
+        id: baseC.id,
+        price: baseC.price,
+        prevPrice: baseC.prevPrice,
+        history: [...baseC.history].slice(-PRICE_HISTORY_LIMIT),
+      };
+    }
+    const rawPrice = finiteOrNaN(rawC.price);
+    if (!Number.isFinite(rawPrice) || rawPrice <= 0 || rawPrice < floor * 0.75 || rawPrice > ceiling * 1.25) {
+      flag('invalid_payload_values');
+    }
+    const price = Number.isFinite(rawPrice) && rawPrice > 0 ? clamp(rawPrice, floor, ceiling) : baseC.price;
+    const rawPrev = finiteOrNaN(rawC.prevPrice);
+    const prevPrice = Number.isFinite(rawPrev) && rawPrev > 0 ? clamp(rawPrev, floor, ceiling) : price;
+    const rawHist = Array.isArray(rawC.history) ? rawC.history : [];
+    const history = rawHist.length
+      ? rawHist.slice(-PRICE_HISTORY_LIMIT).map((h) => {
+          const n = finiteOrNaN(h);
+          return Number.isFinite(n) && n > 0 ? clamp(n, floor, ceiling) : price;
+        })
+      : [...baseC.history].slice(-PRICE_HISTORY_LIMIT);
+    return { id: baseC.id, price, prevPrice, history };
+  });
+
+  // Check adminRevision spoofing
+  const existingAdminRev = existing ? Math.max(0, Math.floor(Number(existing.adminRevision) || 0)) : 0;
+  const incomingAdminRev = Math.max(0, Math.floor(Number(nextState.adminRevision) || 0));
+  if (!isAdmin && incomingAdminRev > existingAdminRev) {
+    flag('invalid_payload_values');
+  }
+  nextState.adminRevision = existingAdminRev;
+
+  // 2. Lock Telegram Stars items & detect unauthorized Stars tampering
+  const existingDonate = asObj(existing?.donate) || {};
+  const incomingDonate = asObj(nextState.donate) || {};
+
+  const existingStarsSpent = Math.max(0, Number(existingDonate.totalStarsSpent) || 0);
+  const incomingStarsSpent = Math.max(0, Number(incomingDonate.totalStarsSpent) || 0);
+  if (!isAdmin && incomingStarsSpent > existingStarsSpent) {
+    flag('unauthorized_stars_tamper');
+  }
+
+  const existingBoosts = asObj(existingDonate.activeBoosts) || {};
+  const incomingBoosts = asObj(incomingDonate.activeBoosts) || {};
+  for (const bid of VALID_BOOST_IDS) {
+    const incExp = Number(incomingBoosts[bid]) || 0;
+    const exExp = Number(existingBoosts[bid]) || 0;
+    if (!isAdmin && incExp > Math.max(nowMs, exExp) + 5_000 && incExp > exExp) {
+      flag('unauthorized_stars_tamper');
+    }
+  }
+
+  const existingStarAvatars = new Set<string>(
+    [
+      ...(Array.isArray(existing?.unlockedAvatars) ? existing.unlockedAvatars : []),
+      ...(Array.isArray(existing?.ownedAvatars) ? existing.ownedAvatars : []),
+    ].filter((x): x is string => typeof x === 'string' && STARS_AVATAR_SET.has(x))
+  );
+  const incomingAvatars = (Array.isArray(nextState.unlockedAvatars) ? nextState.unlockedAvatars : []).filter(
+    (x): x is string => typeof x === 'string'
+  );
+  for (const av of incomingAvatars) {
+    if (STARS_AVATAR_SET.has(av) && !existingStarAvatars.has(av) && !isAdmin) {
+      flag('unauthorized_stars_tamper');
+    }
+  }
+  nextState.unlockedAvatars = Array.from(existingStarAvatars);
+
+  const existingStarCosmetics = new Set<string>(
+    [
+      ...(Array.isArray(existing?.unlockedCosmetics) ? existing.unlockedCosmetics : []),
+      ...(Array.isArray(existing?.ownedCosmetics) ? existing.ownedCosmetics : []),
+    ].filter((x): x is string => typeof x === 'string' && STARS_COSMETIC_SET.has(x))
+  );
+  const incomingCosmetics = (Array.isArray(nextState.unlockedCosmetics) ? nextState.unlockedCosmetics : []).filter(
+    (x): x is string => typeof x === 'string'
+  );
+  const cleanCosmetics = new Set<string>(['cos_default', 'cos_bronze', ...existingStarCosmetics]);
+  for (const cos of incomingCosmetics) {
+    if (STARS_COSMETIC_SET.has(cos)) {
+      if (!existingStarCosmetics.has(cos) && !isAdmin) flag('unauthorized_stars_tamper');
+    } else if (EARNABLE_COSMETIC_SET.has(cos)) {
+      cleanCosmetics.add(cos);
+    }
+  }
+  nextState.unlockedCosmetics = Array.from(cleanCosmetics);
+
+  const existingStarFrames = new Set<string>(
+    (Array.isArray(existing?.unlockedMessageFrames) ? existing.unlockedMessageFrames : []).filter(
+      (x): x is string => typeof x === 'string' && STARS_MESSAGE_FRAME_SET.has(x)
+    )
+  );
+  const incomingFrames = (
+    Array.isArray(nextState.unlockedMessageFrames) ? nextState.unlockedMessageFrames : []
+  ).filter((x): x is string => typeof x === 'string');
+  const cleanFrames = new Set<string>(['msg_default', ...existingStarFrames]);
+  for (const fr of incomingFrames) {
+    if (STARS_MESSAGE_FRAME_SET.has(fr)) {
+      if (!existingStarFrames.has(fr) && !isAdmin) flag('unauthorized_stars_tamper');
+    } else if (FREE_MESSAGE_FRAME_SET.has(fr)) {
+      cleanFrames.add(fr);
+    }
+  }
+  nextState.unlockedMessageFrames = Array.from(cleanFrames);
+
+  // Lock server-authoritative donate & referral state
+  nextState.donate = existing
+    ? structuredClone(existingDonate)
+    : {
+        activeBoosts: {},
+        dailyCashPacksDate: new Date(nowMs).toISOString().slice(0, 10),
+        dailyCashPacksCount: 0,
+        totalStarsSpent: 0,
+        claimedChargeIds: [],
+      };
+
+  const existingRef = asObj(existing?.referral);
+  const incomingRef = asObj(nextState.referral) || {};
+  nextState.referral = {
+    ...incomingRef,
+    myCode: input.serverReferralCode || (typeof incomingRef.myCode === 'string' ? incomingRef.myCode : ''),
+    invitees: existingRef && Array.isArray(existingRef.invitees) ? existingRef.invitees : [],
+    claimedMilestoneIds:
+      existingRef && Array.isArray(existingRef.claimedMilestoneIds) ? existingRef.claimedMilestoneIds : [],
+    totalClaimedInvitees: existingRef ? Math.max(0, Number(existingRef.totalClaimedInvitees) || 0) : 0,
+    dailyClaimsCount: existingRef ? Math.max(0, Number(existingRef.dailyClaimsCount) || 0) : 0,
+    dailyClaimsDate:
+      existingRef && typeof existingRef.dailyClaimsDate === 'string'
+        ? existingRef.dailyClaimsDate
+        : typeof incomingRef.dailyClaimsDate === 'string'
+          ? incomingRef.dailyClaimsDate
+          : new Date(nowMs).toISOString().slice(0, 10),
+    lastClaimAtMs: existingRef ? Math.max(0, Number(existingRef.lastClaimAtMs) || 0) : 0,
+  };
+
+  // Validate equipped avatar / cosmetic / message frame against verified ownership
+  const rawAvatar = typeof nextState.avatar === 'string' ? nextState.avatar.trim().slice(0, 64) : '';
+  const safeAvatar =
+    FREE_AVATAR_SET.has(rawAvatar) || existingStarAvatars.has(rawAvatar)
+      ? rawAvatar
+      : FREE_AVATAR_IDS[0];
+  nextState.avatar = safeAvatar;
+
+  const rawEquippedCos =
+    typeof nextState.equippedCosmeticId === 'string' ? nextState.equippedCosmeticId.trim() : '';
+  nextState.equippedCosmeticId = cleanCosmetics.has(rawEquippedCos) ? rawEquippedCos : 'cos_default';
+
+  const rawEquippedFrame =
+    typeof nextState.equippedMessageFrameId === 'string' ? nextState.equippedMessageFrameId.trim() : '';
+  nextState.equippedMessageFrameId = cleanFrames.has(rawEquippedFrame) ? rawEquippedFrame : 'msg_default';
+
+  // Enforce clan membership & strip invalid syndicate structures
+  const rawSynId = typeof nextState.syndicateId === 'string' ? nextState.syndicateId : '';
+  const customSyn = asObj(nextState.customSyndicate);
+  if (!input.isInClan || LEGACY_PRESET_CLAN_IDS.has(rawSynId) || !customSyn?.tag) {
+    nextState.syndicateId = '';
+    nextState.customSyndicate = null;
+    nextState.clanXp = 0;
+    nextState.clanTreasury = 0;
+    nextState.clanContribTotal = 0;
+    nextState.clanUpgrades = {};
+  }
+
+  // Clamp basic bounded stats
+  const safeBalance = clamp(Number.isFinite(rawBalance) ? rawBalance : 0, 0, 1_000_000_000);
+  const safeDebt = clamp(Number.isFinite(rawDebt) ? rawDebt : 0, 0, 1_000_000_000);
+  const safeDay = Math.max(1, Math.min(1_000_000, Math.floor(Number.isFinite(rawDay) ? rawDay : 1)));
+  nextState.balance = Number(safeBalance.toFixed(2));
+  nextState.debt = Number(safeDebt.toFixed(2));
+  nextState.day = safeDay;
+  nextState.focus = clamp(Number(nextState.focus) || 0, 0, 100);
+  nextState.stress = clamp(Number(nextState.stress) || 0, 0, 100);
+
+  if (!HOUSING_COST_MAP.has(String(nextState.housingId || ''))) {
+    nextState.housingId = 'home_box';
+  }
+  if (!CAR_COST_MAP.has(String(nextState.carId || ''))) {
+    nextState.carId = 'car_none';
+  }
+
+  // 3. Temporal, velocity, and unearned-asset checks (when comparing against an existing server save)
+  const existingCoinsList = Array.isArray(input.existingCoins)
+    ? input.existingCoins
+        .map(asObj)
+        .filter((c): c is Record<string, unknown> => Boolean(c && VALID_COIN_SET.has(String(c.id || ''))))
+        .map((c) => ({ id: String(c.id) as CoinId, price: Math.max(0.000001, Number(c.price) || 1) }))
+    : verifiedCoins;
+
+  const nextMetrics = computeGrossAndNetWorth(nextState, verifiedCoins);
+
+  if (existing && !isAdmin) {
+    const prevMetrics = computeGrossAndNetWorth(existing, existingCoinsList);
+    const prevDay = Math.max(1, Math.floor(Number(existing.day) || 1));
+    const dtSec = Math.max(1, (nowMs - (input.existingUpdatedAtMs || nowMs)) / 1000);
+
+    // Time warp check (ignore reset back to day 1)
+    if (safeDay > prevDay) {
+      const maxDayGain = Math.max(4, Math.ceil(dtSec / 60) + 3);
+      if (safeDay - prevDay > maxDayGain) {
+        flag('time_warp_detected');
+      }
+    }
+
+    const prevActivity = getActivityScore(existing);
+    const nextActivity = getActivityScore(nextState);
+    const activityDelta = Math.max(0, nextActivity - prevActivity);
+    const nwDelta = nextMetrics.netWorth - prevMetrics.netWorth;
+
+    // Zero-activity wealth injection
+    const prevExposed = hasAnyOpenExposure(existing, prevMetrics.holdingsSum);
+    if (activityDelta === 0 && !prevExposed && nwDelta > Math.max(1500, prevMetrics.netWorth * 0.7)) {
+      flag('zero_activity_wealth_injection');
+    }
+
+    // Extreme impossible wealth jump in a short window
+    if (nwDelta > Math.max(250_000, prevMetrics.netWorth * 25 + dtSec * 15_000)) {
+      flag('impossible_wealth_velocity');
+    }
+
+    // Bonus points tamper
+    const prevBonusPts = Math.max(0, Number(existing.seasonBonusPoints) || 0);
+    const nextBonusPts = Math.max(0, Number(nextState.seasonBonusPoints) || 0);
+    if (nextBonusPts > prevBonusPts + 500) {
+      flag('invalid_payload_values');
+    }
+
+    // Unearned asset injection (upgrades, housing, cars added without spending gross assets or earning)
+    let addedAssetCost = 0;
+    const prevUpgrades = asObj(existing.upgrades) || {};
+    const nextUpgrades = asObj(nextState.upgrades) || {};
+    for (const uid of VALID_UPGRADE_IDS) {
+      if (Boolean(nextUpgrades[uid]) && !Boolean(prevUpgrades[uid])) {
+        addedAssetCost += UPGRADE_COST_MAP.get(uid) || 0;
+      }
+    }
+    const prevHousing = String(existing.housingId || 'home_box');
+    const nextHousing = String(nextState.housingId || 'home_box');
+    if (nextHousing !== prevHousing) {
+      addedAssetCost += HOUSING_COST_MAP.get(nextHousing) || 0;
+    }
+    const prevCar = String(existing.carId || 'car_none');
+    const nextCar = String(nextState.carId || 'car_none');
+    if (nextCar !== prevCar) {
+      addedAssetCost += CAR_COST_MAP.get(nextCar) || 0;
+    }
+
+    if (addedAssetCost > 0) {
+      const cashSpent =
+        Math.max(0, prevMetrics.grossAssets - nextMetrics.grossAssets) +
+        Math.max(0, nextMetrics.debt - prevMetrics.debt);
+      const activityBuffer = activityDelta > 0 ? Math.max(1000, prevMetrics.grossAssets * 3) : 500;
+      if (addedAssetCost > cashSpent + activityBuffer) {
+        flag('unearned_asset_injection');
+      }
+    }
+  } else if (!existing && !isAdmin) {
+    // First ever server sync for a player: prevent bootstrapping a brand-new account with millions
+    const startActivity = getActivityScore(nextState);
+    if (startActivity === 0 && nextMetrics.grossAssets > 2500) {
+      flag('zero_activity_wealth_injection');
+    }
+  }
+
+  // Compute server-verified leaderboard aggregates
+  const seasonStartNetWorth = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
+  const seasonBonusPoints = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
+  const seasonPoints = clamp(
+    Math.max(0, Math.round(nextMetrics.netWorth - seasonStartNetWorth)) + seasonBonusPoints,
+    0,
+    10_000_000
+  );
+  const seasonNumber = Math.max(
+    1,
+    Math.min(1_000_000, Math.trunc(Number(nextState.activeSeasonNumber || nextState.seasonNumber) || 1))
+  );
+  const syndicateTag =
+    input.isInClan && !LEGACY_PRESET_CLAN_IDS.has(rawSynId) && typeof customSyn?.tag === 'string'
+      ? customSyn.tag.trim().toUpperCase().slice(0, 4)
+      : '';
+  const nick = typeof nextState.nick === 'string' ? nextState.nick.trim().slice(0, 32) : '';
+  const lang: 'ru' | 'en' = nextState.lang === 'en' ? 'en' : 'ru';
+  const stats = asObj(nextState.stats) || {};
+  const tradesCount = Math.max(0, Math.trunc(Number(stats.tradesCount) || 0));
+
+  return {
+    ok: !violation,
+    reason: violation,
+    verifiedState: nextState,
+    verifiedCoins,
+    balance: nextMetrics.balance,
+    netWorth: nextMetrics.netWorth,
+    seasonPoints,
+    seasonNumber,
+    leagueId: resolveLeagueId(seasonPoints),
+    syndicateTag,
+    avatar: safeAvatar || null,
+    lang,
+    nick,
+    day: safeDay,
+    tradesCount,
+    grossAssets: nextMetrics.grossAssets,
+  };
+}

@@ -30,6 +30,8 @@ export interface AdminGrantPayload {
   addCoinQty?: number;
   resetDebtAndStress?: boolean;
   addSeasonBonusPoints?: number;
+  setBanned?: boolean;
+  clearStrikes?: boolean;
 }
 
 export interface AdminPlayerRow {
@@ -48,6 +50,10 @@ export interface AdminPlayerRow {
   housingId: string;
   carId: string;
   vipActive: boolean;
+  cheatStrikes?: number;
+  cheatReason?: string | null;
+  isBanned?: boolean;
+  scoreVerified?: boolean;
 }
 
 export function parseAdminUserIds(raw: string | undefined | null): Set<number> {
@@ -236,6 +242,10 @@ export function applyAdminGrantToSnapshot(
     }
     const prevPts = Number.isFinite(Number(base.seasonBonusPoints)) ? Number(base.seasonBonusPoints) : 0;
     base.seasonBonusPoints = Math.min(100_000, prevPts + pts);
+    changed = true;
+  }
+
+  if (payload.setBanned !== undefined || payload.clearStrikes) {
     changed = true;
   }
 

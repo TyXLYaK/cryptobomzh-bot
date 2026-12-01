@@ -102,6 +102,8 @@ const SCHEMA_CLAN_INVITES = `
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
+  create index if not exists players_verified_season_idx
+    on players (season_number, is_banned, score_verified, season_points desc);
   create index if not exists star_purchases_user_idx
     on star_purchases (user_id, created_at desc);
   create index if not exists chat_messages_channel_idx
@@ -122,6 +124,10 @@ const SCHEMA_INDEX = `
 export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_PLAYERS);
   await db.exec(`alter table players add column if not exists score_verified boolean not null default false;`);
+  await db.exec(`alter table players add column if not exists cheat_strikes integer not null default 0;`);
+  await db.exec(`alter table players add column if not exists cheat_reason text;`);
+  await db.exec(`alter table players add column if not exists is_banned boolean not null default false;`);
+  await db.exec(`alter table players add column if not exists last_verified_at timestamptz;`);
   await db.exec(SCHEMA_SAVES);
   await db.exec(SCHEMA_STAR_PURCHASES);
   await db.exec(SCHEMA_CHAT_MESSAGES);

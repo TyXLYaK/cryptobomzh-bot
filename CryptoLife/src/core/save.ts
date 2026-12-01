@@ -12,7 +12,7 @@ import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
  * (переименование поля, смена единиц, перенос данных), и добавляй миграцию
  * в MIGRATIONS ниже.
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface SavedCoin {
   id: CoinId;
@@ -26,6 +26,91 @@ export interface SavedBundle {
   state: Partial<GameState>;
   coins?: SavedCoin[];
   savedAtMs?: number;
+  sig?: string;
+}
+
+function fnv1aHash(input: string, seed: number): string {
+  let h = seed >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): string {
+  const s = (bundle.state || {}) as Record<string, unknown>;
+  const holdingsObj =
+    s.holdings && typeof s.holdings === 'object' && !Array.isArray(s.holdings)
+      ? (s.holdings as Record<string, unknown>)
+      : {};
+  const holdingsPairs = Object.keys(holdingsObj)
+    .sort()
+    .map((k) => {
+      const q = Number(holdingsObj[k]) || 0;
+      return q > 0 ? `${k}:${Math.round(q * 1e6)}` : '';
+    })
+    .filter(Boolean)
+    .join(',');
+
+  const upgradesObj =
+    s.upgrades && typeof s.upgrades === 'object' && !Array.isArray(s.upgrades)
+      ? (s.upgrades as Record<string, unknown>)
+      : {};
+  const upgradesList = Object.keys(upgradesObj)
+    .filter((k) => Boolean(upgradesObj[k]))
+    .sort()
+    .join(',');
+
+  const sortStrList = (arr: unknown): string =>
+    Array.isArray(arr)
+      ? arr
+          .filter((x): x is string => typeof x === 'string')
+          .sort()
+          .join(',')
+      : '';
+
+  const donateObj =
+    s.donate && typeof s.donate === 'object' && !Array.isArray(s.donate)
+      ? (s.donate as Record<string, unknown>)
+      : {};
+  const statsObj =
+    s.stats && typeof s.stats === 'object' && !Array.isArray(s.stats)
+      ? (s.stats as Record<string, unknown>)
+      : {};
+  const coinsList = Array.isArray(bundle.coins)
+    ? [...bundle.coins]
+        .filter((c) => c && typeof c.id === 'string')
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((c) => `${c.id}:${Number(c.price || 0).toFixed(6)}`)
+        .join(',')
+    : '';
+
+  const canonical = [
+    `v=${SAVE_VERSION}`,
+    `t=${Math.floor(Number(bundle.savedAtMs) || 0)}`,
+    `b=${Math.round((Number(s.balance) || 0) * 100)}`,
+    `d=${Math.round((Number(s.debt) || 0) * 100)}`,
+    `day=${Math.floor(Number(s.day) || 1)}`,
+    `h=${String(s.housingId || 'home_box')}`,
+    `c=${String(s.carId || 'car_none')}`,
+    `hold=${holdingsPairs}`,
+    `upg=${upgradesList}`,
+    `av=${sortStrList(s.unlockedAvatars)}`,
+    `cos=${sortStrList(s.unlockedCosmetics)}`,
+    `mf=${sortStrList(s.unlockedMessageFrames)}`,
+    `ar=${Math.floor(Number(s.adminRevision) || 0)}`,
+    `sb=${Math.floor(Number(s.seasonBonusPoints) || 0)}`,
+    `st=${Math.floor(Number(donateObj.totalStarsSpent) || 0)}`,
+    `tr=${Math.floor(Number(statsObj.tradesCount) || 0)}`,
+    `jb=${Math.floor(Number(statsObj.jobsDone) || 0)}`,
+    `p2p=${Math.floor(Number(statsObj.p2pDealsCount) || 0)}`,
+    `coins=${coinsList}`,
+  ].join('|');
+
+  const h1 = fnv1aHash(canonical, 0x811c9dc5);
+  const h2 = fnv1aHash(`cb4#${canonical}#guard`, 0x9e3779b1);
+  return `${h1}.${h2}`;
 }
 
 const VALID_TABS = new Set(['market', 'p2p', 'casino', 'city', 'social', 'clans', 'donate', 'referral']);
@@ -522,8 +607,24 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     const unlocked = getUnlockedFeatures(merged, mergedCoins);
     merged.seenFeatureTutorials = FEATURE_UNLOCK_ORDER.filter((id) => unlocked[id]);
   }
-  if (!isFeatureUnlocked('futures', merged, mergedCoins) && merged.marketTradeTab === 'futures') {
+  if (
+    (merged.marketTradeTab === 'futures' && !isFeatureUnlocked('futures', merged, mergedCoins)) ||
+    (merged.marketTradeTab === 'options' && !isFeatureUnlocked('options', merged, mergedCoins)) ||
+    (merged.marketTradeTab === 'listing' && !isFeatureUnlocked('listing', merged, mergedCoins)) ||
+    (merged.marketTradeTab === 'copy' && !isFeatureUnlocked('copy', merged, mergedCoins))
+  ) {
     merged.marketTradeTab = 'spot';
+  }
+  if (
+    (merged.activeTab === 'p2p' && !isFeatureUnlocked('p2p', merged, mergedCoins)) ||
+    (merged.activeTab === 'casino' && !isFeatureUnlocked('casino', merged, mergedCoins)) ||
+    (merged.activeTab === 'social' && !isFeatureUnlocked('social', merged, mergedCoins)) ||
+    (merged.activeTab === 'clans' && !isFeatureUnlocked('clans', merged, mergedCoins))
+  ) {
+    merged.activeTab = 'market';
+  }
+  if (merged.activeTab === 'city' && merged.citySubtab === 'money' && !isFeatureUnlocked('bank', merged, mergedCoins)) {
+    merged.citySubtab = 'shop';
   }
 
   return { state: merged, coins: mergedCoins };
@@ -565,9 +666,41 @@ const MIGRATIONS: Record<number, (bundle: SavedBundle) => SavedBundle> = {
       },
     };
   },
+  // 3 -> 4: подпись целостности сейва + постепенное 10-этапное открытие функций для новичков
+  // (для опытных игроков после обучения уже открытые новые разделы не спамят повторными окнами).
+  3: (bundle) => {
+    const s = bundle.state || {};
+    const stats = (s.stats && typeof s.stats === 'object' ? s.stats : {}) as Partial<GameState['stats']>;
+    const tradesCount = Number(stats.tradesCount) || 0;
+    const isVeteran =
+      Boolean(s.tutorialDone) &&
+      ((Number(s.day) || 1) >= 3 ||
+        tradesCount >= 3 ||
+        (typeof s.housingId === 'string' && s.housingId !== 'home_box') ||
+        (Number(s.balance) || 0) >= 250);
+
+    let seen = Array.isArray(s.seenFeatureTutorials) ? [...s.seenFeatureTutorials] : [];
+    if (isVeteran) {
+      const newlyGated: Array<GameState['seenFeatureTutorials'][number]> = [
+        'bank',
+        'options',
+        'social',
+        'listing',
+        'copy',
+      ];
+      seen = Array.from(new Set([...seen, ...newlyGated]));
+    }
+    return {
+      ...bundle,
+      state: {
+        ...s,
+        seenFeatureTutorials: seen,
+      },
+    };
+  },
 };
 
-export type LoadStatus = 'empty' | 'ok' | 'migrated' | 'corrupt' | 'from_future';
+export type LoadStatus = 'empty' | 'ok' | 'migrated' | 'corrupt' | 'from_future' | 'tampered';
 
 export interface LoadResult {
   status: LoadStatus;
@@ -597,6 +730,13 @@ export function parseSave(raw: string | null): LoadResult {
     return { status: 'from_future', bundle: null, fromVersion };
   }
 
+  if (fromVersion === SAVE_VERSION) {
+    const expectedSig = computeBundleIntegritySig(parsed);
+    if (typeof parsed.sig !== 'string' || parsed.sig !== expectedSig) {
+      return { status: 'tampered', bundle: null, fromVersion };
+    }
+  }
+
   let bundle: SavedBundle = parsed;
   for (let v = fromVersion; v < SAVE_VERSION; v++) {
     const migrate = MIGRATIONS[v];
@@ -611,7 +751,7 @@ export function parseSave(raw: string | null): LoadResult {
 }
 
 export function buildBundle(state: GameState, coins: Coin[], nowMs = Date.now()): SavedBundle {
-  return {
+  const baseBundle: Omit<SavedBundle, 'sig'> = {
     version: SAVE_VERSION,
     savedAtMs: nowMs,
     state,
@@ -621,6 +761,10 @@ export function buildBundle(state: GameState, coins: Coin[], nowMs = Date.now())
       prevPrice: c.prevPrice,
       history: c.history.slice(-PRICE_HISTORY_LIMIT),
     })),
+  };
+  return {
+    ...baseBundle,
+    sig: computeBundleIntegritySig(baseBundle),
   };
 }
 
@@ -702,6 +846,21 @@ export function loadGame(): LoadedGame {
   const result = parseSave(raw);
   if (raw && result.status !== 'ok' && result.status !== 'empty') {
     backupRawSave(raw, result.status === 'migrated' ? `pre_v${result.fromVersion}` : result.status);
+  }
+  if (result.status === 'tampered') {
+    for (const backup of listBackups()) {
+      if (backup.reason === 'tampered') continue;
+      try {
+        const bRaw = localStorage.getItem(backup.key);
+        const bRes = parseSave(bRaw);
+        if ((bRes.status === 'ok' || bRes.status === 'migrated') && bRes.bundle) {
+          const recovered = hydrateState(bRes.bundle);
+          return { ...recovered, status: 'tampered', fromVersion: result.fromVersion };
+        }
+      } catch {
+        // continue searching clean backup
+      }
+    }
   }
   const hydrated = hydrateState(result.bundle);
   return { ...hydrated, status: result.status, fromVersion: result.fromVersion };

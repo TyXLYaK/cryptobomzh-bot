@@ -116,12 +116,47 @@ export async function auth(initData: string, displayName?: string): Promise<bool
   return false;
 }
 
+export interface SyncViolationInfo {
+  error: string;
+  reason?: string;
+  banned?: boolean;
+  strikes?: number;
+  serverState?: Record<string, unknown> | null;
+  serverCoins?: unknown[] | null;
+}
+
+let syncViolationHandler: ((info: SyncViolationInfo) => void) | null = null;
+
+export function setSyncViolationHandler(handler: ((info: SyncViolationInfo) => void) | null): void {
+  syncViolationHandler = handler;
+}
+
 function flush(): void {
   if (!pending) return;
   const payload = pending;
   pending = null;
   lastFlushAt = Date.now();
-  void request('/sync', { method: 'POST', body: JSON.stringify(payload) });
+  void (async () => {
+    try {
+      const res = await fetch(endpoint('/sync'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 422 || res.status === 403) {
+        const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
+        if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
+          syncViolationHandler?.(data);
+        }
+      }
+    } catch {
+      // ignore network failure in local-first background sync
+    }
+  })();
 }
 
 /** Ставит свежий снимок в очередь; отправка не чаще раз в 5 секунд, всегда последний. */

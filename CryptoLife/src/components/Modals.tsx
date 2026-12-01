@@ -261,10 +261,24 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
             </button>
           </div>
 
-          <div className="p-4 space-y-3">
+          <div className="p-4 space-y-3 overflow-y-auto max-h-[72vh] custom-scroll">
             <p className="text-xs sm:text-[13px] text-slate-200 leading-relaxed">
               {state.lang === 'en' ? item.enBody : item.ruBody}
             </p>
+
+            {(state.lang === 'en' ? item.enBullets : item.ruBullets)?.length ? (
+              <ul className="space-y-1.5">
+                {(state.lang === 'en' ? item.enBullets : item.ruBullets)!.map((bullet, bIdx) => (
+                  <li
+                    key={bIdx}
+                    className="rounded-lg bg-[#070a12]/80 border border-slate-800/80 px-2.5 py-1.5 text-[11px] sm:text-xs text-slate-300 leading-snug flex items-start gap-2"
+                  >
+                    <span className="text-emerald-400 font-bold shrink-0">•</span>
+                    <span>{bullet}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
             <div className="rounded-xl bg-[#070a12] border border-emerald-500/25 px-3 py-2.5 space-y-0.5">
               <div className="text-[11px] font-bold text-emerald-300">
@@ -546,9 +560,10 @@ interface HelpModalProps {
   open: boolean;
   lang: 'ru' | 'en';
   onClose: () => void;
+  onReplayTutorial?: () => void;
 }
 
-export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose }) => {
+export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onReplayTutorial }) => {
   if (!open) return null;
   const t = I18N[lang];
 
@@ -556,14 +571,19 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose }) => 
     lang === 'en'
       ? [
           {
-            title: 'Market (Spot, Limits & Futures)',
+            title: '10-Stage Beginner Progression',
             tone: 'text-emerald-300',
-            body: 'Trade spot (0.4% base fee, reducible via upgrades) or place limit orders (slots scale with housing), analyze news ($15), and trade futures up to x50.',
+            body: 'Start simple with Spot, Shop, and Side Jobs. Bank, P2P, Limit Orders, Options, Casino, Top, Listings, Futures, Copy Trade, and Clans unlock step-by-step with built-in guides.',
           },
           {
-            title: 'Slots & Crash (87% RTP)',
+            title: 'Market (Spot, Limits, Options, Listing, Futures & Copy)',
+            tone: 'text-emerald-300',
+            body: 'Trade Spot (0.4% base fee) or set Limit Orders, predict 30s/60s Turbo Options, catch Launchpad Listings, open x2–x50 Futures, or mirror top leaders via Copy Trade.',
+          },
+          {
+            title: 'Casino: 5 Games (87% RTP)',
             tone: 'text-fuchsia-300',
-            body: 'High-risk 87% RTP slots up to x10 and continuous crash rounds with a 5s betting window. Long-term trading beats the house.',
+            body: 'Slots, live Crash, Mines, 6-sided 2D Dice, and Fortune Wheel. All 5 run at 87% RTP — fun for spare cash, while market trading wins long-term.',
           },
           {
             title: 'P2P Exchange',
@@ -571,41 +591,46 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose }) => 
             body: 'Escrow sellers have daily volume caps. Custom orders (±1.5% market band, 1.5% escrow fee) auto-fill when price is in range. Risky P2P carries real scam risk.',
           },
           {
-            title: 'City: Shop, Bank & Street Events',
+            title: 'City: Shop, Bank & Side Jobs',
             tone: 'text-amber-300',
-            body: 'Buy upgrades, housing & cars (raising bank credit & limit slots with weekly upkeep). Side jobs open at gross assets ≤ $400; debt compounds 5%/day (bankruptcy at $1,800).',
+            body: 'Buy upgrades, housing & cars (raising bank credit & limit slots with weekly upkeep). Side jobs open risk-free at gross assets ≤ $400; debt compounds 5%/day (bankruptcy at $1,800).',
           },
           {
-            title: 'Seasons, Syndicates & Whale Waves',
+            title: 'Seasons, 20-Level Clans & Chat Frames',
             tone: 'text-sky-300',
-            body: 'Each 21-day season resets ratings while top players keep eternal medals and cosmetics. Join a Syndicate for the daily PnL tournament and catch hourly Whale Waves.',
+            body: '21-day seasons award eternal medals. Join or found a 20-level clan with custom role names, invites from chat/profiles, treasury buffs, and daily Whale Wave tournaments.',
           },
         ]
       : [
           {
-            title: 'Рынок (Спот, Лимиты и Фьючерсы)',
+            title: 'Пошаговое открытие (10 этапов)',
             tone: 'text-emerald-300',
-            body: 'Торгуй по рынку (комиссия от 0.4%, снижается апгрейдами) или ставь лимитки (слоты зависят от жилья), разбирай новости ($15) и открывай фьючерсы до x50.',
+            body: 'Новички начинают только с базы: Спот, Магазин и Подработки. Далее по очереди открываются Банк, P2P, Лимитки, Опционы, Казино, Топ, Листинг, Фьючерсы, Копитрейд и Кланы.',
           },
           {
-            title: 'Слоты и Краш (RTP 87%)',
+            title: 'Рынок (Спот, Лимитки, Опционы, Листинг, Фьючерсы и Копитрейд)',
+            tone: 'text-emerald-300',
+            body: 'Покупай по рынку (от 0.4%) или ставь лимитки, играй на коротких Опционах 30с/60с, входи в Листинги токенов, открывай Фьючерсы до x50 и копируй сделки лидеров рейтинга.',
+          },
+          {
+            title: 'Казино: 5 игр (RTP 87%)',
             tone: 'text-fuchsia-300',
-            body: 'Жёсткий риск для азарта: слоты с RTP 87% до x10 и краш с 5-секундным окном ставок. На дистанции биржа всегда выгоднее казино.',
+            body: 'Слоты, живой Краш, Мины, 2D-Кубик (выбор от 1 до 5 граней) и Колесо фортуны. Во всех играх возврат 87%: играй только на свободный кэш.',
           },
           {
             title: 'P2P-обменник',
             tone: 'text-indigo-300',
-            body: 'У эскроу-продавцов есть дневной лимит объёма. Свои ордера (±1.5% от рынка, комиссия эскроу 1.5%) исполняются при цене в коридоре. «Рисковые P2P» дают дисконт с шансом кидка.',
+            body: 'У эскроу-продавцов есть дневной лимит объёма. Свои ордера (±1.5% от рынка, комиссия 1.5%) исполняются сами. «Рисковые P2P» дают дисконт с шансом кидка.',
           },
           {
-            title: 'Город: Магазин, Банк и События',
+            title: 'Город: Магазин, Банк и Подработки',
             tone: 'text-amber-300',
-            body: 'Покупай апгрейды, жильё и авто (растят кредитный лимит и слоты лимиток с расходами/нед). Подработки открыты при активах ≤ $400, банкротство при долге $1,800.',
+            body: 'Покупай апгрейды, жильё и авто (растят кредитный лимит и слоты лимиток с расходами/нед). Подработки открыты при активах ≤ $400, банкротство при долге $1,800 (+5%/день).',
           },
           {
-            title: 'Сезоны, Синдикаты и Движуха китов',
+            title: 'Сезоны, Кланы (20 ур.) и Движуха китов',
             tone: 'text-sky-300',
-            body: 'Раз в 3 недели сезон обнуляет рейтинг (вечные медали и косметика остаются навсегда). Вступай в синдикат для турнира дня по PnL и лови часовую «движуху китов».',
+            body: 'Раз в 3 недели сезон даёт вечные медали. Вступай или создай клан до 20 уровня (роли, приглашения, девиз, баффы казны), ставь донатные рамки в чат и лови волну китов.',
           },
         ];
 
@@ -629,6 +654,17 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose }) => 
           </button>
         </div>
         <div className="p-3.5 space-y-2.5 overflow-y-auto custom-scroll text-xs">
+          {onReplayTutorial && (
+            <button
+              type="button"
+              onClick={onReplayTutorial}
+              className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/45 flex items-center justify-center gap-2 text-xs text-emerald-200 font-bold transition"
+            >
+              <GraduationCap className="w-4 h-4 text-emerald-300" />
+              <span>{t.replayTutorialBtn}</span>
+            </button>
+          )}
+
           {sections.map((s) => (
             <div key={s.title} className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
               <div className={`font-bold ${s.tone}`}>{s.title}</div>
@@ -1058,6 +1094,7 @@ interface SettingsModalProps {
   onToggleSound: () => void;
   onToggleLang: () => void;
   onOpenHelp: () => void;
+  onReplayTutorial?: () => void;
   onOpenAdmin?: () => void;
 }
 
@@ -1071,6 +1108,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleSound,
   onToggleLang,
   onOpenHelp,
+  onReplayTutorial,
   onOpenAdmin,
 }) => {
   if (!open) return null;
@@ -1168,6 +1206,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <HelpCircle className="w-4 h-4 text-sky-300" />
                 <span>{t.helpTitle}</span>
               </button>
+
+              {onReplayTutorial && (
+                <button
+                  type="button"
+                  onClick={onReplayTutorial}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 flex items-center gap-2 text-xs text-emerald-200 font-semibold transition"
+                >
+                  <GraduationCap className="w-4 h-4 text-emerald-300" />
+                  <span>{t.replayTutorialBtn}</span>
+                </button>
+              )}
 
               {isAdmin && onOpenAdmin && (
                 <button

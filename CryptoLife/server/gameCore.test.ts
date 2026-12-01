@@ -21,6 +21,7 @@ import {
 import { getListingRoundOutcome } from '../src/core/listing';
 import { REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
+import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures } from '../src/core/unlocks';
 import {
   AVATARS,
   CLAN_ICONS,
@@ -29,6 +30,8 @@ import {
   CLAN_UPGRADES,
   MESSAGE_FRAMES,
   SYNDICATES,
+  TUTORIAL_CONTENT,
+  TUTORIAL_STEPS,
 } from '../src/data/gameData';
 import {
   canWorkSideJob,
@@ -1124,6 +1127,66 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
   });
 });
 
+describe('10-stage progressive newbie unlocks & 9-step beginner tutorial', () => {
+  test('gates all 10 progressive stages at start and unlocks progressively by trades/day/net worth', () => {
+    const coins = createInitialCoins();
+    const fresh = createInitialState();
+    expect(FEATURE_UNLOCK_ORDER).toEqual([
+      'bank',
+      'p2p',
+      'limit_orders',
+      'options',
+      'casino',
+      'social',
+      'listing',
+      'futures',
+      'copy',
+      'clans',
+    ]);
 
+    const atStart = getUnlockedFeatures(fresh, coins);
+    for (const key of FEATURE_UNLOCK_ORDER) {
+      expect(atStart[key]).toBe(false);
+    }
 
+    // After 1 spot trade -> bank & p2p unlock; higher features still locked
+    const afterOne = getUnlockedFeatures(
+      { ...fresh, balance: 105, stats: { ...fresh.stats, tradesCount: 1 } },
+      coins
+    );
+    expect(afterOne.bank).toBe(true);
+    expect(afterOne.p2p).toBe(true);
+    expect(afterOne.limit_orders).toBe(false);
+    expect(afterOne.clans).toBe(false);
 
+    // After 3 trades -> limit_orders, options, casino, social also unlocked; copy/clans still locked
+    const afterThree = getUnlockedFeatures(
+      { ...fresh, balance: 110, stats: { ...fresh.stats, tradesCount: 3 } },
+      coins
+    );
+    expect(afterThree.limit_orders).toBe(true);
+    expect(afterThree.options).toBe(true);
+    expect(afterThree.casino).toBe(true);
+    expect(afterThree.social).toBe(true);
+    expect(afterThree.futures).toBe(false);
+    expect(afterThree.copy).toBe(false);
+    expect(afterThree.clans).toBe(false);
+
+    // Day 4 -> everything unlocked
+    const dayFour = getUnlockedFeatures({ ...fresh, day: 4 }, coins);
+    for (const key of FEATURE_UNLOCK_ORDER) {
+      expect(dayFour[key]).toBe(true);
+    }
+  });
+
+  test('provides 9 bilingual beginner tutorial steps matching TUTORIAL_STEPS', () => {
+    expect(TUTORIAL_STEPS).toBe(9);
+    expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
+    for (const item of TUTORIAL_CONTENT) {
+      expect(item.ruTitle.length).toBeGreaterThan(5);
+      expect(item.enTitle.length).toBeGreaterThan(5);
+      expect(item.ruBody.length).toBeGreaterThan(20);
+      expect(item.enBody.length).toBeGreaterThan(20);
+    }
+  });
+});

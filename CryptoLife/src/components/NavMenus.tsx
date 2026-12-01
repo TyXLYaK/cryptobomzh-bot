@@ -94,6 +94,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     onOpenRoadmap,
     onOpenSettings,
     onSwitchTab,
+    onLockedFeature,
     updateAndSave,
     playSfx,
   } = props;
@@ -135,13 +136,25 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
           state.activeTab === 'social'
             ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
+            : unlockedFeatures.social
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
+              : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
         }`}
       >
-        <Trophy className="w-5 h-5 text-amber-300" />
+        {unlockedFeatures.social ? (
+          <Trophy className="w-5 h-5 text-amber-300" />
+        ) : (
+          <Lock className="w-4 h-4 text-slate-500" />
+        )}
         <span className="text-[11px] font-bold truncate max-w-full">{t.navTop}</span>
         <span className="text-[10px] text-slate-400 leading-none truncate max-w-full">
-          {state.lang === 'en' ? 'Season · Medals' : 'Сезон · Медали'}
+          {unlockedFeatures.social
+            ? state.lang === 'en'
+              ? 'Season · Medals'
+              : 'Сезон · Медали'
+            : state.lang === 'en'
+              ? '3 trades or $240'
+              : '3 сделки или $240'}
         </span>
       </button>
 
@@ -176,8 +189,8 @@ function useNavMenuElements(props: NavMenusSharedProps) {
                     ? 'No clan'
                     : 'Без клана'
             : state.lang === 'en'
-              ? 'Day 3 or $320'
-              : 'День 3 или $320'}
+              ? 'Day 4 or $420'
+              : 'День 4 или $420'}
         </span>
         {unlockedFeatures.clans && pendingClanInvitesCount > 0 ? (
           <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none">
@@ -337,6 +350,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
+          if (!unlockedFeatures.listing) {
+            onLockedFeature('listing');
+            return;
+          }
           playSfx('click');
           setOpenNavMenu(null);
           updateAndSave((s) => ({
@@ -348,14 +365,20 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
           state.activeTab === 'market' && state.marketTradeTab === 'listing'
             ? 'bg-indigo-500/20 border border-indigo-400/55 text-indigo-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+            : unlockedFeatures.listing
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+              : 'bg-[#070a12]/70 border border-slate-800/70 text-slate-500'
         }`}
       >
-        <Rocket className="w-4 h-4 text-indigo-300 shrink-0" />
+        {unlockedFeatures.listing ? (
+          <Rocket className="w-4 h-4 text-indigo-300 shrink-0" />
+        ) : (
+          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        )}
         <span className="text-[10px] font-bold truncate max-w-full leading-tight">
           {state.lang === 'en' ? 'Listing' : 'Листинг'}
         </span>
-        {state.activeListing && (
+        {unlockedFeatures.listing && state.activeListing && (
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-400" />
         )}
       </button>
@@ -363,6 +386,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
+          if (!unlockedFeatures.copy) {
+            onLockedFeature('copy');
+            return;
+          }
           playSfx('click');
           setOpenNavMenu(null);
           updateAndSave((s) => ({
@@ -374,14 +401,20 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
           state.activeTab === 'market' && state.marketTradeTab === 'copy'
             ? 'bg-sky-500/20 border border-sky-400/55 text-sky-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+            : unlockedFeatures.copy
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+              : 'bg-[#070a12]/70 border border-slate-800/70 text-slate-500'
         }`}
       >
-        <Users className="w-4 h-4 text-sky-300 shrink-0" />
+        {unlockedFeatures.copy ? (
+          <Users className="w-4 h-4 text-sky-300 shrink-0" />
+        ) : (
+          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        )}
         <span className="text-[10px] font-bold truncate max-w-full leading-tight">
           {t.marketTabCopy}
         </span>
-        {state.activeCopy && (
+        {unlockedFeatures.copy && state.activeCopy && (
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-400" />
         )}
       </button>
@@ -479,6 +512,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
+          if (!unlockedFeatures.bank) {
+            onLockedFeature('bank');
+            return;
+          }
           playSfx('click');
           setOpenNavMenu(null);
           updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'money' }));
@@ -486,10 +523,16 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
           state.activeTab === 'city' && state.citySubtab === 'money'
             ? 'bg-sky-500/20 border border-sky-400/55 text-sky-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+            : unlockedFeatures.bank
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+              : 'bg-[#070a12]/70 border border-slate-800/70 text-slate-500'
         }`}
       >
-        <Banknote className="w-4 h-4 text-sky-300 shrink-0" />
+        {unlockedFeatures.bank ? (
+          <Banknote className="w-4 h-4 text-sky-300 shrink-0" />
+        ) : (
+          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        )}
         <span className="text-[10px] font-bold truncate max-w-full leading-tight">
           {t.cityMoneyTab}
         </span>

@@ -43,7 +43,17 @@ export interface ActiveMinesGame {
   revealedSafe: number[];
 }
 export type SpotSide = 'buy' | 'sell';
-export type FeatureUnlockId = 'p2p' | 'limit_orders' | 'futures' | 'casino' | 'clans';
+export type FeatureUnlockId =
+  | 'bank'
+  | 'p2p'
+  | 'limit_orders'
+  | 'options'
+  | 'casino'
+  | 'social'
+  | 'listing'
+  | 'futures'
+  | 'copy'
+  | 'clans';
 
 export interface PremiumAvatarDef {
   id: string;

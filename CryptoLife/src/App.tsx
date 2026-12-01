@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { LazyErrorBoundary, lazyRetry } from './utils/lazyRetry';
 import { applyCommand, type CommandResult, type GameCommand } from './core/commands';
 import { logEvent } from './core/eventLog';
 import {
@@ -81,88 +82,88 @@ import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBann
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import type { P2PSubtab } from './components/P2PPanel';
 
-// Non-initial tab panels — loaded on demand for fast Telegram Mini App startup
-const ListingPanel = lazy(() =>
+// Non-initial tab panels — loaded on demand with automatic retry on transient fetch errors
+const ListingPanel = lazyRetry(() =>
   import('./components/ListingPanel').then((m) => ({ default: m.ListingPanel }))
 );
-const CopyTradePanel = lazy(() =>
+const CopyTradePanel = lazyRetry(() =>
   import('./components/CopyTradePanel').then((m) => ({ default: m.CopyTradePanel }))
 );
-const CasinoPanel = lazy(() =>
+const CasinoPanel = lazyRetry(() =>
   import('./components/CasinoPanel').then((m) => ({ default: m.CasinoPanel }))
 );
-const P2PPanel = lazy(() =>
+const P2PPanel = lazyRetry(() =>
   import('./components/P2PPanel').then((m) => ({ default: m.P2PPanel }))
 );
-const ShopPanel = lazy(() =>
+const ShopPanel = lazyRetry(() =>
   import('./components/ShopPanel').then((m) => ({ default: m.ShopPanel }))
 );
-const MoneyPanel = lazy(() =>
+const MoneyPanel = lazyRetry(() =>
   import('./components/MoneyPanel').then((m) => ({ default: m.MoneyPanel }))
 );
-const JobsPanel = lazy(() =>
+const JobsPanel = lazyRetry(() =>
   import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel }))
 );
-const DonatePanel = lazy(() =>
+const DonatePanel = lazyRetry(() =>
   import('./components/DonatePanel').then((m) => ({ default: m.DonatePanel }))
 );
-const ReferralPanel = lazy(() =>
+const ReferralPanel = lazyRetry(() =>
   import('./components/ReferralPanel').then((m) => ({ default: m.ReferralPanel }))
 );
-const SocialPanel = lazy(() =>
+const SocialPanel = lazyRetry(() =>
   import('./components/SocialPanel').then((m) => ({ default: m.SocialPanel }))
 );
-const ClanPanel = lazy(() =>
+const ClanPanel = lazyRetry(() =>
   import('./components/ClanPanel').then((m) => ({ default: m.ClanPanel }))
 );
 
 // On-demand modals & overlays — loaded only when opened or triggered
-const AdminPanelModal = lazy(() =>
+const AdminPanelModal = lazyRetry(() =>
   import('./components/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal }))
 );
-const PlayerProfileModal = lazy(() =>
+const PlayerProfileModal = lazyRetry(() =>
   import('./components/PlayerProfileModal').then((m) => ({ default: m.PlayerProfileModal }))
 );
-const TutorialModal = lazy(() =>
+const TutorialModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.TutorialModal }))
 );
-const FeatureUnlockModal = lazy(() =>
+const FeatureUnlockModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.FeatureUnlockModal }))
 );
-const TabTour = lazy(() =>
+const TabTour = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.TabTour }))
 );
-const ProfileCardModal = lazy(() =>
+const ProfileCardModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.ProfileCardModal }))
 );
-const SettingsModal = lazy(() =>
+const SettingsModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.SettingsModal }))
 );
-const HelpModal = lazy(() =>
+const HelpModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.HelpModal }))
 );
-const DailyTasksModal = lazy(() =>
+const DailyTasksModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.DailyTasksModal }))
 );
-const RoadmapModal = lazy(() =>
+const RoadmapModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.RoadmapModal }))
 );
-const ChatModal = lazy(() =>
+const ChatModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.ChatModal }))
 );
-const PlayerActionModal = lazy(() =>
+const PlayerActionModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.PlayerActionModal }))
 );
-const MobilePortfolioModal = lazy(() =>
+const MobilePortfolioModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.MobilePortfolioModal }))
 );
-const WorkShiftOverlay = lazy(() =>
+const WorkShiftOverlay = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.WorkShiftOverlay }))
 );
-const SleepOverlay = lazy(() =>
+const SleepOverlay = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.SleepOverlay }))
 );
-const GameOverModal = lazy(() =>
+const GameOverModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.GameOverModal }))
 );
 
@@ -510,8 +511,16 @@ export default function App() {
       handleLockedFeature('casino');
       return;
     }
+    if (tab === 'social' && !unlockedFeatures.social) {
+      handleLockedFeature('social');
+      return;
+    }
     if (tab === 'clans' && !unlockedFeatures.clans) {
       handleLockedFeature('clans');
+      return;
+    }
+    if (tab === 'city' && citySubtab === 'money' && !unlockedFeatures.bank) {
+      handleLockedFeature('bank');
       return;
     }
     if (state.activeTab !== tab) playSfx('click');
@@ -779,7 +788,11 @@ export default function App() {
       }
     } else if (tab === 'city') {
       const want: CitySubtab =
-        tour === 'bank-job' ? 'jobs' : tour === 'bank-loan' ? 'money' : 'shop';
+        tour === 'bank-job'
+          ? 'jobs'
+          : tour === 'bank-loan' && unlockedFeatures.bank
+            ? 'money'
+            : 'shop';
       if (state.citySubtab !== want) {
         updateAndSave((s) => ({ ...s, citySubtab: want }));
       }
@@ -937,9 +950,13 @@ export default function App() {
               }}
             />
 
-            <Suspense fallback={<TabSkeleton />}>
+            <LazyErrorBoundary
+              lang={state.lang}
+              resetKey={`${state.activeTab}:${state.marketTradeTab}:${state.citySubtab}`}
+            >
+              <Suspense fallback={<TabSkeleton />}>
               {state.activeTab === 'market' &&
-                (state.marketTradeTab === 'listing' ? (
+                (state.marketTradeTab === 'listing' && unlockedFeatures.listing ? (
                   <ListingPanel
                     state={state}
                     coins={coins}
@@ -948,7 +965,7 @@ export default function App() {
                     onEnterListing={handleEnterListing}
                     onSellListing={handleSellListing}
                   />
-                ) : state.marketTradeTab === 'copy' ? (
+                ) : state.marketTradeTab === 'copy' && unlockedFeatures.copy ? (
                   <CopyTradePanel
                     state={state}
                     coins={coins}
@@ -970,6 +987,7 @@ export default function App() {
                     priceTickSeq={priceTickSeq}
                     futuresUnlocked={unlockedFeatures.futures}
                     limitOrdersUnlocked={unlockedFeatures.limit_orders}
+                    optionsUnlocked={unlockedFeatures.options}
                     onLockedFeature={handleLockedFeature}
                     onSelectCoin={(id) => {
                       playSfx('click');
@@ -978,6 +996,18 @@ export default function App() {
                     onSetMarketTab={(tab: MarketTradeTab) => {
                       if (tab === 'futures' && !unlockedFeatures.futures) {
                         handleLockedFeature('futures');
+                        return;
+                      }
+                      if (tab === 'options' && !unlockedFeatures.options) {
+                        handleLockedFeature('options');
+                        return;
+                      }
+                      if (tab === 'listing' && !unlockedFeatures.listing) {
+                        handleLockedFeature('listing');
+                        return;
+                      }
+                      if (tab === 'copy' && !unlockedFeatures.copy) {
+                        handleLockedFeature('copy');
                         return;
                       }
                       playSfx('click');
@@ -1148,7 +1178,8 @@ export default function App() {
                   onUpdateClanRoleNames={social.handleUpdateClanRoleNames}
                 />
               )}
-            </Suspense>
+              </Suspense>
+            </LazyErrorBoundary>
           </main>
 
           <div className="lg:col-span-4">
@@ -1188,7 +1219,8 @@ export default function App() {
       />
 
       {/* Lazy on-demand modals & overlays */}
-      <Suspense fallback={null}>
+      <LazyErrorBoundary lang={state.lang} compact>
+        <Suspense fallback={null}>
         {!state.tutorialDone && (
           <TutorialModal
             state={state}
@@ -1302,6 +1334,17 @@ export default function App() {
               setSettingsOpen(false);
               setHelpOpen(true);
             }}
+            onReplayTutorial={() => {
+              playSfx('click');
+              setSettingsOpen(false);
+              updateAndSave((s) => ({
+                ...s,
+                tutorialDone: false,
+                tutorialStep: 0,
+                activeTab: 'market',
+                marketTradeTab: 'spot',
+              }));
+            }}
             onOpenAdmin={() => {
               playSfx('click');
               setSettingsOpen(false);
@@ -1329,7 +1372,22 @@ export default function App() {
         )}
 
         {helpOpen && (
-          <HelpModal open={helpOpen} lang={state.lang} onClose={() => setHelpOpen(false)} />
+          <HelpModal
+            open={helpOpen}
+            lang={state.lang}
+            onClose={() => setHelpOpen(false)}
+            onReplayTutorial={() => {
+              playSfx('click');
+              setHelpOpen(false);
+              updateAndSave((s) => ({
+                ...s,
+                tutorialDone: false,
+                tutorialStep: 0,
+                activeTab: 'market',
+                marketTradeTab: 'spot',
+              }));
+            }}
+          />
         )}
 
         {dailyOpen && (
@@ -1452,7 +1510,8 @@ export default function App() {
             onShare={handleShareProfile}
           />
         )}
-      </Suspense>
+        </Suspense>
+      </LazyErrorBoundary>
     </div>
   );
 }
