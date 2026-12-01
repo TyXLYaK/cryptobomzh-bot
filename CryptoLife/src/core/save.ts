@@ -1,6 +1,7 @@
 import { CARS, HOUSING, STORAGE_KEY } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
 import { createInitialCoins, createInitialState } from '../utils/gameEngine';
+import { normalizeCopyStyle, normalizeFavCoins } from './copytrade';
 import { randomSeed } from './rng';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures, isFeatureUnlocked } from './unlocks';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
@@ -257,10 +258,8 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     activeCopy:
       parsed.state.activeCopy &&
       typeof parsed.state.activeCopy === 'object' &&
-      (parsed.state.activeCopy.traderId === 'steady' ||
-        parsed.state.activeCopy.traderId === 'momentum' ||
-        parsed.state.activeCopy.traderId === 'whale' ||
-        parsed.state.activeCopy.traderId === 'degen') &&
+      typeof parsed.state.activeCopy.traderId === 'string' &&
+      parsed.state.activeCopy.traderId.trim().length > 0 &&
       Number.isFinite(parsed.state.activeCopy.investedUsd) &&
       parsed.state.activeCopy.investedUsd > 0 &&
       Number.isFinite(parsed.state.activeCopy.netStakeUsd) &&
@@ -269,7 +268,16 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       parsed.state.activeCopy.startSlotId > 0
         ? {
             id: String(parsed.state.activeCopy.id || `cpy_${parsed.state.activeCopy.startSlotId}`),
-            traderId: parsed.state.activeCopy.traderId,
+            traderId: String(parsed.state.activeCopy.traderId).trim().slice(0, 64),
+            traderNick: String(parsed.state.activeCopy.traderNick || parsed.state.activeCopy.traderId).slice(0, 32),
+            traderAvatar: String(parsed.state.activeCopy.traderAvatar || '👤').slice(0, 64),
+            traderTag: String(parsed.state.activeCopy.traderTag || '').trim().toUpperCase().slice(0, 4),
+            traderRank: Math.max(1, Math.floor(Number(parsed.state.activeCopy.traderRank) || 1)),
+            traderStyle: normalizeCopyStyle(parsed.state.activeCopy.traderStyle),
+            favCoins: normalizeFavCoins(
+              parsed.state.activeCopy.favCoins,
+              String(parsed.state.activeCopy.traderId)
+            ),
             investedUsd: Number(parsed.state.activeCopy.investedUsd),
             netStakeUsd: Number(parsed.state.activeCopy.netStakeUsd),
             stopLossPct:

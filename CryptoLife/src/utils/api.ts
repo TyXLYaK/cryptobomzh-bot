@@ -1,6 +1,6 @@
 // Клиентский слой синхронизации с backend.
 // Игра остаётся local-first: локальное сохранение главное, сервер — фон и лидерборд.
-import type { CoinId } from '../types/game';
+import type { CoinId, CopyTraderProfile } from '../types/game';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
 const SYNC_MIN_INTERVAL_MS = 5000;
@@ -136,6 +136,15 @@ export function queueSync(payload: SyncPayload, immediate = false): void {
 export async function fetchLeaderboard(season: number, limit = 50): Promise<LeaderRow[] | null> {
   const res = await request(`/leaderboard?season=${season}&limit=${limit}`);
   return res && Array.isArray(res.rows) ? (res.rows as LeaderRow[]) : null;
+}
+
+/** Топ-трейдеры из рейтинга для копитрейдинга (реальные игроки + торговая сводка). */
+export async function fetchCopyTraders(
+  season: number,
+  limit = 12
+): Promise<CopyTraderProfile[] | null> {
+  const res = await request(`/copy-traders?season=${season}&limit=${limit}`);
+  return res && Array.isArray(res.traders) ? (res.traders as CopyTraderProfile[]) : null;
 }
 
 /** Reads the authenticated player's latest cloud save. */

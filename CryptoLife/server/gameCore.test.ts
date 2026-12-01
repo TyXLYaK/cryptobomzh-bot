@@ -2,7 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { applyCommand } from '../src/core/commands';
 import { BALANCE } from '../src/core/balance';
 import { DONATE_CONFIG } from '../src/core/donate';
-import { computeCopySessionState } from '../src/core/copytrade';
+import {
+  buildCopyTraderFromLeaderRow,
+  computeCopySessionState,
+} from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 import { REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
@@ -571,15 +574,43 @@ describe('turbo options mechanics & anti-abuse', () => {
 });
 
 describe('copy trading mechanics & anti-abuse', () => {
-  test('enforces 40% cap, min stake, anti-hiding grossAssets, zero-trade task guard, and deterministic settle', () => {
+  test('copies real Top leaderboard traders, blocks self-copy, enforces 40% cap, and settles cleanly', () => {
     const coins = createInitialCoins();
     const state = { ...createInitialState(), balance: 400 };
-    const quietStartMs = 3600_000 * 100 + 60_000; // aligned to :01 minute
+    const quietStartMs = 3600_000 * 100 + 60_000;
+
+    const topTrader = buildCopyTraderFromLeaderRow(
+      {
+        id: '987654321',
+        nick: 'SatoshiWolf',
+        avatar: '🐺',
+        tag: 'WOLF',
+        points: 12500,
+        isPlayer: false,
+        isOnline: true,
+      },
+      1,
+      quietStartMs
+    );
+
+    // Blocks copying self/placeholder ID
+    const selfCopy = applyCommand(
+      state,
+      {
+        type: 'startCopyTrade',
+        trader: { ...topTrader, id: 'player' },
+        stake: 50,
+        stopLossPct: 35,
+        nowMs: quietStartMs,
+      },
+      { coins }
+    );
+    expect(selfCopy.ok).toBe(false);
 
     // Min stake is $25
     const tooSmall = applyCommand(
       state,
-      { type: 'startCopyTrade', traderId: 'steady', stake: 10, stopLossPct: 35, nowMs: quietStartMs },
+      { type: 'startCopyTrade', trader: topTrader, stake: 10, stopLossPct: 35, nowMs: quietStartMs },
       { coins }
     );
     expect(tooSmall.ok).toBe(false);
@@ -587,7 +618,7 @@ describe('copy trading mechanics & anti-abuse', () => {
     // On $400 net worth, 40% cap is $160
     const overCap = applyCommand(
       state,
-      { type: 'startCopyTrade', traderId: 'steady', stake: 200, stopLossPct: 35, nowMs: quietStartMs },
+      { type: 'startCopyTrade', trader: topTrader, stake: 200, stopLossPct: 35, nowMs: quietStartMs },
       { coins }
     );
     expect(overCap.ok).toBe(false);
@@ -596,18 +627,20 @@ describe('copy trading mechanics & anti-abuse', () => {
     // Valid copy entry ($100, netStake $99.50 after 0.5% fee)
     const started = applyCommand(
       state,
-      { type: 'startCopyTrade', traderId: 'steady', stake: 100, stopLossPct: 35, nowMs: quietStartMs },
+      { type: 'startCopyTrade', trader: topTrader, stake: 100, stopLossPct: 35, nowMs: quietStartMs },
       { coins }
     );
     expect(started.ok).toBe(true);
     expect(started.state.balance).toBe(300);
+    expect(started.state.activeCopy?.traderNick).toBe('SatoshiWolf');
+    expect(started.state.activeCopy?.traderRank).toBe(1);
     expect(started.state.activeCopy?.netStakeUsd).toBe(99.5);
     expect(getGrossAssets(started.state, coins, quietStartMs)).toBe(399.5);
 
     // Cannot open a second concurrent copy session
     const second = applyCommand(
       started.state,
-      { type: 'startCopyTrade', traderId: 'momentum', stake: 50, stopLossPct: 20, nowMs: quietStartMs + 5000 },
+      { type: 'startCopyTrade', trader: topTrader, stake: 50, stopLossPct: 20, nowMs: quietStartMs + 5000 },
       { coins }
     );
     expect(second.ok).toBe(false);
@@ -652,6 +685,7 @@ describe('copy trading mechanics & anti-abuse', () => {
     expect(finished.ok).toBe(true);
     expect(finished.state.activeCopy).toBeNull();
     expect(finished.state.copyHistory.length).toBe(1);
+    expect(finished.state.copyHistory[0].traderNick).toBe('SatoshiWolf');
     expect(finished.state.balance).toBe(Number((300 + computedEnd.payoutUsd).toFixed(2)));
     expect(finished.state.dailyStats.tradesToday).toBe(1);
   });

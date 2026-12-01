@@ -1015,6 +1015,139 @@ Deno.serve(async (request) => {
       );
     }
 
+    // --- Live Copy Trading roster from Top leaderboard ----------------------
+    if (action === 'copy-traders' && request.method === 'GET') {
+      const rawSeason = Number(url.searchParams.get('season') || 1);
+      const rawLimit = Number(url.searchParams.get('limit') || 12);
+      const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
+      const limit = Math.max(1, Math.min(25, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 12));
+      const { data: scores, error } = await db
+        .from('players')
+        .select('user_id, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at')
+        .eq('season_number', season)
+        .order('season_points', { ascending: false })
+        .order('net_worth', { ascending: false })
+        .order('updated_at', { ascending: true })
+        .limit(limit + 5);
+      if (error) throw error;
+
+      const userIds = (scores || []).map((s) => s.user_id).filter(Boolean);
+      const saveMap = new Map<number, Record<string, unknown>>();
+      if (userIds.length > 0) {
+        const { data: saveRows } = await db
+          .from('saves')
+          .select('user_id, state')
+          .in('user_id', userIds);
+        for (const row of saveRows || []) {
+          if (row.state && typeof row.state === 'object' && !Array.isArray(row.state)) {
+            saveMap.set(Number(row.user_id), row.state as Record<string, unknown>);
+          }
+        }
+      }
+
+      const VALID_COINS = new Set([
+        'BTC', 'ETH', 'SOL', 'TON', 'PEPE', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX',
+        'LINK', 'DOT', 'TRX', 'LTC', 'NEAR', 'APT', 'SUI', 'ARB', 'SHIB', 'WIF',
+      ]);
+      const nowMs = Date.now();
+      const traders = [];
+      for (let i = 0; i < (scores || []).length; i++) {
+        const score = scores![i];
+        const rank = i + 1;
+        if (String(score.user_id) === String(userId)) continue;
+        const snap = saveMap.get(Number(score.user_id)) || null;
+        if (snap?.profileHidden) continue;
+
+        const statsObj =
+          snap?.stats && typeof snap.stats === 'object' ? (snap.stats as Record<string, unknown>) : {};
+        const rawHistory = Array.isArray(snap?.tradeHistory) ? snap.tradeHistory : [];
+        const futPos =
+          snap?.futuresPos && typeof snap.futuresPos === 'object'
+            ? (snap.futuresPos as Record<string, unknown>)
+            : null;
+
+        let maxLev = Number(futPos?.leverage) || 1;
+        const coinSet: string[] = [];
+        const realRecent: Array<{
+          coinId: string;
+          side: 'LONG' | 'SHORT' | 'SPOT';
+          leverage: number;
+          returnPct: number;
+        }> = [];
+        let histWins = 0;
+        let histClosed = 0;
+
+        for (const item of rawHistory.slice(0, 16)) {
+          if (!item || typeof item !== 'object') continue;
+          const rec = item as Record<string, unknown>;
+          const cid = typeof rec.coinId === 'string' && VALID_COINS.has(rec.coinId) ? rec.coinId : '';
+          if (cid && !coinSet.includes(cid)) coinSet.push(cid);
+          const lev = Math.max(1, Number(rec.leverage) || 1);
+          if (lev > maxLev) maxLev = lev;
+          const pnl = typeof rec.pnlUsd === 'number' && Number.isFinite(rec.pnlUsd) ? rec.pnlUsd : null;
+          if (pnl !== null) {
+            histClosed += 1;
+            if (pnl > 0) histWins += 1;
+            if (realRecent.length < 4 && cid) {
+              const rawSide = String(rec.side || '').toUpperCase();
+              const side = rawSide === 'LONG' || rawSide === 'SHORT' ? rawSide : 'SPOT';
+              const pct = Math.max(
+                -25,
+                Math.min(35, Number(((pnl / Math.max(25, Number(score.net_worth) || 100)) * 100).toFixed(1)))
+              );
+              realRecent.push({
+                coinId: cid,
+                side,
+                leverage: lev,
+                returnPct: pct === 0 ? (pnl > 0 ? 1.2 : -1.2) : pct,
+              });
+            }
+          }
+        }
+
+        const futOpened = Math.max(0, Number(statsObj.futuresOpened) || 0);
+        const style = maxLev >= 15 ? 'degen' : maxLev >= 5 || futOpened >= 2 || futPos ? 'momentum' : 'steady';
+        const profitShareRate = style === 'degen' ? 0.2 : style === 'momentum' ? 0.15 : 0.1;
+        const entryStress = style === 'degen' ? 6 : style === 'momentum' ? 4 : 2;
+        const winRatePct =
+          histClosed >= 3
+            ? Math.round((histWins / histClosed) * 100)
+            : style === 'degen'
+              ? 38
+              : style === 'momentum'
+                ? 48
+                : 54;
+        const favCoins = coinSet.length > 0 ? coinSet.slice(0, 6) : ['BTC', 'ETH', 'SOL', 'TON'];
+        const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
+
+        traders.push({
+          id: String(score.user_id),
+          rank,
+          nick: score.display_name || 'CryptoBum',
+          avatar: score.avatar || '👤',
+          tag: score.syndicate_tag || '',
+          cosmeticId:
+            typeof snap?.equippedCosmeticId === 'string'
+              ? snap.equippedCosmeticId.slice(0, 32)
+              : 'cos_default',
+          isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+          points: Number(score.season_points || 0),
+          netWorth: Math.max(0, Math.round(Number(score.net_worth || 0) * 100) / 100),
+          tradesCount: Math.max(0, Math.trunc(Number(statsObj.tradesCount) || 0)),
+          dailyPnl: Math.round(Number(snap?.dailyTournamentPnl || 0) * 100) / 100,
+          winRatePct,
+          style,
+          profitShareRate,
+          entryStress,
+          favCoins,
+          recentTrades: realRecent,
+        });
+        if (traders.length >= limit) break;
+      }
+
+      return json({ season, traders }, 200, origin);
+    }
+
     // --- Telegram Stars invoice creation ------------------------------------
     if (action === 'stars/create-invoice' && request.method === 'POST') {
       if (!botToken || !webhookSecret) {

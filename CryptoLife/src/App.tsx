@@ -63,7 +63,7 @@ import type {
   CitySubtab,
   Coin,
   CoinId,
-  CopyTraderId,
+  CopyTraderProfile,
   CrashBetHistoryEntry,
   CrashRoundState,
   CustomSyndicate,
@@ -125,6 +125,7 @@ import {
   fetchClans,
   fetchDmMessages,
   fetchDmThreads,
+  fetchCopyTraders,
   fetchLeaderboard,
   fetchPlayerProfile,
   fetchReferralStatus,
@@ -392,6 +393,7 @@ export default function App() {
   const [marketMenuOpen, setMarketMenuOpen] = useState(false);
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
+  const [liveCopyTraders, setLiveCopyTraders] = useState<CopyTraderProfile[] | null>(null);
   const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
   const [liveClanRoster, setLiveClanRoster] = useState<RemoteClanMember[] | null>(null);
   const [creatingClan, setCreatingClan] = useState(false);
@@ -631,14 +633,20 @@ export default function App() {
     };
   }, [state.activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Реальный лидерборд: опрашиваем сервер, пока открыта вкладка «Сезон».
+  // Реальный лидерборд и пул трейдеров для копитрейдинга.
   useEffect(() => {
-    if (state.activeTab !== 'social' || state.socialSubtab !== 'top') return;
+    const viewingTop = state.activeTab === 'social' && state.socialSubtab === 'top';
+    const viewingCopy = state.activeTab === 'market' && state.marketTradeTab === 'copy';
+    if (!viewingTop && !viewingCopy) return;
     let cancelled = false;
     const load = async () => {
       const season = getSeasonClockState(Date.now()).seasonNumber;
-      const rows = await fetchLeaderboard(season, 25);
+      const [rows, traders] = await Promise.all([
+        fetchLeaderboard(season, 25),
+        viewingCopy ? fetchCopyTraders(season, 12) : Promise.resolve(null),
+      ]);
       if (!cancelled && rows) setLiveTop(rows);
+      if (!cancelled && traders) setLiveCopyTraders(traders);
     };
     void load();
     const id = window.setInterval(load, 15000);
@@ -646,7 +654,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.socialSubtab]);
+  }, [state.activeTab, state.socialSubtab, state.marketTradeTab]);
 
   // Живой список кланов, созданных реальными игроками.
   useEffect(() => {
@@ -1806,8 +1814,12 @@ export default function App() {
     updateAndSave((s) => ({ ...s, copyStopLossPct: slPct }));
   };
 
-  const handleStartCopyTrade = (traderId: CopyTraderId, stake: number, stopLossPct: number) => {
-    dispatch({ type: 'startCopyTrade', traderId, stake, stopLossPct, nowMs: Date.now() });
+  const handleStartCopyTrade = (
+    trader: CopyTraderProfile,
+    stake: number,
+    stopLossPct: number
+  ) => {
+    dispatch({ type: 'startCopyTrade', trader, stake, stopLossPct, nowMs: Date.now() });
   };
 
   const handleStopCopyTrade = () => {
@@ -3002,10 +3014,14 @@ export default function App() {
                   state={state}
                   coins={coins}
                   nowMs={nowMs}
+                  liveTop={liveTop}
+                  liveCopyTraders={liveCopyTraders}
                   onSetStake={handleSetCopyStake}
                   onSetStopLoss={handleSetCopyStopLoss}
                   onStartCopy={handleStartCopyTrade}
                   onStopCopy={handleStopCopyTrade}
+                  onInspectPlayer={handleInspectPlayer}
+                  onOpenTop={() => handleSwitchTab('social', undefined, 'top')}
                 />
               ) : (
                 <MarketPanel

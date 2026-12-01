@@ -49,7 +49,7 @@ import {
 import type {
   Coin,
   CoinId,
-  CopyTraderId,
+  CopyTraderProfile,
   CustomSyndicate,
   GameState,
   OptionDirection,
@@ -88,9 +88,10 @@ import {
 } from './options';
 import {
   computeCopySessionState,
-  COPY_TRADERS,
   getCopyHardCap,
-  getCopyTraderDef,
+  getCopyStyleParams,
+  normalizeCopyStyle,
+  normalizeFavCoins,
 } from './copytrade';
 
 export type GameCommand =
@@ -144,7 +145,7 @@ export type GameCommand =
   | { type: 'settleOption'; nowMs: number }
   | {
       type: 'startCopyTrade';
-      traderId: CopyTraderId;
+      trader: CopyTraderProfile;
       stake: number;
       stopLossPct: number;
       nowMs: number;
@@ -2206,8 +2207,19 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'You already have an active copy session',
         });
       }
-      const trader = COPY_TRADERS.find((t) => t.id === cmd.traderId);
-      if (!trader) return fail(state, 'invalid');
+      const rawTrader = cmd.trader;
+      const traderId = String(rawTrader?.id || '').trim().slice(0, 64);
+      if (!traderId || traderId === 'player' || traderId === 'self') {
+        return fail(state, 'invalid');
+      }
+      const traderNick = String(rawTrader?.nick || '').trim().slice(0, 32);
+      if (!traderNick) return fail(state, 'invalid');
+      const traderAvatar = String(rawTrader?.avatar || '👤').slice(0, 64);
+      const traderTag = String(rawTrader?.tag || '').trim().toUpperCase().slice(0, 4);
+      const traderRank = Math.max(1, Math.min(1000, Math.floor(Number(rawTrader?.rank) || 1)));
+      const style = normalizeCopyStyle(rawTrader?.style);
+      const styleParams = getCopyStyleParams(style);
+      const favCoins = normalizeFavCoins(rawTrader?.favCoins, traderId);
 
       const validSl = BALANCE.copy.validStopLosses as readonly number[];
       const stopLossPct = validSl.includes(cmd.stopLossPct) ? cmd.stopLossPct : 35;
@@ -2240,22 +2252,28 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'trade',
         msg: {
-          ru: `Копируешь ${trader.nick}: ${formatUsd(rawStake)} (SL -${stopLossPct}%)`,
-          en: `Copying ${trader.nick}: ${formatUsd(rawStake)} (SL -${stopLossPct}%)`,
+          ru: `Копируешь #${traderRank} ${traderNick}: ${formatUsd(rawStake)} (SL -${stopLossPct}%)`,
+          en: `Copying #${traderRank} ${traderNick}: ${formatUsd(rawStake)} (SL -${stopLossPct}%)`,
         },
         state: {
           ...state,
           balance: round2(state.balance - rawStake),
-          stress: clamp100(state.stress + trader.entryStress),
+          stress: clamp100(state.stress + styleParams.entryStress),
           copyStakeAmount: rawStake,
           copyStopLossPct: stopLossPct,
           activeCopy: {
             id: `cpy_${nowMs}_${state.rngCounter}`,
-            traderId: trader.id,
+            traderId,
+            traderNick,
+            traderAvatar,
+            traderTag,
+            traderRank,
+            traderStyle: style,
+            favCoins,
             investedUsd: rawStake,
             netStakeUsd,
             stopLossPct,
-            profitShareRate: trader.profitShareRate,
+            profitShareRate: styleParams.profitShareRate,
             startSlotId,
             maxTrades: BALANCE.copy.maxTradesPerSession,
             startedAtMs: nowMs,
@@ -2275,7 +2293,9 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'locked');
       }
 
-      const trader = getCopyTraderDef(pos.traderId);
+      const nick = pos.traderNick || pos.traderId;
+      const avatar = pos.traderAvatar || '👤';
+      const rank = pos.traderRank || 1;
       const counted = computed.tradesDone > 0;
       const stressDelta = computed.pnlUsd > 0 ? -2 : computed.pnlUsd < 0 ? 3 : 0;
       const autoSettled = cmd.type === 'settleFinishedCopyTrade' || computed.isFinished;
@@ -2283,6 +2303,9 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const histEntry = {
         id: pos.id,
         traderId: pos.traderId,
+        traderNick: nick,
+        traderAvatar: avatar,
+        traderRank: rank,
         investedUsd: pos.investedUsd,
         grossEquityUsd: computed.currentEquityUsd,
         profitShareUsd: computed.profitShareUsd,
@@ -2299,12 +2322,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const absPnl = formatUsd(Math.abs(computed.pnlUsd));
       const msg: LocalizedText = computed.slTriggered
         ? {
-            ru: `Стоп-лосс у ${trader.nick} (-${pos.stopLossPct}%): возврат ${formatUsd(computed.payoutUsd)}`,
-            en: `${trader.nick} Stop-Loss (-${pos.stopLossPct}%): returned ${formatUsd(computed.payoutUsd)}`,
+            ru: `Стоп-лосс у ${nick} (-${pos.stopLossPct}%): возврат ${formatUsd(computed.payoutUsd)}`,
+            en: `${nick} Stop-Loss (-${pos.stopLossPct}%): returned ${formatUsd(computed.payoutUsd)}`,
           }
         : {
-            ru: `Копитрейд ${trader.nick} закрыт: ${sign}${absPnl}`,
-            en: `Copy ${trader.nick} closed: ${sign}${absPnl}`,
+            ru: `Копитрейд ${nick} закрыт: ${sign}${absPnl}`,
+            en: `Copy ${nick} closed: ${sign}${absPnl}`,
           };
 
       return {

@@ -28,7 +28,8 @@ export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
 export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'copy';
 export type OptionDirection = 'up' | 'down';
 export type OptionDurationSec = 30 | 60;
-export type CopyTraderId = 'steady' | 'momentum' | 'degen' | 'whale';
+export type CopyTraderId = string;
+export type CopyTraderStyle = 'steady' | 'momentum' | 'degen';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
 export type CasinoMode = 'slots' | 'crash';
@@ -516,9 +517,42 @@ export interface OptionHistoryEntry {
   time: string;
 }
 
+export interface CopyTraderRecentTrade {
+  coinId: CoinId;
+  side: 'LONG' | 'SHORT' | 'SPOT';
+  leverage: number;
+  returnPct: number;
+}
+
+export interface CopyTraderProfile {
+  id: string;
+  rank: number;
+  nick: string;
+  avatar: string;
+  tag: string;
+  cosmeticId?: string;
+  isOnline: boolean;
+  points: number;
+  netWorth: number;
+  tradesCount: number;
+  dailyPnl: number;
+  winRatePct: number;
+  style: CopyTraderStyle;
+  profitShareRate: number;
+  entryStress: number;
+  favCoins: CoinId[];
+  recentTrades: CopyTraderRecentTrade[];
+}
+
 export interface ActiveCopyPos {
   id: string;
-  traderId: CopyTraderId;
+  traderId: string;
+  traderNick: string;
+  traderAvatar: string;
+  traderTag: string;
+  traderRank: number;
+  traderStyle: CopyTraderStyle;
+  favCoins: CoinId[];
   investedUsd: number;
   netStakeUsd: number;
   stopLossPct: number;
@@ -530,7 +564,10 @@ export interface ActiveCopyPos {
 
 export interface CopyHistoryEntry {
   id: string;
-  traderId: CopyTraderId;
+  traderId: string;
+  traderNick: string;
+  traderAvatar: string;
+  traderRank: number;
   investedUsd: number;
   grossEquityUsd: number;
   profitShareUsd: number;

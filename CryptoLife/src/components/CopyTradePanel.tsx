@@ -1,26 +1,42 @@
-import React, { useState } from 'react';
-import { Clock, History, ShieldAlert, TrendingDown, TrendingUp, Users, Waves } from 'lucide-react';
-import type { Coin, CopyTraderId, GameState } from '../types/game';
+import React, { useMemo, useState } from 'react';
+import {
+  Clock,
+  History,
+  ShieldAlert,
+  TrendingDown,
+  TrendingUp,
+  Trophy,
+  User,
+  Users,
+} from 'lucide-react';
+import type { Coin, CopyTraderProfile, GameState } from '../types/game';
+import type { LeaderRow } from '../utils/api';
 import { BALANCE } from '../core/balance';
 import {
-  COPY_TRADERS,
+  buildCopyTraderFromLeaderRow,
   computeCopySessionState,
   getCopyHardCap,
   getCopyMaxStake,
-  getCopyTraderDef,
-  getTrader24hSummary,
-  getTraderRecentTrades,
+  getCopyStyleParams,
+  getTraderPreviewTrades,
+  normalizeCopyStyle,
+  normalizeFavCoins,
 } from '../core/copytrade';
-import { formatUsd, getNetWorth, getWhaleWaveState } from '../utils/gameEngine';
+import { formatUsd, getCosmeticDef, getNetWorth } from '../utils/gameEngine';
+import { AvatarDisplay } from './AvatarDisplay';
 
 interface CopyTradePanelProps {
   state: GameState;
   coins: Coin[];
   nowMs: number;
+  liveTop?: LeaderRow[] | null;
+  liveCopyTraders?: CopyTraderProfile[] | null;
   onSetStake: (amount: number) => void;
   onSetStopLoss: (slPct: number) => void;
-  onStartCopy: (traderId: CopyTraderId, amount: number, stopLossPct: number) => void;
+  onStartCopy: (trader: CopyTraderProfile, amount: number, stopLossPct: number) => void;
   onStopCopy: () => void;
+  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onOpenTop?: () => void;
 }
 
 function getRiskMeta(risk: 'low' | 'medium' | 'high', isEn: boolean) {
@@ -46,14 +62,39 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
   state,
   coins,
   nowMs,
+  liveTop,
+  liveCopyTraders,
   onSetStake,
   onSetStopLoss,
   onStartCopy,
   onStopCopy,
+  onInspectPlayer,
+  onOpenTop,
 }) => {
   const isEn = state.lang === 'en';
-  const [selectedTraderId, setSelectedTraderId] = useState<CopyTraderId>('steady');
+  const [selectedTraderId, setSelectedTraderId] = useState<string>('');
   const [showHistory, setShowHistory] = useState(false);
+
+  const topTraders: CopyTraderProfile[] = useMemo(() => {
+    if (liveCopyTraders && liveCopyTraders.length > 0) {
+      return liveCopyTraders;
+    }
+    if (liveTop && liveTop.length > 0) {
+      const mapped: CopyTraderProfile[] = [];
+      liveTop.forEach((row, idx) => {
+        if (!row.isPlayer) {
+          mapped.push(buildCopyTraderFromLeaderRow(row, idx + 1, nowMs));
+        }
+      });
+      return mapped;
+    }
+    return [];
+  }, [liveCopyTraders, liveTop, nowMs]);
+
+  const selectedTrader = useMemo(() => {
+    if (topTraders.length === 0) return null;
+    return topTraders.find((t) => t.id === selectedTraderId) || topTraders[0];
+  }, [topTraders, selectedTraderId]);
 
   const netWorth = getNetWorth(state, coins);
   const hardCap = getCopyHardCap(netWorth);
@@ -70,28 +111,35 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
   const validSl = BALANCE.copy.validStopLosses as readonly number[];
   const stopLossPct = validSl.includes(state.copyStopLossPct) ? state.copyStopLossPct : 35;
 
-  const selectedTrader = getCopyTraderDef(selectedTraderId);
-  const whaleWave = getWhaleWaveState(nowMs);
   const netPreview = Number((effectiveStake * (1 - BALANCE.copy.entryFeeRate)).toFixed(2));
   const presetValues = [25, 50, 100];
 
   const activePos = state.activeCopy;
   const activeComputed = activePos ? computeCopySessionState(activePos, nowMs) : null;
-  const activeTrader = activePos ? getCopyTraderDef(activePos.traderId) : null;
 
   return (
     <div className="screen-enter space-y-2.5 sm:space-y-3">
-      {activePos && activeComputed && activeTrader ? (
+      {activePos && activeComputed ? (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
           {/* Active Session Header */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-2xl leading-none shrink-0">{activeTrader.avatar}</span>
+              <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700/80 overflow-hidden shrink-0">
+                <AvatarDisplay avatar={activePos.traderAvatar || '👤'} emojiClassName="text-xl" />
+              </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-base font-extrabold text-white truncate">
-                    {activeTrader.nick}
+                  <span className="text-xs font-mono-num font-bold text-amber-300 shrink-0">
+                    #{activePos.traderRank || 1}
                   </span>
+                  <span className="text-base font-extrabold text-white truncate">
+                    {activePos.traderNick || activePos.traderId}
+                  </span>
+                  {activePos.traderTag && (
+                    <span className="text-[11px] font-mono-num text-indigo-300 shrink-0">
+                      [{activePos.traderTag}]
+                    </span>
+                  )}
                   <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 font-mono-num flex-wrap">
@@ -195,8 +243,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
               <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-3 text-xs text-slate-400 flex items-center justify-between gap-2">
                 <span>
                   {isEn
-                    ? `Waiting for ${activeTrader.nick}'s first signal...`
-                    : `Ожидаем первый вход ${activeTrader.nick}...`}
+                    ? `Waiting for ${activePos.traderNick}'s next entry...`
+                    : `Ожидаем первый вход ${activePos.traderNick}...`}
                 </span>
                 <span className="font-mono-num font-bold text-emerald-300 shrink-0">
                   {activeComputed.nextTradeSecLeft}s
@@ -230,7 +278,6 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                             {tr.side}
                             {tr.leverage > 1 ? ` x${tr.leverage}` : ''}
                           </span>
-                          {tr.whaleBoosted && <span className="ml-1">🐋</span>}
                         </div>
                       </div>
 
@@ -283,20 +330,20 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
         </div>
       ) : (
         <>
-          {/* Lead Traders Roster */}
+          {/* Top Leaderboard Traders Roster */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <Users className="w-4 h-4 text-sky-300 shrink-0" />
                   <h2 className="text-base font-extrabold text-white truncate">
-                    {isEn ? 'Copy Trading' : 'Копитрейдинг'}
+                    {isEn ? 'Copy Top Traders' : 'Копитрейд из Топа'}
                   </h2>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed mt-1">
                   {isEn
-                    ? 'Pick a lead trader — up to 6 consecutive trades (every 30s) with Stop-Loss protection. 0.5% entry fee; profit share applies only to net gains.'
-                    : 'Выбери лид-трейдера — бот повторит до 6 сделок подряд (шаг 30с) со стоп-лоссом. Вход 0.5%, доля трейдера — только с прибыли.'}
+                    ? 'Mirror trades of real Top leaderboard players (up to 6 trades · 30s step) with Stop-Loss protection.'
+                    : 'Копируй сделки реальных лидеров из Топа (до 6 сделок · шаг 30с) со стоп-лоссом. Доля — только с чистой прибыли.'}
                 </p>
               </div>
               <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap shrink-0">
@@ -304,224 +351,299 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
               </span>
             </div>
 
-            {whaleWave.isActive && (
-              <div className="rounded-xl bg-sky-950/35 border border-sky-400/35 px-3 py-2 flex items-center gap-2 text-xs text-sky-200">
-                <Waves className="w-4 h-4 text-sky-300 shrink-0" />
-                <span>
+            {topTraders.length === 0 ? (
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-4 text-center space-y-2.5">
+                <Trophy className="w-6 h-6 text-amber-300 mx-auto" />
+                <div className="text-xs font-bold text-slate-200">
                   {isEn
-                    ? `Whale Wave active on ${whaleWave.coinId} — WhaleScout gets a boosted win rate right now.`
-                    : `Активна китовая волна (${whaleWave.coinId}) — у WhaleScout повышенный винрейт!`}
-                </span>
+                    ? 'No other traders in the Top yet'
+                    : 'В топе пока нет других трейдеров'}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed max-w-sm mx-auto">
+                  {isEn
+                    ? 'Copy trading mirrors real players from the seasonal Top leaderboard. Check back once more players climb the ranks!'
+                    : 'Копитрейдинг подтягивает реальных игроков из сезонного рейтинга. Как только в Топе появятся другие игроки, их можно будет копировать здесь.'}
+                </p>
+                {onOpenTop && (
+                  <button
+                    type="button"
+                    onClick={onOpenTop}
+                    className="min-h-[40px] px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Open Top Leaderboard' : 'Открыть Топ'}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {topTraders.slice(0, 8).map((trader) => {
+                  const isSelected = selectedTrader?.id === trader.id;
+                  const style = normalizeCopyStyle(trader.style);
+                  const params = getCopyStyleParams(style);
+                  const risk = getRiskMeta(params.risk, isEn);
+                  const cos = getCosmeticDef(trader.cosmeticId);
+                  const favCoins = normalizeFavCoins(trader.favCoins, trader.id);
+                  const previewTrades =
+                    trader.recentTrades && trader.recentTrades.length > 0
+                      ? trader.recentTrades.slice(0, 4)
+                      : getTraderPreviewTrades(trader.id, style, favCoins, nowMs, 4);
+
+                  return (
+                    <button
+                      key={trader.id}
+                      type="button"
+                      onClick={() => setSelectedTraderId(trader.id)}
+                      className={`w-full text-left rounded-xl border p-3 transition active:scale-[0.99] space-y-2 ${
+                        isSelected
+                          ? 'bg-sky-500/12 border-sky-400/60'
+                          : 'bg-[#070a12] border-slate-800/80 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-mono-num font-extrabold text-amber-300 w-5 shrink-0">
+                            #{trader.rank}
+                          </span>
+                          <span className="relative w-8 h-8 shrink-0">
+                            <span
+                              className={`w-8 h-8 rounded-lg bg-slate-900 border overflow-hidden flex items-center justify-center ${cos.ringClass}`}
+                            >
+                              <AvatarDisplay avatar={trader.avatar} emojiClassName="text-base" />
+                            </span>
+                            {trader.isOnline && (
+                              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#070a12]" />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span className="text-sm font-extrabold text-white truncate">
+                                {trader.nick}
+                              </span>
+                              {trader.tag && (
+                                <span className="text-[10px] font-mono-num text-indigo-300 shrink-0">
+                                  [{trader.tag}]
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {isEn ? params.enLabel : params.ruLabel}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0 font-mono-num">
+                          <div className="text-xs font-extrabold text-white">
+                            {trader.points.toLocaleString('en-US')} pts
+                          </div>
+                          <div className="text-[10px] text-emerald-300">
+                            WR {trader.winRatePct}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono-num text-slate-400 flex-wrap">
+                        <span className={`font-semibold ${risk.tone}`}>{risk.label}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {Math.round(trader.profitShareRate * 100)}%{' '}
+                          {isEn ? 'share' : 'доля'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>🧠 +{trader.entryStress}%</span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/70 font-mono-num text-[10px]">
+                        {previewTrades.map((tr, idx) => (
+                          <span
+                            key={`${trader.id}_${idx}_${tr.coinId}`}
+                            className={`truncate ${
+                              tr.returnPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {tr.coinId} {tr.returnPct >= 0 ? '+' : ''}
+                            {tr.returnPct.toFixed(1)}%
+                          </span>
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {COPY_TRADERS.map((trader) => {
-                const isSelected = trader.id === selectedTraderId;
-                const risk = getRiskMeta(trader.risk, isEn);
-                const summary = getTrader24hSummary(trader.id, nowMs);
-                const recent = getTraderRecentTrades(trader.id, nowMs, 4);
-
-                return (
-                  <button
-                    key={trader.id}
-                    type="button"
-                    onClick={() => setSelectedTraderId(trader.id)}
-                    className={`w-full text-left rounded-xl border p-3 transition active:scale-[0.99] space-y-2 ${
-                      isSelected
-                        ? 'bg-sky-500/12 border-sky-400/60'
-                        : 'bg-[#070a12] border-slate-800/80 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xl leading-none shrink-0">{trader.avatar}</span>
-                        <div className="min-w-0">
-                          <div className="text-sm font-extrabold text-white truncate">
-                            {trader.nick}
-                          </div>
-                          <div className="text-[11px] text-slate-400 truncate">
-                            {isEn ? trader.enRole : trader.ruRole}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0 font-mono-num">
-                        <div
-                          className={`text-xs font-extrabold ${
-                            summary.roiPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {summary.roiPct >= 0 ? '+' : ''}
-                          {summary.roiPct.toFixed(1)}%
-                        </div>
-                        <div className="text-[10px] text-slate-400">WR {summary.winRatePct}%</div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-[11px] font-mono-num text-slate-400 flex-wrap">
-                      <span className={`font-semibold ${risk.tone}`}>{risk.label}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {Math.round(trader.profitShareRate * 100)}% {isEn ? 'share' : 'доля'}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>🧠 +{trader.entryStress}%</span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/70 font-mono-num text-[10px]">
-                      {recent.map((tr) => (
-                        <span
-                          key={tr.slotId}
-                          className={`truncate ${
-                            tr.returnPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {tr.coinId} {tr.returnPct >= 0 ? '+' : ''}
-                          {tr.returnPct.toFixed(1)}%
-                        </span>
-                      ))}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {/* Allocation & Stop-Loss Setup */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-white">
-                {isEn
-                  ? `Copy ${selectedTrader.nick}`
-                  : `Настройка копирования · ${selectedTrader.nick}`}
-              </span>
-              <span className="font-mono-num text-[11px] text-slate-400">
-                {isEn ? 'Avail:' : 'Доступно:'}{' '}
-                <strong className="text-slate-200">{formatUsd(maxAllowed)}</strong>
-              </span>
-            </div>
-
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              {isEn ? selectedTrader.enStyle : selectedTrader.ruStyle}
-            </p>
-
-            {/* Stop-Loss Segmented Selector */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span className="flex items-center gap-1 font-semibold text-slate-300">
-                  <ShieldAlert className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                  <span>{isEn ? 'Session Stop-Loss' : 'Стоп-лосс сессии'}</span>
-                </span>
-                <span className="font-mono-num">
-                  {isEn ? 'Auto-exit at' : 'Авто-выход при'} -{stopLossPct}%
+          {selectedTrader && (
+            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-bold text-white truncate">
+                    {isEn
+                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick}`
+                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick}`}
+                  </span>
+                  {onInspectPlayer && /^\d+$/.test(selectedTrader.id) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectPlayer({
+                          id: selectedTrader.id,
+                          nick: selectedTrader.nick,
+                          avatar: selectedTrader.avatar,
+                          isPlayer: false,
+                        })
+                      }
+                      className="text-[11px] text-sky-300 hover:text-sky-200 inline-flex items-center gap-1 shrink-0"
+                    >
+                      <User className="w-3 h-3" />
+                      <span>{isEn ? 'Profile' : 'Профиль'}</span>
+                    </button>
+                  )}
+                </div>
+                <span className="font-mono-num text-[11px] text-slate-400 shrink-0">
+                  {isEn ? 'Avail:' : 'Доступно:'}{' '}
+                  <strong className="text-slate-200">{formatUsd(maxAllowed)}</strong>
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {validSl.map((sl) => (
+
+              <div className="text-[11px] font-mono-num text-slate-400 flex items-center gap-1.5 flex-wrap">
+                <span>
+                  {isEn ? 'Pairs:' : 'Монеты:'}{' '}
+                  <strong className="text-slate-200">
+                    {normalizeFavCoins(selectedTrader.favCoins, selectedTrader.id).join(' · ')}
+                  </strong>
+                </span>
+                {selectedTrader.netWorth > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {isEn ? 'Net worth:' : 'Капитал:'}{' '}
+                      <strong className="text-slate-200">
+                        {formatUsd(selectedTrader.netWorth, 0)}
+                      </strong>
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {/* Stop-Loss Segmented Selector */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span className="flex items-center gap-1 font-semibold text-slate-300">
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                    <span>{isEn ? 'Session Stop-Loss' : 'Стоп-лосс сессии'}</span>
+                  </span>
+                  <span className="font-mono-num">
+                    {isEn ? 'Auto-exit at' : 'Авто-выход при'} -{stopLossPct}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {validSl.map((sl) => (
+                    <button
+                      key={sl}
+                      type="button"
+                      onClick={() => onSetStopLoss(sl)}
+                      className={`min-h-[40px] rounded-xl border text-xs font-bold font-mono-num transition ${
+                        stopLossPct === sl
+                          ? 'bg-rose-500/20 border-rose-400/55 text-rose-200'
+                          : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
+                      }`}
+                    >
+                      -{sl}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Stake Amount Controls */}
+              <div className="flex items-center gap-1.5">
+                <div className="relative w-[108px] sm:w-[126px] shrink-0">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
+                    $
+                  </span>
+                  <input
+                    type="number"
+                    min={BALANCE.copy.minStake}
+                    max={Math.max(BALANCE.copy.minStake, maxAllowed)}
+                    step={5}
+                    value={effectiveStake || ''}
+                    onChange={(e) => onSetStake(Math.max(0, Number(e.target.value) || 0))}
+                    aria-label={isEn ? 'Copy allocation amount' : 'Сумма копитрейда'}
+                    className="w-full h-11 rounded-xl bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-sky-400 font-mono-num"
+                  />
+                </div>
+                <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
+                  {presetValues.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={maxAllowed < preset}
+                      onClick={() => onSetStake(preset)}
+                      className={`h-11 rounded-xl border text-[11px] font-bold font-mono-num transition disabled:opacity-35 ${
+                        effectiveStake === preset
+                          ? 'bg-sky-500/20 border-sky-400/50 text-sky-100'
+                          : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
+                      }`}
+                    >
+                      ${preset}
+                    </button>
+                  ))}
                   <button
-                    key={sl}
                     type="button"
-                    onClick={() => onSetStopLoss(sl)}
-                    className={`min-h-[40px] rounded-xl border text-xs font-bold font-mono-num transition ${
-                      stopLossPct === sl
-                        ? 'bg-rose-500/20 border-rose-400/55 text-rose-200'
-                        : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
-                    }`}
+                    disabled={!canAffordMin}
+                    onClick={() => onSetStake(maxAllowed)}
+                    className="h-11 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-[11px] font-bold text-sky-200 font-mono-num whitespace-nowrap disabled:opacity-35"
                   >
-                    -{sl}%
+                    MAX
                   </button>
-                ))}
+                </div>
               </div>
-            </div>
 
-            {/* Stake Amount Controls */}
-            <div className="flex items-center gap-1.5">
-              <div className="relative w-[108px] sm:w-[126px] shrink-0">
-                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
-                  $
+              <input
+                type="range"
+                min={canAffordMin ? BALANCE.copy.minStake : 0}
+                max={Math.max(BALANCE.copy.minStake, maxAllowed)}
+                step={1}
+                disabled={!canAffordMin}
+                value={canAffordMin ? effectiveStake : 0}
+                onChange={(e) => onSetStake(Number(e.target.value) || 0)}
+                className="w-full accent-sky-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block"
+              />
+
+              <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400 gap-2">
+                <span className="truncate">
+                  {isEn ? 'Net stake (-0.5%):' : 'В работе (-0.5%):'}{' '}
+                  <strong className="text-slate-200">{formatUsd(netPreview)}</strong>
                 </span>
-                <input
-                  type="number"
-                  min={BALANCE.copy.minStake}
-                  max={Math.max(BALANCE.copy.minStake, maxAllowed)}
-                  step={5}
-                  value={effectiveStake || ''}
-                  onChange={(e) => onSetStake(Math.max(0, Number(e.target.value) || 0))}
-                  aria-label={isEn ? 'Copy allocation amount' : 'Сумма копитрейда'}
-                  className="w-full h-11 rounded-xl bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-sky-400 font-mono-num"
-                />
+                <span className="shrink-0">
+                  {isEn ? 'Cap:' : 'Лимит:'} ${hardCap} (40%)
+                </span>
               </div>
-              <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
-                {presetValues.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={maxAllowed < preset}
-                    onClick={() => onSetStake(preset)}
-                    className={`h-11 rounded-xl border text-[11px] font-bold font-mono-num transition disabled:opacity-35 ${
-                      effectiveStake === preset
-                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-100'
-                        : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
-                    }`}
-                  >
-                    ${preset}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  disabled={!canAffordMin}
-                  onClick={() => onSetStake(maxAllowed)}
-                  className="h-11 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-[11px] font-bold text-sky-200 font-mono-num whitespace-nowrap disabled:opacity-35"
-                >
-                  MAX
-                </button>
-              </div>
+
+              <button
+                type="button"
+                disabled={
+                  !canAffordMin ||
+                  effectiveStake < BALANCE.copy.minStake ||
+                  effectiveStake > maxAllowed
+                }
+                onClick={() => onStartCopy(selectedTrader, effectiveStake, stopLossPct)}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-45"
+              >
+                <Users className="w-4 h-4 shrink-0" />
+                <span>
+                  {canAffordMin
+                    ? isEn
+                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)}`
+                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)}`
+                    : isEn
+                      ? `Need at least $${BALANCE.copy.minStake}`
+                      : `Нужно минимум $${BALANCE.copy.minStake}`}
+                </span>
+              </button>
             </div>
-
-            <input
-              type="range"
-              min={canAffordMin ? BALANCE.copy.minStake : 0}
-              max={Math.max(BALANCE.copy.minStake, maxAllowed)}
-              step={1}
-              disabled={!canAffordMin}
-              value={canAffordMin ? effectiveStake : 0}
-              onChange={(e) => onSetStake(Number(e.target.value) || 0)}
-              className="w-full accent-sky-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block"
-            />
-
-            <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400 gap-2">
-              <span className="truncate">
-                {isEn ? 'Net stake (-0.5%):' : 'В работе (-0.5%):'}{' '}
-                <strong className="text-slate-200">{formatUsd(netPreview)}</strong>
-              </span>
-              <span className="shrink-0">
-                {isEn ? 'Cap:' : 'Лимит:'} ${hardCap} (40%)
-              </span>
-            </div>
-
-            <button
-              type="button"
-              disabled={
-                !canAffordMin ||
-                effectiveStake < BALANCE.copy.minStake ||
-                effectiveStake > maxAllowed
-              }
-              onClick={() => onStartCopy(selectedTrader.id, effectiveStake, stopLossPct)}
-              className="w-full min-h-[46px] px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-45"
-            >
-              <Users className="w-4 h-4 shrink-0" />
-              <span>
-                {canAffordMin
-                  ? isEn
-                    ? `Copy ${selectedTrader.nick} · ${formatUsd(effectiveStake)}`
-                    : `Копировать ${selectedTrader.nick} · ${formatUsd(effectiveStake)}`
-                  : isEn
-                    ? `Need at least $${BALANCE.copy.minStake}`
-                    : `Нужно минимум $${BALANCE.copy.minStake}`}
-              </span>
-            </button>
-          </div>
+          )}
         </>
       )}
 
@@ -544,37 +666,34 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
 
           {showHistory && (
             <div className="space-y-1.5 pt-1">
-              {state.copyHistory.slice(0, 10).map((item) => {
-                const trader = getCopyTraderDef(item.traderId);
-                return (
-                  <div
-                    key={item.id}
-                    className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono-num"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-bold text-white truncate">
-                        {trader.avatar} {trader.nick} · {item.tradesCount}/
-                        {BALANCE.copy.maxTradesPerSession}
-                        {item.slTriggered && (
-                          <span className="text-rose-300 ml-1.5 font-semibold">SL</span>
-                        )}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {isEn ? `D${item.day}` : `Д${item.day}`} · {item.time} ·{' '}
-                        {formatUsd(item.investedUsd)} → {formatUsd(item.payoutUsd)}
-                      </div>
+              {state.copyHistory.slice(0, 10).map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono-num"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">
+                      #{item.traderRank || 1} {item.traderNick || item.traderId} ·{' '}
+                      {item.tradesCount}/{BALANCE.copy.maxTradesPerSession}
+                      {item.slTriggered && (
+                        <span className="text-rose-300 ml-1.5 font-semibold">SL</span>
+                      )}
                     </div>
-                    <span
-                      className={`font-extrabold shrink-0 ${
-                        item.pnlUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {item.pnlUsd >= 0 ? '+' : '-'}
-                      {formatUsd(Math.abs(item.pnlUsd))}
-                    </span>
+                    <div className="text-[10px] text-slate-400">
+                      {isEn ? `D${item.day}` : `Д${item.day}`} · {item.time} ·{' '}
+                      {formatUsd(item.investedUsd)} → {formatUsd(item.payoutUsd)}
+                    </div>
                   </div>
-                );
-              })}
+                  <span
+                    className={`font-extrabold shrink-0 ${
+                      item.pnlUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {item.pnlUsd >= 0 ? '+' : '-'}
+                    {formatUsd(Math.abs(item.pnlUsd))}
+                  </span>
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -1,16 +1,19 @@
 import { INITIAL_COINS } from '../data/gameData';
-import type { ActiveCopyPos, CoinId, CopyTraderId } from '../types/game';
+import type {
+  ActiveCopyPos,
+  CoinId,
+  CopyTraderProfile,
+  CopyTraderRecentTrade,
+  CopyTraderStyle,
+} from '../types/game';
+import type { LeaderRow } from '../utils/api';
 import { BALANCE } from './balance';
 
-export interface CopyTraderDef {
-  id: CopyTraderId;
-  nick: string;
-  avatar: string;
+export interface CopyStyleParams {
+  style: CopyTraderStyle;
   risk: 'low' | 'medium' | 'high';
-  ruRole: string;
-  enRole: string;
-  ruStyle: string;
-  enStyle: string;
+  ruLabel: string;
+  enLabel: string;
   profitShareRate: number;
   entryStress: number;
   winProb: number;
@@ -18,8 +21,53 @@ export interface CopyTraderDef {
   winMax: number;
   lossMin: number;
   lossMax: number;
-  favCoins: readonly CoinId[];
+  defaultLev: number;
 }
+
+export const COPY_STYLE_PARAMS: Record<CopyTraderStyle, CopyStyleParams> = {
+  steady: {
+    style: 'steady',
+    risk: 'low',
+    ruLabel: 'Спот и плавный свинг',
+    enLabel: 'Steady spot & low-lev',
+    profitShareRate: 0.1,
+    entryStress: 2,
+    winProb: 0.54,
+    winMin: 0.018,
+    winMax: 0.038,
+    lossMin: 0.018,
+    lossMax: 0.042,
+    defaultLev: 2,
+  },
+  momentum: {
+    style: 'momentum',
+    risk: 'medium',
+    ruLabel: 'Тренды и плечо x5–x10',
+    enLabel: 'Momentum & x5–x10 lev',
+    profitShareRate: 0.15,
+    entryStress: 4,
+    winProb: 0.48,
+    winMin: 0.035,
+    winMax: 0.085,
+    lossMin: 0.03,
+    lossMax: 0.075,
+    defaultLev: 10,
+  },
+  degen: {
+    style: 'degen',
+    risk: 'high',
+    ruLabel: 'Агрессивный скальпинг',
+    enLabel: 'Aggressive high-lev scalp',
+    profitShareRate: 0.2,
+    entryStress: 6,
+    winProb: 0.38,
+    winMin: 0.08,
+    winMax: 0.2,
+    lossMin: 0.05,
+    lossMax: 0.12,
+    defaultLev: 25,
+  },
+};
 
 export interface CopyExecutedTrade {
   slotId: number;
@@ -29,7 +77,6 @@ export interface CopyExecutedTrade {
   returnPct: number;
   equityAfterUsd: number;
   pnlUsd: number;
-  whaleBoosted: boolean;
 }
 
 export interface CopySessionComputed {
@@ -46,80 +93,17 @@ export interface CopySessionComputed {
   nextTradeSecLeft: number;
 }
 
-export const COPY_TRADERS: readonly CopyTraderDef[] = [
-  {
-    id: 'steady',
-    nick: 'QuietSwinger',
-    avatar: '🛡️',
-    risk: 'low',
-    ruRole: 'Спот-арбитраж и откаты BTC/ETH',
-    enRole: 'Spot swing & BTC/ETH dip buyer',
-    ruStyle: 'Плавные входы без жёстких плеч. Комиссия 10% только с прибыли.',
-    enStyle: 'Steady spot & low-lev entries. 10% profit share on net gains only.',
-    profitShareRate: 0.1,
-    entryStress: 2,
-    winProb: 0.54,
-    winMin: 0.018,
-    winMax: 0.038,
-    lossMin: 0.018,
-    lossMax: 0.042,
-    favCoins: ['BTC', 'ETH', 'BNB', 'LTC', 'LINK'],
-  },
-  {
-    id: 'momentum',
-    nick: 'AltMomentum',
-    avatar: '⚡',
-    risk: 'medium',
-    ruRole: 'Пробой трендов на альтах (x5–x10)',
-    enRole: 'Altcoin momentum breakouts (x5–x10)',
-    ruStyle: 'Ловит импульсы SOL/SUI/TON. Комиссия 15% с прибыли.',
-    enStyle: 'Catches SOL/SUI/TON trends. 15% profit share on net gains.',
-    profitShareRate: 0.15,
-    entryStress: 4,
-    winProb: 0.48,
-    winMin: 0.035,
-    winMax: 0.085,
-    lossMin: 0.03,
-    lossMax: 0.075,
-    favCoins: ['SOL', 'TON', 'SUI', 'AVAX', 'NEAR', 'ARB'],
-  },
-  {
-    id: 'whale',
-    nick: 'WhaleScout',
-    avatar: '🐋',
-    risk: 'medium',
-    ruRole: 'Охотник за китовыми волнами',
-    enRole: 'Hourly whale wave tracker',
-    ruStyle: 'Усиливает винрейт в волну китов (:45–:59 часа). Комиссия 15%.',
-    enStyle: 'Higher win rate during hourly Whale Waves (:45–:59). 15% share.',
-    profitShareRate: 0.15,
-    entryStress: 4,
-    winProb: 0.47,
-    winMin: 0.04,
-    winMax: 0.1,
-    lossMin: 0.035,
-    lossMax: 0.085,
-    favCoins: ['BTC', 'ETH', 'SOL', 'XRP', 'TON', 'DOGE'],
-  },
-  {
-    id: 'degen',
-    nick: 'LeverageGoblin',
-    avatar: '🔥',
-    risk: 'high',
-    ruRole: 'Мем-скальпер с высоким плечом',
-    enRole: 'High-leverage meme scalper',
-    ruStyle: 'Резкие иксы и глубокие просадки на PEPE/WIF. Комиссия 20%.',
-    enStyle: 'Wild swings & big hits on PEPE/WIF. 20% profit share.',
-    profitShareRate: 0.2,
-    entryStress: 6,
-    winProb: 0.38,
-    winMin: 0.08,
-    winMax: 0.2,
-    lossMin: 0.05,
-    lossMax: 0.12,
-    favCoins: ['PEPE', 'WIF', 'SHIB', 'DOGE', 'APT'],
-  },
-];
+const ALL_COIN_IDS: CoinId[] = INITIAL_COINS.map((c) => c.id);
+const VALID_COIN_SET = new Set<string>(ALL_COIN_IDS);
+
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 
 function hashUnit(seed: number): number {
   let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b);
@@ -127,27 +111,35 @@ function hashUnit(seed: number): number {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
-function traderSalt(id: CopyTraderId): number {
-  if (id === 'steady') return 101;
-  if (id === 'momentum') return 211;
-  if (id === 'whale') return 307;
-  return 409;
+export function normalizeCopyStyle(style: unknown): CopyTraderStyle {
+  if (style === 'momentum' || style === 'degen') return style;
+  return 'steady';
 }
 
-const ALL_COIN_IDS: CoinId[] = INITIAL_COINS.map((c) => c.id);
+export function normalizeFavCoins(raw: unknown, seedStr = 'BTC'): CoinId[] {
+  const out: CoinId[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item === 'string' && VALID_COIN_SET.has(item) && !out.includes(item as CoinId)) {
+        out.push(item as CoinId);
+      }
+      if (out.length >= 6) break;
+    }
+  }
+  if (out.length > 0) return out;
 
-function isWhaleHourWindow(slotMs: number): { active: boolean; coinId: CoinId } {
-  const hourIndex = Math.floor(slotMs / 3600000);
-  const secIntoHour = Math.floor((((slotMs % 3600000) + 3600000) % 3600000) / 1000);
-  const coinIdx = Math.floor(hashUnit(hourIndex * 313 + 17) * ALL_COIN_IDS.length);
-  return {
-    active: secIntoHour >= 2700,
-    coinId: ALL_COIN_IDS[coinIdx] || 'BTC',
-  };
+  const salt = hashString(seedStr);
+  const picks: CoinId[] = [];
+  for (let i = 0; i < 4; i++) {
+    const idx = Math.floor(hashUnit(salt + i * 97) * ALL_COIN_IDS.length);
+    const c = ALL_COIN_IDS[idx] || 'BTC';
+    if (!picks.includes(c)) picks.push(c);
+  }
+  return picks.length > 0 ? picks : ['BTC', 'ETH', 'SOL', 'TON'];
 }
 
-export function getCopyTraderDef(id: CopyTraderId): CopyTraderDef {
-  return COPY_TRADERS.find((t) => t.id === id) || COPY_TRADERS[0];
+export function getCopyStyleParams(style: CopyTraderStyle): CopyStyleParams {
+  return COPY_STYLE_PARAMS[style] || COPY_STYLE_PARAMS.steady;
 }
 
 export function getCopyHardCap(netWorth: number): number {
@@ -165,44 +157,42 @@ export function getCopyMaxStake(balance: number, netWorth: number): number {
   );
 }
 
-export function evaluateCopySlotTrade(traderId: CopyTraderId, slotId: number): {
+export function evaluateCopySlotTrade(
+  traderId: string,
+  style: CopyTraderStyle,
+  favCoins: readonly CoinId[],
+  slotId: number
+): {
   slotId: number;
   coinId: CoinId;
   side: 'LONG' | 'SHORT' | 'SPOT';
   leverage: number;
   returnFrac: number;
-  whaleBoosted: boolean;
 } {
-  const def = getCopyTraderDef(traderId);
-  const salt = traderSalt(traderId);
-  const slotMs = slotId * BALANCE.copy.tradeIntervalMs;
-  const whale = isWhaleHourWindow(slotMs);
-  const whaleBoosted = traderId === 'whale' && whale.active;
+  const def = getCopyStyleParams(style);
+  const salt = (hashString(traderId) % 10000) + 17;
+  const pool = favCoins.length > 0 ? favCoins : (['BTC', 'ETH', 'SOL', 'TON'] as const);
 
   const uOutcome = hashUnit(slotId * 7919 + salt * 37 + 11);
   const uMag = hashUnit(slotId * 6133 + salt * 53 + 23);
   const uCoin = hashUnit(slotId * 4999 + salt * 71 + 31);
   const uSide = hashUnit(slotId * 3571 + salt * 97 + 43);
 
-  const effWinProb = whaleBoosted ? Math.min(0.62, def.winProb + 0.09) : def.winProb;
-  const isWin = uOutcome < effWinProb;
+  const isWin = uOutcome < def.winProb;
   const returnFrac = isWin
     ? def.winMin + uMag * (def.winMax - def.winMin)
     : -(def.lossMin + uMag * (def.lossMax - def.lossMin));
 
-  const coinId = whaleBoosted
-    ? whale.coinId
-    : def.favCoins[Math.floor(uCoin * def.favCoins.length)] || 'BTC';
+  const coinId = pool[Math.floor(uCoin * pool.length)] || 'BTC';
   const side: 'LONG' | 'SHORT' | 'SPOT' =
-    traderId === 'steady'
-      ? uSide < 0.75
+    style === 'steady'
+      ? uSide < 0.72
         ? 'SPOT'
         : 'LONG'
-      : uSide < 0.55
+      : uSide < 0.56
         ? 'LONG'
         : 'SHORT';
-  const leverage =
-    side === 'SPOT' ? 1 : traderId === 'degen' ? 25 : traderId === 'steady' ? 2 : 10;
+  const leverage = side === 'SPOT' ? 1 : def.defaultLev;
 
   return {
     slotId,
@@ -210,55 +200,72 @@ export function evaluateCopySlotTrade(traderId: CopyTraderId, slotId: number): {
     side,
     leverage,
     returnFrac: Number(returnFrac.toFixed(4)),
-    whaleBoosted,
   };
 }
 
-export function getTraderRecentTrades(
-  traderId: CopyTraderId,
+export function getTraderPreviewTrades(
+  traderId: string,
+  style: CopyTraderStyle,
+  favCoins: readonly CoinId[],
   nowMs: number,
-  count = 5
-): Array<{
-  slotId: number;
-  coinId: CoinId;
-  side: 'LONG' | 'SHORT' | 'SPOT';
-  leverage: number;
-  returnPct: number;
-  whaleBoosted: boolean;
-}> {
+  count = 4
+): CopyTraderRecentTrade[] {
   const currentSlotId = Math.floor(nowMs / BALANCE.copy.tradeIntervalMs);
-  const out = [];
+  const out: CopyTraderRecentTrade[] = [];
   for (let i = 0; i < count; i++) {
-    const slotId = currentSlotId - i;
-    const tr = evaluateCopySlotTrade(traderId, slotId);
+    const tr = evaluateCopySlotTrade(traderId, style, favCoins, currentSlotId - i);
     out.push({
-      slotId,
       coinId: tr.coinId,
       side: tr.side,
       leverage: tr.leverage,
-      returnPct: Number((tr.returnFrac * 100).toFixed(2)),
-      whaleBoosted: tr.whaleBoosted,
+      returnPct: Number((tr.returnFrac * 100).toFixed(1)),
     });
   }
   return out;
 }
 
-export function getTrader24hSummary(traderId: CopyTraderId, nowMs: number): {
-  winRatePct: number;
-  roiPct: number;
-} {
-  const currentSlotId = Math.floor(nowMs / BALANCE.copy.tradeIntervalMs);
-  let wins = 0;
-  let equity = 1.0;
-  const sampleCount = 24;
-  for (let i = sampleCount - 1; i >= 0; i--) {
-    const tr = evaluateCopySlotTrade(traderId, currentSlotId - i);
-    if (tr.returnFrac > 0) wins += 1;
-    equity = Math.max(0.1, equity * (1 + tr.returnFrac * 0.5));
-  }
+export function buildCopyTraderFromLeaderRow(
+  row: LeaderRow,
+  rank: number,
+  nowMs = Date.now()
+): CopyTraderProfile {
+  const seed = hashString(row.id);
+  const stylePick = seed % 3;
+  const style: CopyTraderStyle =
+    rank <= 3
+      ? stylePick === 0
+        ? 'momentum'
+        : stylePick === 1
+          ? 'degen'
+          : 'steady'
+      : stylePick === 0
+        ? 'steady'
+        : stylePick === 1
+          ? 'momentum'
+          : 'degen';
+  const params = getCopyStyleParams(style);
+  const favCoins = normalizeFavCoins(null, row.id);
+  const recentTrades = getTraderPreviewTrades(row.id, style, favCoins, nowMs, 4);
+  const wins = recentTrades.filter((t) => t.returnPct > 0).length;
+  const winRatePct = Math.round(44 + (wins / recentTrades.length) * 20);
+
   return {
-    winRatePct: Math.round((wins / sampleCount) * 100),
-    roiPct: Number(((equity - 1) * 100).toFixed(1)),
+    id: row.id,
+    rank,
+    nick: row.nick,
+    avatar: row.avatar || '👤',
+    tag: row.tag || '',
+    isOnline: Boolean(row.isOnline),
+    points: Number(row.points) || 0,
+    netWorth: 0,
+    tradesCount: 0,
+    dailyPnl: 0,
+    winRatePct,
+    style,
+    profitShareRate: params.profitShareRate,
+    entryStress: params.entryStress,
+    favCoins,
+    recentTrades,
   };
 }
 
@@ -268,6 +275,8 @@ export function computeCopySessionState(pos: ActiveCopyPos, nowMs: number): Copy
   const maxTrades = Math.max(1, pos.maxTrades || BALANCE.copy.maxTradesPerSession);
   const endSlotId = pos.startSlotId + maxTrades;
   const stopEquityFloor = Number((pos.investedUsd * (1 - pos.stopLossPct / 100)).toFixed(2));
+  const style = normalizeCopyStyle(pos.traderStyle);
+  const favCoins = normalizeFavCoins(pos.favCoins, pos.traderId);
 
   let equity = pos.netStakeUsd;
   const executedTrades: CopyExecutedTrade[] = [];
@@ -275,7 +284,7 @@ export function computeCopySessionState(pos: ActiveCopyPos, nowMs: number): Copy
 
   const lastEvalSlot = Math.min(currentSlotId, endSlotId);
   for (let slot = pos.startSlotId + 1; slot <= lastEvalSlot; slot++) {
-    const tr = evaluateCopySlotTrade(pos.traderId, slot);
+    const tr = evaluateCopySlotTrade(pos.traderId, style, favCoins, slot);
     const prevEq = equity;
     equity = Math.max(0, Number((prevEq * (1 + tr.returnFrac)).toFixed(2)));
     const pnlUsd = Number((equity - prevEq).toFixed(2));
@@ -287,7 +296,6 @@ export function computeCopySessionState(pos: ActiveCopyPos, nowMs: number): Copy
       returnPct: Number((tr.returnFrac * 100).toFixed(2)),
       equityAfterUsd: equity,
       pnlUsd,
-      whaleBoosted: tr.whaleBoosted,
     });
     if (equity <= stopEquityFloor) {
       slTriggered = true;
