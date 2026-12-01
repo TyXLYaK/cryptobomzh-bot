@@ -25,9 +25,10 @@ export type CitySubtab = 'shop' | 'money';
 export type SocialSubtab = 'top' | 'season' | 'medals';
 export type DonateTab = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
-export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing';
+export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'copy';
 export type OptionDirection = 'up' | 'down';
 export type OptionDurationSec = 30 | 60;
+export type CopyTraderId = 'steady' | 'momentum' | 'degen' | 'whale';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
 export type CasinoMode = 'slots' | 'crash';
@@ -515,6 +516,33 @@ export interface OptionHistoryEntry {
   time: string;
 }
 
+export interface ActiveCopyPos {
+  id: string;
+  traderId: CopyTraderId;
+  investedUsd: number;
+  netStakeUsd: number;
+  stopLossPct: number;
+  profitShareRate: number;
+  startSlotId: number;
+  maxTrades: number;
+  startedAtMs: number;
+}
+
+export interface CopyHistoryEntry {
+  id: string;
+  traderId: CopyTraderId;
+  investedUsd: number;
+  grossEquityUsd: number;
+  profitShareUsd: number;
+  payoutUsd: number;
+  pnlUsd: number;
+  tradesCount: number;
+  slTriggered: boolean;
+  autoSettled: boolean;
+  day: number;
+  time: string;
+}
+
 export interface ChatMessage {
   id: string;
   userId?: string;
@@ -565,6 +593,10 @@ export interface GameState {
   optionDurationSec: OptionDurationSec;
   activeOption: ActiveOptionPos | null;
   optionHistory: OptionHistoryEntry[];
+  copyStakeAmount: number;
+  copyStopLossPct: number;
+  activeCopy: ActiveCopyPos | null;
+  copyHistory: CopyHistoryEntry[];
   selectedCoin: CoinId;
   spotSide: SpotSide;
   spotQty: number;

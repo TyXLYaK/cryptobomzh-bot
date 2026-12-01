@@ -98,6 +98,15 @@ export const BALANCE = {
     entryStress30s: 3,
     entryStress60s: 2,
   },
+  copy: {
+    tradeIntervalMs: 30_000,
+    maxTradesPerSession: 6,
+    minStake: 25,
+    maxStakeCap: 500,
+    maxNetWorthShare: 0.4,
+    entryFeeRate: 0.005,
+    validStopLosses: [20, 35, 50] as const,
+  },
 } as const;
 
 export function slotExpectedReturn(): number {

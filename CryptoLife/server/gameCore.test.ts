@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { applyCommand } from '../src/core/commands';
 import { BALANCE } from '../src/core/balance';
 import { DONATE_CONFIG } from '../src/core/donate';
+import { computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 import { REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
@@ -568,3 +569,91 @@ describe('turbo options mechanics & anti-abuse', () => {
     expect(lost.state.balance).toBe(350);
   });
 });
+
+describe('copy trading mechanics & anti-abuse', () => {
+  test('enforces 40% cap, min stake, anti-hiding grossAssets, zero-trade task guard, and deterministic settle', () => {
+    const coins = createInitialCoins();
+    const state = { ...createInitialState(), balance: 400 };
+    const quietStartMs = 3600_000 * 100 + 60_000; // aligned to :01 minute
+
+    // Min stake is $25
+    const tooSmall = applyCommand(
+      state,
+      { type: 'startCopyTrade', traderId: 'steady', stake: 10, stopLossPct: 35, nowMs: quietStartMs },
+      { coins }
+    );
+    expect(tooSmall.ok).toBe(false);
+
+    // On $400 net worth, 40% cap is $160
+    const overCap = applyCommand(
+      state,
+      { type: 'startCopyTrade', traderId: 'steady', stake: 200, stopLossPct: 35, nowMs: quietStartMs },
+      { coins }
+    );
+    expect(overCap.ok).toBe(false);
+    expect(overCap.error).toBe('limit');
+
+    // Valid copy entry ($100, netStake $99.50 after 0.5% fee)
+    const started = applyCommand(
+      state,
+      { type: 'startCopyTrade', traderId: 'steady', stake: 100, stopLossPct: 35, nowMs: quietStartMs },
+      { coins }
+    );
+    expect(started.ok).toBe(true);
+    expect(started.state.balance).toBe(300);
+    expect(started.state.activeCopy?.netStakeUsd).toBe(99.5);
+    expect(getGrossAssets(started.state, coins, quietStartMs)).toBe(399.5);
+
+    // Cannot open a second concurrent copy session
+    const second = applyCommand(
+      started.state,
+      { type: 'startCopyTrade', traderId: 'momentum', stake: 50, stopLossPct: 20, nowMs: quietStartMs + 5000 },
+      { coins }
+    );
+    expect(second.ok).toBe(false);
+    expect(second.error).toBe('already');
+
+    // Cannot auto-settle before 6 trades or SL
+    const prematureAuto = applyCommand(
+      started.state,
+      { type: 'settleFinishedCopyTrade', nowMs: quietStartMs + 35_000 },
+      { coins }
+    );
+    expect(prematureAuto.ok).toBe(false);
+    expect(prematureAuto.error).toBe('locked');
+
+    // Instant manual close at 0 trades refunds netStake and does NOT farm trade counters
+    const instantClose = applyCommand(
+      started.state,
+      { type: 'stopCopyTrade', nowMs: quietStartMs + 1000 },
+      { coins }
+    );
+    expect(instantClose.ok).toBe(true);
+    expect(instantClose.state.balance).toBe(399.5);
+    expect(instantClose.state.dailyStats.tradesToday).toBe(0);
+    expect(instantClose.state.stats.tradesCount).toBe(0);
+
+    // Full 6-trade progression (6 * 30s = 180s) settles cleanly & increments tradesToday
+    const endMs = quietStartMs + BALANCE.copy.maxTradesPerSession * BALANCE.copy.tradeIntervalMs;
+    const computedEnd = computeCopySessionState(started.state.activeCopy!, endMs);
+    expect(computedEnd.isFinished).toBe(true);
+    expect(computedEnd.tradesDone).toBeLessThanOrEqual(BALANCE.copy.maxTradesPerSession);
+    if (computedEnd.currentEquityUsd > 100) {
+      expect(computedEnd.profitShareUsd).toBeGreaterThan(0);
+    } else {
+      expect(computedEnd.profitShareUsd).toBe(0);
+    }
+
+    const finished = applyCommand(
+      started.state,
+      { type: 'settleFinishedCopyTrade', nowMs: endMs },
+      { coins }
+    );
+    expect(finished.ok).toBe(true);
+    expect(finished.state.activeCopy).toBeNull();
+    expect(finished.state.copyHistory.length).toBe(1);
+    expect(finished.state.balance).toBe(Number((300 + computedEnd.payoutUsd).toFixed(2)));
+    expect(finished.state.dailyStats.tradesToday).toBe(1);
+  });
+});
+

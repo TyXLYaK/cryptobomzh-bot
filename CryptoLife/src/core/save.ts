@@ -170,6 +170,7 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       parsed.state.marketTradeTab === 'futures' ||
       parsed.state.marketTradeTab === 'options' ||
       parsed.state.marketTradeTab === 'listing' ||
+      parsed.state.marketTradeTab === 'copy' ||
       parsed.state.marketTradeTab === 'spot'
         ? parsed.state.marketTradeTab
         : 'spot',
@@ -240,6 +241,51 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
         : null,
     optionHistory: Array.isArray(parsed.state.optionHistory)
       ? parsed.state.optionHistory.slice(0, 20)
+      : [],
+    copyStakeAmount: Math.max(
+      25,
+      Number.isFinite(Number(parsed.state.copyStakeAmount))
+        ? Number(parsed.state.copyStakeAmount)
+        : baseState.copyStakeAmount
+    ),
+    copyStopLossPct:
+      parsed.state.copyStopLossPct === 20 ||
+      parsed.state.copyStopLossPct === 35 ||
+      parsed.state.copyStopLossPct === 50
+        ? parsed.state.copyStopLossPct
+        : 35,
+    activeCopy:
+      parsed.state.activeCopy &&
+      typeof parsed.state.activeCopy === 'object' &&
+      (parsed.state.activeCopy.traderId === 'steady' ||
+        parsed.state.activeCopy.traderId === 'momentum' ||
+        parsed.state.activeCopy.traderId === 'whale' ||
+        parsed.state.activeCopy.traderId === 'degen') &&
+      Number.isFinite(parsed.state.activeCopy.investedUsd) &&
+      parsed.state.activeCopy.investedUsd > 0 &&
+      Number.isFinite(parsed.state.activeCopy.netStakeUsd) &&
+      parsed.state.activeCopy.netStakeUsd > 0 &&
+      Number.isFinite(parsed.state.activeCopy.startSlotId) &&
+      parsed.state.activeCopy.startSlotId > 0
+        ? {
+            id: String(parsed.state.activeCopy.id || `cpy_${parsed.state.activeCopy.startSlotId}`),
+            traderId: parsed.state.activeCopy.traderId,
+            investedUsd: Number(parsed.state.activeCopy.investedUsd),
+            netStakeUsd: Number(parsed.state.activeCopy.netStakeUsd),
+            stopLossPct:
+              parsed.state.activeCopy.stopLossPct === 20 ||
+              parsed.state.activeCopy.stopLossPct === 35 ||
+              parsed.state.activeCopy.stopLossPct === 50
+                ? parsed.state.activeCopy.stopLossPct
+                : 35,
+            profitShareRate: Math.max(0, Math.min(0.3, Number(parsed.state.activeCopy.profitShareRate) || 0.15)),
+            startSlotId: Math.floor(Number(parsed.state.activeCopy.startSlotId)),
+            maxTrades: Math.max(1, Math.min(12, Math.floor(Number(parsed.state.activeCopy.maxTrades) || 6))),
+            startedAtMs: Number(parsed.state.activeCopy.startedAtMs) || Date.now(),
+          }
+        : null,
+    copyHistory: Array.isArray(parsed.state.copyHistory)
+      ? parsed.state.copyHistory.slice(0, 20)
       : [],
     socialSubtab:
       rawSocialSubtab === 'season' || rawSocialSubtab === 'medals'

@@ -8,6 +8,7 @@ import {
   getStatusModifiers,
 } from '../src/utils/gameEngine';
 import { BALANCE } from '../src/core/balance';
+import { COPY_TRADERS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 
 describe('game economy balance', () => {
@@ -74,4 +75,35 @@ describe('game economy balance', () => {
     expect(avgHoldReturn).toBeLessThan(0.98);
     expect(avgPeakReturn).toBeGreaterThan(1.3);
   });
+
+  test('copy trading blind-session EV stays balanced below 1.03x outside whale waves', () => {
+    const sessionsPerTrader = 300;
+    const baseHourMs = 3600_000 * 1000; // start at :00 of hour, 6 trades = 3 min (quiet window)
+
+    for (const trader of COPY_TRADERS) {
+      let totalReturnMult = 0;
+      for (let i = 0; i < sessionsPerTrader; i++) {
+        const startMs = baseHourMs + i * 3600_000;
+        const pos = {
+          id: `bal_${trader.id}_${i}`,
+          traderId: trader.id,
+          investedUsd: 100,
+          netStakeUsd: Number((100 * (1 - BALANCE.copy.entryFeeRate)).toFixed(2)),
+          stopLossPct: 35,
+          profitShareRate: trader.profitShareRate,
+          startSlotId: Math.floor(startMs / BALANCE.copy.tradeIntervalMs),
+          maxTrades: BALANCE.copy.maxTradesPerSession,
+          startedAtMs: startMs,
+        };
+        const endMs = startMs + BALANCE.copy.maxTradesPerSession * BALANCE.copy.tradeIntervalMs;
+        const computed = computeCopySessionState(pos, endMs);
+        totalReturnMult += computed.payoutUsd / 100;
+      }
+
+      const avgReturn = totalReturnMult / sessionsPerTrader;
+      expect(avgReturn).toBeGreaterThan(0.9);
+      expect(avgReturn).toBeLessThan(1.03);
+    }
+  });
 });
+

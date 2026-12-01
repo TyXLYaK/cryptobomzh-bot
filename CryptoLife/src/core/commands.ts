@@ -49,6 +49,7 @@ import {
 import type {
   Coin,
   CoinId,
+  CopyTraderId,
   CustomSyndicate,
   GameState,
   OptionDirection,
@@ -85,6 +86,12 @@ import {
   getOptionHardCap,
   getOptionPayoutMult,
 } from './options';
+import {
+  computeCopySessionState,
+  COPY_TRADERS,
+  getCopyHardCap,
+  getCopyTraderDef,
+} from './copytrade';
 
 export type GameCommand =
   | { type: 'analyzeNews' }
@@ -134,7 +141,16 @@ export type GameCommand =
       stake: number;
       nowMs: number;
     }
-  | { type: 'settleOption'; nowMs: number };
+  | { type: 'settleOption'; nowMs: number }
+  | {
+      type: 'startCopyTrade';
+      traderId: CopyTraderId;
+      stake: number;
+      stopLossPct: number;
+      nowMs: number;
+    }
+  | { type: 'stopCopyTrade'; nowMs: number }
+  | { type: 'settleFinishedCopyTrade'; nowMs: number };
 
 export type CommandSfx = 'click' | 'loss' | 'trade' | 'win' | 'sleep' | 'spin';
 
@@ -2170,6 +2186,143 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           clanXp:
             hasClan(state) && counted
               ? state.clanXp + (outcome === 'win' ? Math.max(3, Math.min(20, Math.round(pnlUsd * 0.35))) : 1)
+              : state.clanXp,
+          dailyStats: {
+            ...state.dailyStats,
+            tradesToday: state.dailyStats.tradesToday + (counted ? 1 : 0),
+          },
+          stats: {
+            ...state.stats,
+            tradesCount: state.stats.tradesCount + (counted ? 1 : 0),
+          },
+        },
+      };
+    }
+
+    case 'startCopyTrade': {
+      if (state.activeCopy) {
+        return fail(state, 'already', {
+          ru: 'У тебя уже запущено копирование трейдера',
+          en: 'You already have an active copy session',
+        });
+      }
+      const trader = COPY_TRADERS.find((t) => t.id === cmd.traderId);
+      if (!trader) return fail(state, 'invalid');
+
+      const validSl = BALANCE.copy.validStopLosses as readonly number[];
+      const stopLossPct = validSl.includes(cmd.stopLossPct) ? cmd.stopLossPct : 35;
+
+      const rawStake = round2(Number(cmd.stake) || 0);
+      if (!Number.isFinite(rawStake) || rawStake < BALANCE.copy.minStake) {
+        return fail(state, 'invalid', {
+          ru: `Минимальный депозит для копитрейдинга: $${BALANCE.copy.minStake}`,
+          en: `Minimum copy allocation: $${BALANCE.copy.minStake}`,
+        });
+      }
+      if (rawStake > state.balance) {
+        return fail(state, 'noMoney', noMoneyMsg);
+      }
+
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const nw = getNetWorth(state, ctx.coins);
+      const hardCap = getCopyHardCap(nw);
+      if (rawStake > hardCap) {
+        return fail(state, 'limit', {
+          ru: `Лимит копитрейда: $${hardCap} (до 40% капитала, макс. $${BALANCE.copy.maxStakeCap})`,
+          en: `Copy cap: $${hardCap} (up to 40% net worth, max $${BALANCE.copy.maxStakeCap})`,
+        });
+      }
+
+      const netStakeUsd = round2(rawStake * (1 - BALANCE.copy.entryFeeRate));
+      const startSlotId = Math.floor(nowMs / BALANCE.copy.tradeIntervalMs);
+
+      return {
+        ok: true,
+        sfx: 'trade',
+        msg: {
+          ru: `Копируешь ${trader.nick}: ${formatUsd(rawStake)} (SL -${stopLossPct}%)`,
+          en: `Copying ${trader.nick}: ${formatUsd(rawStake)} (SL -${stopLossPct}%)`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance - rawStake),
+          stress: clamp100(state.stress + trader.entryStress),
+          copyStakeAmount: rawStake,
+          copyStopLossPct: stopLossPct,
+          activeCopy: {
+            id: `cpy_${nowMs}_${state.rngCounter}`,
+            traderId: trader.id,
+            investedUsd: rawStake,
+            netStakeUsd,
+            stopLossPct,
+            profitShareRate: trader.profitShareRate,
+            startSlotId,
+            maxTrades: BALANCE.copy.maxTradesPerSession,
+            startedAtMs: nowMs,
+          },
+        },
+      };
+    }
+
+    case 'stopCopyTrade':
+    case 'settleFinishedCopyTrade': {
+      const pos = state.activeCopy;
+      if (!pos) return fail(state, 'invalid');
+      const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const computed = computeCopySessionState(pos, nowMs);
+
+      if (cmd.type === 'settleFinishedCopyTrade' && !computed.isFinished) {
+        return fail(state, 'locked');
+      }
+
+      const trader = getCopyTraderDef(pos.traderId);
+      const counted = computed.tradesDone > 0;
+      const stressDelta = computed.pnlUsd > 0 ? -2 : computed.pnlUsd < 0 ? 3 : 0;
+      const autoSettled = cmd.type === 'settleFinishedCopyTrade' || computed.isFinished;
+
+      const histEntry = {
+        id: pos.id,
+        traderId: pos.traderId,
+        investedUsd: pos.investedUsd,
+        grossEquityUsd: computed.currentEquityUsd,
+        profitShareUsd: computed.profitShareUsd,
+        payoutUsd: computed.payoutUsd,
+        pnlUsd: computed.pnlUsd,
+        tradesCount: computed.tradesDone,
+        slTriggered: computed.slTriggered,
+        autoSettled,
+        day: state.day,
+        time: formatShortTime(new Date(nowMs)),
+      };
+
+      const sign = computed.pnlUsd >= 0 ? '+' : '-';
+      const absPnl = formatUsd(Math.abs(computed.pnlUsd));
+      const msg: LocalizedText = computed.slTriggered
+        ? {
+            ru: `Стоп-лосс у ${trader.nick} (-${pos.stopLossPct}%): возврат ${formatUsd(computed.payoutUsd)}`,
+            en: `${trader.nick} Stop-Loss (-${pos.stopLossPct}%): returned ${formatUsd(computed.payoutUsd)}`,
+          }
+        : {
+            ru: `Копитрейд ${trader.nick} закрыт: ${sign}${absPnl}`,
+            en: `Copy ${trader.nick} closed: ${sign}${absPnl}`,
+          };
+
+      return {
+        ok: true,
+        sfx: computed.pnlUsd >= 0 ? 'win' : 'loss',
+        msg,
+        state: {
+          ...state,
+          balance: round2(state.balance + computed.payoutUsd),
+          stress: clamp100(state.stress + stressDelta),
+          activeCopy: null,
+          copyHistory: [histEntry, ...state.copyHistory].slice(0, 20),
+          dailyTournamentPnl: round2(state.dailyTournamentPnl + computed.pnlUsd),
+          seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(computed.pnlUsd * 0.25)),
+          clanXp:
+            hasClan(state) && counted
+              ? state.clanXp +
+                (computed.pnlUsd > 0 ? Math.max(4, Math.min(25, Math.round(computed.pnlUsd * 0.35))) : 2)
               : state.clanXp,
           dailyStats: {
             ...state.dailyStats,

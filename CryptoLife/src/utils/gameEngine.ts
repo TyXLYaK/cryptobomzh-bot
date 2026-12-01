@@ -34,6 +34,7 @@ import type {
 } from '../types/game';
 
 import { BALANCE } from '../core/balance';
+import { computeCopySessionState } from '../core/copytrade';
 import { createInitialDonateState, DONATE_CONFIG, isBoostActive } from '../core/donate';
 import { createInitialReferralState } from '../core/referral';
 import { defaultRng, pickIndex, randomSeed, type Rng } from '../core/rng';
@@ -118,6 +119,10 @@ export function createInitialState(): GameState {
     optionDurationSec: 30,
     activeOption: null,
     optionHistory: [],
+    copyStakeAmount: 25,
+    copyStopLossPct: 35,
+    activeCopy: null,
+    copyHistory: [],
     selectedCoin: 'BTC',
     spotSide: 'buy',
     spotQty: 0,
@@ -499,7 +504,7 @@ export function getSpotExecutionPrices(
   };
 }
 
-export function getGrossAssets(state: GameState, coins: Coin[]): number {
+export function getGrossAssets(state: GameState, coins: Coin[], nowMs = Date.now()): number {
   const priceMap = new Map(coins.map((c) => [c.id, c.price]));
   const coinsVal = coins.reduce((sum, c) => sum + Math.max(0, Number(state.holdings[c.id] || 0)) * c.price, 0);
   const futVal = state.futuresPos ? Math.max(0, state.futuresPos.margin + getFuturesPnl(state.futuresPos, coins)) : 0;
@@ -515,7 +520,12 @@ export function getGrossAssets(state: GameState, coins: Coin[]): number {
     state.crashBet && !state.crashBet.cashedOut ? Math.max(0, Number(state.crashBet.stake) || 0) : 0;
   const listingVal = state.activeListing ? Math.max(0, Number(state.activeListing.investedUsd) || 0) : 0;
   const optionVal = state.activeOption ? Math.max(0, Number(state.activeOption.stake) || 0) : 0;
-  return Number((state.balance + coinsVal + futVal + limitVal + p2pVal + crashVal + listingVal + optionVal).toFixed(2));
+  const copyVal = state.activeCopy
+    ? Math.max(0, computeCopySessionState(state.activeCopy, nowMs).payoutUsd)
+    : 0;
+  return Number(
+    (state.balance + coinsVal + futVal + limitVal + p2pVal + crashVal + listingVal + optionVal + copyVal).toFixed(2)
+  );
 }
 
 export function getNetWorth(state: GameState, coins: Coin[]): number {

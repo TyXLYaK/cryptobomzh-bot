@@ -18,6 +18,7 @@ import {
 } from './core/referral';
 import { PRICE_HISTORY_LIMIT, PRICE_TICK_MS, rollStreetEvent, stepPrices } from './core/world';
 import { getListingRoundState } from './core/listing';
+import { computeCopySessionState } from './core/copytrade';
 import {
   TrendingUp,
   Dices,
@@ -35,6 +36,7 @@ import {
   Star,
   Link2,
   Rocket,
+  Users,
   Lock,
   X,
 } from 'lucide-react';
@@ -61,6 +63,7 @@ import type {
   CitySubtab,
   Coin,
   CoinId,
+  CopyTraderId,
   CrashBetHistoryEntry,
   CrashRoundState,
   CustomSyndicate,
@@ -156,6 +159,7 @@ import {
 import { HeaderBar } from './components/HeaderBar';
 import { MarketPanel } from './components/MarketPanel';
 import { ListingPanel } from './components/ListingPanel';
+import { CopyTradePanel } from './components/CopyTradePanel';
 import { CasinoPanel } from './components/CasinoPanel';
 import { P2PPanel } from './components/P2PPanel';
 import { ShopPanel } from './components/ShopPanel';
@@ -1463,6 +1467,28 @@ export default function App() {
           }
         }
 
+        // Auto-settle finished Copy Trading session (6 trades done or SL triggered)
+        if (s.activeCopy && computeCopySessionState(s.activeCopy, tickNowMs).isFinished) {
+          const settledCopy = applyCommand(
+            s,
+            { type: 'settleFinishedCopyTrade', nowMs: tickNowMs },
+            { coins: nextCoins }
+          );
+          if (settledCopy.ok) {
+            s = settledCopy.state;
+            shouldPersistNow = true;
+            if (settledCopy.sfx) playSfx(settledCopy.sfx);
+            if (settledCopy.msg) notify(s.lang === 'en' ? settledCopy.msg.en : settledCopy.msg.ru);
+            const copyPnl = settledCopy.state.copyHistory[0]?.pnlUsd ?? 0;
+            if (copyPnl > 0) {
+              telegram.haptic('success');
+              spawnFloater(`+${formatUsd(copyPnl)}`, 'emerald');
+            } else if (copyPnl < 0) {
+              telegram.haptic('error');
+            }
+          }
+        }
+
         // Advance Day
         const nextDaySec = s.daySecLeft - 1;
         if (nextDaySec <= 0) {
@@ -1769,6 +1795,23 @@ export default function App() {
 
   const handleSellListing = () => {
     dispatch({ type: 'sellListing', nowMs: Date.now() });
+  };
+
+  const handleSetCopyStake = (amount: number) => {
+    updateAndSave((s) => ({ ...s, copyStakeAmount: Math.max(0, amount) }));
+  };
+
+  const handleSetCopyStopLoss = (slPct: number) => {
+    playSfx('click');
+    updateAndSave((s) => ({ ...s, copyStopLossPct: slPct }));
+  };
+
+  const handleStartCopyTrade = (traderId: CopyTraderId, stake: number, stopLossPct: number) => {
+    dispatch({ type: 'startCopyTrade', traderId, stake, stopLossPct, nowMs: Date.now() });
+  };
+
+  const handleStopCopyTrade = () => {
+    dispatch({ type: 'stopCopyTrade', nowMs: Date.now() });
   };
 
   const handleAnalyzeNews = () => {
@@ -2680,11 +2723,16 @@ export default function App() {
           updateAndSave((s) => ({
             ...s,
             activeTab: 'market',
-            marketTradeTab: s.marketTradeTab === 'listing' ? 'spot' : s.marketTradeTab,
+            marketTradeTab:
+              s.marketTradeTab === 'listing' || s.marketTradeTab === 'copy'
+                ? 'spot'
+                : s.marketTradeTab,
           }));
         }}
         className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
-          state.activeTab === 'market' && state.marketTradeTab !== 'listing'
+          state.activeTab === 'market' &&
+          state.marketTradeTab !== 'listing' &&
+          state.marketTradeTab !== 'copy'
             ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
             : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
         }`}
@@ -2721,6 +2769,32 @@ export default function App() {
         </span>
         {state.activeListing && (
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-400" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMarketMenuOpen(false);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'market',
+            marketTradeTab: 'copy',
+          }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'market' && state.marketTradeTab === 'copy'
+            ? 'bg-sky-500/20 border border-sky-400/55 text-sky-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Users className="w-4 h-4 text-sky-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.marketTabCopy}
+        </span>
+        {state.activeCopy && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-400" />
         )}
       </button>
     </div>
@@ -2827,8 +2901,16 @@ export default function App() {
                       >
                         {item.icon}
                         <span>{item.label}</span>
-                        {state.activeListing && (
-                          <span className="w-2 h-2 rounded-full bg-indigo-400 shrink-0" />
+                        {(state.activeListing || state.activeCopy || state.activeOption) && (
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              state.activeListing
+                                ? 'bg-indigo-400'
+                                : state.activeCopy
+                                  ? 'bg-sky-400'
+                                  : 'bg-amber-400'
+                            }`}
+                          />
                         )}
                       </button>
                       {marketMenuOpen && (
@@ -2914,6 +2996,16 @@ export default function App() {
                   onSetStake={handleSetListingStake}
                   onEnterListing={handleEnterListing}
                   onSellListing={handleSellListing}
+                />
+              ) : state.marketTradeTab === 'copy' ? (
+                <CopyTradePanel
+                  state={state}
+                  coins={coins}
+                  nowMs={nowMs}
+                  onSetStake={handleSetCopyStake}
+                  onSetStopLoss={handleSetCopyStopLoss}
+                  onStartCopy={handleStartCopyTrade}
+                  onStopCopy={handleStopCopyTrade}
                 />
               ) : (
                 <MarketPanel
@@ -3202,8 +3294,16 @@ export default function App() {
                     {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
                     {item.icon}
                     <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
-                    {state.activeListing && (
-                      <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-indigo-400" />
+                    {(state.activeListing || state.activeCopy || state.activeOption) && (
+                      <span
+                        className={`absolute top-2 right-3 w-2 h-2 rounded-full ${
+                          state.activeListing
+                            ? 'bg-indigo-400'
+                            : state.activeCopy
+                              ? 'bg-sky-400'
+                              : 'bg-amber-400'
+                        }`}
+                      />
                     )}
                   </button>
                 </div>
