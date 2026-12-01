@@ -537,18 +537,28 @@ export default function App() {
       }
     });
 
+    let authCancelled = false;
     void (async () => {
-      // Authenticate immediately in parallel with Telegram CloudStorage lookup.
-      const authenticated = await auth(telegram.getInitData(), telegram.getUserInfo()?.displayName);
-      if (!authenticated && !hasSession()) return;
+      // Authenticate immediately in parallel with Telegram CloudStorage lookup, retrying on transient cold-start/network errors.
+      const retryDelays = [0, 1500, 3000, 5000, 8000];
+      let authenticated = hasSession();
+      for (let i = 0; i < retryDelays.length && !authenticated && !authCancelled; i++) {
+        if (retryDelays[i] > 0) {
+          await new Promise((r) => window.setTimeout(r, retryDelays[i]));
+          if (authCancelled) return;
+        }
+        authenticated = await auth(telegram.getInitData(), telegram.getUserInfo()?.displayName);
+      }
+      if (authCancelled || (!authenticated && !hasSession())) return;
       setSessionReady(true);
 
       const season = getSeasonClockState(Date.now()).seasonNumber;
       const serverRefCode = getServerReferralCode();
       void fetchLeaderboard(season, 25).then((initialTop) => {
-        if (initialTop) setLiveTop(initialTop);
+        if (!authCancelled && initialTop) setLiveTop(initialTop);
       });
       const [remote] = await Promise.all([fetchSavedState(), cloudPromise]);
+      if (authCancelled) return;
 
       let localSavedAtMs = 0;
       try {
@@ -595,6 +605,7 @@ export default function App() {
     const unlockAudio = () => soundFx.ensureContext();
     document.addEventListener('pointerdown', unlockAudio, { once: true });
     return () => {
+      authCancelled = true;
       telegram.cleanup();
       if (slotIntervalRef.current) window.clearInterval(slotIntervalRef.current);
       if (slotTimeoutRef.current) window.clearTimeout(slotTimeoutRef.current);
