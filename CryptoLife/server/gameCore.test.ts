@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { applyCommand } from '../src/core/commands';
+import { BALANCE } from '../src/core/balance';
 import { DONATE_CONFIG } from '../src/core/donate';
+import { getListingRoundOutcome } from '../src/core/listing';
 import { REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
 import { SYNDICATES } from '../src/data/gameData';
@@ -441,5 +443,44 @@ describe('save hydration & migration hardening', () => {
     expect(joined.ok).toBe(true);
     expect(hasClan(joined.state)).toBe(true);
     expect(joined.state.customSyndicate?.tag).toBe('BETA');
+  });
+});
+
+describe('launchpad listing anti-abuse & settlement', () => {
+  test('enforces subscription phase, 35% allocation cap, grossAssets inclusion, and deterministic settle', () => {
+    const coins = createInitialCoins();
+    const state = { ...createInitialState(), balance: 400 };
+    const roundMs = BALANCE.listing.roundDurationMs;
+    const subMs = roundMs * 100 + 10_000; // inside subscription
+    const tradeMs = roundMs * 100 + BALANCE.listing.subDurationMs + 15_000; // inside trading
+    const nextRoundMs = roundMs * 101 + 5_000; // expired
+
+    // Cap on $400 net worth is 35% = $140
+    const overCap = applyCommand(state, { type: 'enterListing', stake: 200, nowMs: subMs }, { coins });
+    expect(overCap.ok).toBe(false);
+    expect(overCap.error).toBe('limit');
+
+    // Cannot enter once trading started
+    const lateEnter = applyCommand(state, { type: 'enterListing', stake: 50, nowMs: tradeMs }, { coins });
+    expect(lateEnter.ok).toBe(false);
+
+    // Valid entry deducts stake, preserves grossAssets (cannot hide cash), blocks early sell during subscription
+    const entered = applyCommand(state, { type: 'enterListing', stake: 100, nowMs: subMs }, { coins });
+    expect(entered.ok).toBe(true);
+    expect(entered.state.balance).toBe(300);
+    expect(entered.state.activeListing?.investedUsd).toBe(100);
+    expect(entered.state.activeListing?.netStakeUsd).toBe(98);
+    expect(getGrossAssets(entered.state, coins)).toBe(400);
+
+    const earlySell = applyCommand(entered.state, { type: 'sellListing', nowMs: subMs + 5000 }, { coins });
+    expect(earlySell.ok).toBe(false);
+
+    // Manual sell during trading or deterministic auto-settle after expiry works
+    const settled = applyCommand(entered.state, { type: 'settleExpiredListing', nowMs: nextRoundMs }, { coins });
+    expect(settled.ok).toBe(true);
+    expect(settled.state.activeListing).toBeNull();
+    expect(settled.state.listingHistory.length).toBe(1);
+    const outcome = getListingRoundOutcome(100);
+    expect(settled.state.balance).toBe(Number((300 + Number((98 * outcome.closeMult).toFixed(2))).toFixed(2)));
   });
 });

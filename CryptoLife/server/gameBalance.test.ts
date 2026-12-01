@@ -7,6 +7,8 @@ import {
   getSpotExecutionPrices,
   getStatusModifiers,
 } from '../src/utils/gameEngine';
+import { BALANCE } from '../src/core/balance';
+import { getListingRoundOutcome } from '../src/core/listing';
 
 describe('game economy balance', () => {
   test('crash cashout near 1.08x stays close to the configured 87% RTP', () => {
@@ -53,5 +55,23 @@ describe('game economy balance', () => {
     expect(getSlotBetAmount(100)).toBe(100);
     expect(getSlotBetAmount(10_000)).toBe(100);
     expect(getSlotBetAmount(Number.NaN)).toBe(25);
+  });
+
+  test('launchpad listing blind-hold return stays below 1.0x after 2% fee across 500 rounds', () => {
+    const rounds = 500;
+    let totalHoldReturn = 0;
+    let totalPeak = 0;
+
+    for (let r = 1; r <= rounds; r++) {
+      const { closeMult, athMult } = getListingRoundOutcome(r);
+      totalHoldReturn += (1 - BALANCE.listing.feeRate) * closeMult;
+      totalPeak += (1 - BALANCE.listing.feeRate) * athMult;
+    }
+
+    const avgHoldReturn = totalHoldReturn / rounds;
+    const avgPeakReturn = totalPeak / rounds;
+    expect(avgHoldReturn).toBeGreaterThan(0.65);
+    expect(avgHoldReturn).toBeLessThan(0.98);
+    expect(avgPeakReturn).toBeGreaterThan(1.3);
   });
 });

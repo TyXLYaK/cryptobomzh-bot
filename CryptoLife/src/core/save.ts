@@ -166,6 +166,44 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     crashBetHistory: Array.isArray(parsed.state.crashBetHistory)
       ? parsed.state.crashBetHistory.slice(0, 25)
       : [],
+    marketTradeTab:
+      parsed.state.marketTradeTab === 'futures' ||
+      parsed.state.marketTradeTab === 'listing' ||
+      parsed.state.marketTradeTab === 'spot'
+        ? parsed.state.marketTradeTab
+        : 'spot',
+    listingStakeAmount: Math.max(
+      15,
+      Number.isFinite(Number(parsed.state.listingStakeAmount))
+        ? Number(parsed.state.listingStakeAmount)
+        : baseState.listingStakeAmount
+    ),
+    activeListing:
+      parsed.state.activeListing &&
+      typeof parsed.state.activeListing === 'object' &&
+      Number(parsed.state.activeListing.roundId) > 0 &&
+      Number(parsed.state.activeListing.investedUsd) > 0 &&
+      Number(parsed.state.activeListing.netStakeUsd) > 0 &&
+      Number(parsed.state.activeListing.entryPrice) > 0 &&
+      Number(parsed.state.activeListing.tokenQty) > 0 &&
+      (parsed.state.activeListing.tier === 1 ||
+        parsed.state.activeListing.tier === 2 ||
+        parsed.state.activeListing.tier === 3)
+        ? {
+            roundId: Math.floor(Number(parsed.state.activeListing.roundId)),
+            tokenId: String(parsed.state.activeListing.tokenId || ''),
+            ticker: String(parsed.state.activeListing.ticker || ''),
+            tier: parsed.state.activeListing.tier,
+            investedUsd: Number(parsed.state.activeListing.investedUsd),
+            netStakeUsd: Number(parsed.state.activeListing.netStakeUsd),
+            entryPrice: Number(parsed.state.activeListing.entryPrice),
+            tokenQty: Number(parsed.state.activeListing.tokenQty),
+          }
+        : null,
+    listingHistory: Array.isArray(parsed.state.listingHistory)
+      ? parsed.state.listingHistory.slice(0, 20)
+      : [],
+    listingLastSettledRoundId: Math.max(0, Number(parsed.state.listingLastSettledRoundId) || 0),
     socialSubtab:
       rawSocialSubtab === 'season' || rawSocialSubtab === 'medals'
         ? rawSocialSubtab

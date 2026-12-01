@@ -25,7 +25,7 @@ export type CitySubtab = 'shop' | 'money';
 export type SocialSubtab = 'top' | 'season' | 'medals';
 export type DonateTab = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
-export type MarketTradeTab = 'futures' | 'spot';
+export type MarketTradeTab = 'futures' | 'spot' | 'listing';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
 export type CasinoMode = 'slots' | 'crash';
@@ -456,6 +456,35 @@ export interface CrashRoundState {
   progress: number;
 }
 
+export type ListingTier = 1 | 2 | 3;
+export type ListingRoundPhase = 'subscription' | 'trading' | 'cooldown';
+
+export interface ActiveListingPos {
+  roundId: number;
+  tokenId: string;
+  ticker: string;
+  tier: ListingTier;
+  investedUsd: number;
+  netStakeUsd: number;
+  entryPrice: number;
+  tokenQty: number;
+}
+
+export interface ListingHistoryEntry {
+  id: string;
+  roundId: number;
+  ticker: string;
+  tier: ListingTier;
+  investedUsd: number;
+  sellMult: number;
+  athMult: number;
+  payoutUsd: number;
+  pnlUsd: number;
+  autoSettled: boolean;
+  day: number;
+  time: string;
+}
+
 export interface ChatMessage {
   id: string;
   userId?: string;
@@ -498,6 +527,10 @@ export interface GameState {
   crashLastSettledRoundId: number;
   crashHistory: number[];
   crashBetHistory: CrashBetHistoryEntry[];
+  listingStakeAmount: number;
+  activeListing: ActiveListingPos | null;
+  listingHistory: ListingHistoryEntry[];
+  listingLastSettledRoundId: number;
   selectedCoin: CoinId;
   spotSide: SpotSide;
   spotQty: number;

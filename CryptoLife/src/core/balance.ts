@@ -78,6 +78,16 @@ export const BALANCE = {
       { upTo: 0.218, symbols: ['🔔', '🍋', '🍒'], mult: 2.5 },
     ] as SlotTier[],
   },
+  listing: {
+    roundDurationMs: 150_000,
+    subDurationMs: 60_000,
+    tradeDurationMs: 75_000,
+    cooldownDurationMs: 15_000,
+    minStake: 15,
+    maxStakeCap: 500,
+    maxNetWorthShare: 0.35,
+    feeRate: 0.02,
+  },
 } as const;
 
 export function slotExpectedReturn(): number {

@@ -17,6 +17,7 @@ import {
   REFERRAL_CONFIG,
 } from './core/referral';
 import { PRICE_HISTORY_LIMIT, PRICE_TICK_MS, rollStreetEvent, stepPrices } from './core/world';
+import { getListingRoundState } from './core/listing';
 import {
   TrendingUp,
   Dices,
@@ -33,6 +34,7 @@ import {
   Shield,
   Star,
   Link2,
+  Rocket,
   Lock,
   X,
 } from 'lucide-react';
@@ -151,6 +153,7 @@ import {
 } from './core/save';
 import { HeaderBar } from './components/HeaderBar';
 import { MarketPanel } from './components/MarketPanel';
+import { ListingPanel } from './components/ListingPanel';
 import { CasinoPanel } from './components/CasinoPanel';
 import { P2PPanel } from './components/P2PPanel';
 import { ShopPanel } from './components/ShopPanel';
@@ -380,6 +383,7 @@ export default function App() {
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [streetEventOpen, setStreetEventOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [marketMenuOpen, setMarketMenuOpen] = useState(false);
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
   const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
@@ -415,6 +419,7 @@ export default function App() {
     helpOpen,
     streetEventOpen,
     moreMenuOpen,
+    marketMenuOpen,
   });
   const toastTimerRef = useRef<number | null>(null);
   const floaterSeqRef = useRef(1);
@@ -450,6 +455,7 @@ export default function App() {
     helpOpen,
     streetEventOpen,
     moreMenuOpen,
+    marketMenuOpen,
   };
 
   const notify = useCallback((msg: string) => {
@@ -1412,6 +1418,27 @@ export default function App() {
           }
         }
 
+        // Auto-settle expired Launchpad Listing deterministically
+        if (s.activeListing) {
+          const curListing = getListingRoundState(tickNowMs);
+          const listingFinished =
+            curListing.roundId > s.activeListing.roundId ||
+            (curListing.roundId === s.activeListing.roundId && curListing.phase === 'cooldown');
+          if (listingFinished) {
+            const settled = applyCommand(
+              s,
+              { type: 'settleExpiredListing', nowMs: tickNowMs },
+              { coins: nextCoins }
+            );
+            if (settled.ok) {
+              s = settled.state;
+              shouldPersistNow = true;
+              if (settled.sfx) playSfx(settled.sfx);
+              if (settled.msg) notify(s.lang === 'en' ? settled.msg.en : settled.msg.ru);
+            }
+          }
+        }
+
         // Advance Day
         const nextDaySec = s.daySecLeft - 1;
         if (nextDaySec <= 0) {
@@ -1699,12 +1726,25 @@ export default function App() {
     }
     if (state.activeTab !== tab) playSfx('click');
     setMoreMenuOpen(false);
+    setMarketMenuOpen(false);
     updateAndSave((s) => ({
       ...s,
       activeTab: tab,
       ...(citySubtab ? { citySubtab } : {}),
       ...(socialSubtab ? { socialSubtab } : tab === 'social' ? { socialSubtab: 'top' } : {}),
     }));
+  };
+
+  const handleSetListingStake = (amount: number) => {
+    updateAndSave((s) => ({ ...s, listingStakeAmount: Math.max(0, amount) }));
+  };
+
+  const handleEnterListing = (amount: number) => {
+    dispatch({ type: 'enterListing', stake: amount, nowMs: Date.now() });
+  };
+
+  const handleSellListing = () => {
+    dispatch({ type: 'sellListing', nowMs: Date.now() });
   };
 
   const handleAnalyzeNews = () => {
@@ -2588,7 +2628,61 @@ export default function App() {
     </div>
   );
 
+  const marketMenuColumn = (
+    <div className="rounded-2xl bg-[#0c101b] border border-slate-700/90 p-1 shadow-2xl flex flex-col gap-1 screen-enter">
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMarketMenuOpen(false);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'market',
+            marketTradeTab: s.marketTradeTab === 'futures' ? 'futures' : 'spot',
+          }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'market' && state.marketTradeTab !== 'listing'
+            ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <TrendingUp className="w-4 h-4 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {state.lang === 'en' ? 'Trade' : 'Торги'}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMarketMenuOpen(false);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'market',
+            marketTradeTab: 'listing',
+          }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'market' && state.marketTradeTab === 'listing'
+            ? 'bg-indigo-500/20 border border-indigo-400/55 text-indigo-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Rocket className="w-4 h-4 text-indigo-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {state.lang === 'en' ? 'Listing' : 'Листинг'}
+        </span>
+        {state.activeListing && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-400" />
+        )}
+      </button>
+    </div>
+  );
+
   const [tourTab, setTourTab] = useState<TabId | null>(null);
+  const listingRound = getListingRoundState(nowMs);
 
   return (
     <div className="min-h-screen bg-[#070910] text-slate-100">
@@ -2662,12 +2756,44 @@ export default function App() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-start">
           <main className="lg:col-span-8 space-y-2 sm:space-y-3">
             {/* Desktop Tab Strip: 4 primary tabs + 5th More Popover */}
-            <nav className="relative hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
+            <nav className="relative z-40 hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
               {mainNavItems.map((item) => {
                 const active = state.activeTab === item.id;
                 const locked =
                   (item.id === 'p2p' && !unlockedFeatures.p2p) ||
                   (item.id === 'casino' && !unlockedFeatures.casino);
+                if (item.id === 'market') {
+                  return (
+                    <div key={item.id} className="relative">
+                      <button
+                        type="button"
+                        data-tour="nav-market"
+                        onClick={() => {
+                          playSfx('click');
+                          setMoreMenuOpen(false);
+                          setMarketMenuOpen((v) => !v);
+                        }}
+                        aria-expanded={marketMenuOpen}
+                        className={`w-full relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
+                          active || marketMenuOpen
+                            ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {item.icon}
+                        <span>{item.label}</span>
+                        {state.activeListing && (
+                          <span className="w-2 h-2 rounded-full bg-indigo-400 shrink-0" />
+                        )}
+                      </button>
+                      {marketMenuOpen && (
+                        <div className="absolute left-0 right-0 top-[calc(100%+10px)] z-50">
+                          {marketMenuColumn}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
                 return (
                   <button
                     key={item.id}
@@ -2692,6 +2818,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   playSfx('click');
+                  setMarketMenuOpen(false);
                   setMoreMenuOpen((v) => !v);
                 }}
                 aria-expanded={moreMenuOpen}
@@ -2733,41 +2860,51 @@ export default function App() {
               }}
             />
 
-            {state.activeTab === 'market' && (
-              <MarketPanel
-                state={state}
-                coins={coins}
-                nowMs={nowMs}
-                priceTickSeq={simSubTickRef.current}
-                futuresUnlocked={unlockedFeatures.futures}
-                limitOrdersUnlocked={unlockedFeatures.limit_orders}
-                onLockedFeature={handleLockedFeature}
-                onSelectCoin={(id) => {
-                  playSfx('click');
-                  updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
-                }}
-                onSetMarketTab={(tab: MarketTradeTab) => {
-                  if (tab === 'futures' && !unlockedFeatures.futures) {
-                    handleLockedFeature('futures');
-                    return;
-                  }
-                  playSfx('click');
-                  updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
-                }}
-                onSetChartStyle={(style: ChartStyle) => {
-                  playSfx('click');
-                  updateAndSave((s) => ({ ...s, chartStyle: style }));
-                }}
-                onAnalyzeNews={handleAnalyzeNews}
-                onOpenFutures={handleOpenFutures}
-                onCloseFutures={handleCloseFutures}
-                onSetLeverage={handleSetLeverage}
-                onSpotTrade={handleSpotTrade}
-                onCreateLimitOrder={handleCreateLimitOrder}
-                onCancelLimitOrder={handleCancelLimitOrder}
-                onShareTrade={handleShareTrade}
-              />
-            )}
+            {state.activeTab === 'market' &&
+              (state.marketTradeTab === 'listing' ? (
+                <ListingPanel
+                  state={state}
+                  coins={coins}
+                  round={listingRound}
+                  onSetStake={handleSetListingStake}
+                  onEnterListing={handleEnterListing}
+                  onSellListing={handleSellListing}
+                />
+              ) : (
+                <MarketPanel
+                  state={state}
+                  coins={coins}
+                  nowMs={nowMs}
+                  priceTickSeq={simSubTickRef.current}
+                  futuresUnlocked={unlockedFeatures.futures}
+                  limitOrdersUnlocked={unlockedFeatures.limit_orders}
+                  onLockedFeature={handleLockedFeature}
+                  onSelectCoin={(id) => {
+                    playSfx('click');
+                    updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
+                  }}
+                  onSetMarketTab={(tab: MarketTradeTab) => {
+                    if (tab === 'futures' && !unlockedFeatures.futures) {
+                      handleLockedFeature('futures');
+                      return;
+                    }
+                    playSfx('click');
+                    updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
+                  }}
+                  onSetChartStyle={(style: ChartStyle) => {
+                    playSfx('click');
+                    updateAndSave((s) => ({ ...s, chartStyle: style }));
+                  }}
+                  onAnalyzeNews={handleAnalyzeNews}
+                  onOpenFutures={handleOpenFutures}
+                  onCloseFutures={handleCloseFutures}
+                  onSetLeverage={handleSetLeverage}
+                  onSpotTrade={handleSpotTrade}
+                  onCreateLimitOrder={handleCreateLimitOrder}
+                  onCancelLimitOrder={handleCancelLimitOrder}
+                  onShareTrade={handleShareTrade}
+                />
+              ))}
 
             {state.activeTab === 'casino' && (
               <CasinoPanel
@@ -2973,6 +3110,14 @@ export default function App() {
         </>
       )}
 
+      {/* Market Backdrop when panel column is open */}
+      {marketMenuOpen && (
+        <div
+          onClick={() => setMarketMenuOpen(false)}
+          className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[1px]"
+        />
+      )}
+
       {/* Mobile Fixed Bottom Nav — 4 main tabs + 5th upward More popout */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/95 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav">
         <div className="max-w-3xl mx-auto grid grid-cols-5 gap-0.5 px-1 pt-1.5">
@@ -2982,6 +3127,40 @@ export default function App() {
             const locked =
               (item.id === 'p2p' && !unlockedFeatures.p2p) ||
               (item.id === 'casino' && !unlockedFeatures.casino);
+            if (item.id === 'market') {
+              return (
+                <div key={item.id} className="relative">
+                  {marketMenuOpen && (
+                    <div className="absolute left-0 right-0 bottom-[calc(100%+12px)] z-50">
+                      {marketMenuColumn}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    data-tour="nav-market"
+                    onClick={() => {
+                      playSfx('click');
+                      setMoreMenuOpen(false);
+                      setMarketMenuOpen((v) => !v);
+                    }}
+                    aria-expanded={marketMenuOpen}
+                    aria-current={active ? 'page' : undefined}
+                    className={`w-full relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
+                      active || marketMenuOpen
+                        ? 'text-emerald-300 bg-emerald-500/12'
+                        : 'text-emerald-500/80 active:text-emerald-300'
+                    }`}
+                  >
+                    {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
+                    {item.icon}
+                    <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
+                    {state.activeListing && (
+                      <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-indigo-400" />
+                    )}
+                  </button>
+                </div>
+              );
+            }
             return (
               <button
                 key={item.id}
@@ -3010,6 +3189,7 @@ export default function App() {
             type="button"
             onClick={() => {
               playSfx('click');
+              setMarketMenuOpen(false);
               setMoreMenuOpen((v) => !v);
             }}
             aria-expanded={moreMenuOpen}

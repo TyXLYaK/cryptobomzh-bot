@@ -67,6 +67,11 @@ import {
 } from './referral';
 import { createCounterRng, type Rng } from './rng';
 import { rollP2pFillDelayMs } from './world';
+import {
+  getListingMaxStake,
+  getListingRoundOutcome,
+  getListingRoundState,
+} from './listing';
 
 export type GameCommand =
   | { type: 'analyzeNews' }
@@ -104,7 +109,10 @@ export type GameCommand =
   | { type: 'claimInviteeBonus'; nowMs: number }
   | { type: 'claimInviterReward'; inviteeId: string; nowMs: number }
   | { type: 'claimReferralMilestone'; milestoneId: string }
-  | { type: 'applyVerifiedStarPurchase'; skuId: string; chargeId: string; nowMs: number };
+  | { type: 'applyVerifiedStarPurchase'; skuId: string; chargeId: string; nowMs: number }
+  | { type: 'enterListing'; stake: number; nowMs: number }
+  | { type: 'sellListing'; nowMs: number }
+  | { type: 'settleExpiredListing'; nowMs: number };
 
 export type CommandSfx = 'click' | 'loss' | 'trade' | 'win' | 'sleep' | 'spin';
 
@@ -1823,6 +1831,192 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
 
       return fail(state, 'invalid');
+    }
+
+    case 'enterListing': {
+      const round = getListingRoundState(cmd.nowMs);
+      if (round.phase !== 'subscription') {
+        return fail(state, 'locked', {
+          ru: 'Подписка на этот раунд уже закрыта — дождись следующего листинга',
+          en: 'Subscription for this round is closed — wait for the next listing',
+        });
+      }
+      if (state.activeListing || state.listingLastSettledRoundId === round.roundId) {
+        return fail(state, 'already', {
+          ru: 'Ты уже участвуешь в этом листинге',
+          en: 'Already entered this listing round',
+        });
+      }
+      const rawStake = round2(Number(cmd.stake) || 0);
+      if (!Number.isFinite(rawStake) || rawStake < BALANCE.listing.minStake) {
+        return fail(state, 'invalid', {
+          ru: `Минимальный вход в листинг: $${BALANCE.listing.minStake}`,
+          en: `Minimum listing allocation: $${BALANCE.listing.minStake}`,
+        });
+      }
+      if (rawStake > state.balance) {
+        return fail(state, 'noMoney', noMoneyMsg);
+      }
+      const nw = getNetWorth(state, ctx.coins);
+      const maxAllowed = getListingMaxStake(state.balance, nw);
+      if (rawStake > maxAllowed) {
+        return fail(state, 'limit', {
+          ru: `Лимит аллокации на раунд: $${maxAllowed.toFixed(0)} (до 35% капитала, макс. $${BALANCE.listing.maxStakeCap})`,
+          en: `Round cap is $${maxAllowed.toFixed(0)} (up to 35% net worth, max $${BALANCE.listing.maxStakeCap})`,
+        });
+      }
+      const netStakeUsd = round2(rawStake * (1 - BALANCE.listing.feeRate));
+      const tokenQty = Number((netStakeUsd / round.entryPrice).toFixed(4));
+      const stressGain = round.token.tier === 3 ? 8 : round.token.tier === 2 ? 5 : 3;
+
+      return {
+        ok: true,
+        sfx: 'trade',
+        msg: {
+          ru: `Заявка на $${round.token.ticker} принята: ${formatUsd(rawStake)}`,
+          en: `Entered $${round.token.ticker} listing: ${formatUsd(rawStake)}`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance - rawStake),
+          stress: clamp100(state.stress + stressGain),
+          listingStakeAmount: rawStake,
+          activeListing: {
+            roundId: round.roundId,
+            tokenId: round.token.id,
+            ticker: round.token.ticker,
+            tier: round.token.tier,
+            investedUsd: rawStake,
+            netStakeUsd,
+            entryPrice: round.entryPrice,
+            tokenQty,
+          },
+        },
+      };
+    }
+
+    case 'sellListing': {
+      const pos = state.activeListing;
+      if (!pos) return fail(state, 'invalid');
+      const round = getListingRoundState(cmd.nowMs);
+      if (round.roundId === pos.roundId && round.phase === 'subscription') {
+        return fail(state, 'locked', {
+          ru: 'Торги ещё не открылись — дождись старта листинга',
+          en: 'Trading has not launched yet — wait for open',
+        });
+      }
+      const expiredOrCooldown =
+        round.roundId > pos.roundId || (round.roundId === pos.roundId && round.phase === 'cooldown');
+      const outcome = expiredOrCooldown ? getListingRoundOutcome(pos.roundId) : null;
+      const sellMult = outcome ? outcome.closeMult : round.currentMult;
+      const athMult = outcome ? outcome.athMult : round.athMult;
+      const payoutUsd = round2(pos.netStakeUsd * sellMult);
+      const pnlUsd = round2(payoutUsd - pos.investedUsd);
+      const meaningfulMove = Math.abs(pnlUsd) >= 0.5;
+      const stressDelta = pnlUsd > 0 ? -2 : pnlUsd < 0 ? 3 : 0;
+
+      const histEntry = {
+        id: `lst_${pos.roundId}_${cmd.nowMs}`,
+        roundId: pos.roundId,
+        ticker: pos.ticker,
+        tier: pos.tier,
+        investedUsd: pos.investedUsd,
+        sellMult: Number(sellMult.toFixed(2)),
+        athMult: Number(athMult.toFixed(2)),
+        payoutUsd,
+        pnlUsd,
+        autoSettled: expiredOrCooldown,
+        day: state.day,
+        time: formatShortTime(),
+      };
+
+      const msgText =
+        pnlUsd >= 0
+          ? `$${pos.ticker} · x${sellMult.toFixed(2)} (+${formatUsd(pnlUsd)})`
+          : `$${pos.ticker} · x${sellMult.toFixed(2)} (-${formatUsd(Math.abs(pnlUsd))})`;
+
+      return {
+        ok: true,
+        sfx: pnlUsd >= 0 ? 'win' : 'loss',
+        msg: { ru: msgText, en: msgText },
+        state: {
+          ...state,
+          balance: round2(state.balance + payoutUsd),
+          stress: clamp100(state.stress + stressDelta),
+          activeListing: null,
+          listingLastSettledRoundId: pos.roundId,
+          listingHistory: [histEntry, ...state.listingHistory].slice(0, 20),
+          dailyTournamentPnl: round2(state.dailyTournamentPnl + pnlUsd),
+          seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnlUsd * 0.25)),
+          clanXp:
+            hasClan(state) && meaningfulMove
+              ? state.clanXp + (pnlUsd > 0 ? Math.max(4, Math.min(25, Math.round(pnlUsd * 0.35))) : 2)
+              : state.clanXp,
+          dailyStats: {
+            ...state.dailyStats,
+            tradesToday: state.dailyStats.tradesToday + (meaningfulMove ? 1 : 0),
+          },
+          stats: {
+            ...state.stats,
+            tradesCount: state.stats.tradesCount + (meaningfulMove ? 1 : 0),
+          },
+        },
+      };
+    }
+
+    case 'settleExpiredListing': {
+      const pos = state.activeListing;
+      if (!pos) return fail(state, 'invalid');
+      const round = getListingRoundState(cmd.nowMs);
+      const isFinished =
+        round.roundId > pos.roundId || (round.roundId === pos.roundId && round.phase === 'cooldown');
+      if (!isFinished) {
+        return fail(state, 'locked');
+      }
+      const outcome = getListingRoundOutcome(pos.roundId);
+      const payoutUsd = round2(pos.netStakeUsd * outcome.closeMult);
+      const pnlUsd = round2(payoutUsd - pos.investedUsd);
+      const meaningfulMove = Math.abs(pnlUsd) >= 0.5;
+      const histEntry = {
+        id: `lst_${pos.roundId}_${cmd.nowMs}`,
+        roundId: pos.roundId,
+        ticker: pos.ticker,
+        tier: pos.tier,
+        investedUsd: pos.investedUsd,
+        sellMult: Number(outcome.closeMult.toFixed(2)),
+        athMult: Number(outcome.athMult.toFixed(2)),
+        payoutUsd,
+        pnlUsd,
+        autoSettled: true,
+        day: state.day,
+        time: formatShortTime(),
+      };
+      const sign = pnlUsd >= 0 ? '+' : '-';
+      return {
+        ok: true,
+        sfx: pnlUsd >= 0 ? 'win' : 'loss',
+        msg: {
+          ru: `Итог листинга $${pos.ticker}: x${outcome.closeMult.toFixed(2)} (${sign}${formatUsd(Math.abs(pnlUsd))})`,
+          en: `Listing $${pos.ticker} closed: x${outcome.closeMult.toFixed(2)} (${sign}${formatUsd(Math.abs(pnlUsd))})`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance + payoutUsd),
+          activeListing: null,
+          listingLastSettledRoundId: pos.roundId,
+          listingHistory: [histEntry, ...state.listingHistory].slice(0, 20),
+          dailyTournamentPnl: round2(state.dailyTournamentPnl + pnlUsd),
+          seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnlUsd * 0.25)),
+          dailyStats: {
+            ...state.dailyStats,
+            tradesToday: state.dailyStats.tradesToday + (meaningfulMove ? 1 : 0),
+          },
+          stats: {
+            ...state.stats,
+            tradesCount: state.stats.tradesCount + (meaningfulMove ? 1 : 0),
+          },
+        },
+      };
     }
   }
 }
