@@ -32,7 +32,7 @@ import {
   Settings,
   Shield,
   Star,
-  UserPlus,
+  Link2,
   Lock,
   X,
 } from 'lucide-react';
@@ -2404,7 +2404,7 @@ export default function App() {
     { id: 'market', label: t.navMarket, icon: <TrendingUp className="w-4 h-4" /> },
     { id: 'p2p', label: t.navP2P, icon: <Handshake className="w-4 h-4" /> },
     { id: 'city', label: t.navCity, icon: <Building2 className="w-4 h-4" /> },
-    { id: 'social', label: t.navTop, icon: <Trophy className="w-4 h-4" /> },
+    { id: 'casino', label: t.navCasino, icon: <Dices className="w-4 h-4" /> },
   ];
 
   const readyTasksCount = DAILY_TASKS.filter(
@@ -2419,89 +2419,28 @@ export default function App() {
   const isMoreActive =
     moreMenuOpen ||
     settingsOpen ||
-    state.activeTab === 'donate' ||
+    state.activeTab === 'social' ||
+    state.activeTab === 'clans' ||
     state.activeTab === 'referral' ||
-    state.activeTab === 'casino' ||
-    state.activeTab === 'clans';
-
-  const moreActiveLabel =
-    state.activeTab === 'donate'
-      ? t.navDonate
-      : state.activeTab === 'referral'
-        ? t.navReferral
-        : state.activeTab === 'casino'
-          ? t.navCasino
-          : state.activeTab === 'clans'
-            ? t.navClan
-            : t.navMore;
+    state.activeTab === 'donate';
 
   const moreMenuGrid = (
     <div className="grid grid-cols-2 gap-2">
+      {/* Row 1: Social & Competition */}
       <button
         type="button"
-        data-tour="nav-donate"
-        onClick={() => handleSwitchTab('donate')}
+        data-tour="nav-social"
+        onClick={() => handleSwitchTab('social')}
         className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
-          state.activeTab === 'donate'
-            ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/30 text-slate-200'
-        }`}
-      >
-        <Star className="w-5 h-5 text-amber-300 fill-amber-300/25" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navDonate}</span>
-        <span className="text-[10px] text-amber-300/85 leading-none truncate max-w-full">
-          {state.lang === 'en' ? 'Avatars · Stars' : 'Аватарки · Stars'}
-        </span>
-      </button>
-
-      <button
-        type="button"
-        data-tour="nav-referral"
-        onClick={() => handleSwitchTab('referral')}
-        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
-          state.activeTab === 'referral'
-            ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/30 text-slate-200'
-        }`}
-      >
-        <UserPlus className="w-5 h-5 text-indigo-300" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navReferral}</span>
-        <span className="text-[10px] text-indigo-300/85 font-mono-num leading-none truncate max-w-full">
-          {state.lang === 'en'
-            ? `+$${REFERRAL_CONFIG.inviterPerFriendCash} / friend`
-            : `+$${REFERRAL_CONFIG.inviterPerFriendCash} / друг`}
-        </span>
-        {claimableReferralCount > 0 && (
-          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none">
-            !{claimableReferralCount}
-          </span>
-        )}
-      </button>
-
-      <button
-        type="button"
-        data-tour="nav-casino"
-        onClick={() => handleSwitchTab('casino')}
-        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
-          state.activeTab === 'casino'
+          state.activeTab === 'social'
             ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-            : unlockedFeatures.casino
-              ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
-              : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
         }`}
       >
-        {unlockedFeatures.casino ? (
-          <Dices className="w-5 h-5 text-amber-300" />
-        ) : (
-          <Lock className="w-4 h-4 text-slate-500" />
-        )}
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navCasino}</span>
+        <Trophy className="w-5 h-5 text-amber-300" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.navTop}</span>
         <span className="text-[10px] text-slate-400 leading-none truncate max-w-full">
-          {unlockedFeatures.casino
-            ? `${t.modeSlots} · ${t.modeCrash}`
-            : state.lang === 'en'
-              ? '2 trades or D2'
-              : '2 сделки или Д2'}
+          {state.lang === 'en' ? 'Season · Medals' : 'Сезон · Медали'}
         </span>
       </button>
 
@@ -2540,6 +2479,7 @@ export default function App() {
         )}
       </button>
 
+      {/* Row 2: Player Assets & Daily Tasks */}
       <button
         type="button"
         onClick={() => {
@@ -2574,6 +2514,49 @@ export default function App() {
         )}
       </button>
 
+      {/* Row 3: Growth & Stars */}
+      <button
+        type="button"
+        data-tour="nav-referral"
+        onClick={() => handleSwitchTab('referral')}
+        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+          state.activeTab === 'referral'
+            ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/30 text-slate-200'
+        }`}
+      >
+        <Link2 className="w-5 h-5 text-indigo-300" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.navReferral}</span>
+        <span className="text-[10px] text-indigo-300/85 font-mono-num leading-none truncate max-w-full">
+          {state.lang === 'en'
+            ? `+$${REFERRAL_CONFIG.inviterPerFriendCash} / friend`
+            : `+$${REFERRAL_CONFIG.inviterPerFriendCash} / друг`}
+        </span>
+        {claimableReferralCount > 0 && (
+          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none">
+            !{claimableReferralCount}
+          </span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        data-tour="nav-donate"
+        onClick={() => handleSwitchTab('donate')}
+        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+          state.activeTab === 'donate'
+            ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/30 text-slate-200'
+        }`}
+      >
+        <Star className="w-5 h-5 text-amber-300 fill-amber-300/25" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.navDonate}</span>
+        <span className="text-[10px] text-amber-300/85 leading-none truncate max-w-full">
+          {state.lang === 'en' ? 'Avatars · Stars' : 'Аватарки · Stars'}
+        </span>
+      </button>
+
+      {/* Row 4: Career & Settings */}
       <button
         type="button"
         onClick={() => {
@@ -2682,7 +2665,9 @@ export default function App() {
             <nav className="relative hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
               {mainNavItems.map((item) => {
                 const active = state.activeTab === item.id;
-                const locked = item.id === 'p2p' && !unlockedFeatures.p2p;
+                const locked =
+                  (item.id === 'p2p' && !unlockedFeatures.p2p) ||
+                  (item.id === 'casino' && !unlockedFeatures.casino);
                 return (
                   <button
                     key={item.id}
@@ -2717,7 +2702,7 @@ export default function App() {
                 }`}
               >
                 <LayoutGrid className="w-4 h-4" />
-                <span>{moreActiveLabel}</span>
+                <span>{t.navMore}</span>
                 {hasMoreAlert && (
                   <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
                 )}
@@ -2994,7 +2979,9 @@ export default function App() {
           {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;
             const primary = item.id === 'market';
-            const locked = item.id === 'p2p' && !unlockedFeatures.p2p;
+            const locked =
+              (item.id === 'p2p' && !unlockedFeatures.p2p) ||
+              (item.id === 'casino' && !unlockedFeatures.casino);
             return (
               <button
                 key={item.id}
@@ -3035,7 +3022,7 @@ export default function App() {
             {isMoreActive && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
             <LayoutGrid className="w-4 h-4" />
             <span className="text-[11px] font-bold truncate max-w-full px-0.5">
-              {moreActiveLabel}
+              {t.navMore}
             </span>
             {hasMoreAlert && (
               <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-amber-400" />

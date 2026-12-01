@@ -99,37 +99,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         ? 'bg-amber-400'
         : 'bg-sky-400';
 
-  let statusText = state.lang === 'en' ? 'Steady' : 'Норма';
-  let statusTone = 'text-emerald-400';
-  if (m.severeStress || m.exhaustedFocus) {
-    statusText =
-      state.lang === 'en'
-        ? m.exhaustedFocus && m.severeStress
-          ? 'Exhausted & stressed'
-          : m.exhaustedFocus
-            ? 'Low focus'
-            : 'High stress'
-        : m.exhaustedFocus && m.severeStress
-          ? 'Истощён'
-          : m.exhaustedFocus
-            ? 'Низкий фокус'
-            : 'Сильный стресс';
-    statusTone = 'text-rose-400';
-  } else if (m.highStress || m.lowFocus || m.jobMult !== 1) {
-    statusText =
-      state.lang === 'en'
-        ? m.highStress
-          ? 'Stressed'
-          : m.lowFocus
-            ? 'Tired'
-            : 'Day mod'
-        : m.highStress
-          ? 'Стресс'
-          : m.lowFocus
-            ? 'Устал'
-            : 'Мод дня';
-    statusTone = 'text-amber-300';
-  }
+  const jobMultTone =
+    m.jobMult > 1 ? 'text-emerald-400' : m.jobMult < 1 ? 'text-rose-400' : 'text-slate-200';
 
   const hasWarningState =
     m.severeStress || m.exhaustedFocus || state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65;
@@ -409,9 +380,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={() => setShowDetails((v) => !v)}
             aria-expanded={showDetails}
-            className="flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-slate-300 shrink-0 transition"
+            aria-label={state.lang === 'en' ? 'Details' : 'Подробнее'}
+            className="flex items-center justify-center p-1 text-slate-400 hover:text-slate-200 shrink-0 transition"
           >
-            <span className={statusTone}>{statusText}</span>
             <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDetails ? 'rotate-180' : ''}`} />
           </button>
         </div>
@@ -427,25 +398,24 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </div>
 
       {showDetails && (
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 grid grid-cols-3 gap-2 text-[11px] font-mono-num">
-          <div className="min-w-0">
+        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 text-[11px] font-mono-num">
+          <div className="min-w-0 text-left">
             <div className="text-slate-400 truncate">{t.rentShort}</div>
             <div className="font-bold text-sky-300 truncate">
               {state.rentDaysLeft}
               {state.lang === 'en' ? 'd' : 'д'} · -{formatUsd(weeklyUpkeep, 0)}
             </div>
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 text-center">
             <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Home' : 'Жильё'}</div>
             <div className="font-bold text-amber-200 truncate">
               {activeHome.icon} {homeLabel}
             </div>
           </div>
-          <div className="min-w-0">
-            <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Status' : 'Статус'}</div>
-            <div className={`font-bold truncate ${statusTone}`}>
-              {statusText}
-              {m.jobMult !== 1 ? ` · x${m.jobMult.toFixed(2)}` : ''}
+          <div className="min-w-0 text-center justify-self-end">
+            <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Side jobs' : 'Подработки'}</div>
+            <div className={`font-bold truncate ${jobMultTone}`}>
+              x{m.jobMult.toFixed(2)}
             </div>
           </div>
         </div>

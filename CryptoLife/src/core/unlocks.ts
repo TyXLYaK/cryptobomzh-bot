@@ -120,8 +120,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'amber',
     ruName: 'Казино: Слоты и Краш',
     enName: 'Casino: Slots & Crash',
-    ruBadge: 'В меню «Ещё»',
-    enBadge: 'In More menu',
+    ruBadge: 'В нижней панели',
+    enBadge: 'In bottom bar',
     ruSummary:
       'Подпольный игровой зал с быстрыми раундами: классические слоты до x10 и живой Краш с общим таймером.',
     enSummary:
@@ -129,12 +129,12 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     ruSteps: [
       'Слоты: выбирай ставку ($5–$100) и крути барабаны. Выигрыш не только приносит кэш, но и снимает стресс 🧠.',
       'Краш: успей поставить в 5-секундное окно, следи за ростом множителя и нажми «Забрать» до обвала!',
-      'Заходи через кнопку «Ещё» в нижней панели — там же лежат Портфель, Чат и Задачи дня.',
+      'Вкладка «Казино» всегда под рукой прямо в нижней панели навигации.',
     ],
     enSteps: [
       'Slots: pick your stake ($5–$100) and spin. Wins award cash and relieve stress 🧠.',
       'Crash: bet during the 5s window, watch the multiplier climb, and Cash Out before it bursts!',
-      'Open it anytime from the More menu at the bottom — alongside Portfolio, Chat, and Daily Tasks.',
+      'Open Casino anytime directly from the bottom navigation bar.',
     ],
     ruTip:
       'Честный возврат (RTP) — 87%: на длинной дистанции казино всегда в плюсе. Играй только на свободные деньги, а не на аренду.',
@@ -218,9 +218,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Trade during hourly Whale Waves (last 15 mins of every hour) for +20% daily tournament PnL!',
     ],
     ruTip:
-      'Клан живёт в меню «Ещё» → «Кланы», а его рейтинг и призовые места видны во вкладке «Топ».',
+      'Клан и рейтинг «Топ» находятся рядом в меню «Ещё».',
     enTip:
-      'Find Clans inside the More menu, and track clan rankings and daily prizes in the Top tab.',
+      'Clans and the Top leaderboard live side-by-side inside the More menu.',
     ruCta: 'Открыть Кланы',
     enCta: 'Open Clans',
     targetTab: 'clans',
