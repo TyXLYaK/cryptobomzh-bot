@@ -567,6 +567,11 @@ const server = Bun.serve({
       if (path === '/api/stars/create-invoice' && req.method === 'POST') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const banRes = await db.query<{ is_banned: boolean }>(
+          `select is_banned from players where user_id = $1`,
+          [uid]
+        );
+        if (banRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
 
         const body = await readJson(req, 4_000);
         const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
@@ -838,6 +843,16 @@ const server = Bun.serve({
         const me = meRes.rows[0];
         if (me?.is_banned) {
           return sendJson({ ok: false, error: 'account_banned' }, 403);
+        }
+        const recentChat = await db.query<{ created_at: string }>(
+          `select created_at from chat_messages where user_id = $1 order by id desc limit 1`,
+          [uid]
+        );
+        if (recentChat.rows[0]?.created_at) {
+          const lastMs = Date.parse(recentChat.rows[0].created_at);
+          if (Number.isFinite(lastMs) && Date.now() - lastMs < 1_000) {
+            return sendJson({ ok: false, error: 'rate_limited' }, 429);
+          }
         }
         const clanTag = channel === 'clan' ? (me?.syndicate_tag || '').trim().toUpperCase().slice(0, 6) : '';
         if (channel === 'clan' && !clanTag) {
@@ -1183,7 +1198,10 @@ const server = Bun.serve({
         const body = await readJson(req, 2_048);
         if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
 
-        const tag = (typeof body.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+        const tag = (typeof body.tag === 'string' ? body.tag : '')
+          .replace(/[^A-Z0-9А-ЯЁ]/gi, '')
+          .toUpperCase()
+          .slice(0, 4);
         const name = (typeof body.name === 'string' ? body.name : '').trim().slice(0, 20);
         const icon = (typeof body.icon === 'string' ? body.icon : '⚔️').trim().slice(0, 8) || '⚔️';
         const motto = (typeof body.motto === 'string' ? body.motto : '')
@@ -1192,11 +1210,14 @@ const server = Bun.serve({
           .slice(0, 120);
         if (tag.length < 2 || name.length < 2) return sendJson({ ok: false, error: 'invalid_clan_fields' }, 400);
 
-        const meRes = await db.query<{ display_name: string; is_banned: boolean }>(
-          `select display_name, is_banned from players where user_id = $1`,
+        const meRes = await db.query<{ display_name: string; syndicate_tag: string | null; is_banned: boolean }>(
+          `select display_name, syndicate_tag, is_banned from players where user_id = $1`,
           [uid]
         );
         if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+        if ((meRes.rows[0]?.syndicate_tag || '').trim()) {
+          return sendJson({ ok: false, error: 'already_in_clan' }, 409);
+        }
         const existing = await db.query<{ tag: string }>(`select tag from clans where tag = $1`, [tag]);
         if (existing.rows.length > 0) return sendJson({ ok: false, error: 'tag_taken' }, 409);
 
@@ -1232,10 +1253,19 @@ const server = Bun.serve({
       if (path === '/api/clans/join' && req.method === 'POST') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
-        const banRes = await db.query<{ is_banned: boolean }>(`select is_banned from players where user_id = $1`, [uid]);
+        const banRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
+          [uid]
+        );
         if (banRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+        if ((banRes.rows[0]?.syndicate_tag || '').trim()) {
+          return sendJson({ ok: false, error: 'already_in_clan' }, 409);
+        }
         const body = await readJson(req, 1_024);
-        const tag = (typeof body?.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+        const tag = (typeof body?.tag === 'string' ? body.tag : '')
+          .replace(/[^A-Z0-9А-ЯЁ]/gi, '')
+          .toUpperCase()
+          .slice(0, 4);
         if (tag.length < 2) return sendJson({ ok: false, error: 'invalid_tag' }, 400);
 
         const clanRes = await db.query<{

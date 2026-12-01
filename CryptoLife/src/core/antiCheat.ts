@@ -6,6 +6,8 @@ import {
   INITIAL_COINS,
   LEAGUES,
   MESSAGE_FRAMES,
+  SEASON_DAYS,
+  SEASON_EPOCH_MS,
   UPGRADES,
 } from '../data/gameData';
 import type { CoinId } from '../types/game';
@@ -478,6 +480,142 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     nextState.carId = 'car_none';
   }
 
+  // Validate open positions & pending orders against negative/NaN/forged bounds
+  const coinBoundsById = new Map(verifiedCoins.map((c) => [c.id, getCoinPriceBounds(c.id)]));
+  const rawFutures = asObj(nextState.futuresPos);
+  if (rawFutures) {
+    const fCoin = String(rawFutures.coinId || '');
+    const fSide = rawFutures.side;
+    const fMargin = finiteOrNaN(rawFutures.margin);
+    const fLev = finiteOrNaN(rawFutures.leverage);
+    const fEntry = finiteOrNaN(rawFutures.entryPrice);
+    const bounds = VALID_COIN_SET.has(fCoin) ? coinBoundsById.get(fCoin as CoinId) : undefined;
+    if (
+      !bounds ||
+      (fSide !== 'long' && fSide !== 'short') ||
+      !Number.isFinite(fMargin) ||
+      fMargin <= 0 ||
+      fMargin > 1_000_000_000 ||
+      !VALID_LEVERAGES.has(fLev) ||
+      !Number.isFinite(fEntry) ||
+      fEntry <= 0 ||
+      fEntry < bounds.floor * 0.75 ||
+      fEntry > bounds.ceiling * 1.25
+    ) {
+      flag('invalid_payload_values');
+      nextState.futuresPos = null;
+    }
+  }
+
+  if (Array.isArray(nextState.spotLimitOrders)) {
+    if (nextState.spotLimitOrders.length > 20) flag('invalid_payload_values');
+    const cleanLimits: Record<string, unknown>[] = [];
+    for (const rawOrd of nextState.spotLimitOrders.slice(0, 20)) {
+      const ord = asObj(rawOrd);
+      if (!ord) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      const oCoin = String(ord.coinId || '');
+      const oSide = ord.side;
+      const oQty = finiteOrNaN(ord.qty);
+      const oTarget = finiteOrNaN(ord.targetPrice);
+      const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
+      const bounds = VALID_COIN_SET.has(oCoin) ? coinBoundsById.get(oCoin as CoinId) : undefined;
+      if (
+        !bounds ||
+        (oSide !== 'buy' && oSide !== 'sell') ||
+        !Number.isFinite(oQty) ||
+        oQty <= 0 ||
+        oQty > 1_000_000_000 ||
+        !Number.isFinite(oTarget) ||
+        oTarget <= 0 ||
+        oTarget < bounds.floor * 0.1 ||
+        oTarget > bounds.ceiling * 10 ||
+        !Number.isFinite(oLocked) ||
+        oLocked < 0 ||
+        oLocked > 1_000_000_000
+      ) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      cleanLimits.push(ord);
+    }
+    nextState.spotLimitOrders = cleanLimits;
+  }
+
+  if (Array.isArray(nextState.userP2pOrders)) {
+    if (nextState.userP2pOrders.length > 20) flag('invalid_payload_values');
+    const cleanP2p: Record<string, unknown>[] = [];
+    for (const rawOrd of nextState.userP2pOrders.slice(0, 20)) {
+      const ord = asObj(rawOrd);
+      if (!ord) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      const oQty = ord.qty === undefined ? 0 : finiteOrNaN(ord.qty);
+      const oUsd = ord.usdAmount === undefined ? 0 : finiteOrNaN(ord.usdAmount);
+      const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
+      if (
+        !Number.isFinite(oQty) ||
+        oQty < 0 ||
+        oQty > 1_000_000_000 ||
+        !Number.isFinite(oUsd) ||
+        oUsd < 0 ||
+        oUsd > 1_000_000_000 ||
+        !Number.isFinite(oLocked) ||
+        oLocked < 0 ||
+        oLocked > 1_000_000_000
+      ) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      cleanP2p.push(ord);
+    }
+    nextState.userP2pOrders = cleanP2p;
+  }
+
+  const rawCrashBetObj = asObj(nextState.crashBet);
+  if (rawCrashBetObj) {
+    const st = finiteOrNaN(rawCrashBetObj.stake);
+    if (!Number.isFinite(st) || st <= 0 || st > 100) {
+      flag('invalid_payload_values');
+      nextState.crashBet = null;
+    }
+  }
+  const rawMinesObj = asObj(nextState.activeMines);
+  if (rawMinesObj) {
+    const st = finiteOrNaN(rawMinesObj.stake);
+    if (!Number.isFinite(st) || st <= 0 || st > 100) {
+      flag('invalid_payload_values');
+      nextState.activeMines = null;
+    }
+  }
+  const rawOptObj = asObj(nextState.activeOption);
+  if (rawOptObj) {
+    const st = finiteOrNaN(rawOptObj.stake);
+    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
+      flag('invalid_payload_values');
+      nextState.activeOption = null;
+    }
+  }
+  const rawListObj = asObj(nextState.activeListing);
+  if (rawListObj) {
+    const st = finiteOrNaN(rawListObj.investedUsd);
+    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
+      flag('invalid_payload_values');
+      nextState.activeListing = null;
+    }
+  }
+  const rawCopyObj = asObj(nextState.activeCopy);
+  if (rawCopyObj) {
+    const st = finiteOrNaN(rawCopyObj.investedUsd);
+    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
+      flag('invalid_payload_values');
+      nextState.activeCopy = null;
+    }
+  }
+
   // 3. Temporal, velocity, and unearned-asset checks (when comparing against an existing server save)
   const existingCoinsList = Array.isArray(input.existingCoins)
     ? input.existingCoins
@@ -487,6 +625,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     : verifiedCoins;
 
   const nextMetrics = computeGrossAndNetWorth(nextState, verifiedCoins);
+  const authoritativeSeason =
+    Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
 
   if (existing && !isAdmin) {
     const prevMetrics = computeGrossAndNetWorth(existing, existingCoinsList);
@@ -512,8 +652,11 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       flag('zero_activity_wealth_injection');
     }
 
-    // Extreme impossible wealth jump in a short window
-    if (nwDelta > Math.max(250_000, prevMetrics.netWorth * 25 + dtSec * 15_000)) {
+    // Proportional impossible wealth velocity check (blocks 2-sync millionaire jumps)
+    const baseCapital = Math.max(100, prevMetrics.grossAssets);
+    const maxVelocityGain =
+      Math.max(4_000, baseCapital * 6) + Math.min(250_000, dtSec * Math.max(150, baseCapital * 0.25));
+    if (nwDelta > maxVelocityGain) {
       flag('impossible_wealth_velocity');
     }
 
@@ -556,23 +699,47 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   } else if (!existing && !isAdmin) {
     // First ever server sync for a player: prevent bootstrapping a brand-new account with millions
     const startActivity = getActivityScore(nextState);
-    if (startActivity === 0 && nextMetrics.grossAssets > 2500) {
+    if (startActivity === 0 && nextMetrics.grossAssets > 2_500) {
       flag('zero_activity_wealth_injection');
+    } else if (startActivity > 0 && nextMetrics.grossAssets > Math.min(50_000, 2_500 + startActivity * 2_000)) {
+      flag('impossible_wealth_velocity');
     }
   }
 
-  // Compute server-verified leaderboard aggregates
-  const seasonStartNetWorth = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
+  // Compute server-verified leaderboard aggregates with anti-tamper season baseline
+  const incomingSeasonStart = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
+  let seasonStartNetWorth = Math.max(100, incomingSeasonStart);
+  if (existing && !isAdmin) {
+    const existingSeasonNum = Math.max(
+      1,
+      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
+    );
+    const existingSeasonStart = Math.max(1, Number(existing.seasonStartNetWorth) || 100);
+    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
+    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
+      if (incomingSeasonStart < existingSeasonStart - 1) {
+        flag('invalid_payload_values');
+      }
+      seasonStartNetWorth = Math.max(existingSeasonStart, incomingSeasonStart);
+    } else if (isHonestReset) {
+      seasonStartNetWorth = Math.max(100, incomingSeasonStart);
+    } else {
+      const prevMetrics = computeGrossAndNetWorth(existing, existingCoinsList);
+      seasonStartNetWorth = Math.max(100, prevMetrics.netWorth, incomingSeasonStart);
+    }
+  } else if (isAdmin) {
+    seasonStartNetWorth = incomingSeasonStart;
+  }
+  nextState.seasonStartNetWorth = Number(seasonStartNetWorth.toFixed(2));
+  nextState.activeSeasonNumber = authoritativeSeason;
+
   const seasonBonusPoints = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
   const seasonPoints = clamp(
     Math.max(0, Math.round(nextMetrics.netWorth - seasonStartNetWorth)) + seasonBonusPoints,
     0,
     10_000_000
   );
-  const seasonNumber = Math.max(
-    1,
-    Math.min(1_000_000, Math.trunc(Number(nextState.activeSeasonNumber || nextState.seasonNumber) || 1))
-  );
+  const seasonNumber = authoritativeSeason;
   const syndicateTag =
     input.isInClan && !LEGACY_PRESET_CLAN_IDS.has(rawSynId) && typeof customSyn?.tag === 'string'
       ? customSyn.tag.trim().toUpperCase().slice(0, 4)

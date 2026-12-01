@@ -322,12 +322,27 @@ function applyStarPurchaseToSnapshot(
     return { ok: false, error: 'Покупка уже начислена.', state: base };
   }
 
-  const ownedAvatars = Array.isArray(base.ownedAvatars)
-    ? base.ownedAvatars.filter((x): x is string => typeof x === 'string')
-    : [];
-  const ownedCosmetics = Array.isArray(base.ownedCosmetics)
-    ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
-    : [];
+  const unlockedAvatars = Array.from(
+    new Set([
+      ...(Array.isArray(base.unlockedAvatars)
+        ? base.unlockedAvatars.filter((x): x is string => typeof x === 'string')
+        : []),
+      ...(Array.isArray(base.ownedAvatars)
+        ? base.ownedAvatars.filter((x): x is string => typeof x === 'string')
+        : []),
+    ])
+  );
+  const unlockedCosmetics = Array.from(
+    new Set([
+      'cos_default',
+      ...(Array.isArray(base.unlockedCosmetics)
+        ? base.unlockedCosmetics.filter((x): x is string => typeof x === 'string')
+        : []),
+      ...(Array.isArray(base.ownedCosmetics)
+        ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
+        : []),
+    ])
+  );
   const unlockedMessageFrames = Array.isArray(base.unlockedMessageFrames)
     ? Array.from(new Set(['msg_default', ...base.unlockedMessageFrames.filter((x): x is string => typeof x === 'string')]))
     : ['msg_default'];
@@ -347,11 +362,12 @@ function applyStarPurchaseToSnapshot(
       : 0;
 
   if (sku.category === 'avatars' && sku.avatarId) {
-    if (ownedAvatars.includes(sku.avatarId)) {
+    if (unlockedAvatars.includes(sku.avatarId)) {
       return { ok: false, error: 'Этот аватар уже открыт в твоём профиле.', state: base };
     }
-    ownedAvatars.push(sku.avatarId);
-    base.ownedAvatars = ownedAvatars;
+    unlockedAvatars.push(sku.avatarId);
+    base.unlockedAvatars = unlockedAvatars;
+    base.ownedAvatars = unlockedAvatars;
     base.avatar = sku.avatarId;
   } else if (sku.category === 'cosmetics' && sku.messageFrameId) {
     if (unlockedMessageFrames.includes(sku.messageFrameId)) {
@@ -361,11 +377,13 @@ function applyStarPurchaseToSnapshot(
     base.unlockedMessageFrames = unlockedMessageFrames;
     base.equippedMessageFrameId = sku.messageFrameId;
   } else if (sku.category === 'cosmetics' && sku.cosmeticId) {
-    if (ownedCosmetics.includes(sku.cosmeticId)) {
+    if (unlockedCosmetics.includes(sku.cosmeticId)) {
       return { ok: false, error: 'Эта рамка уже открыта в твоём профиле.', state: base };
     }
-    ownedCosmetics.push(sku.cosmeticId);
-    base.ownedCosmetics = ownedCosmetics;
+    unlockedCosmetics.push(sku.cosmeticId);
+    base.unlockedCosmetics = unlockedCosmetics;
+    base.ownedCosmetics = unlockedCosmetics;
+    base.equippedCosmeticId = sku.cosmeticId;
     base.equippedCosmetic = sku.cosmeticId;
   } else if (sku.category === 'boosts' && sku.boostId && sku.durationHours) {
     const curExpiry = Number(activeBoostsRaw[sku.boostId] || 0);
@@ -1075,6 +1093,141 @@ function sanitizeAndVerifySync(input: {
   if (!(String(nextState.housingId || '') in AC_HOUSING_COSTS)) nextState.housingId = 'home_box';
   if (!(String(nextState.carId || '') in AC_CAR_COSTS)) nextState.carId = 'car_none';
 
+  // Validate open positions & pending orders against negative/NaN/forged bounds
+  const rawFutures = acObj(nextState.futuresPos);
+  if (rawFutures) {
+    const fCoin = String(rawFutures.coinId || '');
+    const fSide = rawFutures.side;
+    const fMargin = numOrNaN(rawFutures.margin);
+    const fLev = numOrNaN(rawFutures.leverage);
+    const fEntry = numOrNaN(rawFutures.entryPrice);
+    const bounds = AC_VALID_COIN_SET.has(fCoin) ? acCoinBounds(fCoin) : null;
+    if (
+      !bounds ||
+      (fSide !== 'long' && fSide !== 'short') ||
+      !Number.isFinite(fMargin) ||
+      fMargin <= 0 ||
+      fMargin > 1_000_000_000 ||
+      !AC_VALID_LEVERAGES.has(fLev) ||
+      !Number.isFinite(fEntry) ||
+      fEntry <= 0 ||
+      fEntry < bounds.floor * 0.75 ||
+      fEntry > bounds.ceiling * 1.25
+    ) {
+      flag('invalid_payload_values');
+      nextState.futuresPos = null;
+    }
+  }
+
+  if (Array.isArray(nextState.spotLimitOrders)) {
+    if (nextState.spotLimitOrders.length > 20) flag('invalid_payload_values');
+    const cleanLimits: Record<string, unknown>[] = [];
+    for (const rawOrd of nextState.spotLimitOrders.slice(0, 20)) {
+      const ord = acObj(rawOrd);
+      if (!ord) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      const oCoin = String(ord.coinId || '');
+      const oSide = ord.side;
+      const oQty = numOrNaN(ord.qty);
+      const oTarget = numOrNaN(ord.targetPrice);
+      const oLocked = ord.lockedUsd === undefined ? 0 : numOrNaN(ord.lockedUsd);
+      const bounds = AC_VALID_COIN_SET.has(oCoin) ? acCoinBounds(oCoin) : null;
+      if (
+        !bounds ||
+        (oSide !== 'buy' && oSide !== 'sell') ||
+        !Number.isFinite(oQty) ||
+        oQty <= 0 ||
+        oQty > 1_000_000_000 ||
+        !Number.isFinite(oTarget) ||
+        oTarget <= 0 ||
+        oTarget < bounds.floor * 0.1 ||
+        oTarget > bounds.ceiling * 10 ||
+        !Number.isFinite(oLocked) ||
+        oLocked < 0 ||
+        oLocked > 1_000_000_000
+      ) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      cleanLimits.push(ord);
+    }
+    nextState.spotLimitOrders = cleanLimits;
+  }
+
+  if (Array.isArray(nextState.userP2pOrders)) {
+    if (nextState.userP2pOrders.length > 20) flag('invalid_payload_values');
+    const cleanP2p: Record<string, unknown>[] = [];
+    for (const rawOrd of nextState.userP2pOrders.slice(0, 20)) {
+      const ord = acObj(rawOrd);
+      if (!ord) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      const oQty = ord.qty === undefined ? 0 : numOrNaN(ord.qty);
+      const oUsd = ord.usdAmount === undefined ? 0 : numOrNaN(ord.usdAmount);
+      const oLocked = ord.lockedUsd === undefined ? 0 : numOrNaN(ord.lockedUsd);
+      if (
+        !Number.isFinite(oQty) ||
+        oQty < 0 ||
+        oQty > 1_000_000_000 ||
+        !Number.isFinite(oUsd) ||
+        oUsd < 0 ||
+        oUsd > 1_000_000_000 ||
+        !Number.isFinite(oLocked) ||
+        oLocked < 0 ||
+        oLocked > 1_000_000_000
+      ) {
+        flag('invalid_payload_values');
+        continue;
+      }
+      cleanP2p.push(ord);
+    }
+    nextState.userP2pOrders = cleanP2p;
+  }
+
+  const rawCrashBetObj = acObj(nextState.crashBet);
+  if (rawCrashBetObj) {
+    const st = numOrNaN(rawCrashBetObj.stake);
+    if (!Number.isFinite(st) || st <= 0 || st > 100) {
+      flag('invalid_payload_values');
+      nextState.crashBet = null;
+    }
+  }
+  const rawMinesObj = acObj(nextState.activeMines);
+  if (rawMinesObj) {
+    const st = numOrNaN(rawMinesObj.stake);
+    if (!Number.isFinite(st) || st <= 0 || st > 100) {
+      flag('invalid_payload_values');
+      nextState.activeMines = null;
+    }
+  }
+  const rawOptObj = acObj(nextState.activeOption);
+  if (rawOptObj) {
+    const st = numOrNaN(rawOptObj.stake);
+    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
+      flag('invalid_payload_values');
+      nextState.activeOption = null;
+    }
+  }
+  const rawListObj = acObj(nextState.activeListing);
+  if (rawListObj) {
+    const st = numOrNaN(rawListObj.investedUsd);
+    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
+      flag('invalid_payload_values');
+      nextState.activeListing = null;
+    }
+  }
+  const rawCopyObj = acObj(nextState.activeCopy);
+  if (rawCopyObj) {
+    const st = numOrNaN(rawCopyObj.investedUsd);
+    if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
+      flag('invalid_payload_values');
+      nextState.activeCopy = null;
+    }
+  }
+
   const existingCoinsList = Array.isArray(input.existingCoins)
     ? input.existingCoins
         .map(acObj)
@@ -1082,6 +1235,10 @@ function sanitizeAndVerifySync(input: {
         .map((c) => ({ id: String(c.id), price: Math.max(0.000001, Number(c.price) || 1) }))
     : verifiedCoins;
   const nextMetrics = acMetrics(nextState, verifiedCoins);
+  const AC_SEASON_DAYS = 21;
+  const AC_SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
+  const authoritativeSeason =
+    Math.floor(Math.max(0, nowMs - AC_SEASON_EPOCH_MS) / (AC_SEASON_DAYS * 86_400_000)) + 1;
 
   if (existing && !isAdmin) {
     const prevMetrics = acMetrics(existing, existingCoinsList);
@@ -1104,7 +1261,10 @@ function sanitizeAndVerifySync(input: {
     if (actDelta === 0 && !prevExposed && nwDelta > Math.max(1500, prevMetrics.netWorth * 0.7)) {
       flag('zero_activity_wealth_injection');
     }
-    if (nwDelta > Math.max(250_000, prevMetrics.netWorth * 25 + dtSec * 15_000)) {
+    const baseCapital = Math.max(100, prevMetrics.grossAssets);
+    const maxVelocityGain =
+      Math.max(4_000, baseCapital * 6) + Math.min(250_000, dtSec * Math.max(150, baseCapital * 0.25));
+    if (nwDelta > maxVelocityGain) {
       flag('impossible_wealth_velocity');
     }
     if ((Number(nextState.seasonBonusPoints) || 0) > (Number(existing.seasonBonusPoints) || 0) + 500) {
@@ -1132,15 +1292,43 @@ function sanitizeAndVerifySync(input: {
       if (addedAssetCost > cashSpent + buf) flag('unearned_asset_injection');
     }
   } else if (!existing && !isAdmin) {
-    if (acActivity(nextState) === 0 && nextMetrics.grossAssets > 2500) {
+    const startAct = acActivity(nextState);
+    if (startAct === 0 && nextMetrics.grossAssets > 2_500) {
       flag('zero_activity_wealth_injection');
+    } else if (startAct > 0 && nextMetrics.grossAssets > Math.min(50_000, 2_500 + startAct * 2_000)) {
+      flag('impossible_wealth_velocity');
     }
   }
 
-  const seasonStartNW = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
+  const incomingSeasonStart = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
+  let seasonStartNW = Math.max(100, incomingSeasonStart);
+  if (existing && !isAdmin) {
+    const existingSeasonNum = Math.max(
+      1,
+      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
+    );
+    const existingSeasonStart = Math.max(1, Number(existing.seasonStartNetWorth) || 100);
+    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
+    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
+      if (incomingSeasonStart < existingSeasonStart - 1) {
+        flag('invalid_payload_values');
+      }
+      seasonStartNW = Math.max(existingSeasonStart, incomingSeasonStart);
+    } else if (isHonestReset) {
+      seasonStartNW = Math.max(100, incomingSeasonStart);
+    } else {
+      const prevMetrics = acMetrics(existing, existingCoinsList);
+      seasonStartNW = Math.max(100, prevMetrics.netWorth, incomingSeasonStart);
+    }
+  } else if (isAdmin) {
+    seasonStartNW = incomingSeasonStart;
+  }
+  nextState.seasonStartNetWorth = Number(seasonStartNW.toFixed(2));
+  nextState.activeSeasonNumber = authoritativeSeason;
+
   const seasonBonus = acClamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
   const seasonPoints = acClamp(Math.max(0, Math.round(nextMetrics.netWorth - seasonStartNW)) + seasonBonus, 0, 10_000_000);
-  const seasonNumber = Math.max(1, Math.min(1_000_000, Math.trunc(Number(nextState.activeSeasonNumber || nextState.seasonNumber) || 1)));
+  const seasonNumber = authoritativeSeason;
   let leagueId = AC_LEAGUES[0].id;
   for (const lg of AC_LEAGUES) {
     if (seasonPoints >= lg.min) leagueId = lg.id;
@@ -1986,6 +2174,14 @@ Deno.serve(async (request) => {
       if (!botToken || !webhookSecret) {
         return json({ ok: false, error: 'stars_not_configured' }, 503, origin);
       }
+      const { data: banCheck } = await db
+        .from('players')
+        .select('is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (banCheck?.is_banned) {
+        return json({ ok: false, error: 'account_banned' }, 403, origin);
+      }
 
       const body = await readBody(request, 4_000);
       const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
@@ -2025,6 +2221,14 @@ Deno.serve(async (request) => {
 
     // --- Server-backed Referrals: bind inviter code -------------------------
     if (action === 'referral/bind' && request.method === 'POST') {
+      const { data: banCheck } = await db
+        .from('players')
+        .select('is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (banCheck?.is_banned) {
+        return json({ ok: false, error: 'account_banned' }, 403, origin);
+      }
       const body = await readBody(request, 4_000);
       const normalized = normalizeReferralCode(typeof body?.code === 'string' ? body.code : '');
       if (!REF_CODE_PATTERN.test(normalized)) {
@@ -2640,7 +2844,10 @@ Deno.serve(async (request) => {
       const body = await readBody(request, 2_048);
       if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
 
-      const tag = (typeof body.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+      const tag = (typeof body.tag === 'string' ? body.tag : '')
+        .replace(/[^A-Z0-9А-ЯЁ]/gi, '')
+        .toUpperCase()
+        .slice(0, 4);
       const name = (typeof body.name === 'string' ? body.name : '').trim().slice(0, 20);
       const icon = (typeof body.icon === 'string' ? body.icon : '⚔️').trim().slice(0, 8) || '⚔️';
       const motto = (typeof body.motto === 'string' ? body.motto : '')
@@ -2654,10 +2861,13 @@ Deno.serve(async (request) => {
 
       const { data: me } = await db
         .from('players')
-        .select('display_name, is_banned')
+        .select('display_name, syndicate_tag, is_banned')
         .eq('user_id', userId)
         .maybeSingle();
       if (me?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+      if (typeof me?.syndicate_tag === 'string' && me.syndicate_tag.trim()) {
+        return json({ ok: false, error: 'already_in_clan' }, 409, origin);
+      }
       const founderName = (me?.display_name || 'CryptoBum').slice(0, 48);
 
       const { data: existingTag } = await db
@@ -2716,12 +2926,18 @@ Deno.serve(async (request) => {
     if (action === 'clans/join' && request.method === 'POST') {
       const { data: banCheck } = await db
         .from('players')
-        .select('is_banned')
+        .select('syndicate_tag, is_banned')
         .eq('user_id', userId)
         .maybeSingle();
       if (banCheck?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+      if (typeof banCheck?.syndicate_tag === 'string' && banCheck.syndicate_tag.trim()) {
+        return json({ ok: false, error: 'already_in_clan' }, 409, origin);
+      }
       const body = await readBody(request, 1_024);
-      const tag = (typeof body?.tag === 'string' ? body.tag : '').trim().toUpperCase().slice(0, 4);
+      const tag = (typeof body?.tag === 'string' ? body.tag : '')
+        .replace(/[^A-Z0-9А-ЯЁ]/gi, '')
+        .toUpperCase()
+        .slice(0, 4);
       if (tag.length < 2) {
         return json({ ok: false, error: 'invalid_tag' }, 400, origin);
       }

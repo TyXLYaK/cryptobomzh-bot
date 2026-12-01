@@ -334,12 +334,27 @@ export function applyStarPurchaseToSnapshot(
     return { ok: false, error: 'Покупка уже начислена.', state: base };
   }
 
-  const ownedAvatars = Array.isArray(base.ownedAvatars)
-    ? base.ownedAvatars.filter((x): x is string => typeof x === 'string')
-    : [];
-  const ownedCosmetics = Array.isArray(base.ownedCosmetics)
-    ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
-    : [];
+  const unlockedAvatars = Array.from(
+    new Set([
+      ...(Array.isArray(base.unlockedAvatars)
+        ? base.unlockedAvatars.filter((x): x is string => typeof x === 'string')
+        : []),
+      ...(Array.isArray(base.ownedAvatars)
+        ? base.ownedAvatars.filter((x): x is string => typeof x === 'string')
+        : []),
+    ])
+  );
+  const unlockedCosmetics = Array.from(
+    new Set([
+      'cos_default',
+      ...(Array.isArray(base.unlockedCosmetics)
+        ? base.unlockedCosmetics.filter((x): x is string => typeof x === 'string')
+        : []),
+      ...(Array.isArray(base.ownedCosmetics)
+        ? base.ownedCosmetics.filter((x): x is string => typeof x === 'string')
+        : []),
+    ])
+  );
   const unlockedMessageFrames = Array.isArray(base.unlockedMessageFrames)
     ? Array.from(new Set(['msg_default', ...base.unlockedMessageFrames.filter((x): x is string => typeof x === 'string')]))
     : ['msg_default'];
@@ -359,11 +374,12 @@ export function applyStarPurchaseToSnapshot(
       : 0;
 
   if (sku.category === 'avatars' && sku.avatarId) {
-    if (ownedAvatars.includes(sku.avatarId)) {
+    if (unlockedAvatars.includes(sku.avatarId)) {
       return { ok: false, error: 'Этот аватар уже открыт в твоём профиле.', state: base };
     }
-    ownedAvatars.push(sku.avatarId);
-    base.ownedAvatars = ownedAvatars;
+    unlockedAvatars.push(sku.avatarId);
+    base.unlockedAvatars = unlockedAvatars;
+    base.ownedAvatars = unlockedAvatars;
     base.avatar = sku.avatarId;
   } else if (sku.category === 'cosmetics' && sku.messageFrameId) {
     if (unlockedMessageFrames.includes(sku.messageFrameId)) {
@@ -373,11 +389,13 @@ export function applyStarPurchaseToSnapshot(
     base.unlockedMessageFrames = unlockedMessageFrames;
     base.equippedMessageFrameId = sku.messageFrameId;
   } else if (sku.category === 'cosmetics' && sku.cosmeticId) {
-    if (ownedCosmetics.includes(sku.cosmeticId)) {
+    if (unlockedCosmetics.includes(sku.cosmeticId)) {
       return { ok: false, error: 'Эта рамка уже открыта в твоём профиле.', state: base };
     }
-    ownedCosmetics.push(sku.cosmeticId);
-    base.ownedCosmetics = ownedCosmetics;
+    unlockedCosmetics.push(sku.cosmeticId);
+    base.unlockedCosmetics = unlockedCosmetics;
+    base.ownedCosmetics = unlockedCosmetics;
+    base.equippedCosmeticId = sku.cosmeticId;
     base.equippedCosmetic = sku.cosmeticId;
   } else if (sku.category === 'boosts' && sku.boostId && sku.durationHours) {
     const curExpiry = Number(activeBoostsRaw[sku.boostId] || 0);

@@ -387,6 +387,7 @@ export default function App() {
   const casino = useCasinoActions({
     stateRef,
     coinsRef,
+    isCrashTabActive: state.activeTab === 'casino' && state.casinoMode === 'crash',
     setState,
     dispatch,
     updateAndSave,
@@ -827,6 +828,7 @@ export default function App() {
       lastStreakClaimDate: state.lastStreakClaimDate,
       referral: state.referral,
       donate: state.donate,
+      adminRevision: state.adminRevision,
     };
     const freshCoins = createInitialCoins();
     setState(freshState);

@@ -326,4 +326,107 @@ describe('server authoritative sync verification', () => {
     expect(honestReset.balance).toBe(100);
     expect(honestReset.day).toBe(1);
   });
+
+  test('blocks 2-sync velocity exploit, first-sync fake-activity injection, season baseline tampering, and forged open positions', () => {
+    const nowMs = Date.UTC(2026, 11, 1, 12, 0, 0);
+    const baseCoins = createInitialCoins();
+
+    // 1. First-sync fake-activity injection ($500k with tradesCount=1) is rejected
+    const firstSyncHack = sanitizeAndVerifySync({
+      existingState: null,
+      existingUpdatedAtMs: nowMs,
+      incomingState: {
+        ...createInitialState(),
+        balance: 500_000,
+        stats: { tradesCount: 1, jobsDone: 0, p2pDealsCount: 0, futuresOpened: 0 },
+      },
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(firstSyncHack.ok).toBe(false);
+    expect(firstSyncHack.reason).toBe('impossible_wealth_velocity');
+
+    // Establish clean baseline ($200)
+    const baseline = sanitizeAndVerifySync({
+      existingState: null,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...createInitialState(),
+        balance: 200,
+        seasonStartNetWorth: 100,
+        stats: { tradesCount: 2, jobsDone: 0, p2pDealsCount: 0, futuresOpened: 0 },
+      },
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs: nowMs - 10_000,
+    });
+    expect(baseline.ok).toBe(true);
+
+    // 2. Previously bypassing 2-sync millionaire jump (+$200,000 in 5s with +1 trade) is now blocked
+    const twoSyncHack = sanitizeAndVerifySync({
+      existingState: baseline.verifiedState,
+      existingCoins: baseline.verifiedCoins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...baseline.verifiedState,
+        balance: 200_200,
+        stats: { tradesCount: 3, jobsDone: 0, p2pDealsCount: 0, futuresOpened: 0 },
+      },
+      incomingCoins: baseline.verifiedCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(twoSyncHack.ok).toBe(false);
+    expect(twoSyncHack.reason).toBe('impossible_wealth_velocity');
+
+    // 3. Lowering seasonStartNetWorth to inflate season points is rejected and clamped
+    const richExisting = {
+      ...baseline.verifiedState,
+      balance: 1_500,
+      seasonStartNetWorth: 1_200,
+    };
+    const seasonTamper = sanitizeAndVerifySync({
+      existingState: richExisting,
+      existingCoins: baseline.verifiedCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...richExisting,
+        seasonStartNetWorth: 1,
+        activeSeasonNumber: 99,
+      },
+      incomingCoins: baseline.verifiedCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(seasonTamper.ok).toBe(false);
+    expect(seasonTamper.reason).toBe('invalid_payload_values');
+    expect(seasonTamper.seasonNumber).toBe(baseline.seasonNumber);
+    expect(seasonTamper.seasonPoints).toBe(300);
+
+    // 4. Forged futures position with impossible entryPrice is rejected and stripped
+    const forgedFutures = sanitizeAndVerifySync({
+      existingState: baseline.verifiedState,
+      existingCoins: baseline.verifiedCoins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...baseline.verifiedState,
+        futuresPos: {
+          coinId: 'BTC',
+          side: 'long',
+          entryPrice: 0.01,
+          margin: 50,
+          leverage: 50,
+          tpPct: null,
+          slPct: null,
+        },
+      },
+      incomingCoins: baseline.verifiedCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forgedFutures.ok).toBe(false);
+    expect(forgedFutures.reason).toBe('invalid_payload_values');
+    expect(forgedFutures.verifiedState.futuresPos).toBeNull();
+  });
 });

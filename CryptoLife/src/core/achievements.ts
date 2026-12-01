@@ -10,9 +10,7 @@ import {
   getLeagueProgress,
   getNetWorth,
   getSeasonClockState,
-  getSeasonLeaderboard,
   getSeasonPoints,
-  getSyndicateLeaderboard,
   getTodayDateKey,
   getUtcDateKey,
   hasClan,
@@ -69,7 +67,7 @@ export function mergeRemoteChatList(prev: ChatMessage[], remote: RemoteChatMessa
 export function evaluateAchievements(
   s: GameState,
   coins: Coin[],
-  playerName = 'CryptoBum',
+  _playerName = 'CryptoBum',
   nowMs = Date.now()
 ): GameState {
   let changed = false;
@@ -120,35 +118,33 @@ export function evaluateAchievements(
   // Automatic Season Rollover (21-day cycle)
   const seasonClock = getSeasonClockState(nowMs);
   if (seasonClock.seasonNumber > nextState.activeSeasonNumber) {
-    const finalBoard = getSeasonLeaderboard(nextState, nw, playerName, nowMs - 1000);
-    const rank = Math.max(1, finalBoard.findIndex((r) => r.isPlayer) + 1);
     const league = getLeagueProgress(seasonPts).current;
     const endedNum = nextState.activeSeasonNumber;
-    const medalIcon = rank === 1 ? '🥇' : rank <= 3 ? '🥈' : league.icon;
+    const isLegend = league.id === 'legend';
+    const isTopLeague = league.id === 'platinum' || league.id === 'gold';
+    const medalIcon = isLegend ? '🥇' : isTopLeague ? '🥈' : league.icon;
     const newMedal: SeasonMedal = {
       id: `medal_s${endedNum}`,
       season: endedNum,
-      rank,
+      rank: isLegend ? 1 : isTopLeague ? 3 : 0,
       leagueId: league.id,
       icon: medalIcon,
-      ruTitle:
-        rank === 1
-          ? `Чемпион Сезона #${endedNum}`
-          : rank <= 3
-            ? `Призёр Сезона #${endedNum}`
-            : `Участник Сезона #${endedNum}`,
-      enTitle:
-        rank === 1
-          ? `Season #${endedNum} Champion`
-          : rank <= 3
-            ? `Season #${endedNum} Top 3`
-            : `Season #${endedNum} Finisher`,
+      ruTitle: isLegend
+        ? `Легенда Сезона #${endedNum}`
+        : isTopLeague
+          ? `Призёр Сезона #${endedNum}`
+          : `Участник Сезона #${endedNum}`,
+      enTitle: isLegend
+        ? `Season #${endedNum} Legend`
+        : isTopLeague
+          ? `Season #${endedNum} Top Finisher`
+          : `Season #${endedNum} Finisher`,
       points: seasonPts,
       earnedAt: getTodayDateKey(new Date(nowMs)),
     };
     const updatedCosmetics = [...nextState.unlockedCosmetics];
-    if (rank === 1 && !updatedCosmetics.includes('cos_legend')) updatedCosmetics.push('cos_legend');
-    else if (rank <= 3 && !updatedCosmetics.includes('cos_gold')) updatedCosmetics.push('cos_gold');
+    if (isLegend && !updatedCosmetics.includes('cos_legend')) updatedCosmetics.push('cos_legend');
+    else if (isTopLeague && !updatedCosmetics.includes('cos_gold')) updatedCosmetics.push('cos_gold');
 
     nextState = {
       ...nextState,
@@ -162,20 +158,19 @@ export function evaluateAchievements(
     };
   }
 
-  // Daily UTC Syndicate Tournament Rollover
+  // Daily UTC Syndicate Tournament Rollover (requires positive realized PnL)
   const utcToday = getUtcDateKey(nowMs);
   if (utcToday !== nextState.dailyTournamentDate) {
     if (hasClan(nextState)) {
-      const synBoard = getSyndicateLeaderboard(nextState, nowMs - 1000);
-      const synRank = Math.max(1, synBoard.findIndex((r) => r.isPlayerSyndicate) + 1);
-      const participated = Math.abs(nextState.dailyTournamentPnl) > 0;
-      const dailyPrize = participated ? (synRank === 1 ? 120 : synRank === 2 ? 75 : synRank === 3 ? 40 : 0) : 0;
+      const dailyPnl = Number(nextState.dailyTournamentPnl) || 0;
+      const dailyPrize = dailyPnl >= 500 ? 120 : dailyPnl >= 100 ? 75 : dailyPnl >= 10 ? 40 : 0;
+      const earnedWin = dailyPnl >= 500;
       nextState = {
         ...nextState,
         balance: Number((nextState.balance + dailyPrize).toFixed(2)),
         dailyTournamentDate: utcToday,
         dailyTournamentPnl: 0,
-        dailyTournamentWins: nextState.dailyTournamentWins + (participated && synRank === 1 ? 1 : 0),
+        dailyTournamentWins: nextState.dailyTournamentWins + (earnedWin ? 1 : 0),
       };
     } else {
       nextState = {

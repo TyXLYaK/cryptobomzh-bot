@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { evaluateAchievements } from '../src/core/achievements';
 import { applyCommand } from '../src/core/commands';
 import {
   BALANCE,
@@ -28,6 +29,7 @@ import {
   CLAN_LEVELS,
   CLAN_ROLES,
   CLAN_UPGRADES,
+  LEAGUES,
   MESSAGE_FRAMES,
   SYNDICATES,
   TUTORIAL_CONTENT,
@@ -1188,5 +1190,78 @@ describe('10-stage progressive newbie unlocks & 9-step beginner tutorial', () =>
       expect(item.ruBody.length).toBeGreaterThan(20);
       expect(item.enBody.length).toBeGreaterThan(20);
     }
+  });
+});
+
+describe('busy-state settlements & rollover balance invariants', () => {
+  test('applyVerifiedStarPurchase and settleOption succeed while sleeping or on a side job', () => {
+    const coins = createInitialCoins();
+    const nowMs = Date.UTC(2026, 11, 1, 12, 0, 0);
+    const busySleeping = {
+      ...createInitialState(),
+      balance: 200,
+      sleepSecLeft: 10,
+      activeOption: {
+        id: 'opt_1',
+        coinId: 'BTC' as const,
+        direction: 'up' as const,
+        strikePrice: coins.find((c) => c.id === 'BTC')!.price * 0.95,
+        stake: 40,
+        payoutMult: 1.78,
+        durationSec: 30 as const,
+        openedAtMs: nowMs - 35_000,
+        expiresAtMs: nowMs - 5_000,
+      },
+    };
+
+    const starRes = applyCommand(
+      busySleeping,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_cash_small', chargeId: 'chg_busy_1', nowMs },
+      { coins }
+    );
+    expect(starRes.ok).toBe(true);
+    expect(starRes.state.balance).toBe(350);
+
+    const settleRes = applyCommand(starRes.state, { type: 'settleOption', nowMs }, { coins });
+    expect(settleRes.ok).toBe(true);
+    expect(settleRes.state.activeOption).toBeNull();
+    expect(settleRes.state.balance).toBe(Number((350 + 40 * 1.78).toFixed(2)));
+  });
+
+  test('season and daily clan rollovers do not hand out free Legend cosmetics or $120 win payouts on zero/negative PnL', () => {
+    const coins = createInitialCoins();
+    const rolloverMs = Date.UTC(2026, 11, 15, 0, 1, 0); // Season 2+
+    const zeroProgressState = {
+      ...createInitialState(),
+      activeSeasonNumber: 1,
+      seasonStartNetWorth: 100,
+      balance: 100,
+      syndicateId: 'syn_custom',
+      customSyndicate: { tag: 'TEST', name: 'Test Clan', icon: '⚔️', isFounder: true },
+      dailyTournamentDate: '2026-12-14',
+      dailyTournamentPnl: -25,
+      dailyTournamentWins: 0,
+    };
+
+    const rolled = evaluateAchievements(zeroProgressState, coins, 'Tester', rolloverMs);
+    expect(rolled.unlockedCosmetics).not.toContain('cos_legend');
+    expect(rolled.unlockedCosmetics).not.toContain('cos_gold');
+    expect(rolled.dailyTournamentWins).toBe(0);
+    // Only Bronze league end reward ($60) + $0 daily tournament prize for negative PnL
+    expect(rolled.balance).toBe(100 + LEAGUES[0].endCashReward);
+
+    // Positive daily clan PnL >= $500 earns the $120 payout and win counter
+    const winningDay = evaluateAchievements(
+      {
+        ...zeroProgressState,
+        activeSeasonNumber: rolled.activeSeasonNumber,
+        dailyTournamentPnl: 550,
+      },
+      coins,
+      'Tester',
+      rolloverMs
+    );
+    expect(winningDay.balance).toBe(220);
+    expect(winningDay.dailyTournamentWins).toBe(1);
   });
 });

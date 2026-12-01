@@ -259,6 +259,7 @@ export function useSocialSync({
     document.addEventListener('pointerdown', unlockAudio, { once: true });
     return () => {
       authCancelled = true;
+      document.removeEventListener('pointerdown', unlockAudio);
       setSyncViolationHandler(null);
       telegram.cleanup();
     };
@@ -309,7 +310,8 @@ export function useSocialSync({
     const viewingCopy = state.activeTab === 'market' && state.marketTradeTab === 'copy';
     if (!sessionReady || (!viewingTop && !viewingCopy)) return;
     let cancelled = false;
-    const load = async () => {
+    const load = async (initial = false) => {
+      if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const season = getSeasonClockState(Date.now()).seasonNumber;
       const [rows, traders] = await Promise.all([
         fetchLeaderboard(season, 25),
@@ -318,8 +320,8 @@ export function useSocialSync({
       if (!cancelled && rows) setLiveTop(rows);
       if (!cancelled && traders) setLiveCopyTraders(traders);
     };
-    void load();
-    const id = window.setInterval(load, 15000);
+    void load(true);
+    const id = window.setInterval(() => void load(false), 15000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -332,12 +334,13 @@ export function useSocialSync({
       state.activeTab === 'clans' || (state.activeTab === 'social' && state.socialSubtab === 'top');
     if (!sessionReady || !viewingClans) return;
     let cancelled = false;
-    const loadClans = async () => {
+    const loadClans = async (initial = false) => {
+      if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const list = await fetchClans();
       if (!cancelled && list) setLiveClans(list);
     };
-    void loadClans();
-    const id = window.setInterval(loadClans, 15000);
+    void loadClans(true);
+    const id = window.setInterval(() => void loadClans(false), 15000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -418,17 +421,18 @@ export function useSocialSync({
       return;
     }
     let cancelled = false;
-    const run = async () => {
+    const run = async (initial = false) => {
       if (cancelled) return;
+      if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       await syncClanRoster(myClanTag);
     };
-    void run();
+    void run(true);
     if (state.activeTab !== 'clans') {
       return () => {
         cancelled = true;
       };
     }
-    const id = window.setInterval(run, 15000);
+    const id = window.setInterval(() => void run(false), 15000);
     return () => {
       cancelled = true;
       window.clearInterval(id);

@@ -203,10 +203,17 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     const avatarSku = getServerStarSku('sku_av_star_golden_bull')!;
     const cashSku = getServerStarSku('sku_cash_small')!;
 
-    // 1. Avatar purchase succeeds once, rejects duplicate chargeId AND duplicate ownership
+    // 1. Avatar & cosmetic frame purchases write canonical client keys (unlockedAvatars / unlockedCosmetics / equippedCosmeticId)
     const r1 = applyStarPurchaseToSnapshot({ balance: 100 }, avatarSku, 'chg_1', now);
     expect(r1.ok).toBe(true);
+    expect((r1.state.unlockedAvatars as string[]).includes('av_star_golden_bull')).toBe(true);
     expect((r1.state.ownedAvatars as string[]).includes('av_star_golden_bull')).toBe(true);
+
+    const cosSku = getServerStarSku('sku_cos_cyber')!;
+    const rCos = applyStarPurchaseToSnapshot(r1.state, cosSku, 'chg_cos_1', now);
+    expect(rCos.ok).toBe(true);
+    expect((rCos.state.unlockedCosmetics as string[]).includes('cos_star_cyber')).toBe(true);
+    expect(rCos.state.equippedCosmeticId).toBe('cos_star_cyber');
 
     const dupCharge = applyStarPurchaseToSnapshot(r1.state, avatarSku, 'chg_1', now);
     expect(dupCharge.ok).toBe(false);
@@ -215,7 +222,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(dupAvatar.ok).toBe(false);
 
     // 2. Cash packs allowed 3 times per UTC day, 4th rejected
-    let snap = r1.state;
+    let snap = rCos.state;
     for (let i = 1; i <= 3; i++) {
       const res = applyStarPurchaseToSnapshot(snap, cashSku, `chg_cash_${i}`, now);
       expect(res.ok).toBe(true);

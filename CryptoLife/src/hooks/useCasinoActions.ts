@@ -25,6 +25,7 @@ import { telegram } from '../utils/telegram';
 interface UseCasinoActionsParams {
   stateRef: React.MutableRefObject<GameState>;
   coinsRef: React.MutableRefObject<Coin[]>;
+  isCrashTabActive: boolean;
   setState: React.Dispatch<React.SetStateAction<GameState>>;
   dispatch: (cmd: GameCommand) => CommandResult;
   updateAndSave: (updater: (prev: GameState) => GameState, nextCoins?: Coin[]) => void;
@@ -37,6 +38,7 @@ interface UseCasinoActionsParams {
 export function useCasinoActions({
   stateRef,
   coinsRef,
+  isCrashTabActive,
   setState,
   dispatch,
   updateAndSave,
@@ -69,7 +71,6 @@ export function useCasinoActions({
   } | null>(null);
 
   const crashRef = useRef(crashRound);
-  crashRef.current = crashRound;
 
   const slotIntervalRef = useRef<number | null>(null);
   const slotTimeoutRef = useRef<number | null>(null);
@@ -89,19 +90,36 @@ export function useCasinoActions({
     };
   }, []);
 
-  // 50ms Crash Loop (smooth sequential round progression without 26s truncation)
+  // Immediately sync visible Crash UI whenever the player switches into the Crash tab
   useEffect(() => {
+    if (!isCrashTabActive) return;
+    const synced = stepCrashRound(crashRef.current, Date.now());
+    crashRef.current = synced;
+    setCrashRound(synced);
+  }, [isCrashTabActive]);
+
+  // Adaptive Crash loop: 50ms smooth updates on Crash tab (or active bet), 500ms silent background progression otherwise
+  useEffect(() => {
+    const tickMs = isCrashTabActive ? 50 : 250;
     const id = window.setInterval(() => {
       const now = Date.now();
       const prevRound = crashRef.current;
       const nextRound = stepCrashRound(prevRound, now);
-      setCrashRound(nextRound);
+      crashRef.current = nextRound;
 
       const s = stateRef.current;
-      if (s.gameOverReason) return;
       const inCrashTab = s.activeTab === 'casino' && s.casinoMode === 'crash';
+      const hasActiveBet = Boolean(s.crashBet && !s.crashBet.cashedOut);
+      const phaseChanged = nextRound.phase !== lastCrashPhaseRef.current;
 
-      if (nextRound.phase !== lastCrashPhaseRef.current) {
+      // Only trigger a React render when Crash UI is visible or round phase transitions with an active bet
+      if (inCrashTab || (phaseChanged && hasActiveBet)) {
+        setCrashRound(nextRound);
+      }
+
+      if (s.gameOverReason) return;
+
+      if (phaseChanged) {
         lastCrashPhaseRef.current = nextRound.phase;
 
         if (nextRound.phase === 'flying') {
@@ -147,28 +165,35 @@ export function useCasinoActions({
             );
           } else {
             if (inCrashTab) playSfx('crash_dump');
-            setState((prev) => {
-              const hasBackfill = prev.crashBetHistory.some(
-                (entry) => entry.roundId === nextRound.roundId && entry.crashPoint === null
-              );
-              const nextBetHistory = hasBackfill
-                ? prev.crashBetHistory.map((entry) =>
-                    entry.roundId === nextRound.roundId && entry.crashPoint === null
-                      ? { ...entry, crashPoint: nextRound.crashPoint }
-                      : entry
-                  )
-                : prev.crashBetHistory;
-              const updated: GameState = {
-                ...prev,
-                crashBet: prev.crashBet && prev.crashBet.cashedOut ? null : prev.crashBet,
-                crashLastSettledRoundId: nextRound.roundId,
-                crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
-                crashBetHistory: nextBetHistory,
-              };
-              stateRef.current = updated;
-              if (hasBackfill) persist(updated, coinsRef.current);
-              return updated;
-            });
+            // Avoid unnecessary React state updates when away from Crash tab and no bet/history backfill is pending
+            const needsBackfill = s.crashBetHistory.some(
+              (entry) => entry.roundId === nextRound.roundId && entry.crashPoint === null
+            );
+            const hasStaleCashedBet = Boolean(s.crashBet && s.crashBet.cashedOut);
+            if (inCrashTab || needsBackfill || hasStaleCashedBet) {
+              setState((prev) => {
+                const hasBackfill = prev.crashBetHistory.some(
+                  (entry) => entry.roundId === nextRound.roundId && entry.crashPoint === null
+                );
+                const nextBetHistory = hasBackfill
+                  ? prev.crashBetHistory.map((entry) =>
+                      entry.roundId === nextRound.roundId && entry.crashPoint === null
+                        ? { ...entry, crashPoint: nextRound.crashPoint }
+                        : entry
+                    )
+                  : prev.crashBetHistory;
+                const updated: GameState = {
+                  ...prev,
+                  crashBet: prev.crashBet && prev.crashBet.cashedOut ? null : prev.crashBet,
+                  crashLastSettledRoundId: nextRound.roundId,
+                  crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
+                  crashBetHistory: nextBetHistory,
+                };
+                stateRef.current = updated;
+                if (hasBackfill) persist(updated, coinsRef.current);
+                return updated;
+              });
+            }
           }
         }
       } else if (nextRound.phase === 'flying' && inCrashTab) {
@@ -178,10 +203,10 @@ export function useCasinoActions({
           playSfx('crash_tick', { mult: nextRound.multiplier });
         }
       }
-    }, 50);
+    }, tickMs);
 
     return () => window.clearInterval(id);
-  }, [coinsRef, notify, persist, playSfx, setState, stateRef]);
+  }, [coinsRef, isCrashTabActive, notify, persist, playSfx, setState, stateRef]);
 
   const handleSpinSlots = () => {
     const started = dispatch({ type: 'slotsStart', bet: stateRef.current.bet });

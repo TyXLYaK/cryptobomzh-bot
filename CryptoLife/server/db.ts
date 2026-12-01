@@ -128,6 +128,7 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists cheat_reason text;`);
   await db.exec(`alter table players add column if not exists is_banned boolean not null default false;`);
   await db.exec(`alter table players add column if not exists last_verified_at timestamptz;`);
+  await db.exec(`alter table players add column if not exists referral_code text;`);
   await db.exec(SCHEMA_SAVES);
   await db.exec(SCHEMA_STAR_PURCHASES);
   await db.exec(SCHEMA_CHAT_MESSAGES);

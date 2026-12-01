@@ -267,7 +267,11 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     cmd.type === 'wheelSettle' ||
     cmd.type === 'equipCosmetic' ||
     cmd.type === 'equipMessageFrame' ||
-    cmd.type === 'equipAvatar';
+    cmd.type === 'equipAvatar' ||
+    cmd.type === 'applyVerifiedStarPurchase' ||
+    cmd.type === 'settleExpiredListing' ||
+    cmd.type === 'settleOption' ||
+    cmd.type === 'settleFinishedCopyTrade';
   if (state.activeSideJob && !allowedWhileBusy) {
     return fail(state, 'busy', {
       ru: 'Ты на смене! Пока работаешь, доступен только чат.',

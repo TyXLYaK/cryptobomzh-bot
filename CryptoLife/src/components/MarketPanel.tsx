@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Newspaper,
   Search,
@@ -183,7 +183,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     setLimitPriceInput(String(suggested));
   }, [state.selectedCoin, spotSide]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeCoinLimits = state.spotLimitOrders.filter((o) => o.coinId === activeCoin.id);
+  const activeCoinLimits = useMemo(
+    () => state.spotLimitOrders.filter((o) => o.coinId === activeCoin.id),
+    [state.spotLimitOrders, activeCoin.id]
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -192,8 +195,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     const w = canvas.parentElement.clientWidth;
     const h = canvas.parentElement.clientHeight;
     if (w <= 0 || h <= 0) return;
-    canvas.width = Math.floor(w * dpr);
-    canvas.height = Math.floor(h * dpr);
+    const targetW = Math.floor(w * dpr);
+    const targetH = Math.floor(h * dpr);
+    if (canvas.width !== targetW) canvas.width = targetW;
+    if (canvas.height !== targetH) canvas.height = targetH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
