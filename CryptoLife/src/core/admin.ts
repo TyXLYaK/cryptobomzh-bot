@@ -1,0 +1,224 @@
+import { AVATARS, CARS, COSMETICS, HOUSING, INITIAL_COINS, UPGRADES } from '../data/gameData';
+import type { CoinId } from '../types/game';
+import { PREMIUM_AVATARS } from './donate';
+
+export const ADMIN_PREMIUM_AVATAR_IDS = PREMIUM_AVATARS.map((a) => a.id);
+export const ADMIN_ALL_AVATAR_IDS = [...AVATARS, ...ADMIN_PREMIUM_AVATAR_IDS];
+export const ADMIN_ALL_COSMETIC_IDS = COSMETICS.map((c) => c.id);
+export const ADMIN_ALL_UPGRADE_IDS = UPGRADES.map((u) => u.id);
+export const ADMIN_ALL_HOUSING_IDS = HOUSING.map((h) => h.id);
+export const ADMIN_ALL_CAR_IDS = CARS.map((c) => c.id);
+export const ADMIN_ALL_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
+export const ADMIN_ALL_BOOST_IDS = ['boost_focus_24h', 'boost_job_24h', 'boost_vip_7d'] as const;
+
+export interface AdminGrantPayload {
+  targetUserId: number;
+  grantAllAvatars?: boolean;
+  grantAllCosmetics?: boolean;
+  grantAllUpgrades?: boolean;
+  grantAllBoostsDays?: number;
+  avatarId?: string;
+  cosmeticId?: string;
+  addBalance?: number;
+  setBalance?: number;
+  housingId?: string;
+  carId?: string;
+  coinId?: CoinId;
+  addCoinQty?: number;
+  resetDebtAndStress?: boolean;
+  addSeasonBonusPoints?: number;
+}
+
+export interface AdminPlayerRow {
+  id: string;
+  username: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  balance: number;
+  netWorth: number;
+  seasonPoints: number;
+  isOnline: boolean;
+  updatedAt: string | null;
+  avatarsCount: number;
+  cosmeticsCount: number;
+  housingId: string;
+  carId: string;
+  vipActive: boolean;
+}
+
+export function parseAdminUserIds(raw: string | undefined | null): Set<number> {
+  const out = new Set<number>();
+  for (const part of String(raw || '').split(',')) {
+    const n = Number(part.trim());
+    if (Number.isSafeInteger(n) && n > 0) out.add(n);
+  }
+  return out;
+}
+
+export function applyAdminGrantToSnapshot(
+  existingState: Record<string, unknown> | null,
+  payload: AdminGrantPayload,
+  nowMs = Date.now()
+): { ok: true; state: Record<string, unknown> } | { ok: false; error: string } {
+  const base: Record<string, unknown> =
+    existingState && typeof existingState === 'object' && !Array.isArray(existingState)
+      ? { ...existingState }
+      : {};
+
+  let changed = false;
+
+  const unlockedAvatars = new Set<string>(
+    Array.isArray(base.unlockedAvatars)
+      ? base.unlockedAvatars.filter((x): x is string => typeof x === 'string')
+      : []
+  );
+  const unlockedCosmetics = new Set<string>(
+    Array.isArray(base.unlockedCosmetics)
+      ? base.unlockedCosmetics.filter((x): x is string => typeof x === 'string')
+      : ['cos_default', 'cos_bronze']
+  );
+
+  if (payload.grantAllAvatars) {
+    for (const id of ADMIN_PREMIUM_AVATAR_IDS) unlockedAvatars.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.avatarId === 'string' && payload.avatarId.trim()) {
+    const cleanAv = payload.avatarId.trim();
+    if (!ADMIN_ALL_AVATAR_IDS.includes(cleanAv)) {
+      return { ok: false, error: 'invalid_avatar' };
+    }
+    if (cleanAv.startsWith('av_star_')) unlockedAvatars.add(cleanAv);
+    base.avatar = cleanAv;
+    changed = true;
+  }
+
+  if (payload.grantAllCosmetics) {
+    for (const id of ADMIN_ALL_COSMETIC_IDS) unlockedCosmetics.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.cosmeticId === 'string' && payload.cosmeticId.trim()) {
+    const cleanCos = payload.cosmeticId.trim();
+    if (!ADMIN_ALL_COSMETIC_IDS.includes(cleanCos)) {
+      return { ok: false, error: 'invalid_cosmetic' };
+    }
+    unlockedCosmetics.add(cleanCos);
+    base.equippedCosmeticId = cleanCos;
+    changed = true;
+  }
+
+  base.unlockedAvatars = Array.from(unlockedAvatars);
+  base.unlockedCosmetics = Array.from(unlockedCosmetics);
+
+  if (payload.grantAllUpgrades) {
+    const curUpgrades =
+      base.upgrades && typeof base.upgrades === 'object' && !Array.isArray(base.upgrades)
+        ? { ...(base.upgrades as Record<string, boolean>) }
+        : {};
+    for (const id of ADMIN_ALL_UPGRADE_IDS) curUpgrades[id] = true;
+    base.upgrades = curUpgrades;
+    changed = true;
+  }
+
+  if (typeof payload.housingId === 'string' && payload.housingId.trim()) {
+    const cleanHome = payload.housingId.trim();
+    if (!ADMIN_ALL_HOUSING_IDS.includes(cleanHome)) {
+      return { ok: false, error: 'invalid_housing' };
+    }
+    base.housingId = cleanHome;
+    changed = true;
+  }
+
+  if (typeof payload.carId === 'string' && payload.carId.trim()) {
+    const cleanCar = payload.carId.trim();
+    if (!ADMIN_ALL_CAR_IDS.includes(cleanCar)) {
+      return { ok: false, error: 'invalid_car' };
+    }
+    base.carId = cleanCar;
+    changed = true;
+  }
+
+  if (payload.setBalance !== undefined) {
+    const val = Number(payload.setBalance);
+    if (!Number.isFinite(val) || val < 0 || val > 1_000_000_000) {
+      return { ok: false, error: 'invalid_balance' };
+    }
+    base.balance = Number(val.toFixed(2));
+    changed = true;
+  } else if (payload.addBalance !== undefined) {
+    const delta = Number(payload.addBalance);
+    if (!Number.isFinite(delta) || Math.abs(delta) > 100_000_000) {
+      return { ok: false, error: 'invalid_balance' };
+    }
+    const curBal = Number.isFinite(Number(base.balance)) ? Number(base.balance) : 100;
+    base.balance = Math.max(0, Math.min(1_000_000_000, Number((curBal + delta).toFixed(2))));
+    changed = true;
+  }
+
+  if (payload.coinId !== undefined || payload.addCoinQty !== undefined) {
+    const coinId = String(payload.coinId || '') as CoinId;
+    const qty = Number(payload.addCoinQty);
+    if (!ADMIN_ALL_COIN_IDS.includes(coinId) || !Number.isFinite(qty) || qty <= 0 || qty > 1_000_000_000) {
+      return { ok: false, error: 'invalid_coin' };
+    }
+    const holdings =
+      base.holdings && typeof base.holdings === 'object' && !Array.isArray(base.holdings)
+        ? { ...(base.holdings as Record<string, number>) }
+        : {};
+    const prevQty = Number.isFinite(Number(holdings[coinId])) ? Number(holdings[coinId]) : 0;
+    holdings[coinId] = Number(Math.min(1_000_000_000, prevQty + qty).toFixed(6));
+    base.holdings = holdings;
+    changed = true;
+  }
+
+  if (payload.grantAllBoostsDays !== undefined) {
+    const days = Number(payload.grantAllBoostsDays);
+    if (!Number.isFinite(days) || days <= 0 || days > 365) {
+      return { ok: false, error: 'invalid_boost_days' };
+    }
+    const donateRaw =
+      base.donate && typeof base.donate === 'object' && !Array.isArray(base.donate)
+        ? { ...(base.donate as Record<string, unknown>) }
+        : {};
+    const activeBoosts =
+      donateRaw.activeBoosts && typeof donateRaw.activeBoosts === 'object' && !Array.isArray(donateRaw.activeBoosts)
+        ? { ...(donateRaw.activeBoosts as Record<string, number>) }
+        : {};
+    const targetExp = nowMs + Math.round(days * 86_400_000);
+    for (const bid of ADMIN_ALL_BOOST_IDS) {
+      const prevExp = Number(activeBoosts[bid]) || 0;
+      activeBoosts[bid] = Math.max(prevExp, targetExp);
+    }
+    donateRaw.activeBoosts = activeBoosts;
+    base.donate = donateRaw;
+    changed = true;
+  }
+
+  if (payload.resetDebtAndStress) {
+    base.debt = 0;
+    base.stress = 0;
+    base.focus = 100;
+    changed = true;
+  }
+
+  if (payload.addSeasonBonusPoints !== undefined) {
+    const pts = Math.trunc(Number(payload.addSeasonBonusPoints));
+    if (!Number.isFinite(pts) || pts <= 0 || pts > 100_000) {
+      return { ok: false, error: 'invalid_points' };
+    }
+    const prevPts = Number.isFinite(Number(base.seasonBonusPoints)) ? Number(base.seasonBonusPoints) : 0;
+    base.seasonBonusPoints = Math.min(100_000, prevPts + pts);
+    changed = true;
+  }
+
+  if (!changed) {
+    return { ok: false, error: 'empty_grant' };
+  }
+
+  const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+  base.adminRevision = prevRev + 1;
+
+  return { ok: true, state: base };
+}

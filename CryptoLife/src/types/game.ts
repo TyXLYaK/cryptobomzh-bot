@@ -724,4 +724,5 @@ export interface GameState {
   tutorialDone: boolean;
   tutorialStep: number;
   seenFeatureTutorials: FeatureUnlockId[];
+  adminRevision?: number;
 }

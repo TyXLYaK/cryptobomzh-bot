@@ -9,12 +9,19 @@ import {
 } from '../src/core/copytrade';
 import { applyCommand } from '../src/core/commands';
 import { hydrateState, type SavedCoin } from '../src/core/save';
+import { applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
 import type { CoinId, CopyTraderRecentTrade, CopyTraderStyle, GameState } from '../src/types/game';
 
 const PORT = Number(process.env.PORT || 8787);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+const ADMIN_USER_IDS = parseAdminUserIds(process.env.ADMIN_USER_IDS);
+const isAdminUser = (uid: number | null): boolean => {
+  if (!uid) return false;
+  if (ADMIN_USER_IDS.size > 0) return ADMIN_USER_IDS.has(uid);
+  return !IS_PRODUCTION && DEV_MODE && uid === 1;
+};
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
@@ -127,7 +134,12 @@ const server = Bun.serve({
           [identity.id, identity.username, identity.displayName]
         );
 
-        return sendJson({ token: signToken(identity.id), user: identity, mode: DEV_MODE ? 'dev' : 'prod' });
+        return sendJson({
+          token: signToken(identity.id),
+          user: identity,
+          isAdmin: isAdminUser(identity.id),
+          mode: DEV_MODE ? 'dev' : 'prod',
+        });
       }
 
       // --- sync -------------------------------------------------------------
@@ -154,6 +166,16 @@ const server = Bun.serve({
             ? customSyn.tag.trim().toUpperCase().slice(0, 4)
             : '';
         const avatar = typeof snapshotState.avatar === 'string' ? snapshotState.avatar.slice(0, 64) : null;
+
+        const existingSaveRes = await db.query<{ state: Record<string, unknown> | null }>(
+          `select state from saves where user_id = $1`,
+          [uid]
+        );
+        const existingAdminRev = Math.floor(Number(existingSaveRes.rows[0]?.state?.adminRevision) || 0);
+        const clientAdminRev = Math.floor(Number(snapshotState.adminRevision) || 0);
+        if (existingAdminRev > clientAdminRev) {
+          return sendJson({ ok: true, authoritative: false, skippedStale: true });
+        }
 
         await db.query(
           `insert into saves (user_id, state, coins, updated_at)
@@ -1223,6 +1245,176 @@ const server = Bun.serve({
             isSelf: true,
           },
         });
+      }
+
+      if (path === '/api/admin/players' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+
+        const rawQ = (url.searchParams.get('q') || '').trim();
+        const numericQ = /^\d+$/.test(rawQ) ? Number(rawQ) : 0;
+
+        const playersRes = Number.isSafeInteger(numericQ) && numericQ > 0
+          ? await db.query<{
+              user_id: string;
+              username: string | null;
+              display_name: string;
+              avatar: string | null;
+              balance: number;
+              net_worth: number;
+              season_points: number;
+              syndicate_tag: string | null;
+              updated_at: string;
+            }>(
+              `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag, updated_at
+               from players where user_id = $1 limit 5`,
+              [numericQ]
+            )
+          : await db.query<{
+              user_id: string;
+              username: string | null;
+              display_name: string;
+              avatar: string | null;
+              balance: number;
+              net_worth: number;
+              season_points: number;
+              syndicate_tag: string | null;
+              updated_at: string;
+            }>(
+              `select user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag, updated_at
+               from players order by updated_at desc limit 200`
+            );
+
+        const needle = rawQ.replace(/^@/, '').toLowerCase();
+        const filtered = (Number.isSafeInteger(numericQ) && numericQ > 0
+          ? playersRes.rows
+          : playersRes.rows.filter((p) => {
+              if (!needle) return true;
+              return (
+                String(p.user_id).includes(needle) ||
+                (p.username || '').toLowerCase().includes(needle) ||
+                (p.display_name || '').toLowerCase().includes(needle)
+              );
+            })
+        ).slice(0, 30);
+
+        const ids = filtered.map((r) => Number(r.user_id)).filter((n) => Number.isSafeInteger(n) && n > 0);
+        const saveSummaryMap = new Map<
+          number,
+          { avatarsCount: number; cosmeticsCount: number; housingId: string; carId: string; vipActive: boolean; balance: number }
+        >();
+        if (ids.length > 0) {
+          const saveRows = await db.query<{ user_id: string; state: Record<string, unknown> | null }>(
+            `select user_id, state from saves where user_id = any($1::bigint[])`,
+            [ids]
+          );
+          const nowMs = Date.now();
+          for (const sr of saveRows.rows) {
+            const st = sr.state && typeof sr.state === 'object' ? sr.state : {};
+            const don = st.donate && typeof st.donate === 'object' ? (st.donate as Record<string, unknown>) : {};
+            const boosts =
+              don.activeBoosts && typeof don.activeBoosts === 'object'
+                ? (don.activeBoosts as Record<string, number>)
+                : {};
+            saveSummaryMap.set(Number(sr.user_id), {
+              avatarsCount: Array.isArray(st.unlockedAvatars) ? st.unlockedAvatars.length : 0,
+              cosmeticsCount: Array.isArray(st.unlockedCosmetics) ? st.unlockedCosmetics.length : 0,
+              housingId: typeof st.housingId === 'string' ? st.housingId : 'home_box',
+              carId: typeof st.carId === 'string' ? st.carId : 'car_none',
+              vipActive: Number(boosts.boost_vip_7d || 0) > nowMs,
+              balance: Number.isFinite(Number(st.balance)) ? Number(st.balance) : 0,
+            });
+          }
+        }
+
+        const nowMs = Date.now();
+        return sendJson({
+          players: filtered.map((r) => {
+            const sum = saveSummaryMap.get(Number(r.user_id));
+            const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
+            return {
+              id: String(r.user_id),
+              username: r.username || '',
+              nick: r.display_name || 'CryptoBum',
+              avatar: r.avatar || '👤',
+              tag: r.syndicate_tag || '',
+              balance: sum ? sum.balance : Number(r.balance || 0),
+              netWorth: Number(r.net_worth || 0),
+              seasonPoints: Number(r.season_points || 0),
+              isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+              updatedAt: r.updated_at || null,
+              avatarsCount: sum?.avatarsCount ?? 0,
+              cosmeticsCount: sum?.cosmeticsCount ?? 0,
+              housingId: sum?.housingId ?? 'home_box',
+              carId: sum?.carId ?? 'car_none',
+              vipActive: Boolean(sum?.vipActive),
+            };
+          }),
+        });
+      }
+
+      if (path === '/api/admin/grant' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+
+        const body = await readJson(req, 16_000);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const targetUserId = Number(body.targetUserId);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+          return sendJson({ ok: false, error: 'invalid_target_user_id' }, 400);
+        }
+
+        const targetCheck = await db.query<{ user_id: string }>(
+          `select user_id from players where user_id = $1`,
+          [targetUserId]
+        );
+        if (targetCheck.rows.length === 0) {
+          return sendJson({ ok: false, error: 'player_not_found' }, 404);
+        }
+
+        const existingSave = await db.query<{ state: Record<string, unknown> | null; coins: unknown }>(
+          `select state, coins from saves where user_id = $1`,
+          [targetUserId]
+        );
+        const applied = applyAdminGrantToSnapshot(
+          existingSave.rows[0]?.state ?? null,
+          body as any,
+          Date.now()
+        );
+        if (!applied.ok) {
+          return sendJson({ ok: false, error: applied.error }, 400);
+        }
+
+        const coinsJson = Array.isArray(existingSave.rows[0]?.coins) ? existingSave.rows[0].coins : [];
+        await db.query(
+          `insert into saves (user_id, state, coins, updated_at)
+           values ($1, $2::jsonb, $3::jsonb, now())
+           on conflict (user_id) do update set
+             state = excluded.state, coins = excluded.coins, updated_at = now()`,
+          [targetUserId, JSON.stringify(applied.state), JSON.stringify(coinsJson)]
+        );
+
+        const nextAvatar =
+          typeof applied.state.avatar === 'string' && applied.state.avatar
+            ? applied.state.avatar.slice(0, 64)
+            : null;
+        const nextBalance =
+          typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
+            ? applied.state.balance
+            : null;
+        await db.query(
+          `update players
+           set avatar = coalesce($2, avatar),
+               balance = coalesce($3, balance),
+               updated_at = now()
+           where user_id = $1`,
+          [targetUserId, nextAvatar, nextBalance]
+        );
+
+        return sendJson({ ok: true, targetUserId, state: applied.state });
       }
 
       return sendJson({ error: 'not_found' }, 404);

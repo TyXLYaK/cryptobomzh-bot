@@ -6,6 +6,13 @@ import {
   calcMinesMultiplier,
   WHEEL_SEGMENTS,
 } from '../src/core/balance';
+import {
+  ADMIN_ALL_COSMETIC_IDS,
+  ADMIN_ALL_UPGRADE_IDS,
+  ADMIN_PREMIUM_AVATAR_IDS,
+  applyAdminGrantToSnapshot,
+  parseAdminUserIds,
+} from '../src/core/admin';
 import { DONATE_CONFIG } from '../src/core/donate';
 import {
   buildCopyTraderFromLeaderRow,
@@ -924,5 +931,70 @@ describe('mines, dice & wheel casino mechanics & anti-abuse', () => {
     expect(badCountMines.state.activeMines).toBeNull();
   });
 });
+
+describe('secret admin grant logic & allowlists', () => {
+  test('parseAdminUserIds parses valid positive integers only', () => {
+    const ids = parseAdminUserIds('123456789, 0, -5, abc, 987654321');
+    expect(ids.has(123456789)).toBe(true);
+    expect(ids.has(987654321)).toBe(true);
+    expect(ids.size).toBe(2);
+  });
+
+  test('applyAdminGrantToSnapshot validates allowlists, bumps adminRevision, and grants avatars/items/cash cleanly', () => {
+    const nowMs = 1_700_000_000_000;
+    const invalidAv = applyAdminGrantToSnapshot(
+      { balance: 100 },
+      { targetUserId: 1, avatarId: 'av_nonexistent' },
+      nowMs
+    );
+    expect(invalidAv.ok).toBe(false);
+
+    const invalidBal = applyAdminGrantToSnapshot(
+      { balance: 100 },
+      { targetUserId: 1, setBalance: -50 },
+      nowMs
+    );
+    expect(invalidBal.ok).toBe(false);
+
+    const granted = applyAdminGrantToSnapshot(
+      { balance: 100, debt: 80, stress: 55 },
+      {
+        targetUserId: 1,
+        grantAllAvatars: true,
+        grantAllCosmetics: true,
+        grantAllUpgrades: true,
+        grantAllBoostsDays: 30,
+        housingId: 'home_penthouse',
+        carId: 'car_hyper',
+        addBalance: 5000,
+        coinId: 'BTC',
+        addCoinQty: 2,
+        resetDebtAndStress: true,
+      },
+      nowMs
+    );
+    expect(granted.ok).toBe(true);
+    if (!granted.ok) return;
+
+    expect(granted.state.adminRevision).toBe(1);
+    expect(granted.state.balance).toBe(5100);
+    expect(granted.state.debt).toBe(0);
+    expect(granted.state.stress).toBe(0);
+    expect(granted.state.focus).toBe(100);
+    expect(granted.state.housingId).toBe('home_penthouse');
+    expect(granted.state.carId).toBe('car_hyper');
+    expect((granted.state.holdings as Record<string, number>).BTC).toBe(2);
+    expect((granted.state.unlockedAvatars as string[]).length).toBe(ADMIN_PREMIUM_AVATAR_IDS.length);
+    expect((granted.state.unlockedCosmetics as string[]).length).toBe(ADMIN_ALL_COSMETIC_IDS.length);
+    for (const upg of ADMIN_ALL_UPGRADE_IDS) {
+      expect((granted.state.upgrades as Record<string, boolean>)[upg]).toBe(true);
+    }
+
+    const hydrated = hydrateState({ version: 3, state: granted.state });
+    expect(hydrated.state.adminRevision).toBe(1);
+    expect(hydrated.state.unlockedAvatars.length).toBe(ADMIN_PREMIUM_AVATAR_IDS.length);
+  });
+});
+
 
 

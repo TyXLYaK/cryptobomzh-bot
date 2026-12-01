@@ -138,6 +138,8 @@ import {
   fetchPlayerProfile,
   fetchReferralStatus,
   fetchSavedState,
+  getAuthUserId,
+  getIsAdmin,
   getServerReferralCode,
   hasSession,
   joinClanRemote,
@@ -179,6 +181,7 @@ import { SocialPanel } from './components/SocialPanel';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { ClanPanel } from './components/ClanPanel';
 import { PortfolioSidebar } from './components/PortfolioSidebar';
+import { AdminPanelModal } from './components/AdminPanelModal';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
 import {
   ChatModal,
@@ -403,6 +406,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatChannel, setChatChannel] = useState<'global' | 'clan' | 'dm'>('global');
   const [dmThreads, setDmThreads] = useState<DmThread[]>([]);
@@ -595,7 +599,11 @@ export default function App() {
       }
 
       const remoteSavedAtMs = remote ? Date.parse(remote.updated_at) || 0 : 0;
-      if (remote && remoteSavedAtMs > localSavedAtMs) {
+      const remoteAdminRev = Math.floor(
+        Number((remote?.state as Record<string, unknown> | undefined)?.adminRevision) || 0
+      );
+      const localAdminRev = Math.floor(Number(stateRef.current.adminRevision) || 0);
+      if (remote && (remoteSavedAtMs > localSavedAtMs || remoteAdminRev > localAdminRev)) {
         const remoteParsed = parseSave(
           JSON.stringify({
             version: (remote as { version?: number }).version,
@@ -3780,6 +3788,8 @@ export default function App() {
         open={settingsOpen}
         state={state}
         tgActive={telegram.isActive()}
+        authUserId={sessionReady ? getAuthUserId() : null}
+        isAdmin={sessionReady && getIsAdmin()}
         onClose={() => setSettingsOpen(false)}
         onToggleSound={() => {
           const next = !state.soundEnabled;
@@ -3796,7 +3806,30 @@ export default function App() {
           setSettingsOpen(false);
           setHelpOpen(true);
         }}
+        onOpenAdmin={() => {
+          playSfx('click');
+          setSettingsOpen(false);
+          setAdminOpen(true);
+        }}
       />
+
+      {sessionReady && getIsAdmin() && (
+        <AdminPanelModal
+          open={adminOpen}
+          lang={state.lang}
+          selfUserId={getAuthUserId()}
+          onClose={() => setAdminOpen(false)}
+          onSelfGranted={(nextState) => {
+            const hydrated = hydrateState({
+              state: nextState as Partial<GameState>,
+              coins: coinsRef.current,
+            });
+            setState(hydrated.state);
+            persist(hydrated.state, coinsRef.current);
+            playSfx('win');
+          }}
+        />
+      )}
 
       <HelpModal open={helpOpen} lang={state.lang} onClose={() => setHelpOpen(false)} />
 

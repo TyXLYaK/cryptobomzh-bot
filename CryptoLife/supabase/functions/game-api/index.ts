@@ -349,6 +349,218 @@ const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN') || '';
 const webhookSecret = Deno.env.get('TELEGRAM_WEBHOOK_SECRET') || '';
 const sessionSecret = Deno.env.get('SESSION_SECRET') || '';
 const miniAppUrl = (Deno.env.get('MINI_APP_URL') || '').trim().replace(/\/+$/, '');
+const adminUserIds = new Set(
+  (Deno.env.get('ADMIN_USER_IDS') || '')
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isSafeInteger(n) && n > 0)
+);
+const isAdminUser = (uid: number | null): boolean => Boolean(uid && adminUserIds.has(uid));
+
+const ADMIN_FREE_AVATARS = ['🥷', '🐸', '🦊', '🤖', '👑', '🤡', '🐋', '👻', '🦥', '😎'];
+const ADMIN_PREMIUM_AVATAR_IDS = SERVER_STAR_CATALOG.filter((s) => s.category === 'avatars' && s.avatarId).map(
+  (s) => s.avatarId as string
+);
+const ADMIN_ALL_AVATAR_IDS = [...ADMIN_FREE_AVATARS, ...ADMIN_PREMIUM_AVATAR_IDS];
+const ADMIN_ALL_COSMETIC_IDS = [
+  'cos_default',
+  'cos_bronze',
+  'cos_silver',
+  'cos_gold',
+  'cos_diamond',
+  'cos_whale',
+  'cos_legend',
+  'cos_star_cyber',
+  'cos_star_crimson',
+  'cos_star_oligarch',
+  'cos_star_obsidian',
+  'cos_star_prism',
+  'cos_star_satoshi',
+];
+const ADMIN_ALL_UPGRADE_IDS = [
+  'upg_coffee_press',
+  'upg_ergo_chair',
+  'upg_thermal_mug',
+  'upg_ebike_tune',
+  'upg_blue_light',
+  'upg_sleep_mask',
+  'terminal_pro',
+  'stress_shield',
+  'upg_alert_bot',
+  'upg_news_feed',
+  'upg_p2p_trust',
+  'upg_night_routine',
+  'upg_quant_script',
+  'upg_low_latency',
+  'upg_meditation',
+  'upg_fee_opt',
+  'upg_mentor_notes',
+  'upg_pro_desk',
+];
+const ADMIN_ALL_HOUSING_IDS = ['home_box', 'home_dorm', 'home_studio', 'home_loft', 'home_penthouse'];
+const ADMIN_ALL_CAR_IDS = ['car_none', 'car_beater', 'car_sedan', 'car_coupe', 'car_hyper'];
+const ADMIN_ALL_COIN_IDS = [
+  'BTC', 'ETH', 'SOL', 'TON', 'PEPE', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX',
+  'LINK', 'DOT', 'TRX', 'LTC', 'NEAR', 'APT', 'SUI', 'ARB', 'SHIB', 'WIF',
+];
+const ADMIN_ALL_BOOST_IDS = ['boost_focus_24h', 'boost_job_24h', 'boost_vip_7d'];
+
+function applyAdminGrantToSnapshot(
+  existingState: Record<string, unknown> | null,
+  payload: Record<string, unknown>,
+  nowMs = Date.now()
+): { ok: true; state: Record<string, unknown> } | { ok: false; error: string } {
+  const base: Record<string, unknown> =
+    existingState && typeof existingState === 'object' && !Array.isArray(existingState)
+      ? { ...existingState }
+      : {};
+
+  let changed = false;
+
+  const unlockedAvatars = new Set<string>(
+    Array.isArray(base.unlockedAvatars)
+      ? base.unlockedAvatars.filter((x): x is string => typeof x === 'string')
+      : []
+  );
+  const unlockedCosmetics = new Set<string>(
+    Array.isArray(base.unlockedCosmetics)
+      ? base.unlockedCosmetics.filter((x): x is string => typeof x === 'string')
+      : ['cos_default', 'cos_bronze']
+  );
+
+  if (payload.grantAllAvatars === true) {
+    for (const id of ADMIN_PREMIUM_AVATAR_IDS) unlockedAvatars.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.avatarId === 'string' && payload.avatarId.trim()) {
+    const cleanAv = payload.avatarId.trim();
+    if (!ADMIN_ALL_AVATAR_IDS.includes(cleanAv)) return { ok: false, error: 'invalid_avatar' };
+    if (cleanAv.startsWith('av_star_')) unlockedAvatars.add(cleanAv);
+    base.avatar = cleanAv;
+    changed = true;
+  }
+
+  if (payload.grantAllCosmetics === true) {
+    for (const id of ADMIN_ALL_COSMETIC_IDS) unlockedCosmetics.add(id);
+    changed = true;
+  }
+
+  if (typeof payload.cosmeticId === 'string' && payload.cosmeticId.trim()) {
+    const cleanCos = payload.cosmeticId.trim();
+    if (!ADMIN_ALL_COSMETIC_IDS.includes(cleanCos)) return { ok: false, error: 'invalid_cosmetic' };
+    unlockedCosmetics.add(cleanCos);
+    base.equippedCosmeticId = cleanCos;
+    changed = true;
+  }
+
+  base.unlockedAvatars = Array.from(unlockedAvatars);
+  base.unlockedCosmetics = Array.from(unlockedCosmetics);
+
+  if (payload.grantAllUpgrades === true) {
+    const curUpgrades =
+      base.upgrades && typeof base.upgrades === 'object' && !Array.isArray(base.upgrades)
+        ? { ...(base.upgrades as Record<string, boolean>) }
+        : {};
+    for (const id of ADMIN_ALL_UPGRADE_IDS) curUpgrades[id] = true;
+    base.upgrades = curUpgrades;
+    changed = true;
+  }
+
+  if (typeof payload.housingId === 'string' && payload.housingId.trim()) {
+    const cleanHome = payload.housingId.trim();
+    if (!ADMIN_ALL_HOUSING_IDS.includes(cleanHome)) return { ok: false, error: 'invalid_housing' };
+    base.housingId = cleanHome;
+    changed = true;
+  }
+
+  if (typeof payload.carId === 'string' && payload.carId.trim()) {
+    const cleanCar = payload.carId.trim();
+    if (!ADMIN_ALL_CAR_IDS.includes(cleanCar)) return { ok: false, error: 'invalid_car' };
+    base.carId = cleanCar;
+    changed = true;
+  }
+
+  if (payload.setBalance !== undefined) {
+    const val = Number(payload.setBalance);
+    if (!Number.isFinite(val) || val < 0 || val > 1_000_000_000) {
+      return { ok: false, error: 'invalid_balance' };
+    }
+    base.balance = Number(val.toFixed(2));
+    changed = true;
+  } else if (payload.addBalance !== undefined) {
+    const delta = Number(payload.addBalance);
+    if (!Number.isFinite(delta) || Math.abs(delta) > 100_000_000) {
+      return { ok: false, error: 'invalid_balance' };
+    }
+    const curBal = Number.isFinite(Number(base.balance)) ? Number(base.balance) : 100;
+    base.balance = Math.max(0, Math.min(1_000_000_000, Number((curBal + delta).toFixed(2))));
+    changed = true;
+  }
+
+  if (payload.coinId !== undefined || payload.addCoinQty !== undefined) {
+    const coinId = String(payload.coinId || '');
+    const qty = Number(payload.addCoinQty);
+    if (!ADMIN_ALL_COIN_IDS.includes(coinId) || !Number.isFinite(qty) || qty <= 0 || qty > 1_000_000_000) {
+      return { ok: false, error: 'invalid_coin' };
+    }
+    const holdings =
+      base.holdings && typeof base.holdings === 'object' && !Array.isArray(base.holdings)
+        ? { ...(base.holdings as Record<string, number>) }
+        : {};
+    const prevQty = Number.isFinite(Number(holdings[coinId])) ? Number(holdings[coinId]) : 0;
+    holdings[coinId] = Number(Math.min(1_000_000_000, prevQty + qty).toFixed(6));
+    base.holdings = holdings;
+    changed = true;
+  }
+
+  if (payload.grantAllBoostsDays !== undefined) {
+    const days = Number(payload.grantAllBoostsDays);
+    if (!Number.isFinite(days) || days <= 0 || days > 365) {
+      return { ok: false, error: 'invalid_boost_days' };
+    }
+    const donateRaw =
+      base.donate && typeof base.donate === 'object' && !Array.isArray(base.donate)
+        ? { ...(base.donate as Record<string, unknown>) }
+        : {};
+    const activeBoosts =
+      donateRaw.activeBoosts && typeof donateRaw.activeBoosts === 'object' && !Array.isArray(donateRaw.activeBoosts)
+        ? { ...(donateRaw.activeBoosts as Record<string, number>) }
+        : {};
+    const targetExp = nowMs + Math.round(days * 86_400_000);
+    for (const bid of ADMIN_ALL_BOOST_IDS) {
+      const prevExp = Number(activeBoosts[bid]) || 0;
+      activeBoosts[bid] = Math.max(prevExp, targetExp);
+    }
+    donateRaw.activeBoosts = activeBoosts;
+    base.donate = donateRaw;
+    changed = true;
+  }
+
+  if (payload.resetDebtAndStress === true) {
+    base.debt = 0;
+    base.stress = 0;
+    base.focus = 100;
+    changed = true;
+  }
+
+  if (payload.addSeasonBonusPoints !== undefined) {
+    const pts = Math.trunc(Number(payload.addSeasonBonusPoints));
+    if (!Number.isFinite(pts) || pts <= 0 || pts > 100_000) {
+      return { ok: false, error: 'invalid_points' };
+    }
+    const prevPts = Number.isFinite(Number(base.seasonBonusPoints)) ? Number(base.seasonBonusPoints) : 0;
+    base.seasonBonusPoints = Math.min(100_000, prevPts + pts);
+    changed = true;
+  }
+
+  if (!changed) return { ok: false, error: 'empty_grant' };
+
+  const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+  base.adminRevision = prevRev + 1;
+  return { ok: true, state: base };
+}
+
 const allowedOrigins = (Deno.env.get('ALLOWED_ORIGINS') || '')
   .split(',')
   .map((origin) => origin.trim())
@@ -811,6 +1023,7 @@ Deno.serve(async (request) => {
           token: await issueSession(identity.id),
           user: identity,
           referralCode,
+          isAdmin: isAdminUser(identity.id),
           mode: 'prod',
         },
         200,
@@ -856,7 +1069,12 @@ Deno.serve(async (request) => {
           ? clientDonate.claimedChargeIds.filter((x): x is string => typeof x === 'string')
           : []
       );
-      if (serverChargeIds.some((cid) => !clientChargeSet.has(cid))) {
+      const existingAdminRev =
+        existingSave?.state && typeof existingSave.state === 'object'
+          ? Math.floor(Number((existingSave.state as Record<string, unknown>).adminRevision) || 0)
+          : 0;
+      const clientAdminRev = Math.floor(Number(snapshotState.adminRevision) || 0);
+      if (existingAdminRev > clientAdminRev || serverChargeIds.some((cid) => !clientChargeSet.has(cid))) {
         return json({ ok: true, authoritative: false, skippedStale: true }, 200, origin);
       }
 
@@ -2104,6 +2322,170 @@ Deno.serve(async (request) => {
         200,
         origin
       );
+    }
+
+    // --- Secret Admin Panel Routes (strict ADMIN_USER_IDS gate) ------------
+    if (action === 'admin/players' && request.method === 'GET') {
+      if (!isAdminUser(userId)) return json({ error: 'forbidden' }, 403, origin);
+      const rawQ = (url.searchParams.get('q') || '').trim();
+      const numericQ = /^\d+$/.test(rawQ) ? Number(rawQ) : 0;
+
+      let rows: Array<{
+        user_id: number;
+        username: string | null;
+        display_name: string | null;
+        avatar: string | null;
+        balance: number | null;
+        net_worth: number | null;
+        season_points: number | null;
+        syndicate_tag: string | null;
+        updated_at: string | null;
+      }> = [];
+
+      if (Number.isSafeInteger(numericQ) && numericQ > 0) {
+        const { data, error } = await db
+          .from('players')
+          .select('user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag, updated_at')
+          .eq('user_id', numericQ)
+          .limit(5);
+        if (error) throw error;
+        rows = data || [];
+      } else {
+        const { data, error } = await db
+          .from('players')
+          .select('user_id, username, display_name, avatar, balance, net_worth, season_points, syndicate_tag, updated_at')
+          .order('updated_at', { ascending: false })
+          .limit(200);
+        if (error) throw error;
+        const needle = rawQ.replace(/^@/, '').toLowerCase();
+        rows = (data || [])
+          .filter((p) => {
+            if (!needle) return true;
+            return (
+              String(p.user_id).includes(needle) ||
+              (p.username || '').toLowerCase().includes(needle) ||
+              (p.display_name || '').toLowerCase().includes(needle)
+            );
+          })
+          .slice(0, 30);
+      }
+
+      const ids = rows.map((r) => r.user_id);
+      const saveSummaryMap = new Map<
+        number,
+        { avatarsCount: number; cosmeticsCount: number; housingId: string; carId: string; vipActive: boolean; balance: number }
+      >();
+      if (ids.length > 0) {
+        const { data: saveRows } = await db.from('saves').select('user_id, state').in('user_id', ids);
+        const nowMs = Date.now();
+        for (const sr of saveRows || []) {
+          const st = sr.state && typeof sr.state === 'object' ? (sr.state as Record<string, unknown>) : {};
+          const av = Array.isArray(st.unlockedAvatars) ? st.unlockedAvatars.length : 0;
+          const cos = Array.isArray(st.unlockedCosmetics) ? st.unlockedCosmetics.length : 0;
+          const don = st.donate && typeof st.donate === 'object' ? (st.donate as Record<string, unknown>) : {};
+          const boosts =
+            don.activeBoosts && typeof don.activeBoosts === 'object'
+              ? (don.activeBoosts as Record<string, number>)
+              : {};
+          const vipActive = Number(boosts.boost_vip_7d || 0) > nowMs;
+          saveSummaryMap.set(Number(sr.user_id), {
+            avatarsCount: av,
+            cosmeticsCount: cos,
+            housingId: typeof st.housingId === 'string' ? st.housingId : 'home_box',
+            carId: typeof st.carId === 'string' ? st.carId : 'car_none',
+            vipActive,
+            balance: Number.isFinite(Number(st.balance)) ? Number(st.balance) : 0,
+          });
+        }
+      }
+
+      const nowMs = Date.now();
+      return json(
+        {
+          players: rows.map((r) => {
+            const sum = saveSummaryMap.get(Number(r.user_id));
+            const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
+            return {
+              id: String(r.user_id),
+              username: r.username || '',
+              nick: r.display_name || 'CryptoBum',
+              avatar: r.avatar || '👤',
+              tag: r.syndicate_tag || '',
+              balance: sum ? sum.balance : Number(r.balance || 0),
+              netWorth: Number(r.net_worth || 0),
+              seasonPoints: Number(r.season_points || 0),
+              isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+              updatedAt: r.updated_at || null,
+              avatarsCount: sum?.avatarsCount ?? 0,
+              cosmeticsCount: sum?.cosmeticsCount ?? 0,
+              housingId: sum?.housingId ?? 'home_box',
+              carId: sum?.carId ?? 'car_none',
+              vipActive: Boolean(sum?.vipActive),
+            };
+          }),
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'admin/grant' && request.method === 'POST') {
+      if (!isAdminUser(userId)) return json({ error: 'forbidden' }, 403, origin);
+      const body = await readBody(request, 16_000);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const targetUserId = Number(body.targetUserId);
+      if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+        return json({ ok: false, error: 'invalid_target_user_id' }, 400, origin);
+      }
+
+      const { data: targetPlayer } = await db
+        .from('players')
+        .select('user_id, balance, net_worth, avatar')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      if (!targetPlayer) {
+        return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      }
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state, coins')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+
+      const nowMs = Date.now();
+      const applied = applyAdminGrantToSnapshot(
+        (saveRow?.state as Record<string, unknown> | null) ?? null,
+        body,
+        nowMs
+      );
+      if (!applied.ok) {
+        return json({ ok: false, error: applied.error }, 400, origin);
+      }
+
+      const nowIso = new Date(nowMs).toISOString();
+      const { error: upsertErr } = await db.from('saves').upsert(
+        {
+          user_id: targetUserId,
+          state: applied.state,
+          coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      );
+      if (upsertErr) throw upsertErr;
+
+      const playerPatch: Record<string, unknown> = { updated_at: nowIso };
+      if (typeof applied.state.avatar === 'string' && applied.state.avatar) {
+        playerPatch.avatar = applied.state.avatar.slice(0, 64);
+      }
+      if (typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)) {
+        playerPatch.balance = applied.state.balance;
+      }
+      await db.from('players').update(playerPatch).eq('user_id', targetUserId);
+
+      return json({ ok: true, targetUserId, state: applied.state }, 200, origin);
     }
 
     return json({ error: 'not_found' }, 404, origin);

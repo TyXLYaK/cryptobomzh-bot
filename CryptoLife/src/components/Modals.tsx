@@ -1050,20 +1050,26 @@ interface SettingsModalProps {
   open: boolean;
   state: GameState;
   tgActive: boolean;
+  authUserId?: number | null;
+  isAdmin?: boolean;
   onClose: () => void;
   onToggleSound: () => void;
   onToggleLang: () => void;
   onOpenHelp: () => void;
+  onOpenAdmin?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   state,
   tgActive,
+  authUserId,
+  isAdmin,
   onClose,
   onToggleSound,
   onToggleLang,
   onOpenHelp,
+  onOpenAdmin,
 }) => {
   if (!open) return null;
   const t = I18N[state.lang];
@@ -1089,14 +1095,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
-            <div className="text-xs text-slate-400 px-0.5">
-              {tgActive
-                ? state.lang === 'en'
-                  ? 'Telegram Mini App connected'
-                  : 'Telegram Mini App подключён'
-                : state.lang === 'en'
-                  ? 'Browser mode · Local save active'
-                  : 'Режим браузера · Локальное сохранение'}
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-400 px-0.5">
+              <span>
+                {tgActive
+                  ? state.lang === 'en'
+                    ? 'Telegram Mini App connected'
+                    : 'Telegram Mini App подключён'
+                  : state.lang === 'en'
+                    ? 'Browser mode · Local save active'
+                    : 'Режим браузера · Локальное сохранение'}
+              </span>
+              {authUserId && (
+                <span className="font-mono-num text-[11px] text-slate-500">ID {authUserId}</span>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -1146,6 +1157,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <HelpCircle className="w-4 h-4 text-sky-300" />
                 <span>{t.helpTitle}</span>
               </button>
+
+              {isAdmin && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 flex items-center justify-between gap-2 text-xs text-amber-200 font-bold transition"
+                >
+                  <span className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-amber-300" />
+                    <span>{state.lang === 'en' ? 'Secret Admin Panel' : 'Секретная Админ-панель'}</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-amber-300" />
+                </button>
+              )}
             </div>
           </div>
         </div>

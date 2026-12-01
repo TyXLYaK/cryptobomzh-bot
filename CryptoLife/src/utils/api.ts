@@ -1,6 +1,7 @@
 // Клиентский слой синхронизации с backend.
 // Игра остаётся local-first: локальное сохранение главное, сервер — фон и лидерборд.
 import type { CoinId, CopyTraderProfile } from '../types/game';
+import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
 const SYNC_MIN_INTERVAL_MS = 5000;
@@ -40,6 +41,8 @@ try {
 
 let serverMode: 'dev' | 'prod' | null = null;
 let serverReferralCode: string | null = null;
+let authUserId: number | null = null;
+let authIsAdmin = false;
 let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
 let lastFlushAt = 0;
@@ -58,6 +61,14 @@ export function getServerMode(): 'dev' | 'prod' | null {
 
 export function getServerReferralCode(): string | null {
   return serverReferralCode;
+}
+
+export function getAuthUserId(): number | null {
+  return authUserId;
+}
+
+export function getIsAdmin(): boolean {
+  return authIsAdmin;
 }
 
 export function hasSession(): boolean {
@@ -94,6 +105,9 @@ export async function auth(initData: string, displayName?: string): Promise<bool
   if (res?.token) {
     token = String(res.token);
     serverMode = (res.mode as 'dev' | 'prod') ?? null;
+    const uid = Number(res.user?.id);
+    authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
+    authIsAdmin = Boolean(res.isAdmin);
     if (typeof res.referralCode === 'string' && res.referralCode) {
       serverReferralCode = res.referralCode;
     }
@@ -511,5 +525,46 @@ export async function sendDirectMessage(
     return { ok: false, error: 'network_error' };
   }
 }
+
+export async function fetchAdminPlayers(query = ''): Promise<AdminPlayerRow[] | null> {
+  if (!token || !authIsAdmin) return null;
+  const q = query.trim();
+  const path = q ? `/admin/players?q=${encodeURIComponent(q)}` : '/admin/players';
+  const res = await request(path);
+  return res && Array.isArray(res.players) ? (res.players as AdminPlayerRow[]) : null;
+}
+
+export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
+  ok: boolean;
+  targetUserId?: number;
+  state?: Record<string, unknown>;
+  error?: string;
+}> {
+  if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await fetch(endpoint('/admin/grant'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      targetUserId?: number;
+      state?: Record<string, unknown>;
+      error?: string;
+    } | null;
+    if (res.ok && data?.ok) {
+      return { ok: true, targetUserId: data.targetUserId, state: data.state };
+    }
+    return { ok: false, error: data?.error || 'grant_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
 
 

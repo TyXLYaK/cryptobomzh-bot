@@ -1,0 +1,577 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Coins,
+  Crown,
+  Loader2,
+  RefreshCw,
+  Search,
+  Shield,
+  Sparkles,
+  UserCheck,
+  Wallet,
+  X,
+} from 'lucide-react';
+import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
+import { PREMIUM_AVATARS } from '../core/donate';
+import { CARS, COSMETICS, HOUSING, INITIAL_COINS } from '../data/gameData';
+import type { CoinId, Lang } from '../types/game';
+import { fetchAdminPlayers, grantAdminRewards } from '../utils/api';
+import { AvatarDisplay } from './AvatarDisplay';
+
+interface AdminPanelModalProps {
+  open: boolean;
+  lang: Lang;
+  selfUserId: number | null;
+  onClose: () => void;
+  onSelfGranted: (nextState: Record<string, unknown>) => void;
+}
+
+export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
+  open,
+  lang,
+  selfUserId,
+  onClose,
+  onSelfGranted,
+}) => {
+  const isEn = lang === 'en';
+  const [searchQuery, setSearchQuery] = useState('');
+  const [players, setPlayers] = useState<AdminPlayerRow[]>([]);
+  const [loadingPlayers, setLoadingPlayers] = useState(false);
+  const [selectedId, setSelectedId] = useState<number | null>(selfUserId);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [cashInput, setCashInput] = useState('5000');
+  const [coinId, setCoinId] = useState<CoinId>('BTC');
+  const [coinQty, setCoinQty] = useState('1');
+  const [selectedCosmetic, setSelectedCosmetic] = useState('cos_star_satoshi');
+  const [selectedHousing, setSelectedHousing] = useState('home_penthouse');
+  const [selectedCar, setSelectedCar] = useState('car_hyper');
+
+  const loadPlayers = useCallback(async (q: string) => {
+    setLoadingPlayers(true);
+    try {
+      const list = await fetchAdminPlayers(q);
+      if (list) setPlayers(list);
+    } finally {
+      setLoadingPlayers(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setFeedback(null);
+    if (selfUserId && !selectedId) setSelectedId(selfUserId);
+    void loadPlayers(searchQuery);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  if (!open) return null;
+
+  const activePlayer = players.find((p) => Number(p.id) === selectedId) || null;
+  const effectiveTargetId = selectedId || selfUserId;
+
+  const runGrant = async (patch: Omit<AdminGrantPayload, 'targetUserId'>, label: string) => {
+    if (!effectiveTargetId || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await grantAdminRewards({
+        ...patch,
+        targetUserId: effectiveTargetId,
+      });
+      if (!res.ok) {
+        setFeedback({
+          ok: false,
+          text: `${isEn ? 'Error' : 'Ошибка'}: ${res.error || 'failed'}`,
+        });
+        return;
+      }
+      if (res.state && selfUserId && Number(res.targetUserId) === selfUserId) {
+        onSelfGranted(res.state);
+      }
+      setFeedback({
+        ok: true,
+        text: `${label} → ID ${effectiveTargetId}`,
+      });
+      void loadPlayers(searchQuery);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div className="w-full sm:max-w-lg max-h-[90vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-amber-500/40 flex flex-col overflow-hidden shadow-2xl">
+        {/* Header */}
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+              <Shield className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="font-bold text-sm text-white truncate">
+                {isEn ? 'Secret Admin Panel' : 'Секретная Админ-панель'}
+              </div>
+              <div className="text-[11px] text-amber-300/80 font-mono-num truncate">
+                {selfUserId ? `Admin ID: ${selfUserId}` : 'Admin session'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3.5 space-y-3.5 overflow-y-auto custom-scroll">
+          {/* Status Toast */}
+          {feedback && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-2 border ${
+                feedback.ok
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                  : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="truncate">{feedback.text}</span>
+            </div>
+          )}
+
+          {/* 1. Target Player Picker */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{isEn ? 'Target Account' : 'Кому выдаём'}</span>
+              </span>
+              {selfUserId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(selfUserId);
+                    setSearchQuery(String(selfUserId));
+                    void loadPlayers(String(selfUserId));
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold"
+                >
+                  {isEn ? `Select Me (${selfUserId})` : `Выбрать себя (${selfUserId})`}
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-1.5">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && void loadPlayers(searchQuery)}
+                  placeholder={isEn ? 'Telegram ID or @username...' : 'Telegram ID или @username...'}
+                  className="w-full min-h-[40px] pl-8 pr-2.5 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400/60"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadPlayers(searchQuery)}
+                disabled={loadingPlayers}
+                className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 shrink-0"
+              >
+                {loadingPlayers ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>{isEn ? 'Find' : 'Найти'}</span>
+              </button>
+            </div>
+
+            {/* Compact Scrollable Player List */}
+            <div className="max-h-36 overflow-y-auto custom-scroll divide-y divide-slate-800/70 rounded-xl border border-slate-800/80 bg-slate-950/60">
+              {players.length === 0 ? (
+                <div className="p-2.5 text-[11px] text-slate-500 text-center">
+                  {loadingPlayers
+                    ? isEn
+                      ? 'Loading players...'
+                      : 'Загрузка игроков...'
+                    : isEn
+                      ? 'No players found'
+                      : 'Игроки не найдены'}
+                </div>
+              ) : (
+                players.map((p) => {
+                  const isSelected = Number(p.id) === effectiveTargetId;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedId(Number(p.id))}
+                      className={`w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left transition ${
+                        isSelected ? 'bg-amber-500/15' : 'hover:bg-slate-900/70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                          <AvatarDisplay avatar={p.avatar} emojiClassName="text-base" alt={p.nick} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                            <span className="truncate">{p.nick}</span>
+                            {p.vipActive && <span className="text-amber-300 text-[10px]">⭐</span>}
+                            {Number(p.id) === selfUserId && (
+                              <span className="text-[10px] text-emerald-300 font-normal">
+                                ({isEn ? 'you' : 'вы'})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono-num truncate">
+                            ID {p.id}
+                            {p.username ? ` · @${p.username}` : ''} · 🖼️ {p.avatarsCount}/12
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 font-mono-num">
+                        <div className="text-xs font-bold text-emerald-300">
+                          ${Math.round(p.balance).toLocaleString('en-US')}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {p.isOnline ? '● online' : 'offline'}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {effectiveTargetId && (
+              <div className="text-[11px] text-slate-300 flex items-center justify-between gap-2 pt-0.5 font-mono-num">
+                <span>
+                  {isEn ? 'Selected:' : 'Выбран:'}{' '}
+                  <strong className="text-amber-300">
+                    {activePlayer ? `${activePlayer.nick} (ID ${effectiveTargetId})` : `ID ${effectiveTargetId}`}
+                  </strong>
+                </span>
+                {activePlayer && (
+                  <span className="text-slate-400">
+                    🖼️ {activePlayer.avatarsCount}/12 · 🎨 {activePlayer.cosmeticsCount}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 2. One-Tap Bundles */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
+            <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>{isEn ? 'Quick Grants' : 'Быстрая выдача в 1 клик'}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { grantAllAvatars: true },
+                    isEn ? 'All 12 avatars granted' : 'Выданы все 12 аватарок'
+                  )
+                }
+                className="min-h-[44px] px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-100 text-xs font-bold disabled:opacity-50"
+              >
+                🖼️ {isEn ? 'All 12 Avatars' : 'Все 12 аватарок'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { grantAllCosmetics: true },
+                    isEn ? 'All frames granted' : 'Выданы все рамки'
+                  )
+                }
+                className="min-h-[44px] px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-indigo-100 text-xs font-bold disabled:opacity-50"
+              >
+                🎨 {isEn ? 'All Profile Frames' : 'Все рамки профиля'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { grantAllUpgrades: true },
+                    isEn ? 'All 18 upgrades granted' : 'Выданы все 18 апгрейдов'
+                  )
+                }
+                className="min-h-[44px] px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-100 text-xs font-bold disabled:opacity-50"
+              >
+                ⚡ {isEn ? 'All 18 Upgrades' : 'Все 18 апгрейдов'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { grantAllBoostsDays: 30 },
+                    isEn ? 'VIP + Boosts (30d)' : 'VIP + Бусты (30 дн.)'
+                  )
+                }
+                className="min-h-[44px] px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-100 text-xs font-bold disabled:opacity-50"
+              >
+                ⭐ {isEn ? 'VIP + Boosts 30d' : 'VIP + Бусты 30д'}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    {
+                      grantAllAvatars: true,
+                      grantAllCosmetics: true,
+                      grantAllUpgrades: true,
+                      grantAllBoostsDays: 30,
+                      housingId: 'home_penthouse',
+                      carId: 'car_hyper',
+                      addBalance: 50_000,
+                      resetDebtAndStress: true,
+                    },
+                    isEn ? 'GOD PACK granted' : 'Выдан Фулл-набор'
+                  )
+                }
+                className="min-h-[44px] px-2.5 rounded-xl bg-gradient-to-r from-amber-500/25 to-emerald-500/25 hover:from-amber-500/35 hover:to-emerald-500/35 border border-amber-400/50 text-white text-xs font-extrabold disabled:opacity-50 flex items-center justify-center gap-1"
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+                <span>{isEn ? 'Full Oligarch Pack' : 'Фулл-набор + $50k'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { resetDebtAndStress: true },
+                    isEn ? 'Debt & stress cleared' : 'Долг и стресс сняты'
+                  )
+                }
+                className="min-h-[44px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold disabled:opacity-50"
+              >
+                🧘 {isEn ? 'Clear Debt & Stress' : 'Сброс долга/стресса'}
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Balance & Crypto */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+            <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+              <Wallet className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Cash & Crypto' : 'Баланс и крипта'}</span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5 font-mono-num">
+              {[1000, 10000, 100000, 1000000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  disabled={busy || !effectiveTargetId}
+                  onClick={() =>
+                    void runGrant({ addBalance: amt }, `+$${amt.toLocaleString('en-US')}`)
+                  }
+                  className="min-h-[40px] rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[11px] font-bold disabled:opacity-50"
+                >
+                  +{amt >= 1_000_000 ? '1M' : `${amt / 1000}k`}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-1.5">
+              <input
+                type="number"
+                value={cashInput}
+                onChange={(e) => setCashInput(e.target.value)}
+                className="w-28 min-h-[40px] px-2.5 rounded-xl bg-slate-900 border border-slate-700/80 text-xs font-mono-num text-white"
+              />
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { addBalance: Number(cashInput) || 0 },
+                    `+$${Number(cashInput) || 0}`
+                  )
+                }
+                className="flex-1 min-h-[40px] px-2.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 text-xs font-bold disabled:opacity-50"
+              >
+                {isEn ? 'Add $' : 'Добавить $'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { setBalance: Math.max(0, Number(cashInput) || 0) },
+                    `= $${Math.max(0, Number(cashInput) || 0)}`
+                  )
+                }
+                className="flex-1 min-h-[40px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold disabled:opacity-50"
+              >
+                {isEn ? 'Set =' : 'Задать ='}
+              </button>
+            </div>
+
+            <div className="flex gap-1.5 pt-1 border-t border-slate-800/80">
+              <select
+                value={coinId}
+                onChange={(e) => setCoinId(e.target.value as CoinId)}
+                className="min-h-[40px] px-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs font-bold text-white"
+              >
+                {INITIAL_COINS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                value={coinQty}
+                onChange={(e) => setCoinQty(e.target.value)}
+                className="w-24 min-h-[40px] px-2.5 rounded-xl bg-slate-900 border border-slate-700/80 text-xs font-mono-num text-white"
+              />
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { coinId, addCoinQty: Number(coinQty) || 0 },
+                    `+${Number(coinQty) || 0} ${coinId}`
+                  )
+                }
+                className="flex-1 min-h-[40px] px-2.5 rounded-xl bg-sky-600/30 hover:bg-sky-600/40 border border-sky-400/50 text-sky-100 text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Add Coin' : 'Выдать монеты'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 4. Specific Avatar / Frame / Housing / Car */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+            <div className="text-xs font-bold text-slate-200">
+              {isEn ? 'Equip Avatar, Frame, Housing & Car' : 'Точечная выдача: аватар, рамка, жильё, авто'}
+            </div>
+
+            <div className="grid grid-cols-6 gap-1.5">
+              {PREMIUM_AVATARS.map((av) => (
+                <button
+                  key={av.id}
+                  type="button"
+                  disabled={busy || !effectiveTargetId}
+                  title={isEn ? av.enTitle : av.ruTitle}
+                  onClick={() =>
+                    void runGrant(
+                      { avatarId: av.id },
+                      `${isEn ? av.enTitle : av.ruTitle}`
+                    )
+                  }
+                  className="aspect-square rounded-xl bg-slate-900 border border-slate-700/80 hover:border-amber-400 overflow-hidden flex items-center justify-center transition disabled:opacity-50"
+                >
+                  <AvatarDisplay avatar={av.id} emojiClassName="text-xl" alt={av.ruTitle} />
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-1.5">
+              <select
+                value={selectedCosmetic}
+                onChange={(e) => setSelectedCosmetic(e.target.value)}
+                className="flex-1 min-h-[40px] px-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-white"
+              >
+                {COSMETICS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.icon} {isEn ? c.enTitle : c.ruTitle}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { cosmeticId: selectedCosmetic },
+                    isEn ? 'Frame equipped' : 'Рамка выдана'
+                  )
+                }
+                className="min-h-[40px] px-3 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/40 border border-indigo-400/50 text-indigo-100 text-xs font-bold shrink-0 disabled:opacity-50"
+              >
+                {isEn ? 'Equip' : 'Выдать'}
+              </button>
+            </div>
+
+            <div className="flex gap-1.5">
+              <select
+                value={selectedHousing}
+                onChange={(e) => setSelectedHousing(e.target.value)}
+                className="flex-1 min-h-[40px] px-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-white"
+              >
+                {HOUSING.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.icon} {isEn ? h.enName : h.ruName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { housingId: selectedHousing },
+                    isEn ? 'Housing set' : 'Жильё выдано'
+                  )
+                }
+                className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold shrink-0 disabled:opacity-50"
+              >
+                {isEn ? 'Set' : 'Выдать'}
+              </button>
+            </div>
+
+            <div className="flex gap-1.5">
+              <select
+                value={selectedCar}
+                onChange={(e) => setSelectedCar(e.target.value)}
+                className="flex-1 min-h-[40px] px-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-white"
+              >
+                {CARS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.icon} {isEn ? c.enName : c.ruName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { carId: selectedCar },
+                    isEn ? 'Car set' : 'Авто выдано'
+                  )
+                }
+                className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold shrink-0 disabled:opacity-50"
+              >
+                {isEn ? 'Set' : 'Выдать'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

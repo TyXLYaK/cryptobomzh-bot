@@ -188,4 +188,29 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     }
     expect(seen.size).toBe(1000);
   });
+
+  test('Edge Function admin allowlists stay in sync with client admin definitions', async () => {
+    const indexSource = await readFile(
+      new URL('../supabase/functions/game-api/index.ts', import.meta.url),
+      'utf8'
+    );
+    const {
+      ADMIN_ALL_CAR_IDS,
+      ADMIN_ALL_COSMETIC_IDS,
+      ADMIN_ALL_HOUSING_IDS,
+      ADMIN_ALL_UPGRADE_IDS,
+      ADMIN_PREMIUM_AVATAR_IDS,
+    } = await import('../src/core/admin');
+
+    for (const id of [
+      ...ADMIN_PREMIUM_AVATAR_IDS,
+      ...ADMIN_ALL_COSMETIC_IDS,
+      ...ADMIN_ALL_UPGRADE_IDS,
+      ...ADMIN_ALL_HOUSING_IDS,
+      ...ADMIN_ALL_CAR_IDS,
+    ]) {
+      expect(indexSource.includes(`'${id}'`)).toBe(true);
+    }
+  });
 });
+
