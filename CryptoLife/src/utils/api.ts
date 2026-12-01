@@ -101,19 +101,37 @@ export async function auth(initData: string, displayName?: string): Promise<bool
   } else {
     body.devUser = { id: 1, username: 'dev_player', displayName: displayName || 'Тестовый Бомж' };
   }
-  const res = await request('/auth', { method: 'POST', body: JSON.stringify(body) });
-  if (res?.token) {
+  try {
+    const rawRes = await fetch(endpoint('/auth'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return false;
+    }
+    if (!rawRes.ok || !res?.token) return false;
     token = String(res.token);
     serverMode = (res.mode as 'dev' | 'prod') ?? null;
-    const uid = Number(res.user?.id);
+    const uid = Number((res.user as { id?: unknown } | undefined)?.id);
     authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
     authIsAdmin = Boolean(res.isAdmin);
     if (typeof res.referralCode === 'string' && res.referralCode) {
       serverReferralCode = res.referralCode;
     }
     return true;
+  } catch {
+    return false;
   }
-  return false;
 }
 
 export interface SyncViolationInfo {

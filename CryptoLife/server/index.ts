@@ -308,7 +308,7 @@ const server = Bun.serve({
 
         if (!verified.ok) {
           const nextStrikes = (Number(playerRow?.cheat_strikes) || 0) + 1;
-          const nowBanned = nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
+          const nowBanned = !isAdminUser(uid) && nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
           await db.query(
             `update players
              set cheat_strikes = $2,

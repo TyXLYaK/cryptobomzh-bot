@@ -886,7 +886,10 @@ function acActivity(stateObj: Record<string, unknown>): number {
     (Array.isArray(stateObj.optionHistory) ? stateObj.optionHistory.length : 0) +
     (Array.isArray(stateObj.listingHistory) ? stateObj.listingHistory.length : 0) +
     (Array.isArray(stateObj.copyHistory) ? stateObj.copyHistory.length : 0) +
-    (Array.isArray(stateObj.tradeHistory) ? stateObj.tradeHistory.length : 0)
+    (Array.isArray(stateObj.tradeHistory) ? stateObj.tradeHistory.length : 0) +
+    (Array.isArray(stateObj.crashBetHistory) ? stateObj.crashBetHistory.length : 0) +
+    (Array.isArray(stateObj.claimedDailyTaskIds) ? stateObj.claimedDailyTaskIds.length : 0) +
+    Math.max(0, Math.floor(Number(stateObj.rngCounter) || 0))
   );
 }
 
@@ -1310,7 +1313,7 @@ function sanitizeAndVerifySync(input: {
     const existingSeasonStart = Math.max(1, Number(existing.seasonStartNetWorth) || 100);
     const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
     if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
-      if (incomingSeasonStart < existingSeasonStart - 1) {
+      if (incomingSeasonStart < existingSeasonStart - 1 && nextMetrics.netWorth > incomingSeasonStart + 250) {
         flag('invalid_payload_values');
       }
       seasonStartNW = Math.max(existingSeasonStart, incomingSeasonStart);
@@ -1362,7 +1365,7 @@ function sanitizeAndVerifySync(input: {
 
 const allowedOrigins = (Deno.env.get('ALLOWED_ORIGINS') || '')
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 const maxInitDataAgeSec = 60 * 60 * 24;
@@ -1916,7 +1919,7 @@ Deno.serve(async (request) => {
 
       if (!verified.ok) {
         const nextStrikes = (Number(playerRow?.cheat_strikes) || 0) + 1;
-        const nowBanned = nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
+        const nowBanned = !isAdminUser(userId) && nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
         await db
           .from('players')
           .update({

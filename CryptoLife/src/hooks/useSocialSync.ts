@@ -2,7 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildSyncPayload, mergeRemoteChatList, formatRemoteChatMessage } from '../core/achievements';
 import type { CommandResult, GameCommand } from '../core/commands';
-import { hydrateFromRaw, hydrateState, parseSave } from '../core/save';
+import { buildBundle, hydrateFromRaw, hydrateState, parseSave } from '../core/save';
 import { CLAN_ICONS, CLOUD_KEY, STORAGE_KEY } from '../data/gameData';
 import type {
   ChatMessage,
@@ -233,9 +233,17 @@ export function useSocialSync({
         );
         if (parsed.bundle) {
           const hydrated = hydrateState(parsed.bundle);
+          stateRef.current = hydrated.state;
+          coinsRef.current = hydrated.coins;
           setState(hydrated.state);
           setCoins(hydrated.coins);
-          persist(hydrated.state, hydrated.coins);
+          try {
+            const serialized = JSON.stringify(buildBundle(hydrated.state, hydrated.coins));
+            localStorage.setItem(STORAGE_KEY, serialized);
+            telegram.saveCloud(CLOUD_KEY, serialized);
+          } catch {
+            // ignore storage errors
+          }
         }
       }
       const isEn = stateRef.current.lang === 'en';
