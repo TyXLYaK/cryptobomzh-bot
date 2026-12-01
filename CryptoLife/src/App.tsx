@@ -113,6 +113,7 @@ import {
   createStarsInvoice,
   fetchChatMessages,
   fetchLeaderboard,
+  fetchPlayerProfile,
   fetchReferralStatus,
   fetchSavedState,
   getServerReferralCode,
@@ -120,6 +121,7 @@ import {
   queueSync,
   sendChatMessage,
   type LeaderRow,
+  type PublicPlayerProfile,
   type RemoteChatMessage,
   type SyncPayload,
 } from './utils/api';
@@ -142,6 +144,7 @@ import { MoneyPanel } from './components/MoneyPanel';
 import { DonatePanel } from './components/DonatePanel';
 import { ReferralPanel } from './components/ReferralPanel';
 import { SocialPanel } from './components/SocialPanel';
+import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { ClanPanel } from './components/ClanPanel';
 import { PortfolioSidebar } from './components/PortfolioSidebar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
@@ -180,11 +183,13 @@ function formatRemoteChatMessage(m: RemoteChatMessage): ChatMessage {
   const mm = Number.isNaN(d.getTime()) ? '00' : String(d.getMinutes()).padStart(2, '0');
   return {
     id: m.id,
+    userId: m.userId,
     sender: m.sender,
     avatar: m.avatar,
     role: m.role,
     text: m.text,
     time: `${hh}:${mm}`,
+    isSelf: m.isSelf,
   };
 }
 
@@ -357,6 +362,14 @@ export default function App() {
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
+  const [inspectedTarget, setInspectedTarget] = useState<{
+    id: string;
+    nick: string;
+    avatar: string;
+  } | null>(null);
+  const [inspectedProfile, setInspectedProfile] = useState<PublicPlayerProfile | null>(null);
+  const [inspectedLoading, setInspectedLoading] = useState(false);
+  const [inspectedError, setInspectedError] = useState(false);
   const [floaters, setFloaters] = useState<
     Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
   >([]);
@@ -368,6 +381,7 @@ export default function App() {
     portfolioOpen,
     chatOpen,
     profileOpen,
+    inspectedOpen: Boolean(inspectedTarget),
     settingsOpen,
     dailyOpen,
     roadmapOpen,
@@ -397,6 +411,7 @@ export default function App() {
     portfolioOpen,
     chatOpen,
     profileOpen,
+    inspectedOpen: Boolean(inspectedTarget),
     settingsOpen,
     dailyOpen,
     roadmapOpen,
@@ -443,7 +458,8 @@ export default function App() {
   useEffect(() => {
     telegram.init(() => {
       const mOpen = modalOpenRef.current;
-      if (mOpen.moreMenuOpen) setMoreMenuOpen(false);
+      if (mOpen.inspectedOpen) setInspectedTarget(null);
+      else if (mOpen.moreMenuOpen) setMoreMenuOpen(false);
       else if (mOpen.streetEventOpen) setStreetEventOpen(false);
       else if (mOpen.dailyOpen) setDailyOpen(false);
       else if (mOpen.roadmapOpen) setRoadmapOpen(false);
@@ -650,11 +666,61 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [sessionReady, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat]);
 
+  // Живая загрузка и обновление профиля просматриваемого игрока (включая статус онлайн/офлайн).
+  useEffect(() => {
+    if (!inspectedTarget) {
+      setInspectedProfile(null);
+      setInspectedLoading(false);
+      setInspectedError(false);
+      return;
+    }
+    let cancelled = false;
+    const loadProfile = async (initial: boolean) => {
+      if (initial) {
+        setInspectedLoading(true);
+        setInspectedError(false);
+      }
+      const data = await fetchPlayerProfile(inspectedTarget.id);
+      if (cancelled) return;
+      setInspectedLoading(false);
+      if (data) {
+        setInspectedProfile(data);
+        setInspectedError(false);
+      } else if (initial) {
+        setInspectedError(true);
+      }
+    };
+    void loadProfile(true);
+    const id = window.setInterval(() => {
+      void loadProfile(false);
+    }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [inspectedTarget]);
+
+  const handleInspectPlayer = useCallback(
+    (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => {
+      playSfx('click');
+      if (player.isPlayer) {
+        setChatOpen(false);
+        setProfileOpen(true);
+        return;
+      }
+      setInspectedProfile(null);
+      setInspectedError(false);
+      setInspectedTarget({ id: player.id, nick: player.nick, avatar: player.avatar });
+    },
+    [playSfx]
+  );
+
   useEffect(() => {
     const anyModal =
       !state.tutorialDone ||
       helpOpen ||
       profileOpen ||
+      Boolean(inspectedTarget) ||
       settingsOpen ||
       dailyOpen ||
       roadmapOpen ||
@@ -668,6 +734,7 @@ export default function App() {
     state.activeTab,
     helpOpen,
     profileOpen,
+    inspectedTarget,
     settingsOpen,
     dailyOpen,
     roadmapOpen,
@@ -2420,6 +2487,7 @@ export default function App() {
                 }}
                 onShare={handleShareProfile}
                 onEquipCosmetic={handleEquipCosmetic}
+                onInspectPlayer={handleInspectPlayer}
               />
             )}
 
@@ -2597,6 +2665,7 @@ export default function App() {
           const next = !state.profileHidden;
           playSfx('click');
           updateAndSave((s) => ({ ...s, profileHidden: next }));
+          queueSync(buildSyncPayload({ ...stateRef.current, profileHidden: next }, coinsRef.current), true);
           notify(
             next
               ? state.lang === 'en'
@@ -2685,8 +2754,20 @@ export default function App() {
           if (state.activeSideJob) return;
           handleSwitchTab('clans');
         }}
+        onInspectPlayer={handleInspectPlayer}
         onSend={handleSendChat}
         onClose={() => setChatOpen(false)}
+      />
+
+      <PlayerProfileModal
+        open={Boolean(inspectedTarget)}
+        lang={state.lang}
+        profile={inspectedProfile}
+        loading={inspectedLoading}
+        error={inspectedError}
+        fallbackNick={inspectedTarget?.nick}
+        fallbackAvatar={inspectedTarget?.avatar}
+        onClose={() => setInspectedTarget(null)}
       />
 
       <MobilePortfolioModal

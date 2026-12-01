@@ -184,8 +184,9 @@ const server = Bun.serve({
           season_points: number;
           league_id: string | null;
           syndicate_tag: string | null;
+          updated_at: string;
         }>(
-          `select user_id, display_name, avatar, season_points, league_id, syndicate_tag
+          `select user_id, display_name, avatar, season_points, league_id, syndicate_tag, updated_at
            from players
            where season_number = $1 and score_verified = true
            order by season_points desc, updated_at asc
@@ -193,17 +194,23 @@ const server = Bun.serve({
           [seasonNumber, limit]
         );
 
+        const nowMs = Date.now();
         return sendJson({
           season: seasonNumber,
-          rows: rows.rows.map((r) => ({
-            id: String(r.user_id),
-            nick: r.display_name,
-            avatar: r.avatar || '👤',
-            tag: r.syndicate_tag || '—',
-            points: Number(r.season_points) || 0,
-            leagueId: r.league_id,
-            isPlayer: uid != null && String(r.user_id) === String(uid),
-          })),
+          rows: rows.rows.map((r) => {
+            const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
+            return {
+              id: String(r.user_id),
+              nick: r.display_name,
+              avatar: r.avatar || '👤',
+              tag: r.syndicate_tag || '',
+              points: Number(r.season_points) || 0,
+              leagueId: r.league_id,
+              isPlayer: uid != null && String(r.user_id) === String(uid),
+              isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+              lastSeenAt: r.updated_at || null,
+            };
+          }),
         });
       }
 
@@ -440,6 +447,7 @@ const server = Bun.serve({
           clanTag,
           messages: msgRes.rows.reverse().map((row) => ({
             id: `srv_${row.id}`,
+            userId: String(row.user_id),
             sender: row.sender_name || 'CryptoBum',
             avatar: row.avatar || '👤',
             role: row.role || undefined,
@@ -512,12 +520,125 @@ const server = Bun.serve({
           ok: true,
           message: {
             id: `srv_${row.id}`,
+            userId: String(uid),
             sender: row.sender_name,
             avatar: row.avatar,
             role: row.role || undefined,
             text: row.text,
             createdAt: row.created_at,
             isSelf: true,
+          },
+        });
+      }
+
+      if (path === '/api/player' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const targetId = Number(url.searchParams.get('id') || 0);
+        if (!Number.isSafeInteger(targetId) || targetId <= 0) {
+          return sendJson({ error: 'invalid_player_id' }, 400);
+        }
+
+        const pRes = await db.query<{
+          user_id: string;
+          display_name: string;
+          avatar: string | null;
+          net_worth: number;
+          season_points: number;
+          season_number: number;
+          syndicate_tag: string | null;
+          created_at: string;
+          updated_at: string;
+        }>(
+          `select user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, created_at, updated_at
+           from players where user_id = $1`,
+          [targetId]
+        );
+        const player = pRes.rows[0];
+        if (!player) return sendJson({ error: 'player_not_found' }, 404);
+
+        const sRes = await db.query<{ state: Record<string, unknown> }>(
+          `select state from saves where user_id = $1`,
+          [targetId]
+        );
+        const snap = sRes.rows[0]?.state ?? null;
+        const isSelf = String(player.user_id) === String(uid);
+        const isHidden = Boolean(snap?.profileHidden) && !isSelf;
+        if (isHidden) {
+          return sendJson({
+            profile: {
+              id: String(player.user_id),
+              nick: 'Скрытый трейдер',
+              avatar: '🕵️',
+              tag: '',
+              syndicateId: 'none',
+              customSyndicate: null,
+              cosmeticId: 'cos_none',
+              isSelf: false,
+              hidden: true,
+              isOnline: false,
+              lastSeenAt: null,
+              seasonPoints: Number(player.season_points || 0),
+              seasonNumber: Number(player.season_number || 1),
+              netWorth: 0,
+              peakNetWorth: 0,
+              day: 1,
+              housingId: 'h_street',
+              carId: 'c_none',
+              tradesCount: 0,
+              futuresOpened: 0,
+              p2pDealsCount: 0,
+              achievementsCount: 0,
+              loginStreak: 0,
+              dailyTournamentWins: 0,
+              seasonMedals: [],
+              joinedAt: player.created_at || null,
+            },
+          });
+        }
+
+        const updatedMs = player.updated_at ? Date.parse(player.updated_at) : 0;
+        const isOnline = Boolean(updatedMs && Date.now() - updatedMs <= 60_000);
+        const statsObj =
+          snap?.stats && typeof snap.stats === 'object' ? (snap.stats as Record<string, unknown>) : {};
+        const upgradesObj =
+          snap?.upgrades && typeof snap.upgrades === 'object' ? (snap.upgrades as Record<string, unknown>) : {};
+        const achievementsCount = Object.keys(upgradesObj).filter(
+          (k) => k.startsWith('ach_') && Boolean(upgradesObj[k])
+        ).length;
+        const netWorth = Math.max(0, Math.round(Number(player.net_worth || 0) * 100) / 100);
+        const peakNetWorth = Math.max(netWorth, Math.round(Number(snap?.peakNetWorth || netWorth) * 100) / 100);
+
+        return sendJson({
+          profile: {
+            id: String(player.user_id),
+            nick: player.display_name || 'CryptoBum',
+            avatar: player.avatar || '👤',
+            tag: player.syndicate_tag || '',
+            syndicateId: typeof snap?.syndicateId === 'string' ? snap.syndicateId.slice(0, 32) : 'none',
+            customSyndicate: null,
+            cosmeticId:
+              typeof snap?.equippedCosmeticId === 'string' ? snap.equippedCosmeticId.slice(0, 32) : 'cos_none',
+            isSelf,
+            hidden: false,
+            isOnline,
+            lastSeenAt: player.updated_at || null,
+            seasonPoints: Number(player.season_points || 0),
+            seasonNumber: Number(player.season_number || 1),
+            netWorth,
+            peakNetWorth,
+            day: Math.max(1, Math.trunc(Number(snap?.day) || 1)),
+            housingId: typeof snap?.housingId === 'string' ? snap.housingId.slice(0, 32) : 'h_street',
+            carId: typeof snap?.carId === 'string' ? snap.carId.slice(0, 32) : 'c_none',
+            tradesCount: Math.max(0, Math.trunc(Number(statsObj.tradesCount) || 0)),
+            futuresOpened: Math.max(0, Math.trunc(Number(statsObj.futuresOpened) || 0)),
+            p2pDealsCount: Math.max(0, Math.trunc(Number(statsObj.p2pDealsCount) || 0)),
+            achievementsCount,
+            loginStreak: Math.max(0, Math.trunc(Number(snap?.loginStreak) || 0)),
+            dailyTournamentWins: Math.max(0, Math.trunc(Number(snap?.dailyTournamentWins) || 0)),
+            seasonMedals: [],
+            joinedAt: player.created_at || null,
           },
         });
       }

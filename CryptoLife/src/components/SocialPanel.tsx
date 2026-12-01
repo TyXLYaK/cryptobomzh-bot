@@ -42,6 +42,7 @@ interface SocialPanelProps {
   onSetSubtab: (tab: SocialSubtab) => void;
   onShare: () => void;
   onEquipCosmetic: (cosmeticId: string) => void;
+  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
 }
 
 type TopRow = {
@@ -51,6 +52,7 @@ type TopRow = {
   avatar: string;
   points: number;
   isPlayer: boolean;
+  isOnline?: boolean;
   cosmeticId?: string;
   roiPct?: number;
 };
@@ -64,6 +66,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   onSetSubtab,
   onShare,
   onEquipCosmetic,
+  onInspectPlayer,
 }) => {
   const t = I18N[state.lang];
   const [showAchievements, setShowAchievements] = useState(false);
@@ -199,26 +202,45 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             <div className="space-y-2">
               {(showFullLeaderboard ? topRows : topRows.slice(0, 10)).map((r, idx) => {
                 const cos = getCosmeticDef(r.cosmeticId);
+                const canInspect = Boolean(onInspectPlayer && (r.isPlayer || /^\d+$/.test(r.id)));
                 return (
-                  <div
+                  <button
                     key={r.id}
-                    className={`flex items-center justify-between rounded-xl px-3 py-2 border ${
+                    type="button"
+                    disabled={!canInspect}
+                    onClick={() =>
+                      onInspectPlayer?.({
+                        id: r.id,
+                        nick: r.nick,
+                        avatar: r.avatar,
+                        isPlayer: r.isPlayer,
+                      })
+                    }
+                    className={`w-full text-left flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 min-h-[52px] border transition ${
                       r.isPlayer
-                        ? 'bg-emerald-500/10 border-emerald-500/45'
-                        : 'bg-[#070a12] border-slate-800/80'
-                    }`}
+                        ? 'bg-emerald-500/10 border-emerald-500/45 hover:bg-emerald-500/15'
+                        : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600/80 active:scale-[0.99]'
+                    } disabled:cursor-default`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-xs font-bold text-slate-400 w-6 font-mono-num">#{idx + 1}</span>
-                      <span
-                        className={`w-8 h-8 rounded-lg bg-slate-900 border overflow-hidden flex items-center justify-center shrink-0 ${
-                          r.isPlayer && state.profileHidden ? 'border-slate-700' : cos.ringClass
-                        }`}
-                      >
-                        <AvatarDisplay
-                          avatar={r.isPlayer && state.profileHidden ? '🕵️' : r.avatar}
-                          emojiClassName="text-base"
-                        />
+                      <span className="text-xs font-bold text-slate-400 w-6 font-mono-num shrink-0">#{idx + 1}</span>
+                      <span className="relative w-8 h-8 shrink-0">
+                        <span
+                          className={`w-8 h-8 rounded-lg bg-slate-900 border overflow-hidden flex items-center justify-center ${
+                            r.isPlayer && state.profileHidden ? 'border-slate-700' : cos.ringClass
+                          }`}
+                        >
+                          <AvatarDisplay
+                            avatar={r.isPlayer && state.profileHidden ? '🕵️' : r.avatar}
+                            emojiClassName="text-base"
+                          />
+                        </span>
+                        {r.isOnline && !(r.isPlayer && state.profileHidden) && (
+                          <span
+                            title={state.lang === 'en' ? 'Online' : 'Онлайн'}
+                            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#070a12]"
+                          />
+                        )}
                       </span>
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate flex items-center gap-1">
@@ -240,24 +262,42 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                             )
                           )}
                         </div>
+                        {usingLiveTop && !(r.isPlayer && state.profileHidden) && (
+                          <div
+                            className={`text-[10px] font-medium ${
+                              r.isOnline ? 'text-emerald-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {r.isOnline
+                              ? state.lang === 'en'
+                                ? 'Online'
+                                : 'Онлайн'
+                              : state.lang === 'en'
+                                ? 'Offline'
+                                : 'Офлайн'}
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div className="text-right font-mono-num shrink-0">
-                      <div className="text-xs font-bold text-emerald-400">
-                        {r.points.toLocaleString('en-US')} pts
-                      </div>
-                      {typeof r.roiPct === 'number' && (
-                        <div
-                          className={`text-[10px] font-semibold ${
-                            r.roiPct >= 0 ? 'text-sky-300' : 'text-rose-400'
-                          }`}
-                        >
-                          {r.roiPct >= 0 ? '+' : ''}
-                          {r.roiPct}% {t.roiLabel}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="text-right font-mono-num">
+                        <div className="text-xs font-bold text-emerald-400">
+                          {r.points.toLocaleString('en-US')} pts
                         </div>
-                      )}
+                        {typeof r.roiPct === 'number' && (
+                          <div
+                            className={`text-[10px] font-semibold ${
+                              r.roiPct >= 0 ? 'text-sky-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {r.roiPct >= 0 ? '+' : ''}
+                            {r.roiPct}% {t.roiLabel}
+                          </div>
+                        )}
+                      </div>
+                      {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>

@@ -15,6 +15,8 @@ export interface LeaderRow {
   tag: string;
   points: number;
   isPlayer: boolean;
+  isOnline?: boolean;
+  lastSeenAt?: string | null;
 }
 
 export interface SyncPayload {
@@ -201,6 +203,7 @@ export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceRes
 
 export interface RemoteChatMessage {
   id: string;
+  userId?: string;
   sender: string;
   avatar: string;
   role?: string;
@@ -250,4 +253,52 @@ export async function sendChatMessage(
   } catch {
     return { ok: false, error: 'network_error' };
   }
+}
+
+export interface PublicPlayerMedal {
+  id: string;
+  season: number;
+  rank: number;
+  icon: string;
+  ruTitle: string;
+  enTitle: string;
+  points: number;
+}
+
+export interface PublicPlayerProfile {
+  id: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  syndicateId: string;
+  customSyndicate: { tag: string; name: string; icon: string } | null;
+  cosmeticId: string;
+  isSelf: boolean;
+  hidden: boolean;
+  isOnline: boolean;
+  lastSeenAt: string | null;
+  seasonPoints: number;
+  seasonNumber: number;
+  netWorth: number;
+  peakNetWorth: number;
+  day: number;
+  housingId: string;
+  carId: string;
+  tradesCount: number;
+  futuresOpened: number;
+  p2pDealsCount: number;
+  achievementsCount: number;
+  loginStreak: number;
+  dailyTournamentWins: number;
+  seasonMedals: PublicPlayerMedal[];
+  joinedAt: string | null;
+}
+
+/** Fetches another player's public profile and real-time online status from the server. */
+export async function fetchPlayerProfile(playerId: string): Promise<PublicPlayerProfile | null> {
+  if (!token) return null;
+  const numericId = Number(playerId);
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) return null;
+  const res = await request(`/player?id=${numericId}`);
+  return res?.profile ? (res.profile as PublicPlayerProfile) : null;
 }

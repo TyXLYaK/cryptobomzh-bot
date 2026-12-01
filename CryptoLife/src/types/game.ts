@@ -454,11 +454,13 @@ export interface CrashRoundState {
 
 export interface ChatMessage {
   id: string;
+  userId?: string;
   sender: string;
   avatar: string;
   text: string;
   time: string;
   role?: string;
+  isSelf?: boolean;
 }
 
 export interface AchievementDef {

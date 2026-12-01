@@ -1369,6 +1369,7 @@ interface ChatModalProps {
   onChannelChange?: (ch: 'global' | 'clan') => void;
   onClearUnread?: (ch: 'global' | 'clan') => void;
   onOpenClan?: () => void;
+  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
   onSend: (text: string, channel: 'global' | 'clan') => void;
   onClose: () => void;
 }
@@ -1381,6 +1382,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onChannelChange,
   onClearUnread,
   onOpenClan,
+  onInspectPlayer,
   onSend,
   onClose,
 }) => {
@@ -1555,19 +1557,46 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
-                      <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
-                    </span>
-                    <span className="font-bold text-slate-200 truncate">
-                      {m.sender}
-                    </span>
-                    {m.role && (
-                      <span className="text-[10px] font-semibold text-sky-300 shrink-0">
-                        · {m.role}
+                  {m.userId && onInspectPlayer ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectPlayer({
+                          id: m.userId!,
+                          nick: m.sender,
+                          avatar: m.avatar,
+                          isPlayer: Boolean(m.isSelf),
+                        })
+                      }
+                      className="flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 transition"
+                    >
+                      <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
+                        <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
                       </span>
-                    )}
-                  </div>
+                      <span className="font-bold text-slate-200 underline decoration-slate-600/70 underline-offset-2 truncate">
+                        {m.sender}
+                      </span>
+                      {m.role && (
+                        <span className="text-[10px] font-semibold text-sky-300 shrink-0">
+                          · {m.role}
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
+                        <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
+                      </span>
+                      <span className="font-bold text-slate-200 truncate">
+                        {m.sender}
+                      </span>
+                      {m.role && (
+                        <span className="text-[10px] font-semibold text-sky-300 shrink-0">
+                          · {m.role}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <span className="font-mono-num shrink-0">{m.time}</span>
                 </div>
                 <div className="text-slate-200 break-words">{m.text}</div>

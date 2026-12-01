@@ -652,7 +652,7 @@ Deno.serve(async (request) => {
       const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
       const { data: scores, error } = await db
         .from('players')
-        .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag')
+        .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at')
         .eq('season_number', season)
         .order('season_points', { ascending: false })
         .order('net_worth', { ascending: false })
@@ -660,17 +660,24 @@ Deno.serve(async (request) => {
         .limit(limit);
       if (error) throw error;
 
+      const nowMs = Date.now();
       return json(
         {
           season,
-          rows: (scores || []).map((score) => ({
-            id: String(score.user_id),
-            nick: score.display_name || 'CryptoBum',
-            avatar: score.avatar || '👤',
-            tag: score.syndicate_tag || '',
-            points: Number(score.season_points || 0),
-            isPlayer: String(score.user_id) === String(userId),
-          })),
+          rows: (scores || []).map((score) => {
+            const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
+            const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+            return {
+              id: String(score.user_id),
+              nick: score.display_name || 'CryptoBum',
+              avatar: score.avatar || '👤',
+              tag: score.syndicate_tag || '',
+              points: Number(score.season_points || 0),
+              isPlayer: String(score.user_id) === String(userId),
+              isOnline,
+              lastSeenAt: score.updated_at || null,
+            };
+          }),
         },
         200,
         origin
@@ -848,6 +855,7 @@ Deno.serve(async (request) => {
 
       const messages = (rows || []).reverse().map((row) => ({
         id: `srv_${row.id}`,
+        userId: String(row.user_id),
         sender: row.sender_name || 'CryptoBum',
         avatar: row.avatar || '👤',
         role: row.role || undefined,
@@ -928,12 +936,154 @@ Deno.serve(async (request) => {
           ok: true,
           message: {
             id: `srv_${inserted.id}`,
+            userId: String(inserted.user_id),
             sender: inserted.sender_name || 'CryptoBum',
             avatar: inserted.avatar || '👤',
             role: inserted.role || undefined,
             text: inserted.text,
             createdAt: inserted.created_at,
             isSelf: true,
+          },
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Public Player Profile Inspection (with live online status) ---------
+    if (action === 'player' && request.method === 'GET') {
+      const targetId = Number(url.searchParams.get('id') || 0);
+      if (!Number.isSafeInteger(targetId) || targetId <= 0) {
+        return json({ error: 'invalid_player_id' }, 400, origin);
+      }
+
+      const { data: player, error: pErr } = await db
+        .from('players')
+        .select('user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, created_at, updated_at')
+        .eq('user_id', targetId)
+        .maybeSingle();
+      if (pErr) throw pErr;
+      if (!player) return json({ error: 'player_not_found' }, 404, origin);
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', targetId)
+        .maybeSingle();
+
+      const snap =
+        saveRow?.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+          ? (saveRow.state as Record<string, unknown>)
+          : null;
+
+      const isSelf = String(player.user_id) === String(userId);
+      const isHidden = Boolean(snap?.profileHidden) && !isSelf;
+
+      if (isHidden) {
+        return json(
+          {
+            profile: {
+              id: String(player.user_id),
+              nick: 'Скрытый трейдер',
+              avatar: '🕵️',
+              tag: '',
+              syndicateId: 'none',
+              customSyndicate: null,
+              cosmeticId: 'cos_none',
+              isSelf: false,
+              hidden: true,
+              isOnline: false,
+              lastSeenAt: null,
+              seasonPoints: Number(player.season_points || 0),
+              seasonNumber: Number(player.season_number || 1),
+              netWorth: 0,
+              peakNetWorth: 0,
+              day: 1,
+              housingId: 'h_street',
+              carId: 'c_none',
+              tradesCount: 0,
+              futuresOpened: 0,
+              p2pDealsCount: 0,
+              achievementsCount: 0,
+              loginStreak: 0,
+              dailyTournamentWins: 0,
+              seasonMedals: [],
+              joinedAt: player.created_at || null,
+            },
+          },
+          200,
+          origin
+        );
+      }
+
+      const updatedMs = player.updated_at ? Date.parse(player.updated_at) : 0;
+      const isOnline = Boolean(updatedMs && Date.now() - updatedMs <= 60_000);
+      const statsObj =
+        snap?.stats && typeof snap.stats === 'object' ? (snap.stats as Record<string, unknown>) : {};
+      const upgradesObj =
+        snap?.upgrades && typeof snap.upgrades === 'object' ? (snap.upgrades as Record<string, unknown>) : {};
+      const achievementsCount = Object.keys(upgradesObj).filter(
+        (k) => k.startsWith('ach_') && Boolean(upgradesObj[k])
+      ).length;
+      const rawCustomSyn =
+        snap?.customSyndicate && typeof snap.customSyndicate === 'object'
+          ? (snap.customSyndicate as Record<string, unknown>)
+          : null;
+      const customSyndicate =
+        rawCustomSyn && typeof rawCustomSyn.tag === 'string' && typeof rawCustomSyn.name === 'string'
+          ? {
+              tag: rawCustomSyn.tag.trim().toUpperCase().slice(0, 6),
+              name: rawCustomSyn.name.trim().slice(0, 32),
+              icon: typeof rawCustomSyn.icon === 'string' ? rawCustomSyn.icon.slice(0, 8) : '🛡️',
+            }
+          : null;
+      const rawMedals = Array.isArray(snap?.seasonMedals) ? snap.seasonMedals : [];
+      const seasonMedals = rawMedals
+        .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+        .slice(0, 6)
+        .map((m) => ({
+          id: String(m.id || '').slice(0, 48),
+          season: Math.max(1, Math.trunc(Number(m.season) || 1)),
+          rank: Math.max(1, Math.trunc(Number(m.rank) || 1)),
+          icon: typeof m.icon === 'string' ? m.icon.slice(0, 8) : '🏅',
+          ruTitle: typeof m.ruTitle === 'string' ? m.ruTitle.slice(0, 48) : '',
+          enTitle: typeof m.enTitle === 'string' ? m.enTitle.slice(0, 48) : '',
+          points: Math.max(0, Math.round(Number(m.points) || 0)),
+        }));
+
+      const netWorth = Math.max(0, Math.round(Number(player.net_worth || 0) * 100) / 100);
+      const peakNetWorth = Math.max(netWorth, Math.round(Number(snap?.peakNetWorth || netWorth) * 100) / 100);
+
+      return json(
+        {
+          profile: {
+            id: String(player.user_id),
+            nick: player.display_name || 'CryptoBum',
+            avatar: player.avatar || '👤',
+            tag: player.syndicate_tag || '',
+            syndicateId: typeof snap?.syndicateId === 'string' ? snap.syndicateId.slice(0, 32) : 'none',
+            customSyndicate,
+            cosmeticId:
+              typeof snap?.equippedCosmeticId === 'string' ? snap.equippedCosmeticId.slice(0, 32) : 'cos_none',
+            isSelf,
+            hidden: false,
+            isOnline,
+            lastSeenAt: player.updated_at || null,
+            seasonPoints: Number(player.season_points || 0),
+            seasonNumber: Number(player.season_number || 1),
+            netWorth,
+            peakNetWorth,
+            day: Math.max(1, Math.trunc(Number(snap?.day) || 1)),
+            housingId: typeof snap?.housingId === 'string' ? snap.housingId.slice(0, 32) : 'h_street',
+            carId: typeof snap?.carId === 'string' ? snap.carId.slice(0, 32) : 'c_none',
+            tradesCount: Math.max(0, Math.trunc(Number(statsObj.tradesCount) || 0)),
+            futuresOpened: Math.max(0, Math.trunc(Number(statsObj.futuresOpened) || 0)),
+            p2pDealsCount: Math.max(0, Math.trunc(Number(statsObj.p2pDealsCount) || 0)),
+            achievementsCount,
+            loginStreak: Math.max(0, Math.trunc(Number(snap?.loginStreak) || 0)),
+            dailyTournamentWins: Math.max(0, Math.trunc(Number(snap?.dailyTournamentWins) || 0)),
+            seasonMedals,
+            joinedAt: player.created_at || null,
           },
         },
         200,
