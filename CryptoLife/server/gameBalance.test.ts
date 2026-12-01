@@ -1,13 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import {
   CRASH_CONFIG,
+  createInitialCoins,
   createInitialState,
   getCrashPointForRound,
   getSlotBetAmount,
   getSpotExecutionPrices,
   getStatusModifiers,
 } from '../src/utils/gameEngine';
-import { BALANCE } from '../src/core/balance';
+import {
+  BALANCE,
+  calcDiceMultiplier,
+  calcMinesMultiplier,
+  wheelExpectedReturn,
+  WHEEL_SEGMENTS,
+} from '../src/core/balance';
+import { applyCommand } from '../src/core/commands';
 import { COPY_STYLE_PARAMS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 
@@ -28,6 +36,86 @@ describe('game economy balance', () => {
     expect(sawLowCrash).toBe(true);
     expect(measuredRtp).toBeGreaterThan(0.85);
     expect(measuredRtp).toBeLessThan(0.89);
+  });
+
+  test('mines keeps every first-step multiplier > 1.0x and exact ~87% EV at all steps', () => {
+    for (const minesCount of BALANCE.mines.validMinesCounts) {
+      expect(calcMinesMultiplier(1, minesCount)).toBeGreaterThan(1.0);
+      const maxSafe = BALANCE.mines.gridSize - minesCount;
+      let survivalProb = 1;
+      for (let k = 1; k <= maxSafe; k++) {
+        survivalProb *= (BALANCE.mines.gridSize - minesCount - (k - 1)) / (BALANCE.mines.gridSize - (k - 1));
+        const mult = calcMinesMultiplier(k, minesCount);
+        const ev = survivalProb * mult;
+        expect(ev).toBeGreaterThan(0.86);
+        expect(ev).toBeLessThan(0.88);
+      }
+    }
+  });
+
+  test('dice keeps every chance multiplier > 1.0x and 87% RTP across simulation', () => {
+    for (let chance = BALANCE.dice.minChance; chance <= BALANCE.dice.maxChance; chance++) {
+      const mult = calcDiceMultiplier(chance);
+      expect(mult).toBeGreaterThan(1.0);
+      const ev = (chance / 100) * mult;
+      expect(ev).toBeGreaterThan(0.864);
+      expect(ev).toBeLessThan(0.876);
+    }
+
+    const coins = createInitialCoins();
+    const rolls = 20_000;
+    const bet = 25;
+    let state = { ...createInitialState(), balance: 1_000_000 };
+    let totalReturned = 0;
+
+    for (let i = 0; i < rolls; i++) {
+      const res = applyCommand(
+        state,
+        { type: 'diceRoll', bet, chancePct: 50, direction: i % 2 === 0 ? 'under' : 'over' },
+        { coins }
+      );
+      expect(res.ok).toBe(true);
+      totalReturned += res.dice?.payout ?? 0;
+      state = res.state;
+    }
+
+    const measuredRtp = totalReturned / (rolls * bet);
+    expect(measuredRtp).toBeGreaterThan(0.85);
+    expect(measuredRtp).toBeLessThan(0.89);
+  });
+
+  test('wheel maintains 87% EV across all sectors and spin simulation', () => {
+    expect(WHEEL_SEGMENTS.length).toBe(20);
+    for (const sec of BALANCE.wheel.sectors) {
+      const countInWheel = WHEEL_SEGMENTS.filter((id) => id === sec.id).length;
+      expect(countInWheel).toBe(sec.count);
+      expect(wheelExpectedReturn(sec.id)).toBeCloseTo(0.87, 6);
+    }
+
+    const coins = createInitialCoins();
+    const spins = 10_000;
+    const bet = 25;
+    let state = { ...createInitialState(), balance: 1_000_000 };
+    let totalReturned = 0;
+
+    for (let i = 0; i < spins; i++) {
+      const start = applyCommand(state, { type: 'wheelStart', bet, sector: 'bull' }, { coins });
+      expect(start.ok).toBe(true);
+      const settle = applyCommand(
+        start.state,
+        { type: 'wheelSettle', bet, mult: start.wheel!.mult },
+        { coins }
+      );
+      expect(settle.ok).toBe(true);
+      if (start.wheel!.mult > 0) {
+        totalReturned += Number((bet * start.wheel!.mult).toFixed(2));
+      }
+      state = settle.state;
+    }
+
+    const measuredRtp = totalReturned / (spins * bet);
+    expect(measuredRtp).toBeGreaterThan(0.84);
+    expect(measuredRtp).toBeLessThan(0.9);
   });
 
   test('spot execution prices cannot create a flat-market buy/sell profit', () => {

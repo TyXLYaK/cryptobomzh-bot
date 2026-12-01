@@ -32,7 +32,16 @@ export type CopyTraderId = string;
 export type CopyTraderStyle = 'steady' | 'momentum' | 'degen';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
-export type CasinoMode = 'slots' | 'crash';
+export type CasinoMode = 'slots' | 'crash' | 'mines' | 'dice' | 'wheel';
+export type DiceDirection = 'under' | 'over';
+export type WheelSectorId = 'bull' | 'pump' | 'whale' | 'moon';
+
+export interface ActiveMinesGame {
+  stake: number;
+  minesCount: number;
+  mineIndices: number[];
+  revealedSafe: number[];
+}
 export type SpotSide = 'buy' | 'sell';
 export type FeatureUnlockId = 'p2p' | 'limit_orders' | 'futures' | 'casino' | 'clans';
 
@@ -617,6 +626,7 @@ export interface GameState {
   housingId: string;
   carId: string;
   casinoMode: CasinoMode;
+  activeMines: ActiveMinesGame | null;
   crashBetAmount: number;
   crashBet: CrashBet | null;
   crashLastSettledRoundId: number;

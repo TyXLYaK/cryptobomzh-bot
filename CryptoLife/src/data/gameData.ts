@@ -1215,7 +1215,7 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
       'If the market is slow or you took a dip, run a courier gig, then invest early profits into upgrades or leaving the cardboard box.',
     tab: 'city',
     citySubtab: 'money',
-    tour: 'city-tabs',
+    tour: 'nav-city',
   },
   {
     ruTitle: '6. План роста и подсказки под рукой',
@@ -1285,10 +1285,10 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
       ruTitle: '1. Разделы P2P',
       enTitle: '1. P2P sections',
       ruBody:
-        '«Сделки» — моментальная покупка у продавцов. «Ордера» — выставляешь свой курс (±1.5% от рынка) и ждёшь покупателя. «Журнал» — история обменов.',
+        'Нажми на кнопку «P2P» внизу, чтобы выбрать раздел: «Сделки» — моментальная покупка, «Ордера» — твой курс (±1.5%), «Журнал» — история обменов.',
       enBody:
-        'Deals buys instantly from sellers. Orders lets you post your own rate (±1.5% band) to fill automatically. Log shows history.',
-      tour: 'p2p-tabs',
+        'Tap the P2P button to switch between Deals (instant escrow), Orders (post your ±1.5% rate), and Log (trade history).',
+      tour: 'nav-p2p',
     },
     {
       ruTitle: '2. Безопасный арбитраж (Эскроу)',
@@ -1311,13 +1311,13 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
   ],
   casino: [
     {
-      ruTitle: '1. Слоты и Краш',
-      enTitle: '1. Slots & Crash',
+      ruTitle: '1. 5 игр в Казино',
+      enTitle: '1. 5 Casino Games',
       ruBody:
-        'Выбирай между барабанами (до x10) и живым Крашем. Помни: возврат (RTP) 87%, поэтому на дистанции биржа всегда надёжнее.',
+        'Нажми на кнопку «Казино», чтобы переключаться между Слотами, Крашем, Минами, Костями и Колесом. Во всех играх возврат (RTP) 87%, поэтому на дистанции биржа всегда надёжнее.',
       enBody:
-        'Switch between Slots (up to x10) and live Crash. Remember: RTP is 87%, so trading always beats the house long-term.',
-      tour: 'casino-mode',
+        'Tap the Casino button to switch between Slots, Crash, Mines, Dice, and Wheel. Every game runs at 87% RTP, so trading always beats the house long-term.',
+      tour: 'nav-casino',
     },
     {
       ruTitle: '2. Ставка и вращение',
@@ -1343,10 +1343,10 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
       ruTitle: '1. Магазин и Банк',
       enTitle: '1. Shop & Bank',
       ruBody:
-        'Переключайся между «Магазином» (еда, апгрейды, жильё, авто) и «Банком / Работой» (подработки и кредиты).',
+        'Нажми на кнопку «Город», чтобы переключаться между «Магазином» (еда, апгрейды, жильё, авто) и «Банком» (подработки и кредиты).',
       enBody:
-        'Switch between Shop (food, upgrades, housing, cars) and Bank & Jobs (side gigs and loans).',
-      tour: 'city-tabs',
+        'Tap the City button to switch between Shop (food, upgrades, housing, cars) and Bank (side gigs and loans).',
+      tour: 'nav-city',
     },
     {
       ruTitle: '2. Во что вложиться в Магазине',
@@ -1564,6 +1564,9 @@ export const I18N: Record<Lang, Record<string, string>> = {
     casinoSpinning: 'Крутится...',
     modeSlots: 'Слоты',
     modeCrash: 'Краш',
+    modeMines: 'Мины',
+    modeDice: 'Кости',
+    modeWheel: 'Колесо',
     spinBtn: 'ВРАЩАТЬ',
     crashHistoryLabel: 'Дампы:',
     crashDimTitle: 'Ожидание ставок',
@@ -1790,6 +1793,9 @@ export const I18N: Record<Lang, Record<string, string>> = {
     casinoSpinning: 'Spinning...',
     modeSlots: 'Slots',
     modeCrash: 'Crash',
+    modeMines: 'Mines',
+    modeDice: 'Dice',
+    modeWheel: 'Wheel',
     spinBtn: 'SPIN',
     crashHistoryLabel: 'Crashes:',
     crashDimTitle: 'Betting Window',

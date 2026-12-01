@@ -167,6 +167,52 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     crashBetHistory: Array.isArray(parsed.state.crashBetHistory)
       ? parsed.state.crashBetHistory.slice(0, 25)
       : [],
+    casinoMode:
+      parsed.state.casinoMode === 'crash' ||
+      parsed.state.casinoMode === 'mines' ||
+      parsed.state.casinoMode === 'dice' ||
+      parsed.state.casinoMode === 'wheel'
+        ? parsed.state.casinoMode
+        : 'slots',
+    activeMines: (() => {
+      const raw = parsed.state.activeMines;
+      if (!raw || typeof raw !== 'object') return null;
+      const stake = Number(raw.stake);
+      const minesCount = Number(raw.minesCount);
+      if (
+        !Number.isFinite(stake) ||
+        stake < 10 ||
+        stake > 100 ||
+        ![4, 6, 10].includes(minesCount) ||
+        !Array.isArray(raw.mineIndices) ||
+        !Array.isArray(raw.revealedSafe)
+      ) {
+        return null;
+      }
+      const uniqueMines = Array.from(
+        new Set(
+          raw.mineIndices
+            .map((x) => Math.floor(Number(x)))
+            .filter((x) => Number.isInteger(x) && x >= 0 && x < 25)
+        )
+      );
+      if (uniqueMines.length !== minesCount) return null;
+      const mineSet = new Set(uniqueMines);
+      const uniqueSafe = Array.from(
+        new Set(
+          raw.revealedSafe
+            .map((x) => Math.floor(Number(x)))
+            .filter((x) => Number.isInteger(x) && x >= 0 && x < 25 && !mineSet.has(x))
+        )
+      );
+      if (uniqueSafe.length > 25 - minesCount) return null;
+      return {
+        stake: Number(stake.toFixed(2)),
+        minesCount,
+        mineIndices: uniqueMines,
+        revealedSafe: uniqueSafe,
+      };
+    })(),
     marketTradeTab:
       parsed.state.marketTradeTab === 'futures' ||
       parsed.state.marketTradeTab === 'options' ||

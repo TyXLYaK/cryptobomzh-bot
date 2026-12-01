@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, AlertOctagon, PlusCircle, Clock, X, ListOrdered, History } from 'lucide-react';
+import { ShieldCheck, AlertOctagon, PlusCircle, Clock, X } from 'lucide-react';
 import { BALANCE } from '../core/balance';
 import { DAY_SECONDS, I18N, P2P_SELLERS } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
@@ -12,11 +12,12 @@ import {
   isUserOrderFillable,
 } from '../utils/gameEngine';
 
-type P2PSubtab = 'deals' | 'orders' | 'log';
+export type P2PSubtab = 'deals' | 'orders' | 'log';
 
 interface P2PPanelProps {
   state: GameState;
   coins: Coin[];
+  subtab: P2PSubtab;
   onBuyEscrow: (sellerId: string, amountUsd: number) => void;
   onBuyRisky: (offerId: string, amountUsd: number) => void;
   onCreateOrder: (side: 'buy' | 'sell', coinId: CoinId, qty: number, rate: number, method: string) => void;
@@ -26,13 +27,13 @@ interface P2PPanelProps {
 export const P2PPanel: React.FC<P2PPanelProps> = ({
   state,
   coins,
+  subtab,
   onBuyEscrow,
   onBuyRisky,
   onCreateOrder,
   onCancelOrder,
 }) => {
   const t = I18N[state.lang];
-  const [subtab, setSubtab] = useState<P2PSubtab>('deals');
   const [scamOpen, setScamOpen] = useState(false);
   const [dealAmounts, setDealAmounts] = useState<Record<string, number>>({});
 
@@ -111,55 +112,6 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-3">
-      {/* 3-Tab Segmented Navigation */}
-      <div
-        className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-3 gap-1.5"
-        data-tour="p2p-tabs"
-      >
-        <button
-          type="button"
-          onClick={() => setSubtab('deals')}
-          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-            subtab === 'deals'
-              ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{t.p2pTabDeals}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubtab('orders')}
-          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 font-mono-num transition whitespace-nowrap ${
-            subtab === 'orders'
-              ? 'bg-indigo-500/20 border border-indigo-400/45 text-indigo-200'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <ListOrdered className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">
-            {t.p2pTabOrders} ({state.userP2pOrders.length}/{BALANCE.p2p.maxActiveOrders})
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubtab('log')}
-          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 font-mono-num transition whitespace-nowrap ${
-            subtab === 'log'
-              ? 'bg-slate-800 border border-slate-600 text-white'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <History className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">
-            {t.p2pTabLog} ({state.p2pActivityLog.length})
-          </span>
-        </button>
-      </div>
-
       {/* TAB 1: Verified Escrow Desk + Risky P2P Modal Trigger */}
       {subtab === 'deals' && (
         <div

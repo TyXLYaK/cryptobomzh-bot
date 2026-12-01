@@ -106,6 +106,7 @@ export function createInitialState(): GameState {
     housingId: 'home_box',
     carId: 'car_none',
     casinoMode: 'slots',
+    activeMines: null,
     crashBetAmount: 25,
     crashBet: null,
     crashLastSettledRoundId: 0,
@@ -518,13 +519,14 @@ export function getGrossAssets(state: GameState, coins: Coin[], nowMs = Date.now
   }, 0);
   const crashVal =
     state.crashBet && !state.crashBet.cashedOut ? Math.max(0, Number(state.crashBet.stake) || 0) : 0;
+  const minesVal = state.activeMines ? Math.max(0, Number(state.activeMines.stake) || 0) : 0;
   const listingVal = state.activeListing ? Math.max(0, Number(state.activeListing.investedUsd) || 0) : 0;
   const optionVal = state.activeOption ? Math.max(0, Number(state.activeOption.stake) || 0) : 0;
   const copyVal = state.activeCopy
     ? Math.max(0, computeCopySessionState(state.activeCopy, nowMs).payoutUsd)
     : 0;
   return Number(
-    (state.balance + coinsVal + futVal + limitVal + p2pVal + crashVal + listingVal + optionVal + copyVal).toFixed(2)
+    (state.balance + coinsVal + futVal + limitVal + p2pVal + crashVal + minesVal + listingVal + optionVal + copyVal).toFixed(2)
   );
 }
 

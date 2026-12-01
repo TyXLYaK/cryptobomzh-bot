@@ -1,23 +1,57 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Dices, History, Share2, TrendingUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, Share2 } from 'lucide-react';
 import { I18N } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
-import type { CasinoMode, CrashBetHistoryEntry, CrashRoundState, GameState } from '../types/game';
+import {
+  BALANCE,
+  calcDiceMultiplier,
+  calcMinesMultiplier,
+  WHEEL_SEGMENTS,
+} from '../core/balance';
+import type { DiceRollData } from '../core/commands';
+import type {
+  CrashBetHistoryEntry,
+  CrashRoundState,
+  DiceDirection,
+  GameState,
+  WheelSectorId,
+} from '../types/game';
 import { calcMultiplierAtElapsedMs, formatUsd, getStatusModifiers } from '../utils/gameEngine';
 
 const BIG_BET = 50;
+const SEG_ANGLE = 360 / WHEEL_SEGMENTS.length;
+
+function describeWedge(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const x1 = cx + r * Math.cos(rad(startDeg));
+  const y1 = cy + r * Math.sin(rad(startDeg));
+  const x2 = cx + r * Math.cos(rad(endDeg));
+  const y2 = cy + r * Math.sin(rad(endDeg));
+  return `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+}
 
 interface CasinoPanelProps {
   state: GameState;
   reels: [string, string, string];
   reelWin: boolean;
   crashRound: CrashRoundState;
-  onSwitchMode: (mode: CasinoMode) => void;
+  lastMinesReveal: { mines: number[]; explodedIdx: number | null; won: boolean } | null;
+  lastDiceRoll: DiceRollData | null;
+  diceHistory: DiceRollData[];
+  wheelRotationDeg: number;
+  wheelSelectedSector: WheelSectorId;
+  wheelResult: { landedSector: WheelSectorId; won: boolean; mult: number; payout: number } | null;
   onSetBet: (amt: number) => void;
   onSpinSlots: () => void;
   onSetCrashBetAmount: (amt: number) => void;
   onCrashAction: () => void;
   onShareCrashBet: (entry: CrashBetHistoryEntry) => void;
+  onStartMines: (minesCount: number) => void;
+  onPickMine: (index: number) => void;
+  onCashoutMines: () => void;
+  onRollDice: (chancePct: number, direction: DiceDirection) => void;
+  onSelectWheelSector: (sector: WheelSectorId) => void;
+  onSpinWheel: () => void;
 }
 
 export const CasinoPanel: React.FC<CasinoPanelProps> = ({
@@ -25,19 +59,36 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   reels,
   reelWin,
   crashRound,
-  onSwitchMode,
+  lastMinesReveal,
+  lastDiceRoll,
+  diceHistory,
+  wheelRotationDeg,
+  wheelSelectedSector,
+  wheelResult,
   onSetBet,
   onSpinSlots,
   onSetCrashBetAmount,
   onCrashAction,
   onShareCrashBet,
+  onStartMines,
+  onPickMine,
+  onCashoutMines,
+  onRollDice,
+  onSelectWheelSector,
+  onSpinWheel,
 }) => {
   const t = I18N[state.lang];
   const crashCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [confirm, setConfirm] = useState<null | { title: string; body: string; action: () => void }>(null);
   const [showCrashHistory, setShowCrashHistory] = useState(false);
+  const [minesCountInput, setMinesCountInput] = useState<number>(BALANCE.mines.defaultMinesCount);
+  const [diceChance, setDiceChance] = useState<number>(BALANCE.dice.defaultChance);
+  const [diceDir, setDiceDir] = useState<DiceDirection>('under');
+
   const m = getStatusModifiers(state);
-  const isCrash = state.casinoMode === 'crash';
+  const mode = state.casinoMode;
+  const isCrash = mode === 'crash';
+  const lossStress = Math.max(2, m.casinoLossStress);
 
   useEffect(() => {
     if (!isCrash) return;
@@ -177,83 +228,64 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   const crashWinsCount = state.crashBetHistory.filter((e) => e.outcome === 'win').length;
   const crashLossesCount = state.crashBetHistory.length - crashWinsCount;
 
+  const activeMines = state.activeMines;
+  const effectiveMinesCount = activeMines ? activeMines.minesCount : minesCountInput;
+  const safeCount = activeMines ? activeMines.revealedSafe.length : 0;
+  const currentMinesMult = activeMines && safeCount > 0 ? calcMinesMultiplier(safeCount, effectiveMinesCount) : 1;
+  const nextMinesMult = calcMinesMultiplier(safeCount + 1, effectiveMinesCount);
+  const currentMinesCashout = activeMines ? Number((activeMines.stake * currentMinesMult).toFixed(2)) : 0;
+
+  const diceMult = calcDiceMultiplier(diceChance);
+  const diceTargetThreshold = diceDir === 'under' ? diceChance : 100 - diceChance;
+  const diceEstPayout = Number((state.bet * diceMult).toFixed(2));
+
+  const selectedWheelDef =
+    BALANCE.wheel.sectors.find((s) => s.id === wheelSelectedSector) ?? BALANCE.wheel.sectors[0];
+
+  const cardBorder =
+    mode === 'crash'
+      ? 'border-emerald-500/30'
+      : mode === 'mines'
+        ? 'border-amber-500/30'
+        : mode === 'dice'
+          ? 'border-cyan-500/30'
+          : mode === 'wheel'
+            ? 'border-amber-400/35'
+            : 'border-fuchsia-500/30';
+
+  const renderStakeButtons = (accent: 'fuchsia' | 'amber' | 'cyan', disabled: boolean) => {
+    const activeCls =
+      accent === 'amber'
+        ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+        : accent === 'cyan'
+          ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+          : 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100';
+
+    return (
+      <div className="grid grid-cols-4 gap-1.5">
+        {[10, 25, 50, 100].map((amt) => (
+          <button
+            key={amt}
+            type="button"
+            disabled={disabled}
+            onClick={() => onSetBet(amt)}
+            className={`h-9 rounded-lg text-xs font-bold border font-mono-num transition disabled:opacity-50 ${
+              state.bet === amt
+                ? activeCls
+                : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            ${amt}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <div className="screen-enter space-y-2">
-      <div
-        className={`rounded-2xl bg-[#0c101b] border p-2.5 sm:p-3 space-y-2 ${
-          isCrash ? 'border-emerald-500/30' : 'border-fuchsia-500/30'
-        }`}
-      >
-        {/* Integrated Compact Header: Slots/Crash Switcher + Live Phase/Risk Info */}
-        <div className="flex items-center justify-between gap-2">
-          <div
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[#070a12] border border-slate-800/90 shrink-0"
-            data-tour="casino-mode"
-          >
-            <button
-              type="button"
-              disabled={state.spinning}
-              onClick={() => onSwitchMode('slots')}
-              className={`h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center gap-1 whitespace-nowrap ${
-                !isCrash
-                  ? 'bg-fuchsia-600/30 border border-fuchsia-400/50 text-fuchsia-100'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Dices className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.modeSlots}</span>
-            </button>
-            <button
-              type="button"
-              disabled={state.spinning}
-              onClick={() => onSwitchMode('crash')}
-              className={`h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center gap-1 whitespace-nowrap ${
-                isCrash
-                  ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-100'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.modeCrash}</span>
-            </button>
-          </div>
-
-          {isCrash ? (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono-num min-w-0 justify-end">
-              <span className="font-bold text-slate-400 shrink-0">#{crashRound.roundId}</span>
-              <span aria-hidden="true" className="text-slate-600">
-                ·
-              </span>
-              <span
-                className={`font-bold truncate ${
-                  isBettingPhase
-                    ? 'text-amber-300'
-                    : crashRound.phase === 'flying'
-                      ? 'text-emerald-300'
-                      : 'text-rose-400'
-                }`}
-              >
-                {isBettingPhase
-                  ? state.lang === 'en'
-                    ? `Bets ${crashRound.secLeft.toFixed(1)}s`
-                    : `Ставки ${crashRound.secLeft.toFixed(1)}с`
-                  : crashRound.phase === 'flying'
-                    ? state.lang === 'en'
-                      ? 'Live'
-                      : 'Полёт'
-                    : state.lang === 'en'
-                      ? `Crash ${crashRound.secLeft.toFixed(1)}s`
-                      : `Обвал ${crashRound.secLeft.toFixed(1)}с`}
-              </span>
-            </div>
-          ) : (
-            <span className="text-[11px] text-slate-400 font-mono-num shrink-0">
-              🧠 +{Math.max(2, m.casinoLossStress)}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
-            </span>
-          )}
-        </div>
-
-        {!isCrash ? (
+      <div className={`rounded-2xl bg-[#0c101b] border p-2.5 sm:p-3 space-y-2 ${cardBorder}`}>
+        {mode === 'slots' && (
           <div className="space-y-2.5">
             <div className="grid grid-cols-3 gap-2">
               {reels.map((sym, idx) => (
@@ -284,23 +316,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
               {t.spinBtn} · ${state.bet}
             </button>
 
-            <div className="grid grid-cols-4 gap-1.5">
-              {[10, 25, 50, 100].map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  disabled={state.spinning}
-                  onClick={() => onSetBet(amt)}
-                  className={`h-9 rounded-lg text-xs font-bold border font-mono-num transition ${
-                    state.bet === amt
-                      ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100'
-                      : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  ${amt}
-                </button>
-              ))}
-            </div>
+            {renderStakeButtons('fuchsia', state.spinning)}
 
             <div className="rounded-lg bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num overflow-x-auto custom-scroll whitespace-nowrap">
               <span>
@@ -319,23 +335,61 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                 🍒/🍋/🔔 <strong className="text-amber-300">x2.5</strong>
               </span>
             </div>
+
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
+              <span>{t.modeSlots} · RTP 87%</span>
+              <span>
+                🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
+              </span>
+            </div>
           </div>
-        ) : (
+        )}
+
+        {mode === 'crash' && (
           <div className="space-y-2">
-            {/* Multiplier & Payout Row */}
+            {/* Multiplier, Live Phase & Payout Row */}
             <div className="flex items-baseline justify-between gap-2 font-mono-num px-0.5">
-              <div
-                className={`text-2xl sm:text-3xl font-extrabold tracking-tight leading-none ${
-                  crashRound.phase === 'flying'
-                    ? 'text-emerald-400'
-                    : crashRound.phase === 'crashed'
-                      ? 'text-rose-400'
-                      : 'text-white'
-                }`}
-              >
-                {crashRound.multiplier.toFixed(2)}x
+              <div className="flex items-baseline gap-2 min-w-0">
+                <div
+                  className={`text-2xl sm:text-3xl font-extrabold tracking-tight leading-none shrink-0 ${
+                    crashRound.phase === 'flying'
+                      ? 'text-emerald-400'
+                      : crashRound.phase === 'crashed'
+                        ? 'text-rose-400'
+                        : 'text-white'
+                  }`}
+                >
+                  {crashRound.multiplier.toFixed(2)}x
+                </div>
+                <div className="flex items-center gap-1 text-[11px] min-w-0">
+                  <span className="font-bold text-slate-500 shrink-0">#{crashRound.roundId}</span>
+                  <span aria-hidden="true" className="text-slate-700">
+                    ·
+                  </span>
+                  <span
+                    className={`font-bold truncate ${
+                      isBettingPhase
+                        ? 'text-amber-300'
+                        : crashRound.phase === 'flying'
+                          ? 'text-emerald-300'
+                          : 'text-rose-400'
+                    }`}
+                  >
+                    {isBettingPhase
+                      ? state.lang === 'en'
+                        ? `Bets ${crashRound.secLeft.toFixed(1)}s`
+                        : `Ставки ${crashRound.secLeft.toFixed(1)}с`
+                      : crashRound.phase === 'flying'
+                        ? state.lang === 'en'
+                          ? 'Live'
+                          : 'Полёт'
+                        : state.lang === 'en'
+                          ? `Crash ${crashRound.secLeft.toFixed(1)}s`
+                          : `Обвал ${crashRound.secLeft.toFixed(1)}с`}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 text-right">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 text-right shrink-0">
                 <div>
                   {activeBet && activeBet.cashedOut ? (
                     <>
@@ -505,7 +559,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                     : `Дамп ${crashRound.crashPoint.toFixed(2)}x · Новый раунд через ${crashRound.secLeft.toFixed(1)}с`}
             </button>
 
-            {/* Personal Crash Bet History (Collapsed by default to keep Crash on 1 screen) */}
+            {/* Personal Crash Bet History */}
             <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
               <button
                 type="button"
@@ -610,6 +664,456 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                   )}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {mode === 'mines' && (
+          <div className="space-y-2">
+            {/* Live Multiplier & Payout Row */}
+            <div className="flex items-baseline justify-between gap-2 font-mono-num px-0.5">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="text-xl sm:text-2xl font-extrabold text-amber-300 leading-none">
+                  {activeMines ? `${currentMinesMult.toFixed(2)}x` : `${nextMinesMult.toFixed(2)}x`}
+                </span>
+                <span className="text-[11px] text-slate-400 truncate">
+                  {activeMines
+                    ? state.lang === 'en'
+                      ? `Next ${nextMinesMult.toFixed(2)}x · ${safeCount}/${25 - effectiveMinesCount}`
+                      : `След. ${nextMinesMult.toFixed(2)}x · ${safeCount}/${25 - effectiveMinesCount}`
+                    : state.lang === 'en'
+                      ? `Step 1 · ${effectiveMinesCount} bombs`
+                      : `1 шаг · ${effectiveMinesCount} мин`}
+                </span>
+              </div>
+              <div className="text-xs font-bold text-slate-300 shrink-0">
+                {activeMines ? (
+                  <>
+                    {state.lang === 'en' ? 'Bank:' : 'Забрать:'}{' '}
+                    <strong className="text-emerald-300">{formatUsd(currentMinesCashout)}</strong>
+                  </>
+                ) : (
+                  <>
+                    {state.lang === 'en' ? 'Bet:' : 'Ставка:'}{' '}
+                    <strong className="text-amber-300">${state.bet}</strong>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* 5x5 Mines Grid */}
+            <div className="grid grid-cols-5 gap-1.5 p-1.5 rounded-xl bg-[#050811] border border-slate-800/90">
+              {Array.from({ length: BALANCE.mines.gridSize }, (_, idx) => {
+                const isSafePicked = Boolean(activeMines?.revealedSafe.includes(idx));
+                const isExploded = !activeMines && lastMinesReveal?.explodedIdx === idx;
+                const isRevealedMine =
+                  !activeMines &&
+                  lastMinesReveal !== null &&
+                  lastMinesReveal.mines.includes(idx) &&
+                  lastMinesReveal.explodedIdx !== idx;
+                const isPostRoundSafe =
+                  !activeMines &&
+                  lastMinesReveal !== null &&
+                  !lastMinesReveal.mines.includes(idx);
+
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={!activeMines || isSafePicked}
+                    onClick={() => onPickMine(idx)}
+                    className={`min-h-[46px] sm:min-h-[52px] rounded-xl border flex items-center justify-center text-lg sm:text-xl font-extrabold select-none transition active:scale-95 ${
+                      isSafePicked
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                        : isExploded
+                          ? 'bg-rose-500/30 border-rose-400 text-rose-200'
+                          : isRevealedMine
+                            ? 'bg-rose-950/50 border-rose-500/40 text-rose-300 opacity-85'
+                            : isPostRoundSafe
+                              ? 'bg-emerald-950/25 border-emerald-500/20 text-emerald-300/60'
+                              : activeMines
+                                ? 'bg-[#0c101b] hover:bg-slate-800/80 border-slate-700/90 text-slate-400 cursor-pointer'
+                                : 'bg-[#070a12] border-slate-800/80 text-slate-600'
+                    }`}
+                  >
+                    {isSafePicked ? '💎' : isExploded ? '💥' : isRevealedMine ? '💣' : isPostRoundSafe ? '💎' : ''}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Mine Count Selector */}
+            <div className="grid grid-cols-3 gap-1.5 font-mono-num">
+              {BALANCE.mines.validMinesCounts.map((cnt) => {
+                const step1 = calcMinesMultiplier(1, cnt);
+                const selected = effectiveMinesCount === cnt;
+                return (
+                  <button
+                    key={cnt}
+                    type="button"
+                    disabled={Boolean(activeMines)}
+                    onClick={() => setMinesCountInput(cnt)}
+                    className={`min-h-[38px] px-2 rounded-lg border text-xs font-bold flex items-center justify-between gap-1 transition disabled:opacity-50 ${
+                      selected
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span>💣 {cnt}</span>
+                    <span className="text-[11px] text-emerald-300">{step1.toFixed(2)}x</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {renderStakeButtons('amber', Boolean(activeMines))}
+
+            {/* Start / Cashout CTA */}
+            {activeMines ? (
+              <button
+                type="button"
+                disabled={safeCount < 1}
+                onClick={onCashoutMines}
+                className="w-full min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-900 disabled:border disabled:border-slate-800 disabled:text-slate-400 text-slate-950 font-extrabold text-sm font-mono-num transition active:scale-[0.99]"
+              >
+                {safeCount < 1
+                  ? state.lang === 'en'
+                    ? 'Tap any tile on the board'
+                    : 'Выбери любую клетку на поле'
+                  : state.lang === 'en'
+                    ? `Cash Out ${formatUsd(currentMinesCashout)} (${currentMinesMult.toFixed(2)}x)`
+                    : `Забрать ${formatUsd(currentMinesCashout)} (${currentMinesMult.toFixed(2)}x)`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={state.spinning}
+                onClick={() => {
+                  if (state.bet >= BIG_BET) {
+                    setConfirm({
+                      title: t.confirmBetTitle,
+                      body: t.confirmBetBody,
+                      action: () => onStartMines(minesCountInput),
+                    });
+                  } else {
+                    onStartMines(minesCountInput);
+                  }
+                }}
+                className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-sm transition active:scale-[0.99] disabled:opacity-50"
+              >
+                {state.lang === 'en' ? `Start Mines · $${state.bet}` : `Начать Мины · $${state.bet}`}
+              </button>
+            )}
+
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
+              <span>{t.modeMines} · RTP 87%</span>
+              <span>
+                🧠 +{lossStress}% / {state.lang === 'en' ? 'mine' : 'мина'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {mode === 'dice' && (
+          <div className="space-y-2.5">
+            {/* Hero Roll Card */}
+            <div className="rounded-xl bg-[#050811] border border-slate-800/90 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-baseline gap-2.5 font-mono-num">
+                  <div
+                    className={`text-4xl sm:text-5xl font-extrabold leading-none tracking-tight ${
+                      lastDiceRoll
+                        ? lastDiceRoll.won
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                        : 'text-white'
+                    }`}
+                  >
+                    {lastDiceRoll ? String(lastDiceRoll.roll).padStart(2, '0') : '50'}
+                  </div>
+                  <div className="text-xs text-slate-400 space-y-0.5">
+                    <div className="font-bold text-slate-200">
+                      {diceDir === 'under'
+                        ? state.lang === 'en'
+                          ? `Roll ≤ ${diceTargetThreshold}`
+                          : `Выброс ≤ ${diceTargetThreshold}`
+                        : state.lang === 'en'
+                          ? `Roll > ${diceTargetThreshold}`
+                          : `Выброс > ${diceTargetThreshold}`}
+                    </div>
+                    <div className="text-[11px]">
+                      {state.lang === 'en' ? 'Chance' : 'Шанс'} {diceChance}% ·{' '}
+                      <strong className="text-cyan-300">{diceMult.toFixed(2)}x</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right font-mono-num shrink-0">
+                  <div className="text-[11px] text-slate-400">
+                    {state.lang === 'en' ? 'Win payout' : 'При победе'}
+                  </div>
+                  <div className="text-base font-extrabold text-emerald-300">{formatUsd(diceEstPayout)}</div>
+                </div>
+              </div>
+
+              {/* 1..100 Target Zone Bar */}
+              <div className="relative h-3 rounded-full bg-rose-500/20 border border-slate-800 overflow-hidden">
+                <div
+                  className="absolute inset-y-0 bg-emerald-500/65 transition-all"
+                  style={
+                    diceDir === 'under'
+                      ? { left: '0%', width: `${diceChance}%` }
+                      : { right: '0%', width: `${diceChance}%` }
+                  }
+                />
+                {lastDiceRoll && (
+                  <div
+                    className={`absolute top-0 bottom-0 w-1 -translate-x-1/2 ${
+                      lastDiceRoll.won ? 'bg-white' : 'bg-rose-200'
+                    }`}
+                    style={{ left: `${Math.max(1, Math.min(99, lastDiceRoll.roll))}%` }}
+                  />
+                )}
+              </div>
+
+              {/* Recent Dice Rolls Strip */}
+              {diceHistory.length > 0 && (
+                <div className="flex items-center gap-1 overflow-x-auto custom-scroll font-mono-num">
+                  {diceHistory.slice(0, 10).map((r, idx) => (
+                    <span
+                      key={idx}
+                      className={`text-[11px] font-extrabold px-1.5 py-0.5 rounded bg-[#0c101b] border shrink-0 ${
+                        r.won
+                          ? 'text-emerald-300 border-emerald-500/35'
+                          : 'text-rose-400 border-rose-500/30'
+                      }`}
+                    >
+                      {r.roll}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Direction Toggle (Under / Over) */}
+            <div className="grid grid-cols-2 gap-1.5 font-mono-num">
+              <button
+                type="button"
+                onClick={() => setDiceDir('under')}
+                className={`min-h-[44px] rounded-xl border text-xs font-bold transition ${
+                  diceDir === 'under'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {state.lang === 'en' ? `Under ≤ ${diceChance}` : `Меньше ≤ ${diceChance}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiceDir('over')}
+                className={`min-h-[44px] rounded-xl border text-xs font-bold transition ${
+                  diceDir === 'over'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {state.lang === 'en' ? `Over > ${100 - diceChance}` : `Больше > ${100 - diceChance}`}
+              </button>
+            </div>
+
+            {/* Chance Slider & Presets */}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+                <span className="text-slate-300 font-semibold">
+                  {state.lang === 'en' ? 'Win chance:' : 'Шанс победы:'}{' '}
+                  <strong className="text-cyan-300">{diceChance}%</strong>
+                </span>
+                <div className="flex items-center gap-1">
+                  {[10, 25, 50, 75].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setDiceChance(pct)}
+                      className={`h-7 px-2 rounded-md border text-[11px] font-bold transition ${
+                        diceChance === pct
+                          ? 'bg-cyan-500/25 border-cyan-400/55 text-cyan-100'
+                          : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                type="range"
+                min={BALANCE.dice.minChance}
+                max={BALANCE.dice.maxChance}
+                step={1}
+                value={diceChance}
+                onChange={(e) => setDiceChance(Number(e.target.value))}
+                className="w-full accent-cyan-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block"
+              />
+            </div>
+
+            {renderStakeButtons('cyan', state.spinning)}
+
+            <button
+              type="button"
+              disabled={state.spinning}
+              onClick={() => {
+                if (state.bet >= BIG_BET) {
+                  setConfirm({
+                    title: t.confirmBetTitle,
+                    body: t.confirmBetBody,
+                    action: () => onRollDice(diceChance, diceDir),
+                  });
+                } else {
+                  onRollDice(diceChance, diceDir);
+                }
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-slate-950 font-extrabold text-sm font-mono-num transition active:scale-[0.99] disabled:opacity-50"
+            >
+              {state.lang === 'en'
+                ? `Roll Dice · $${state.bet} (${diceMult.toFixed(2)}x)`
+                : `Бросить кости · $${state.bet} (${diceMult.toFixed(2)}x)`}
+            </button>
+
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
+              <span>{t.modeDice} · RTP 87%</span>
+              <span>
+                🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {mode === 'wheel' && (
+          <div className="space-y-2.5">
+            {/* SVG 20-Segment Wheel */}
+            <div className="relative flex flex-col items-center justify-center rounded-xl bg-[#050811] border border-slate-800/90 py-3 px-2">
+              {/* Top Pointer */}
+              <div
+                aria-hidden="true"
+                className="w-0 h-0 border-l-[9px] border-r-[9px] border-t-[14px] border-l-transparent border-r-transparent border-t-amber-300 z-10 -mb-1.5 drop-shadow"
+              />
+              <div className="relative w-44 h-44 sm:w-52 sm:h-52">
+                <svg
+                  viewBox="0 0 200 200"
+                  className="w-full h-full block"
+                  style={{
+                    transform: `rotate(${wheelRotationDeg}deg)`,
+                    transition: 'transform 2600ms cubic-bezier(0.16, 1, 0.3, 1)',
+                  }}
+                >
+                  {WHEEL_SEGMENTS.map((segId, idx) => {
+                    const sec = BALANCE.wheel.sectors.find((s) => s.id === segId)!;
+                    const centerDeg = -90 + idx * SEG_ANGLE;
+                    const startDeg = centerDeg - SEG_ANGLE / 2;
+                    const endDeg = centerDeg + SEG_ANGLE / 2;
+                    const isPicked = segId === wheelSelectedSector;
+                    return (
+                      <path
+                        key={idx}
+                        d={describeWedge(100, 100, 94, startDeg, endDeg)}
+                        fill={sec.color}
+                        fillOpacity={isPicked ? 0.92 : 0.42}
+                        stroke="#050811"
+                        strokeWidth={1.6}
+                      />
+                    );
+                  })}
+                  <circle cx={100} cy={100} r={34} fill="#0c101b" stroke="#334155" strokeWidth={2} />
+                </svg>
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div className="text-center font-mono-num leading-tight">
+                    {state.spinning ? (
+                      <span className="text-xs font-extrabold text-amber-300">...</span>
+                    ) : wheelResult ? (
+                      <>
+                        <div
+                          className={`text-sm font-extrabold ${
+                            wheelResult.won ? 'text-emerald-300' : 'text-rose-400'
+                          }`}
+                        >
+                          {wheelResult.won ? `${wheelResult.mult}x` : '✕'}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {BALANCE.wheel.sectors.find((s) => s.id === wheelResult.landedSector)?.[
+                            state.lang === 'en' ? 'enLabel' : 'ruLabel'
+                          ]}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-xs font-extrabold text-amber-300">{selectedWheelDef.mult}x</div>
+                        <div className="text-[10px] text-slate-400">RTP 87%</div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 4 Sector Bet Selector */}
+            <div className="grid grid-cols-4 gap-1.5 font-mono-num">
+              {BALANCE.wheel.sectors.map((sec) => {
+                const selected = wheelSelectedSector === sec.id;
+                const pct = Math.round((sec.count / WHEEL_SEGMENTS.length) * 100);
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    disabled={state.spinning}
+                    onClick={() => onSelectWheelSector(sec.id)}
+                    className={`min-h-[48px] px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition disabled:opacity-50 ${
+                      selected
+                        ? 'bg-slate-800/95 border-amber-300 text-white'
+                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1 text-[11px] font-bold">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: sec.color }}
+                      />
+                      <span>{state.lang === 'en' ? sec.enLabel : sec.ruLabel}</span>
+                    </div>
+                    <div className="text-xs font-extrabold text-emerald-300">{sec.mult}x</div>
+                    <div className="text-[10px] text-slate-500 leading-none">{pct}%</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {renderStakeButtons('amber', state.spinning)}
+
+            <button
+              type="button"
+              disabled={state.spinning}
+              onClick={() => {
+                if (state.bet >= BIG_BET) {
+                  setConfirm({
+                    title: t.confirmBetTitle,
+                    body: t.confirmBetBody,
+                    action: onSpinWheel,
+                  });
+                } else {
+                  onSpinWheel();
+                }
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white font-extrabold text-sm font-mono-num transition active:scale-[0.99] disabled:opacity-50"
+            >
+              {state.lang === 'en'
+                ? `Spin Wheel · $${state.bet} → ${selectedWheelDef.mult}x`
+                : `Крутить колесо · $${state.bet} → ${selectedWheelDef.mult}x`}
+            </button>
+
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
+              <span>{t.modeWheel} · RTP 87%</span>
+              <span>
+                🧠 +{lossStress}% / {state.lang === 'en' ? 'miss' : 'мимо'}
+              </span>
             </div>
           </div>
         )}

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { applyCommand } from '../src/core/commands';
-import { BALANCE } from '../src/core/balance';
+import {
+  BALANCE,
+  calcDiceMultiplier,
+  calcMinesMultiplier,
+  WHEEL_SEGMENTS,
+} from '../src/core/balance';
 import { DONATE_CONFIG } from '../src/core/donate';
 import {
   buildCopyTraderFromLeaderRow,
@@ -690,4 +695,234 @@ describe('copy trading mechanics & anti-abuse', () => {
     expect(finished.state.dailyStats.tradesToday).toBe(1);
   });
 });
+
+describe('mines, dice & wheel casino mechanics & anti-abuse', () => {
+  test('mines enforces valid counts, grossAssets preservation, sideJob/sleep lock, cashout, full clear & bomb loss', () => {
+    const coins = createInitialCoins();
+    const wealthCap = BALANCE.sideJob.maxGrossAssets;
+    const richBase = { ...createInitialState(), balance: wealthCap + 20 };
+    const richStart = applyCommand(richBase, { type: 'minesStart', bet: 50, minesCount: 4 }, { coins });
+    expect(richStart.ok).toBe(true);
+    expect(getGrossAssets(richStart.state, coins)).toBeCloseTo(getGrossAssets(richBase, coins), 2);
+    expect(canWorkSideJob(richStart.state, coins)).toBe(false);
+
+    const base = { ...createInitialState(), balance: 150 };
+    const beforeGross = getGrossAssets(base, coins);
+    expect(canWorkSideJob(base, coins)).toBe(true);
+
+    // Invalid mine counts rejected
+    expect(applyCommand(base, { type: 'minesStart', bet: 25, minesCount: 2 }, { coins }).ok).toBe(false);
+    expect(applyCommand(base, { type: 'minesStart', bet: 25, minesCount: 12 }, { coins }).ok).toBe(false);
+
+    // Valid start deducts bet, preserves grossAssets, and blocks sideJob/sleep
+    const started = applyCommand(base, { type: 'minesStart', bet: 50, minesCount: 4 }, { coins });
+    expect(started.ok).toBe(true);
+    expect(started.state.balance).toBe(100);
+    expect(started.state.activeMines?.stake).toBe(50);
+    expect(started.state.activeMines?.mineIndices.length).toBe(4);
+    expect(getGrossAssets(started.state, coins)).toBeCloseTo(beforeGross, 2);
+
+    const blockedJob = applyCommand(
+      started.state,
+      { type: 'sideJob', job: 'courier', nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(blockedJob.ok).toBe(false);
+    expect(blockedJob.error).toBe('busy');
+
+    const blockedSleep = applyCommand(started.state, { type: 'sleep' }, { coins });
+    expect(blockedSleep.ok).toBe(false);
+    expect(blockedSleep.error).toBe('busy');
+
+    // Cannot cashout with 0 picks
+    const zeroCashout = applyCommand(started.state, { type: 'minesCashout' }, { coins });
+    expect(zeroCashout.ok).toBe(false);
+    expect(zeroCashout.error).toBe('locked');
+
+    // Find a safe index and pick it
+    const mineSet = new Set(started.state.activeMines!.mineIndices);
+    const safeIdx1 = Array.from({ length: 25 }, (_, i) => i).find((i) => !mineSet.has(i))!;
+    const pick1 = applyCommand(started.state, { type: 'minesPick', index: safeIdx1 }, { coins });
+    expect(pick1.ok).toBe(true);
+    expect(pick1.mines?.hitMine).toBe(false);
+    expect(pick1.state.activeMines?.revealedSafe).toEqual([safeIdx1]);
+
+    // Duplicate pick & out-of-range pick rejected
+    expect(applyCommand(pick1.state, { type: 'minesPick', index: safeIdx1 }, { coins }).ok).toBe(false);
+    expect(applyCommand(pick1.state, { type: 'minesPick', index: 25 }, { coins }).ok).toBe(false);
+
+    // Cashout pays exact multiplier
+    const cashed = applyCommand(pick1.state, { type: 'minesCashout' }, { coins });
+    expect(cashed.ok).toBe(true);
+    expect(cashed.state.activeMines).toBeNull();
+    const expectedMult = calcMinesMultiplier(1, 4);
+    expect(cashed.mines?.mult).toBe(expectedMult);
+    expect(cashed.state.balance).toBe(Number((100 + Number((50 * expectedMult).toFixed(2))).toFixed(2)));
+
+    // Hitting a mine ends round and increases stress
+    const mineIdx = started.state.activeMines!.mineIndices[0];
+    const boom = applyCommand(started.state, { type: 'minesPick', index: mineIdx }, { coins });
+    expect(boom.ok).toBe(true);
+    expect(boom.mines?.hitMine).toBe(true);
+    expect(boom.mines?.mineIndices?.length).toBe(4);
+    expect(boom.state.activeMines).toBeNull();
+    expect(boom.state.stress).toBeGreaterThan(started.state.stress);
+
+    // Clearing all safe tiles auto-cashes out (10 mines -> 15 safe tiles)
+    let clearState = applyCommand(base, { type: 'minesStart', bet: 20, minesCount: 10 }, { coins }).state;
+    const clearMines = new Set(clearState.activeMines!.mineIndices);
+    const allSafe = Array.from({ length: 25 }, (_, i) => i).filter((i) => !clearMines.has(i));
+    let lastRes = null;
+    for (const idx of allSafe) {
+      lastRes = applyCommand(clearState, { type: 'minesPick', index: idx }, { coins });
+      expect(lastRes.ok).toBe(true);
+      clearState = lastRes.state;
+    }
+    expect(lastRes?.mines?.autoCashout).toBe(true);
+    expect(clearState.activeMines).toBeNull();
+    const fullMult = calcMinesMultiplier(15, 10);
+    expect(clearState.balance).toBe(Number((130 + Number((20 * fullMult).toFixed(2))).toFixed(2)));
+  });
+
+  test('dice validates inputs and settles wins/losses accurately', () => {
+    const coins = createInitialCoins();
+    const base = { ...createInitialState(), balance: 200 };
+
+    expect(
+      applyCommand(base, { type: 'diceRoll', bet: 25, chancePct: 2, direction: 'under' }, { coins }).ok
+    ).toBe(false);
+    expect(
+      applyCommand(base, { type: 'diceRoll', bet: 25, chancePct: 90, direction: 'over' }, { coins }).ok
+    ).toBe(false);
+
+    // Force deterministic win vs loss via explicit rng
+    const winRoll = applyCommand(
+      base,
+      { type: 'diceRoll', bet: 50, chancePct: 50, direction: 'under' },
+      { coins, rng: { next: () => 0.1, cursor: () => 1 } }
+    );
+    expect(winRoll.ok).toBe(true);
+    expect(winRoll.dice?.roll).toBe(11);
+    expect(winRoll.dice?.won).toBe(true);
+    expect(winRoll.state.balance).toBe(Number((200 - 50 + Number((50 * calcDiceMultiplier(50)).toFixed(2))).toFixed(2)));
+
+    const lossRoll = applyCommand(
+      base,
+      { type: 'diceRoll', bet: 50, chancePct: 50, direction: 'under' },
+      { coins, rng: { next: () => 0.9, cursor: () => 1 } }
+    );
+    expect(lossRoll.ok).toBe(true);
+    expect(lossRoll.dice?.roll).toBe(91);
+    expect(lossRoll.dice?.won).toBe(false);
+    expect(lossRoll.state.balance).toBe(150);
+    expect(lossRoll.state.stress).toBeGreaterThan(base.stress);
+  });
+
+  test('wheel rejects forged settles and settles valid sector wins/losses', () => {
+    const coins = createInitialCoins();
+    const base = { ...createInitialState(), balance: 200 };
+
+    // Cannot settle when not spinning
+    expect(applyCommand(base, { type: 'wheelSettle', bet: 25, mult: 1.74 }, { coins }).ok).toBe(false);
+    // Invalid sector rejected
+    expect(
+      applyCommand(base, { type: 'wheelStart', bet: 25, sector: 'jackpot' as any }, { coins }).ok
+    ).toBe(false);
+
+    // Segment 0 is 'moon' (17.4x); choose rng 0.0 -> index 0
+    const started = applyCommand(
+      base,
+      { type: 'wheelStart', bet: 20, sector: 'moon' },
+      { coins, rng: { next: () => 0.0, cursor: () => 1 } }
+    );
+    expect(started.ok).toBe(true);
+    expect(started.state.spinning).toBe(true);
+    expect(started.state.balance).toBe(180);
+    expect(started.wheel?.segmentIndex).toBe(0);
+    expect(started.wheel?.landedSector).toBe(WHEEL_SEGMENTS[0]);
+    expect(started.wheel?.mult).toBe(17.4);
+
+    // Forged multiplier rejected
+    expect(applyCommand(started.state, { type: 'wheelSettle', bet: 20, mult: 999 }, { coins }).ok).toBe(false);
+
+    const settled = applyCommand(
+      started.state,
+      { type: 'wheelSettle', bet: 20, mult: started.wheel!.mult },
+      { coins }
+    );
+    expect(settled.ok).toBe(true);
+    expect(settled.state.spinning).toBe(false);
+    expect(settled.state.balance).toBe(Number((180 + 20 * 17.4).toFixed(2)));
+  });
+
+  test('hydrateState preserves new casinoMode values and sanitizes activeMines', () => {
+    for (const mode of ['mines', 'dice', 'wheel'] as const) {
+      const hydrated = hydrateState({
+        version: 3,
+        state: { casinoMode: mode },
+      });
+      expect(hydrated.state.casinoMode).toBe(mode);
+    }
+
+    const validMines = hydrateState({
+      version: 3,
+      state: {
+        activeMines: {
+          stake: 50,
+          minesCount: 4,
+          mineIndices: [0, 5, 10, 15],
+          revealedSafe: [1, 2],
+        },
+      },
+    });
+    expect(validMines.state.activeMines).toEqual({
+      stake: 50,
+      minesCount: 4,
+      mineIndices: [0, 5, 10, 15],
+      revealedSafe: [1, 2],
+    });
+
+    // Overlapping revealedSafe index is stripped so mines and revealedSafe remain disjoint
+    const overlappingMines = hydrateState({
+      version: 3,
+      state: {
+        activeMines: {
+          stake: 50,
+          minesCount: 4,
+          mineIndices: [0, 5, 10, 15],
+          revealedSafe: [5, 1],
+        },
+      },
+    });
+    expect(overlappingMines.state.activeMines?.revealedSafe).toEqual([1]);
+
+    // Duplicate/insufficient mineIndices or invalid minesCount must be dropped cleanly
+    const duplicateMines = hydrateState({
+      version: 3,
+      state: {
+        activeMines: {
+          stake: 50,
+          minesCount: 4,
+          mineIndices: [0, 0, 5, 10],
+          revealedSafe: [],
+        },
+      },
+    });
+    expect(duplicateMines.state.activeMines).toBeNull();
+
+    const badCountMines = hydrateState({
+      version: 3,
+      state: {
+        activeMines: {
+          stake: 50,
+          minesCount: 2,
+          mineIndices: [0, 5],
+          revealedSafe: [],
+        },
+      },
+    });
+    expect(badCountMines.state.activeMines).toBeNull();
+  });
+});
+
 

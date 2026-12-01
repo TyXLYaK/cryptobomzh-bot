@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { applyCommand, type CommandResult, type GameCommand } from './core/commands';
-import { BALANCE } from './core/balance';
+import { applyCommand, type CommandResult, type DiceRollData, type GameCommand } from './core/commands';
+import { BALANCE, WHEEL_SEGMENTS } from './core/balance';
 import { logEvent } from './core/eventLog';
 import { createCounterRng } from './core/rng';
 import {
@@ -22,6 +22,9 @@ import { computeCopySessionState } from './core/copytrade';
 import {
   TrendingUp,
   Dices,
+  Dice5,
+  Bomb,
+  Disc,
   Handshake,
   ShoppingBag,
   Banknote,
@@ -37,6 +40,9 @@ import {
   Link2,
   Rocket,
   Users,
+  ShieldCheck,
+  ListOrdered,
+  History,
   Lock,
   X,
 } from 'lucide-react';
@@ -67,6 +73,7 @@ import type {
   CrashBetHistoryEntry,
   CrashRoundState,
   CustomSyndicate,
+  DiceDirection,
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
@@ -77,6 +84,7 @@ import type {
   SpotSide,
   TabId,
   TradeHistoryEntry,
+  WheelSectorId,
 } from './types/game';
 import {
   canClaimStreakToday,
@@ -162,7 +170,7 @@ import { MarketPanel } from './components/MarketPanel';
 import { ListingPanel } from './components/ListingPanel';
 import { CopyTradePanel } from './components/CopyTradePanel';
 import { CasinoPanel } from './components/CasinoPanel';
-import { P2PPanel } from './components/P2PPanel';
+import { P2PPanel, type P2PSubtab } from './components/P2PPanel';
 import { ShopPanel } from './components/ShopPanel';
 import { MoneyPanel } from './components/MoneyPanel';
 import { DonatePanel } from './components/DonatePanel';
@@ -374,6 +382,21 @@ export default function App() {
   );
   const [reels, setReels] = useState<[string, string, string]>(['🍒', '🍋', '💎']);
   const [reelWin, setReelWin] = useState(false);
+  const [lastMinesReveal, setLastMinesReveal] = useState<{
+    mines: number[];
+    explodedIdx: number | null;
+    won: boolean;
+  } | null>(null);
+  const [lastDiceRoll, setLastDiceRoll] = useState<DiceRollData | null>(null);
+  const [diceHistory, setDiceHistory] = useState<DiceRollData[]>([]);
+  const [wheelRotationDeg, setWheelRotationDeg] = useState(0);
+  const [wheelSelectedSector, setWheelSelectedSector] = useState<WheelSectorId>('bull');
+  const [wheelResult, setWheelResult] = useState<{
+    landedSector: WheelSectorId;
+    won: boolean;
+    mult: number;
+    payout: number;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [dailyOpen, setDailyOpen] = useState(false);
   const [roadmapOpen, setRoadmapOpen] = useState(false);
@@ -390,7 +413,8 @@ export default function App() {
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [streetEventOpen, setStreetEventOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [marketMenuOpen, setMarketMenuOpen] = useState(false);
+  const [openNavMenu, setOpenNavMenu] = useState<'market' | 'p2p' | 'city' | 'casino' | null>(null);
+  const [p2pSubtab, setP2PSubtab] = useState<P2PSubtab>('deals');
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
   const [liveCopyTraders, setLiveCopyTraders] = useState<CopyTraderProfile[] | null>(null);
@@ -427,13 +451,14 @@ export default function App() {
     helpOpen,
     streetEventOpen,
     moreMenuOpen,
-    marketMenuOpen,
+    navMenuOpen: openNavMenu !== null,
   });
   const toastTimerRef = useRef<number | null>(null);
   const floaterSeqRef = useRef(1);
   const lastAnnouncedUnlockRef = useRef<FeatureUnlockId | null>(null);
   const slotIntervalRef = useRef<number | null>(null);
   const slotTimeoutRef = useRef<number | null>(null);
+  const wheelTimeoutRef = useRef<number | null>(null);
   const lastCrashTickStepRef = useRef(0);
   const lastCrashPhaseRef = useRef(crashRound.phase);
   const simSubTickRef = useRef(0);
@@ -463,7 +488,7 @@ export default function App() {
     helpOpen,
     streetEventOpen,
     moreMenuOpen,
-    marketMenuOpen,
+    navMenuOpen: openNavMenu !== null,
   };
 
   const notify = useCallback((msg: string) => {
@@ -506,6 +531,7 @@ export default function App() {
       const mOpen = modalOpenRef.current;
       if (mOpen.inspectedOpen) setInspectedTarget(null);
       else if (mOpen.actionSheetOpen) setActionSheetTarget(null);
+      else if (mOpen.navMenuOpen) setOpenNavMenu(null);
       else if (mOpen.moreMenuOpen) setMoreMenuOpen(false);
       else if (mOpen.streetEventOpen) setStreetEventOpen(false);
       else if (mOpen.dailyOpen) setDailyOpen(false);
@@ -609,6 +635,7 @@ export default function App() {
       telegram.cleanup();
       if (slotIntervalRef.current) window.clearInterval(slotIntervalRef.current);
       if (slotTimeoutRef.current) window.clearTimeout(slotTimeoutRef.current);
+      if (wheelTimeoutRef.current) window.clearTimeout(wheelTimeoutRef.current);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1802,7 +1829,7 @@ export default function App() {
     }
     if (state.activeTab !== tab) playSfx('click');
     setMoreMenuOpen(false);
-    setMarketMenuOpen(false);
+    setOpenNavMenu(null);
     updateAndSave((s) => ({
       ...s,
       activeTab: tab,
@@ -1915,6 +1942,74 @@ export default function App() {
       setReelWin(mult > 0);
       dispatch({ type: 'slotsSettle', bet, mult });
     }, BALANCE.slots.spinDurationMs);
+  };
+
+  const handleStartMines = (minesCount: number) => {
+    setLastMinesReveal(null);
+    dispatch({ type: 'minesStart', bet: state.bet, minesCount });
+  };
+
+  const handlePickMine = (index: number) => {
+    const res = dispatch({ type: 'minesPick', index });
+    if (res.ok && res.mines?.mineIndices) {
+      setLastMinesReveal({
+        mines: res.mines.mineIndices,
+        explodedIdx: res.mines.hitMine ? res.mines.index : null,
+        won: !res.mines.hitMine,
+      });
+    }
+  };
+
+  const handleCashoutMines = () => {
+    const res = dispatch({ type: 'minesCashout' });
+    if (res.ok && res.mines?.mineIndices) {
+      setLastMinesReveal({
+        mines: res.mines.mineIndices,
+        explodedIdx: null,
+        won: true,
+      });
+    }
+  };
+
+  const handleRollDice = (chancePct: number, direction: DiceDirection) => {
+    const res = dispatch({ type: 'diceRoll', bet: state.bet, chancePct, direction });
+    if (res.ok && res.dice) {
+      setLastDiceRoll(res.dice);
+      setDiceHistory((prev) => [res.dice!, ...prev].slice(0, 10));
+    }
+  };
+
+  const handleSelectWheelSector = (sector: WheelSectorId) => {
+    if (state.spinning) return;
+    playSfx('click');
+    setWheelResult(null);
+    setWheelSelectedSector(sector);
+  };
+
+  const handleSpinWheel = () => {
+    const started = dispatch({ type: 'wheelStart', bet: state.bet, sector: wheelSelectedSector });
+    if (!started.ok || !started.wheel) return;
+    const { segmentIndex, landedSector, mult, bet } = started.wheel;
+    setWheelResult(null);
+
+    const segAngle = 360 / WHEEL_SEGMENTS.length;
+    setWheelRotationDeg((prev) => {
+      const currentMod = ((prev % 360) + 360) % 360;
+      const targetMod = (360 - ((segmentIndex * segAngle) % 360)) % 360;
+      const delta = (targetMod - currentMod + 360) % 360;
+      return prev + 360 * 5 + delta;
+    });
+
+    if (wheelTimeoutRef.current) window.clearTimeout(wheelTimeoutRef.current);
+    wheelTimeoutRef.current = window.setTimeout(() => {
+      dispatch({ type: 'wheelSettle', bet, mult });
+      setWheelResult({
+        landedSector,
+        won: mult > 0,
+        mult,
+        payout: Number((bet * mult).toFixed(2)),
+      });
+    }, BALANCE.wheel.spinDurationMs);
   };
 
   const handleCrashAction = () => {
@@ -2505,6 +2600,10 @@ export default function App() {
       if (state.marketTradeTab !== 'spot') {
         updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
       }
+    } else if (tab === 'p2p') {
+      if (tour === 'p2p-deals' || tour === 'p2p-risky') {
+        setP2PSubtab('deals');
+      }
     } else if (tab === 'casino') {
       const want: CasinoMode = tour === 'casino-crash' ? 'crash' : 'slots';
       if (state.casinoMode !== want) {
@@ -2749,7 +2848,7 @@ export default function App() {
         type="button"
         onClick={() => {
           playSfx('click');
-          setMarketMenuOpen(false);
+          setOpenNavMenu(null);
           updateAndSave((s) => ({
             ...s,
             activeTab: 'market',
@@ -2780,7 +2879,7 @@ export default function App() {
         type="button"
         onClick={() => {
           playSfx('click');
-          setMarketMenuOpen(false);
+          setOpenNavMenu(null);
           updateAndSave((s) => ({
             ...s,
             activeTab: 'market',
@@ -2806,7 +2905,7 @@ export default function App() {
         type="button"
         onClick={() => {
           playSfx('click');
-          setMarketMenuOpen(false);
+          setOpenNavMenu(null);
           updateAndSave((s) => ({
             ...s,
             activeTab: 'market',
@@ -2829,6 +2928,235 @@ export default function App() {
       </button>
     </div>
   );
+
+  const p2pMenuColumn = (
+    <div className="rounded-2xl bg-[#0c101b] border border-slate-700/90 p-1 shadow-2xl flex flex-col gap-1 screen-enter">
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          setP2PSubtab('deals');
+          updateAndSave((s) => ({ ...s, activeTab: 'p2p' }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'p2p' && p2pSubtab === 'deals'
+            ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <ShieldCheck className="w-4 h-4 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.p2pTabDeals}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          setP2PSubtab('orders');
+          updateAndSave((s) => ({ ...s, activeTab: 'p2p' }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'p2p' && p2pSubtab === 'orders'
+            ? 'bg-indigo-500/20 border border-indigo-400/55 text-indigo-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <ListOrdered className="w-4 h-4 text-indigo-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.p2pTabOrders}
+        </span>
+        {state.userP2pOrders.length > 0 && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-400" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          setP2PSubtab('log');
+          updateAndSave((s) => ({ ...s, activeTab: 'p2p' }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'p2p' && p2pSubtab === 'log'
+            ? 'bg-sky-500/20 border border-sky-400/55 text-sky-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <History className="w-4 h-4 text-slate-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.p2pTabLog}
+        </span>
+      </button>
+    </div>
+  );
+
+  const cityMenuColumn = (
+    <div className="rounded-2xl bg-[#0c101b] border border-slate-700/90 p-1 shadow-2xl flex flex-col gap-1 screen-enter">
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'shop' }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'city' && state.citySubtab === 'shop'
+            ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <ShoppingBag className="w-4 h-4 text-amber-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.cityShopTab}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'money' }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'city' && state.citySubtab === 'money'
+            ? 'bg-sky-500/20 border border-sky-400/55 text-sky-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Banknote className="w-4 h-4 text-sky-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {state.lang === 'en' ? 'Bank' : 'Банк'}
+        </span>
+        {state.activeSideJob && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-400" />
+        )}
+      </button>
+    </div>
+  );
+
+  const casinoMenuColumn = (
+    <div className="rounded-2xl bg-[#0c101b] border border-slate-700/90 p-1 shadow-2xl flex flex-col gap-1 screen-enter">
+      <button
+        type="button"
+        disabled={state.spinning}
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({ ...s, activeTab: 'casino', casinoMode: 'slots' }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 disabled:opacity-50 ${
+          state.activeTab === 'casino' && state.casinoMode === 'slots'
+            ? 'bg-fuchsia-500/20 border border-fuchsia-400/55 text-fuchsia-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Dices className="w-4 h-4 text-fuchsia-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.modeSlots}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        disabled={state.spinning}
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({ ...s, activeTab: 'casino', casinoMode: 'crash' }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 disabled:opacity-50 ${
+          state.activeTab === 'casino' && state.casinoMode === 'crash'
+            ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <TrendingUp className="w-4 h-4 text-emerald-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.modeCrash}
+        </span>
+        {state.crashBet && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        disabled={state.spinning}
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({ ...s, activeTab: 'casino', casinoMode: 'mines' }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 disabled:opacity-50 ${
+          state.activeTab === 'casino' && state.casinoMode === 'mines'
+            ? 'bg-amber-500/20 border border-amber-400/55 text-amber-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Bomb className="w-4 h-4 text-amber-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.modeMines}
+        </span>
+        {state.activeMines && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        disabled={state.spinning}
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({ ...s, activeTab: 'casino', casinoMode: 'dice' }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 disabled:opacity-50 ${
+          state.activeTab === 'casino' && state.casinoMode === 'dice'
+            ? 'bg-cyan-500/20 border border-cyan-400/55 text-cyan-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Dice5 className="w-4 h-4 text-cyan-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.modeDice}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        disabled={state.spinning}
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({ ...s, activeTab: 'casino', casinoMode: 'wheel' }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 disabled:opacity-50 ${
+          state.activeTab === 'casino' && state.casinoMode === 'wheel'
+            ? 'bg-amber-500/20 border border-amber-400/55 text-amber-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Disc className="w-4 h-4 text-amber-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.modeWheel}
+        </span>
+      </button>
+    </div>
+  );
+
+  const navMenuColumns: Record<'market' | 'p2p' | 'city' | 'casino', React.ReactNode> = {
+    market: marketMenuColumn,
+    p2p: p2pMenuColumn,
+    city: cityMenuColumn,
+    casino: casinoMenuColumn,
+  };
 
   const [tourTab, setTourTab] = useState<TabId | null>(null);
   const listingRound = getListingRoundState(nowMs);
@@ -2879,11 +3207,13 @@ export default function App() {
           onOpenTour={() => {
             playSfx('click');
             setMoreMenuOpen(false);
+            setOpenNavMenu(null);
             setTourTab(state.activeTab);
           }}
           onOpenChat={() => {
             playSfx('click');
             setMoreMenuOpen(false);
+            setOpenNavMenu(null);
             if (dmUnreadCount > 0 && !state.unreadChat && !(hasClan(state) && state.unreadClanChat)) {
               setActiveDmPeer(null);
               setChatChannel('dm');
@@ -2904,70 +3234,71 @@ export default function App() {
         {/* Desktop 2-column cockpit / Mobile single column */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-start">
           <main className="lg:col-span-8 space-y-2 sm:space-y-3">
-            {/* Desktop Tab Strip: 4 primary tabs + 5th More Popover */}
+            {/* Desktop Tab Strip: 4 primary tabs (with popout menus) + 5th More Popover */}
             <nav className="relative z-40 hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
               {mainNavItems.map((item) => {
+                const navKey = item.id as 'market' | 'p2p' | 'city' | 'casino';
                 const active = state.activeTab === item.id;
+                const menuOpen = openNavMenu === navKey;
                 const locked =
                   (item.id === 'p2p' && !unlockedFeatures.p2p) ||
                   (item.id === 'casino' && !unlockedFeatures.casino);
-                if (item.id === 'market') {
-                  return (
-                    <div key={item.id} className="relative">
-                      <button
-                        type="button"
-                        data-tour="nav-market"
-                        onClick={() => {
-                          playSfx('click');
-                          setMoreMenuOpen(false);
-                          setMarketMenuOpen((v) => !v);
-                        }}
-                        aria-expanded={marketMenuOpen}
-                        className={`w-full relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
-                          active || marketMenuOpen
-                            ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {item.icon}
-                        <span>{item.label}</span>
-                        {(state.activeListing || state.activeCopy || state.activeOption) && (
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              state.activeListing
-                                ? 'bg-indigo-400'
-                                : state.activeCopy
-                                  ? 'bg-sky-400'
-                                  : 'bg-amber-400'
-                            }`}
-                          />
-                        )}
-                      </button>
-                      {marketMenuOpen && (
-                        <div className="absolute left-0 right-0 top-[calc(100%+10px)] z-50">
-                          {marketMenuColumn}
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
+                const dotColor =
+                  item.id === 'market'
+                    ? state.activeListing
+                      ? 'bg-indigo-400'
+                      : state.activeCopy
+                        ? 'bg-sky-400'
+                        : state.activeOption
+                          ? 'bg-amber-400'
+                          : null
+                    : item.id === 'p2p' && state.userP2pOrders.length > 0
+                      ? 'bg-indigo-400'
+                      : item.id === 'city' && state.activeSideJob
+                        ? 'bg-sky-400'
+                        : item.id === 'casino' && (state.crashBet || state.activeMines)
+                          ? state.crashBet
+                            ? 'bg-emerald-400'
+                            : 'bg-amber-400'
+                          : null;
+
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-tour={`nav-${item.id}`}
-                    onClick={() => handleSwitchTab(item.id)}
-                    className={`relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
-                      active
-                        ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
-                        : locked
-                          ? 'text-slate-600 hover:text-slate-400'
-                          : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
-                    <span>{item.label}</span>
-                  </button>
+                  <div key={item.id} className="relative">
+                    <button
+                      type="button"
+                      data-tour={`nav-${item.id}`}
+                      onClick={() => {
+                        if (item.id === 'p2p' && !unlockedFeatures.p2p) {
+                          handleLockedFeature('p2p');
+                          return;
+                        }
+                        if (item.id === 'casino' && !unlockedFeatures.casino) {
+                          handleLockedFeature('casino');
+                          return;
+                        }
+                        playSfx('click');
+                        setMoreMenuOpen(false);
+                        setOpenNavMenu((prev) => (prev === navKey ? null : navKey));
+                      }}
+                      aria-expanded={locked ? undefined : menuOpen}
+                      className={`w-full relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
+                        active || menuOpen
+                          ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
+                          : locked
+                            ? 'text-slate-600 hover:text-slate-400'
+                            : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
+                      <span>{item.label}</span>
+                      {dotColor && <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />}
+                    </button>
+                    {menuOpen && (
+                      <div className="absolute left-0 right-0 top-[calc(100%+10px)] z-50">
+                        {navMenuColumns[navKey]}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
 
@@ -2975,7 +3306,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   playSfx('click');
-                  setMarketMenuOpen(false);
+                  setOpenNavMenu(null);
                   setMoreMenuOpen((v) => !v);
                 }}
                 aria-expanded={moreMenuOpen}
@@ -3086,10 +3417,12 @@ export default function App() {
                 reels={reels}
                 reelWin={reelWin}
                 crashRound={crashRound}
-                onSwitchMode={(mode: CasinoMode) => {
-                  playSfx('click');
-                  updateAndSave((s) => ({ ...s, casinoMode: mode }));
-                }}
+                lastMinesReveal={lastMinesReveal}
+                lastDiceRoll={lastDiceRoll}
+                diceHistory={diceHistory}
+                wheelRotationDeg={wheelRotationDeg}
+                wheelSelectedSector={wheelSelectedSector}
+                wheelResult={wheelResult}
                 onSetBet={(amt) => {
                   playSfx('click');
                   updateAndSave((s) => ({ ...s, bet: amt, crashBetAmount: Math.min(100, amt) }));
@@ -3101,6 +3434,12 @@ export default function App() {
                 }}
                 onCrashAction={handleCrashAction}
                 onShareCrashBet={handleShareCrashBet}
+                onStartMines={handleStartMines}
+                onPickMine={handlePickMine}
+                onCashoutMines={handleCashoutMines}
+                onRollDice={handleRollDice}
+                onSelectWheelSector={handleSelectWheelSector}
+                onSpinWheel={handleSpinWheel}
               />
             )}
 
@@ -3108,6 +3447,7 @@ export default function App() {
               <P2PPanel
                 state={state}
                 coins={coins}
+                subtab={p2pSubtab}
                 onBuyEscrow={handleBuyEscrowP2P}
                 onBuyRisky={handleBuyRiskyP2P}
                 onCreateOrder={handleCreateUserOrder}
@@ -3115,64 +3455,25 @@ export default function App() {
               />
             )}
 
-            {state.activeTab === 'city' && (
-              <div className="space-y-3">
-                <div
-                  className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-2 gap-1.5"
-                  data-tour="city-tabs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      updateAndSave((s) => ({ ...s, citySubtab: 'shop' }));
-                    }}
-                    className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                      state.citySubtab === 'shop'
-                        ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{t.cityShopTab}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      updateAndSave((s) => ({ ...s, citySubtab: 'money' }));
-                    }}
-                    className={`min-h-[42px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                      state.citySubtab === 'money'
-                        ? 'bg-sky-500/20 border border-sky-400/45 text-sky-200'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <Banknote className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{t.cityMoneyTab}</span>
-                  </button>
-                </div>
-
-                {state.citySubtab === 'shop' ? (
-                  <ShopPanel
-                    state={state}
-                    onBuyConsumable={handleBuyConsumable}
-                    onBuyUpgrade={handleBuyUpgrade}
-                    onBuyHousing={handleBuyHousing}
-                    onBuyCar={handleBuyCar}
-                  />
-                ) : (
-                  <MoneyPanel
-                    state={state}
-                    coins={coins}
-                    nowMs={nowMs}
-                    onBorrow={handleBorrow}
-                    onRepay={handleRepay}
-                    onSideJob={handleSideJob}
-                  />
-                )}
-              </div>
-            )}
+            {state.activeTab === 'city' &&
+              (state.citySubtab === 'shop' ? (
+                <ShopPanel
+                  state={state}
+                  onBuyConsumable={handleBuyConsumable}
+                  onBuyUpgrade={handleBuyUpgrade}
+                  onBuyHousing={handleBuyHousing}
+                  onBuyCar={handleBuyCar}
+                />
+              ) : (
+                <MoneyPanel
+                  state={state}
+                  coins={coins}
+                  nowMs={nowMs}
+                  onBorrow={handleBorrow}
+                  onRepay={handleRepay}
+                  onSideJob={handleSideJob}
+                />
+              ))}
 
             {state.activeTab === 'donate' && (
               <DonatePanel
@@ -3284,86 +3585,85 @@ export default function App() {
         </>
       )}
 
-      {/* Market Backdrop when panel column is open */}
-      {marketMenuOpen && (
+      {/* Backdrop when a bottom/top nav column popout is open */}
+      {openNavMenu && (
         <div
-          onClick={() => setMarketMenuOpen(false)}
+          onClick={() => setOpenNavMenu(null)}
           className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[1px]"
         />
       )}
 
-      {/* Mobile Fixed Bottom Nav — 4 main tabs + 5th upward More popout */}
+      {/* Mobile Fixed Bottom Nav — 4 main tabs (with popout menus) + 5th upward More popout */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/95 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav">
         <div className="max-w-3xl mx-auto grid grid-cols-5 gap-0.5 px-1 pt-1.5">
           {mainNavItems.map((item) => {
+            const navKey = item.id as 'market' | 'p2p' | 'city' | 'casino';
             const active = state.activeTab === item.id;
+            const menuOpen = openNavMenu === navKey;
             const primary = item.id === 'market';
             const locked =
               (item.id === 'p2p' && !unlockedFeatures.p2p) ||
               (item.id === 'casino' && !unlockedFeatures.casino);
-            if (item.id === 'market') {
-              return (
-                <div key={item.id} className="relative">
-                  {marketMenuOpen && (
-                    <div className="absolute left-0 right-0 bottom-[calc(100%+12px)] z-50">
-                      {marketMenuColumn}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    data-tour="nav-market"
-                    onClick={() => {
-                      playSfx('click');
-                      setMoreMenuOpen(false);
-                      setMarketMenuOpen((v) => !v);
-                    }}
-                    aria-expanded={marketMenuOpen}
-                    aria-current={active ? 'page' : undefined}
-                    className={`w-full relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
-                      active || marketMenuOpen
-                        ? 'text-emerald-300 bg-emerald-500/12'
-                        : 'text-emerald-500/80 active:text-emerald-300'
-                    }`}
-                  >
-                    {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
-                    {item.icon}
-                    <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
-                    {(state.activeListing || state.activeCopy || state.activeOption) && (
-                      <span
-                        className={`absolute top-2 right-3 w-2 h-2 rounded-full ${
-                          state.activeListing
-                            ? 'bg-indigo-400'
-                            : state.activeCopy
-                              ? 'bg-sky-400'
-                              : 'bg-amber-400'
-                        }`}
-                      />
-                    )}
-                  </button>
-                </div>
-              );
-            }
+            const dotColor =
+              item.id === 'market'
+                ? state.activeListing
+                  ? 'bg-indigo-400'
+                  : state.activeCopy
+                    ? 'bg-sky-400'
+                    : state.activeOption
+                      ? 'bg-amber-400'
+                      : null
+                : item.id === 'p2p' && state.userP2pOrders.length > 0
+                  ? 'bg-indigo-400'
+                  : item.id === 'city' && state.activeSideJob
+                    ? 'bg-sky-400'
+                    : item.id === 'casino' && (state.crashBet || state.activeMines)
+                      ? state.crashBet
+                        ? 'bg-emerald-400'
+                        : 'bg-amber-400'
+                      : null;
+
             return (
-              <button
-                key={item.id}
-                type="button"
-                data-tour={`nav-${item.id}`}
-                onClick={() => handleSwitchTab(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
-                  active
-                    ? 'text-emerald-300 bg-emerald-500/12'
-                    : locked
-                      ? 'text-slate-600'
-                      : primary
-                        ? 'text-emerald-500/80 active:text-emerald-300'
-                        : 'text-slate-400 active:text-slate-200'
-                }`}
-              >
-                {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
-                {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
-                <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
-              </button>
+              <div key={item.id} className="relative">
+                {menuOpen && (
+                  <div className="absolute left-0 right-0 bottom-[calc(100%+12px)] z-50">
+                    {navMenuColumns[navKey]}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  data-tour={`nav-${item.id}`}
+                  onClick={() => {
+                    if (item.id === 'p2p' && !unlockedFeatures.p2p) {
+                      handleLockedFeature('p2p');
+                      return;
+                    }
+                    if (item.id === 'casino' && !unlockedFeatures.casino) {
+                      handleLockedFeature('casino');
+                      return;
+                    }
+                    playSfx('click');
+                    setMoreMenuOpen(false);
+                    setOpenNavMenu((prev) => (prev === navKey ? null : navKey));
+                  }}
+                  aria-expanded={locked ? undefined : menuOpen}
+                  aria-current={active ? 'page' : undefined}
+                  className={`w-full relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
+                    active || menuOpen
+                      ? 'text-emerald-300 bg-emerald-500/12'
+                      : locked
+                        ? 'text-slate-600'
+                        : primary
+                          ? 'text-emerald-500/80 active:text-emerald-300'
+                          : 'text-slate-400 active:text-slate-200'
+                  }`}
+                >
+                  {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
+                  {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
+                  <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
+                  {dotColor && <span className={`absolute top-2 right-3 w-2 h-2 rounded-full ${dotColor}`} />}
+                </button>
+              </div>
             );
           })}
 
@@ -3371,7 +3671,7 @@ export default function App() {
             type="button"
             onClick={() => {
               playSfx('click');
-              setMarketMenuOpen(false);
+              setOpenNavMenu(null);
               setMoreMenuOpen((v) => !v);
             }}
             aria-expanded={moreMenuOpen}
