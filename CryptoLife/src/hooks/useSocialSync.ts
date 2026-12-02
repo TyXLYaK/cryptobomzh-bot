@@ -125,6 +125,10 @@ export function useSocialSync({
     global: null,
     clan: null,
   });
+  const globalChatBaselineDoneRef = useRef(false);
+  const globalChatBaselineMaxNumRef = useRef<number>(0);
+  const globalChatBaselineIdsRef = useRef<Set<string>>(new Set());
+  const globalSessionSelfIdsRef = useRef<Set<string>>(new Set());
   const prevDmUnreadMapRef = useRef<Map<string, number> | null>(null);
   const lastSeenDmMsgIdRef = useRef<Record<string, string>>({});
   const activeDmPeerIdRef = useRef<string | null>(null);
@@ -253,6 +257,12 @@ export function useSocialSync({
           isEn
             ? '⛔ Account blocked for data tampering'
             : '⛔ Аккаунт заблокирован за вмешательство в данные'
+        );
+      } else if (info.error === 'admin_sync') {
+        notify(
+          isEn
+            ? '🔄 Account updated from server'
+            : '🔄 Аккаунт обновлён сервером'
         );
       } else {
         notify(
@@ -471,14 +481,83 @@ export function useSocialSync({
   // Live chat polling (global + clan)
   const refreshRemoteChat = useCallback(async (channels: Array<'global' | 'clan'>) => {
     if (!hasSession()) return;
+    const parseServerMsgNum = (id: string): number | null => {
+      const m = /^srv_(\d+)$/.exec(id);
+      return m ? Number(m[1]) : null;
+    };
+
     for (const ch of channels) {
       if (ch === 'clan' && !hasClan(stateRef.current)) continue;
       const remote = await fetchChatMessages(ch, 40);
       if (!remote) continue;
 
+      if (ch === 'global') {
+        if (!globalChatBaselineDoneRef.current) {
+          globalChatBaselineDoneRef.current = true;
+          for (const msg of remote) {
+            if (globalSessionSelfIdsRef.current.has(msg.id)) continue;
+            globalChatBaselineIdsRef.current.add(msg.id);
+            const num = parseServerMsgNum(msg.id);
+            if (num !== null && num > globalChatBaselineMaxNumRef.current) {
+              globalChatBaselineMaxNumRef.current = num;
+            }
+          }
+          const initialLatest = remote[remote.length - 1] ?? null;
+          if (initialLatest) {
+            lastSeenServerChatIdRef.current.global = initialLatest.id;
+          }
+          const selfOnlyRemote = remote.filter((msg) => globalSessionSelfIdsRef.current.has(msg.id));
+          setState((prev) => {
+            const nextMsgs = mergeRemoteChatList(prev.chatMessages, selfOnlyRemote);
+            const updated: GameState = {
+              ...prev,
+              chatMessages: nextMsgs,
+              unreadChat: false,
+            };
+            stateRef.current = updated;
+            return updated;
+          });
+          continue;
+        }
+
+        const sessionRemote = remote.filter((msg) => {
+          if (globalSessionSelfIdsRef.current.has(msg.id)) return true;
+          const num = parseServerMsgNum(msg.id);
+          if (num !== null && globalChatBaselineMaxNumRef.current > 0) {
+            return num > globalChatBaselineMaxNumRef.current;
+          }
+          return !globalChatBaselineIdsRef.current.has(msg.id);
+        });
+
+        const latest = sessionRemote[sessionRemote.length - 1] ?? null;
+        const prevSeenId = lastSeenServerChatIdRef.current.global;
+        const isViewingChannel = modalOpenRef.current.chatOpen && chatChannelRef.current === 'global';
+        const hasNewFromOther =
+          Boolean(latest) &&
+          latest!.id !== prevSeenId &&
+          !latest!.isSelf &&
+          !isViewingChannel;
+
+        if (latest) {
+          lastSeenServerChatIdRef.current.global = latest.id;
+        }
+
+        setState((prev) => {
+          const nextMsgs = mergeRemoteChatList(prev.chatMessages, sessionRemote);
+          const updated: GameState = {
+            ...prev,
+            chatMessages: nextMsgs,
+            unreadChat: hasNewFromOther ? true : prev.unreadChat,
+          };
+          stateRef.current = updated;
+          return updated;
+        });
+        continue;
+      }
+
       const latest = remote[remote.length - 1] ?? null;
-      const prevSeenId = lastSeenServerChatIdRef.current[ch];
-      const isViewingChannel = modalOpenRef.current.chatOpen && chatChannelRef.current === ch;
+      const prevSeenId = lastSeenServerChatIdRef.current.clan;
+      const isViewingChannel = modalOpenRef.current.chatOpen && chatChannelRef.current === 'clan';
       const hasNewFromOther =
         Boolean(latest) &&
         prevSeenId !== null &&
@@ -487,25 +566,15 @@ export function useSocialSync({
         !isViewingChannel;
 
       if (latest) {
-        lastSeenServerChatIdRef.current[ch] = latest.id;
+        lastSeenServerChatIdRef.current.clan = latest.id;
       }
 
       setState((prev) => {
-        if (ch === 'clan') {
-          const nextMsgs = mergeRemoteChatList(prev.clanChatMessages, remote);
-          const updated: GameState = {
-            ...prev,
-            clanChatMessages: nextMsgs,
-            unreadClanChat: hasNewFromOther ? true : prev.unreadClanChat,
-          };
-          stateRef.current = updated;
-          return updated;
-        }
-        const nextMsgs = mergeRemoteChatList(prev.chatMessages, remote);
+        const nextMsgs = mergeRemoteChatList(prev.clanChatMessages, remote);
         const updated: GameState = {
           ...prev,
-          chatMessages: nextMsgs,
-          unreadChat: hasNewFromOther ? true : prev.unreadChat,
+          clanChatMessages: nextMsgs,
+          unreadClanChat: hasNewFromOther ? true : prev.unreadClanChat,
         };
         stateRef.current = updated;
         return updated;
@@ -841,6 +910,9 @@ export function useSocialSync({
       void sendChatMessage(channel, trimmed, role).then((res) => {
         if (res.ok && res.message) {
           const confirmed = formatRemoteChatMessage(res.message);
+          if (channel === 'global') {
+            globalSessionSelfIdsRef.current.add(confirmed.id);
+          }
           lastSeenServerChatIdRef.current[channel] = confirmed.id;
           setState((s) => {
             const list = channel === 'clan' ? s.clanChatMessages : s.chatMessages;

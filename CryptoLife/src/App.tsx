@@ -1522,13 +1522,16 @@ export default function App() {
             lang={state.lang}
             selfUserId={getAuthUserId()}
             onClose={() => setAdminOpen(false)}
-            onSelfGranted={(nextState) => {
+            onSelfGranted={(nextState, opts) => {
               const hydrated = hydrateState({
                 state: nextState as Partial<GameState>,
-                coins: coinsRef.current,
+                coins: opts?.resetAccount ? [] : coinsRef.current,
               });
               setState(hydrated.state);
-              persist(hydrated.state, coinsRef.current);
+              if (opts?.resetAccount) {
+                setCoins(hydrated.coins);
+              }
+              persist(hydrated.state, opts?.resetAccount ? hydrated.coins : coinsRef.current);
               playSfx('win');
             }}
           />

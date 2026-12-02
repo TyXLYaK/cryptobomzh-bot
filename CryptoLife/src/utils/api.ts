@@ -170,6 +170,19 @@ function flush(): void {
         if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
           syncViolationHandler?.(data);
         }
+      } else if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          skippedStale?: boolean;
+          serverState?: Record<string, unknown> | null;
+          serverCoins?: unknown[] | null;
+        } | null;
+        if (data?.skippedStale && data.serverState && typeof data.serverState === 'object') {
+          syncViolationHandler?.({
+            error: 'admin_sync',
+            serverState: data.serverState,
+            serverCoins: Array.isArray(data.serverCoins) ? data.serverCoins : [],
+          });
+        }
       }
     } catch {
       // ignore network failure in local-first background sync

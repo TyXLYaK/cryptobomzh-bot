@@ -1055,6 +1055,75 @@ describe('secret admin grant logic & allowlists', () => {
     expect(hydrated.state.adminRevision).toBe(1);
     expect(hydrated.state.unlockedAvatars.length).toBe(ADMIN_PREMIUM_AVATAR_IDS.length);
   });
+
+  test('applyAdminGrantToSnapshot resetAccount wipes progress to Day 1 and bumps adminRevision', () => {
+    const nowMs = 1_700_000_000_000;
+    const wiped = applyAdminGrantToSnapshot(
+      {
+        lang: 'en',
+        balance: 99_999,
+        day: 42,
+        debt: 500,
+        stress: 85,
+        housingId: 'home_penthouse',
+        carId: 'car_hyper',
+        holdings: { BTC: 5 },
+        upgrades: { wifi: true, coffee_machine: true },
+        unlockedAvatars: ['av_star_whale'],
+        unlockedCosmetics: ['cos_default', 'cos_season_champ'],
+        equippedCosmeticId: 'cos_season_champ',
+        unlockedMessageFrames: ['msg_default', 'msg_season_champ'],
+        equippedMessageFrameId: 'msg_season_champ',
+        syndicateId: 'syn_custom',
+        customSyndicate: { tag: 'WLF', name: 'Wolves', icon: '🐺' },
+        seasonBonusPoints: 4000,
+        referral: { myCode: 'CB_TEST99', referredByCode: 'OTHER', invitees: [{ id: '1' }] },
+        adminRevision: 3,
+      },
+      { targetUserId: 777, resetAccount: true },
+      nowMs
+    );
+    expect(wiped.ok).toBe(true);
+    if (!wiped.ok) return;
+
+    expect(wiped.state.adminRevision).toBe(4);
+    expect(wiped.state.balance).toBe(100);
+    expect(wiped.state.day).toBe(1);
+    expect(wiped.state.debt).toBe(0);
+    expect(wiped.state.housingId).toBe('home_box');
+    expect(wiped.state.carId).toBe('car_none');
+    expect(wiped.state.syndicateId).toBe('');
+    expect(wiped.state.customSyndicate).toBeNull();
+    expect(wiped.state.lang).toBe('en');
+    expect((wiped.state.referral as { myCode: string }).myCode).toBe('CB_TEST99');
+    expect((wiped.state.unlockedAvatars as string[]).length).toBe(0);
+    expect(wiped.state.equippedCosmeticId).toBe('cos_default');
+    expect(wiped.state.equippedMessageFrameId).toBe('msg_default');
+
+    const hydrated = hydrateState({ version: 4, state: wiped.state, coins: [] });
+    expect(hydrated.state.balance).toBe(100);
+    expect(hydrated.state.adminRevision).toBe(4);
+    expect(hydrated.state.holdings.BTC).toBe(0);
+    expect(hydrated.state.tutorialDone).toBe(false);
+  });
+
+  test('hydrateState clears global chat history on re-entry while keeping clan chat', () => {
+    const hydrated = hydrateState({
+      version: 4,
+      state: {
+        chatMessages: [
+          { id: 'srv_10', sender: 'Alice', avatar: '😎', text: 'old msg', time: '12:00' },
+        ],
+        unreadChat: true,
+        clanChatMessages: [
+          { id: 'srv_11', sender: 'Bob', avatar: '🐺', text: 'clan msg', time: '12:01' },
+        ],
+      },
+    });
+    expect(hydrated.state.chatMessages).toEqual([]);
+    expect(hydrated.state.unreadChat).toBe(false);
+    expect(hydrated.state.clanChatMessages.length).toBe(1);
+  });
 });
 
 describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message frames', () => {

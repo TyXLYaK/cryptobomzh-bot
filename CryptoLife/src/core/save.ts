@@ -245,11 +245,8 @@ export function hydrateState(
         : ['tier_1'],
     userP2pOrders: Array.isArray(parsed.state.userP2pOrders) ? parsed.state.userP2pOrders : [],
     p2pActivityLog: Array.isArray(parsed.state.p2pActivityLog) ? parsed.state.p2pActivityLog : [],
-    chatMessages: Array.isArray(parsed.state.chatMessages)
-      ? parsed.state.chatMessages.filter(
-          (m) => m && m.id !== 'm1' && m.id !== 'm2' && !String(m.id || '').startsWith('r_')
-        )
-      : baseState.chatMessages,
+    chatMessages: [],
+    unreadChat: false,
     newsAnalyzedIds: Array.isArray(parsed.state.newsAnalyzedIds) ? parsed.state.newsAnalyzedIds : [],
     newsHistory: Array.isArray(parsed.state.newsHistory) ? parsed.state.newsHistory : [],
     crashHistory:

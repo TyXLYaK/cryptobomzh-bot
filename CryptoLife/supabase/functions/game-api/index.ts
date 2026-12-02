@@ -678,6 +678,108 @@ function applyAdminGrantToSnapshot(
       ? { ...existingState }
       : {};
 
+  if (payload.resetAccount === true) {
+    const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+    const prevRef =
+      base.referral && typeof base.referral === 'object' && !Array.isArray(base.referral)
+        ? (base.referral as Record<string, unknown>)
+        : null;
+    const keepMyCode = typeof prevRef?.myCode === 'string' ? prevRef.myCode : '';
+    const keepLang = base.lang === 'en' ? 'en' : 'ru';
+    const keepSound = typeof base.soundEnabled === 'boolean' ? base.soundEnabled : true;
+    const keepHaptics = typeof base.hapticsEnabled === 'boolean' ? base.hapticsEnabled : true;
+    const zeroHoldings: Record<string, number> = {};
+    for (const cid of ADMIN_ALL_COIN_IDS) zeroHoldings[cid] = 0;
+
+    return {
+      ok: true,
+      state: {
+        lang: keepLang,
+        soundEnabled: keepSound,
+        hapticsEnabled: keepHaptics,
+        avatar: '👤',
+        housingId: 'home_box',
+        carId: 'car_none',
+        activeTab: 'market',
+        citySubtab: 'money',
+        socialSubtab: 'top',
+        marketTradeTab: 'spot',
+        clanSubtab: 'hq',
+        balance: 100,
+        debt: 0,
+        focus: 100,
+        stress: 10,
+        day: 1,
+        daySecLeft: 180,
+        rentDaysLeft: 7,
+        holdings: zeroHoldings,
+        avgEntryPrices: {},
+        spotLimitOrders: [],
+        tradeHistory: [],
+        futuresPos: null,
+        upgrades: {},
+        userP2pOrders: [],
+        p2pActivityLog: [],
+        dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0 },
+        claimedDailyTaskIds: [],
+        loginStreak: 1,
+        lastStreakClaimDate: null,
+        claimedCareerTierIds: ['tier_1'],
+        stats: { tradesCount: 0, futuresOpened: 0, p2pDealsCount: 0, streetEventsResolved: 0 },
+        peakNetWorth: 100,
+        seasonStartNetWorth: 100,
+        seasonBonusPoints: 0,
+        seasonP2pProfit: 0,
+        seasonPeakPoints: 0,
+        seasonMedals: [],
+        unlockedCosmetics: ['cos_default', 'cos_bronze'],
+        equippedCosmeticId: 'cos_default',
+        unlockedMessageFrames: ['msg_default'],
+        equippedMessageFrameId: 'msg_default',
+        unlockedAvatars: [],
+        syndicateId: '',
+        customSyndicate: null,
+        clanCooldownUntilMs: 0,
+        clanXp: 0,
+        clanTreasury: 0,
+        clanContribTotal: 0,
+        clanUpgrades: {},
+        dailyTournamentPnl: 0,
+        dailyTournamentWins: 0,
+        chatMessages: [],
+        clanChatMessages: [],
+        unreadChat: false,
+        unreadClanChat: false,
+        profileHidden: false,
+        donate: {
+          claimedChargeIds: [],
+          activeBoosts: {},
+          dailyCashPacksDate: '',
+          dailyCashPacksCount: 0,
+        },
+        p2pTrust: {
+          ratingPct: null,
+          ratedDeals: 0,
+          scamStrikes: 0,
+          dealsToday: 0,
+          dealsDate: '',
+        },
+        referral: {
+          myCode: keepMyCode,
+          referredByCode: null,
+          invitees: [],
+          claimedMilestones: [],
+          bonusClaimedForInvite: false,
+        },
+        tutorialDone: false,
+        tutorialStep: 0,
+        seenFeatureTutorials: [],
+        lastPassiveAtMs: nowMs,
+        adminRevision: prevRev + 1,
+      },
+    };
+  }
+
   let changed = false;
 
   const unlockedAvatars = new Set<string>(
@@ -2373,7 +2475,17 @@ Deno.serve(async (request) => {
       const existingAdminRev = Math.floor(Number(existingState?.adminRevision) || 0);
       const clientAdminRev = Math.floor(Number(snapshotState.adminRevision) || 0);
       if (existingAdminRev > clientAdminRev || serverChargeIds.some((cid) => !clientChargeSet.has(cid))) {
-        return json({ ok: true, authoritative: false, skippedStale: true }, 200, origin);
+        return json(
+          {
+            ok: true,
+            authoritative: false,
+            skippedStale: true,
+            serverState: existingState,
+            serverCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : [],
+          },
+          200,
+          origin
+        );
       }
 
       const existingUpdatedAtMs = existingSave?.updated_at ? Date.parse(existingSave.updated_at) || nowMs : nowMs;
@@ -4310,7 +4422,7 @@ Deno.serve(async (request) => {
 
       const { data: targetPlayer } = await db
         .from('players')
-        .select('user_id, balance, net_worth, avatar')
+        .select('user_id, balance, net_worth, avatar, syndicate_tag')
         .eq('user_id', targetUserId)
         .maybeSingle();
       if (!targetPlayer) {
@@ -4324,6 +4436,7 @@ Deno.serve(async (request) => {
         .maybeSingle();
 
       const nowMs = Date.now();
+      const isResetAccount = body.resetAccount === true;
       const applied = applyAdminGrantToSnapshot(
         (saveRow?.state as Record<string, unknown> | null) ?? null,
         body,
@@ -4338,12 +4451,77 @@ Deno.serve(async (request) => {
         {
           user_id: targetUserId,
           state: applied.state,
-          coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
+          coins: isResetAccount ? [] : Array.isArray(saveRow?.coins) ? saveRow.coins : [],
           updated_at: nowIso,
         },
         { onConflict: 'user_id' }
       );
       if (upsertErr) throw upsertErr;
+
+      if (isResetAccount) {
+        const prevTag = String(targetPlayer.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (prevTag) {
+          const { data: clanRow } = await db
+            .from('clans')
+            .select('member_roles')
+            .eq('tag', prevTag)
+            .maybeSingle();
+          if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
+            const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
+            delete nextRoles[String(targetUserId)];
+            await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
+          }
+        }
+        await Promise.all([
+          db
+            .from('clan_invites')
+            .delete()
+            .or(`invitee_user_id.eq.${targetUserId},inviter_user_id.eq.${targetUserId}`),
+          db
+            .from('p2p_orders')
+            .update({ status: 'cancelled', updated_at: nowIso })
+            .eq('maker_user_id', targetUserId)
+            .eq('status', 'open'),
+          db
+            .from('p2p_settlements')
+            .update({ claimed_at: nowIso })
+            .eq('user_id', targetUserId)
+            .is('claimed_at', null),
+        ]);
+        const resetBal =
+          typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
+            ? applied.state.balance
+            : 100;
+        await db
+          .from('players')
+          .update({
+            avatar: '👤',
+            balance: resetBal,
+            net_worth: resetBal,
+            season_points: 0,
+            league_id: 'league_bronze',
+            syndicate_tag: null,
+            cheat_strikes: 0,
+            cheat_reason: null,
+            is_banned: false,
+            score_verified: true,
+            message_frame_id: 'msg_default',
+            cosmetic_id: 'cos_default',
+            daily_tournament_pnl: 0,
+            clan_contrib_total: 0,
+            profile_hidden: false,
+            trades_count: 0,
+            copy_profile: {},
+            p2p_trust_score: null,
+            p2p_rated_deals: 0,
+            p2p_scam_strikes: 0,
+            p2p_deals_today: 0,
+            p2p_deals_date: '',
+            updated_at: nowIso,
+          })
+          .eq('user_id', targetUserId);
+        return json({ ok: true, targetUserId, state: applied.state, resetAccount: true }, 200, origin);
+      }
 
       const playerPatch: Record<string, unknown> = { updated_at: nowIso };
       if (typeof applied.state.avatar === 'string' && applied.state.avatar) {

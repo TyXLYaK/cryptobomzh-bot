@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Coins,
   Crown,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
   Shield,
   Sparkles,
@@ -24,7 +26,7 @@ interface AdminPanelModalProps {
   lang: Lang;
   selfUserId: number | null;
   onClose: () => void;
-  onSelfGranted: (nextState: Record<string, unknown>) => void;
+  onSelfGranted: (nextState: Record<string, unknown>, opts?: { resetAccount?: boolean }) => void;
 }
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
@@ -41,6 +43,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [selectedId, setSelectedId] = useState<number | null>(selfUserId);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmResetId, setConfirmResetId] = useState<number | null>(null);
 
   const [cashInput, setCashInput] = useState('5000');
   const [coinId, setCoinId] = useState<CoinId>('BTC');
@@ -63,6 +66,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
+    setConfirmResetId(null);
     if (selfUserId && !selectedId) setSelectedId(selfUserId);
     void loadPlayers(searchQuery);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -77,6 +81,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     if (!effectiveTargetId || busy) return;
     setBusy(true);
     setFeedback(null);
+    setConfirmResetId(null);
     try {
       const res = await grantAdminRewards({
         ...patch,
@@ -90,7 +95,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         return;
       }
       if (res.state && selfUserId && Number(res.targetUserId) === selfUserId) {
-        onSelfGranted(res.state);
+        onSelfGranted(res.state, { resetAccount: Boolean(patch.resetAccount) });
       }
       setFeedback({
         ok: true,
@@ -215,7 +220,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => setSelectedId(Number(p.id))}
+                      onClick={() => {
+                        setSelectedId(Number(p.id));
+                        setConfirmResetId(null);
+                      }}
                       className={`w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left transition ${
                         isSelected ? 'bg-amber-500/15' : 'hover:bg-slate-900/70'
                       }`}
@@ -316,6 +324,52 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     ⛔ {isEn ? 'Ban Player' : 'Забанить игрока'}
                   </button>
                 </div>
+
+                {confirmResetId === effectiveTargetId ? (
+                  <div className="rounded-xl bg-rose-950/40 border border-rose-500/50 p-2.5 space-y-2">
+                    <div className="flex items-start gap-2 text-[11px] text-rose-100 leading-snug">
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <span>
+                        {isEn
+                          ? `Reset account ${activePlayer ? `${activePlayer.nick} (ID ${effectiveTargetId})` : `ID ${effectiveTargetId}`} to Day 1 ($100)? Balance, crypto, upgrades, clan, frames, medals & season points will be wiped.`
+                          : `Точно обнулить аккаунт ${activePlayer ? `«${activePlayer.nick}» (ID ${effectiveTargetId})` : `ID ${effectiveTargetId}`} до Дня 1 ($100)? Сбросятся баланс, крипта, апгрейды, клан, рамки, медали и сезон.`}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmResetId(null)}
+                        className="min-h-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold"
+                      >
+                        {isEn ? 'Cancel' : 'Отмена'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void runGrant(
+                            { resetAccount: true },
+                            isEn ? 'Account wiped to Day 1' : 'Аккаунт обнулён до Дня 1'
+                          )
+                        }
+                        className="min-h-[36px] px-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold disabled:opacity-50"
+                      >
+                        {isEn ? 'Yes, Reset Account' : 'Да, обнулить'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy || !effectiveTargetId}
+                    onClick={() => setConfirmResetId(effectiveTargetId)}
+                    className="w-full min-h-[38px] px-2.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isEn ? 'Reset Account to Zero' : 'Обнулить аккаунт'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -265,7 +265,13 @@ const server = Bun.serve({
         const existingAdminRev = Math.floor(Number(existingState?.adminRevision) || 0);
         const clientAdminRev = Math.floor(Number(snapshotState.adminRevision) || 0);
         if (existingAdminRev > clientAdminRev) {
-          return sendJson({ ok: true, authoritative: false, skippedStale: true });
+          return sendJson({
+            ok: true,
+            authoritative: false,
+            skippedStale: true,
+            serverState: existingState,
+            serverCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : [],
+          });
         }
 
         const existingDonate =
@@ -2074,8 +2080,8 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'invalid_target_user_id' }, 400);
         }
 
-        const targetCheck = await db.query<{ user_id: string }>(
-          `select user_id from players where user_id = $1`,
+        const targetCheck = await db.query<{ user_id: string; syndicate_tag: string | null }>(
+          `select user_id, syndicate_tag from players where user_id = $1`,
           [targetUserId]
         );
         if (targetCheck.rows.length === 0) {
@@ -2086,6 +2092,7 @@ const server = Bun.serve({
           `select state, coins from saves where user_id = $1`,
           [targetUserId]
         );
+        const isResetAccount = body.resetAccount === true;
         const applied = applyAdminGrantToSnapshot(
           existingSave.rows[0]?.state ?? null,
           body as any,
@@ -2095,7 +2102,11 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: applied.error }, 400);
         }
 
-        const coinsJson = Array.isArray(existingSave.rows[0]?.coins) ? existingSave.rows[0].coins : [];
+        const coinsJson = isResetAccount
+          ? []
+          : Array.isArray(existingSave.rows[0]?.coins)
+            ? existingSave.rows[0].coins
+            : [];
         await db.query(
           `insert into saves (user_id, state, coins, updated_at)
            values ($1, $2::jsonb, $3::jsonb, now())
@@ -2103,6 +2114,49 @@ const server = Bun.serve({
              state = excluded.state, coins = excluded.coins, updated_at = now()`,
           [targetUserId, JSON.stringify(applied.state), JSON.stringify(coinsJson)]
         );
+
+        if (isResetAccount) {
+          const prevTag = (targetCheck.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+          if (prevTag) {
+            const cRes = await db.query<{ member_roles: unknown }>(
+              `select member_roles from clans where tag = $1`,
+              [prevTag]
+            );
+            if (cRes.rows[0]?.member_roles && typeof cRes.rows[0].member_roles === 'object') {
+              const nextRoles = { ...(cRes.rows[0].member_roles as Record<string, unknown>) };
+              delete nextRoles[String(targetUserId)];
+              await db.query(`update clans set member_roles = $2::jsonb where tag = $1`, [
+                prevTag,
+                JSON.stringify(nextRoles),
+              ]);
+            }
+          }
+          await db.query(
+            `delete from clan_invites where invitee_user_id = $1 or inviter_user_id = $1`,
+            [targetUserId]
+          );
+          const resetBal =
+            typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
+              ? applied.state.balance
+              : 100;
+          await db.query(
+            `update players
+             set avatar = '👤',
+                 balance = $2,
+                 net_worth = $2,
+                 season_points = 0,
+                 league_id = 'league_bronze',
+                 syndicate_tag = null,
+                 cheat_strikes = 0,
+                 cheat_reason = null,
+                 is_banned = false,
+                 score_verified = true,
+                 updated_at = now()
+             where user_id = $1`,
+            [targetUserId, resetBal]
+          );
+          return sendJson({ ok: true, targetUserId, state: applied.state, resetAccount: true });
+        }
 
         const nextAvatar =
           typeof applied.state.avatar === 'string' && applied.state.avatar

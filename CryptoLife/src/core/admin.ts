@@ -1,4 +1,4 @@
-import { AVATARS, CARS, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES, UPGRADES } from '../data/gameData';
+import { AVATARS, CARS, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES, STARTING_BALANCE, UPGRADES } from '../data/gameData';
 import type { CoinId } from '../types/game';
 import { PREMIUM_AVATARS } from './donate';
 
@@ -38,6 +38,7 @@ export interface AdminGrantPayload {
   addSeasonBonusPoints?: number;
   setBanned?: boolean;
   clearStrikes?: boolean;
+  resetAccount?: boolean;
 }
 
 export interface AdminPlayerRow {
@@ -80,6 +81,108 @@ export function applyAdminGrantToSnapshot(
     existingState && typeof existingState === 'object' && !Array.isArray(existingState)
       ? { ...existingState }
       : {};
+
+  if (payload.resetAccount === true) {
+    const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+    const prevRef =
+      base.referral && typeof base.referral === 'object' && !Array.isArray(base.referral)
+        ? (base.referral as Record<string, unknown>)
+        : null;
+    const keepMyCode = typeof prevRef?.myCode === 'string' ? prevRef.myCode : '';
+    const keepLang = base.lang === 'en' ? 'en' : 'ru';
+    const keepSound = typeof base.soundEnabled === 'boolean' ? base.soundEnabled : true;
+    const keepHaptics = typeof base.hapticsEnabled === 'boolean' ? base.hapticsEnabled : true;
+    const zeroHoldings: Record<string, number> = {};
+    for (const cid of ADMIN_ALL_COIN_IDS) zeroHoldings[cid] = 0;
+
+    return {
+      ok: true,
+      state: {
+        lang: keepLang,
+        soundEnabled: keepSound,
+        hapticsEnabled: keepHaptics,
+        avatar: '👤',
+        housingId: 'home_box',
+        carId: 'car_none',
+        activeTab: 'market',
+        citySubtab: 'money',
+        socialSubtab: 'top',
+        marketTradeTab: 'spot',
+        clanSubtab: 'hq',
+        balance: STARTING_BALANCE,
+        debt: 0,
+        focus: 100,
+        stress: 10,
+        day: 1,
+        daySecLeft: 180,
+        rentDaysLeft: 7,
+        holdings: zeroHoldings,
+        avgEntryPrices: {},
+        spotLimitOrders: [],
+        tradeHistory: [],
+        futuresPos: null,
+        upgrades: {},
+        userP2pOrders: [],
+        p2pActivityLog: [],
+        dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0 },
+        claimedDailyTaskIds: [],
+        loginStreak: 1,
+        lastStreakClaimDate: null,
+        claimedCareerTierIds: ['tier_1'],
+        stats: { tradesCount: 0, futuresOpened: 0, p2pDealsCount: 0, streetEventsResolved: 0 },
+        peakNetWorth: STARTING_BALANCE,
+        seasonStartNetWorth: STARTING_BALANCE,
+        seasonBonusPoints: 0,
+        seasonP2pProfit: 0,
+        seasonPeakPoints: 0,
+        seasonMedals: [],
+        unlockedCosmetics: ['cos_default', 'cos_bronze'],
+        equippedCosmeticId: 'cos_default',
+        unlockedMessageFrames: ['msg_default'],
+        equippedMessageFrameId: 'msg_default',
+        unlockedAvatars: [],
+        syndicateId: '',
+        customSyndicate: null,
+        clanCooldownUntilMs: 0,
+        clanXp: 0,
+        clanTreasury: 0,
+        clanContribTotal: 0,
+        clanUpgrades: {},
+        dailyTournamentPnl: 0,
+        dailyTournamentWins: 0,
+        chatMessages: [],
+        clanChatMessages: [],
+        unreadChat: false,
+        unreadClanChat: false,
+        profileHidden: false,
+        donate: {
+          claimedChargeIds: [],
+          activeBoosts: {},
+          dailyCashPacksDate: '',
+          dailyCashPacksCount: 0,
+        },
+        p2pTrust: {
+          ratingPct: null,
+          ratedDeals: 0,
+          scamStrikes: 0,
+          dealsToday: 0,
+          dealsDate: '',
+        },
+        referral: {
+          myCode: keepMyCode,
+          referredByCode: null,
+          invitees: [],
+          claimedMilestones: [],
+          bonusClaimedForInvite: false,
+        },
+        tutorialDone: false,
+        tutorialStep: 0,
+        seenFeatureTutorials: [],
+        lastPassiveAtMs: nowMs,
+        adminRevision: prevRev + 1,
+      },
+    };
+  }
 
   let changed = false;
 
