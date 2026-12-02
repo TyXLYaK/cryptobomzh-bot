@@ -440,56 +440,106 @@ export function getStatusModifiers(state: GameState) {
   const focus = Math.max(0, Math.min(100, Number(state.focus) || 0));
   const stress = Math.max(0, Math.min(100, Number(state.stress) || 0));
   const dailyEv = getActiveDailyEvent(state.day);
-  const lowFocus = focus < 35;
-  const exhaustedFocus = focus < 20;
-  const highStress = stress >= 70;
-  const severeStress = stress >= 75;
-  const calmStress = stress < 30;
+
+  // Stress tiers
+  const isTense = stress >= 45 && stress < 70;
+  const isPanicked = stress >= 70 && stress < 85;
+  const isTilt = stress >= 85;
+
+  // Focus tiers
+  const isTired = focus >= 35 && focus < 50;
+  const isDrained = focus >= 15 && focus < 35;
+  const isBurnout = focus < 15;
+
+  let feeAdd = 0;
+  if (isTilt) feeAdd += 0.50;
+  else if (isPanicked) feeAdd += 0.25;
+  else if (isTense) feeAdd += 0.10;
+
+  if (isBurnout) feeAdd += 0.35;
+  else if (isDrained) feeAdd += 0.15;
+  else if (isTired) feeAdd += 0.05;
+
+  let slipAdd = 0;
+  if (isTilt) slipAdd += 0.04;
+  else if (isPanicked) slipAdd += 0.018;
+  else if (isTense) slipAdd += 0.006;
+
+  if (isBurnout) slipAdd += 0.03;
+  else if (isDrained) slipAdd += 0.012;
+  else if (isTired) slipAdd += 0.004;
 
   let jobMult = dailyEv.jobBonusMult;
-  if (exhaustedFocus) jobMult -= 0.3;
-  else if (lowFocus) jobMult -= 0.15;
-  if (highStress) jobMult -= 0.1;
-  jobMult = Math.max(0.6, Number(jobMult.toFixed(2)));
+  if (isTilt) jobMult -= 0.40;
+  else if (isPanicked) jobMult -= 0.25;
+  else if (isTense) jobMult -= 0.10;
+
+  if (isBurnout) jobMult -= 0.50;
+  else if (isDrained) jobMult -= 0.25;
+  else if (isTired) jobMult -= 0.10;
+  jobMult = Math.max(0.2, Number(jobMult.toFixed(2)));
 
   let p2pScamBonus = dailyEv.scamBonus;
-  if (severeStress) p2pScamBonus += 0.08;
-  else if (highStress) p2pScamBonus += 0.05;
-  else if (calmStress) p2pScamBonus -= 0.02;
+  if (isTilt) p2pScamBonus += 0.18;
+  else if (isPanicked) p2pScamBonus += 0.08;
+  else if (isTense) p2pScamBonus += 0.03;
+
+  if (isBurnout) p2pScamBonus += 0.12;
+  else if (isDrained) p2pScamBonus += 0.05;
+
+  let maxLeverage = 50;
+  if (isTilt || isBurnout) maxLeverage = 5;
+  else if (isPanicked || isDrained) maxLeverage = 20;
+
+  let extraEnergyCost = 0;
+  if (isTilt) extraEnergyCost += 2;
+  else if (isPanicked) extraEnergyCost += 1;
+
+  let stressGainMult = 1;
+  if (isBurnout) stressGainMult += 0.50;
 
   const sb = getShopBonuses(state);
-  jobMult = Math.max(0.6, Math.min(1.35, Number((jobMult * sb.jobMult).toFixed(2))));
+  jobMult = Math.max(0.2, Math.min(1.35, Number((jobMult * sb.jobMult).toFixed(2))));
 
-  const hasStressShield = Boolean(state.upgrades.stress_shield);
-  let spotSlipRate = severeStress ? 0.015 : highStress ? 0.006 : 0;
+  let spotSlipRate = slipAdd;
   const totalSlipCut = 1 - (1 - sb.slipCut) * (1 - sb.tradeEdge);
   if (totalSlipCut > 0) spotSlipRate = Number((spotSlipRate * (1 - totalSlipCut)).toFixed(4));
 
+  const hasStressShield = Boolean(state.upgrades.stress_shield);
   const getFuturesOpenStress = (lev: number) => {
     let add = lev >= 50 ? 5 : lev >= 25 ? 3 : 1;
-    if (severeStress) add += 3;
-    else if (highStress) add += 2;
-    if (exhaustedFocus) add += 2;
+    if (isTilt) add += 4;
+    else if (isPanicked) add += 2;
     if (hasStressShield) add = Math.max(1, add - 1);
-    return add;
+    return Math.round(add * stressGainMult);
   };
 
-  let casinoLossStress = severeStress ? 4 : highStress ? 2 : 0;
+  let casinoLossStress = isTilt ? 4 : isPanicked ? 2 : 0;
   if (hasStressShield && casinoLossStress > 0) casinoLossStress = Math.max(1, casinoLossStress - 1);
 
   return {
     focus,
     stress,
-    lowFocus,
-    exhaustedFocus,
-    highStress,
-    severeStress,
-    calmStress,
+    isTense,
+    isPanicked,
+    isTilt,
+    isTired,
+    isDrained,
+    isBurnout,
+    feeAdd,
     jobMult,
     p2pScamBonus,
     spotSlipRate,
+    maxLeverage,
+    extraEnergyCost,
+    stressGainMult,
     getFuturesOpenStress,
     casinoLossStress,
+    lowFocus: isTired || isDrained || isBurnout,
+    exhaustedFocus: isBurnout,
+    highStress: isPanicked || isTilt,
+    severeStress: isTilt,
+    calmStress: stress < 30,
   };
 }
 
@@ -513,7 +563,8 @@ export function getMaxLimitOrders(state: GameState): number {
 
 export function getSpotFeeRate(state: GameState): number {
   const sb = getShopBonuses(state);
-  let discounted = BALANCE.spot.baseFeeRate * (1 - sb.tradeEdge * 5);
+  const m = getStatusModifiers(state);
+  let discounted = (BALANCE.spot.baseFeeRate + m.feeAdd) * (1 - sb.tradeEdge * 5);
   if (hasClan(state) && state.clanUpgrades?.clan_fee_cut) {
     discounted *= 0.88;
   }
