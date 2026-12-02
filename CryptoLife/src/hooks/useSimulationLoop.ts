@@ -24,6 +24,7 @@ import {
   getNetWorth,
   getShopBonuses,
   getSpotFeeRate,
+  getStatusModifiers,
   getTournamentBonusMult,
   getUpdatedAvgEntry,
   getWeeklyUpkeep,
@@ -115,50 +116,29 @@ export function useSimulationLoop({
 
       let shouldPersistNow = false;
 
-      // Energy regeneration: +2 every 30 ticks (~30 seconds)
+      // Passive Focus: +2 every 30 ticks (~30s), or -1 every 30s while holding >=10x leverage futures
       let nextFocus = s.focus;
-      if (simSubTickRef.current % 30 === 0 && nextFocus < 100) {
-        nextFocus = Math.min(100, Number((nextFocus + 2).toFixed(1)));
-        shouldPersistNow = true;
-      }
-
-      // Active positions energy depletion check & 10s warning
-      const hasActivePositions = Boolean(s.futuresPos || s.activeCopy || s.activeListing || s.activeOption);
-      let nextEnergyExpiresAt = s.energyDepletionExpiresAtMs;
-
-      if (hasActivePositions && nextFocus <= 0) {
-        if (!nextEnergyExpiresAt) {
-          nextEnergyExpiresAt = tickNowMs + 10000; // 10 seconds warning
-        } else if (tickNowMs >= nextEnergyExpiresAt) {
-          // Timer expired! Force close active positions
-          s = {
-            ...s,
-            futuresPos: null,
-            activeCopy: null,
-            activeListing: null,
-            activeOption: null,
-            energyDepletionExpiresAtMs: null,
-          };
+      let nextStress = s.stress;
+      if (simSubTickRef.current % 30 === 0) {
+        if (s.futuresPos && s.futuresPos.leverage >= 10) {
+          if (nextFocus > 0) {
+            nextFocus = Math.max(0, Number((nextFocus - 1).toFixed(1)));
+            shouldPersistNow = true;
+          }
+          if (s.futuresPos.leverage >= 25 && nextStress < 100) {
+            nextStress = Math.min(100, Number((nextStress + 0.5).toFixed(1)));
+            shouldPersistNow = true;
+          }
+        } else if (nextFocus < 100) {
+          nextFocus = Math.min(100, Number((nextFocus + 2).toFixed(1)));
           shouldPersistNow = true;
-          playSfx('loss');
-          telegram.haptic('error');
-          notify(
-            s.lang === 'en'
-              ? 'Energy depleted! Open positions forcefully closed.'
-              : '⚡ Энергия исчерпана! Открытые сделки принудительно закрыты.'
-          );
-          nextEnergyExpiresAt = null;
-        }
-      } else {
-        if (nextEnergyExpiresAt !== null && nextFocus > 0) {
-          nextEnergyExpiresAt = null; // Restored energy!
         }
       }
 
       s = {
         ...s,
         focus: nextFocus,
-        energyDepletionExpiresAtMs: nextEnergyExpiresAt,
+        stress: nextStress,
       };
 
       // Active Side Job completion check
@@ -355,8 +335,9 @@ export function useSimulationLoop({
         const nextSleep = s.sleepSecLeft - 1;
         if (nextSleep <= 0) {
           const sb = getShopBonuses(s);
-          const focusGain = 45 + sb.sleepFocusBonus;
-          const stressRelief = 25 + sb.sleepStressRelief;
+          const m = getStatusModifiers(s);
+          const focusGain = Math.max(10, Math.round((45 + sb.sleepFocusBonus) * m.recoveryMult));
+          const stressRelief = Math.max(5, Math.round((25 + sb.sleepStressRelief) * m.recoveryMult));
           s = {
             ...s,
             sleepSecLeft: 0,
@@ -385,12 +366,13 @@ export function useSimulationLoop({
         let filledCount = 0;
         const newLogs = [...s.p2pActivityLog];
 
+        const userP2pFee = BALANCE.p2p.userOrderFeeRate + getStatusModifiers(s).p2pEscrowPenalty;
         for (const ord of s.userP2pOrders) {
           const coin = nextCoins.find((c) => c.id === ord.coinId) || nextCoins[0];
           if (now >= ord.fillAtMs && isUserOrderFillable(ord.side, ord.rate, coin.price)) {
             filledCount += 1;
             if (ord.side === 'buy') {
-              const netQty = Number((ord.qty * (1 - BALANCE.p2p.userOrderFeeRate)).toFixed(6));
+              const netQty = Number((ord.qty * (1 - userP2pFee)).toFixed(6));
               const effectivePrice = netQty > 0 ? (ord.qty * ord.rate) / netQty : ord.rate;
               const prevQty = Number(s.holdings[ord.coinId] || 0) + (holdingDeltas[ord.coinId] || 0);
               nextAvg[ord.coinId] = getUpdatedAvgEntry(prevQty, nextAvg[ord.coinId], netQty, effectivePrice);
@@ -400,7 +382,7 @@ export function useSimulationLoop({
                 text: `✅ P2P: +${formatCoinQty(netQty, coin.id)} ${coin.name} (${ord.method})`,
               });
             } else {
-              const payout = Number((ord.qty * ord.rate * (1 - BALANCE.p2p.userOrderFeeRate)).toFixed(2));
+              const payout = Number((ord.qty * ord.rate * (1 - userP2pFee)).toFixed(2));
               balanceDelta += payout;
               newLogs.unshift({
                 day: s.day,

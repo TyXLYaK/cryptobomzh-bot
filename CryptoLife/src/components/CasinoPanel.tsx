@@ -16,7 +16,12 @@ import type {
   GameState,
   WheelSectorId,
 } from '../types/game';
-import { calcMultiplierAtElapsedMs, formatUsd, getStatusModifiers } from '../utils/gameEngine';
+import {
+  calcMultiplierAtElapsedMs,
+  formatUsd,
+  getActionFocusCost,
+  getStatusModifiers,
+} from '../utils/gameEngine';
 
 const DIE_PIP_SLOTS: Record<DiceFace, readonly number[]> = {
   1: [4],
@@ -153,6 +158,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
   const mode = state.casinoMode;
   const isCrash = mode === 'crash';
   const lossStress = Math.max(2, m.casinoLossStress);
+  const casinoFocusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
 
   useEffect(() => {
     if (!isCrash) return;
@@ -414,7 +420,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeSlots} · RTP 87%</span>
               <span>
-                🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
+                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
               </span>
             </div>
           </div>
@@ -615,8 +621,8 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                     ? `Bet $${activeBet.stake} Locked (${crashRound.secLeft.toFixed(1)}s)`
                     : `Ставка $${activeBet.stake} принята (${crashRound.secLeft.toFixed(1)}с)`
                   : state.lang === 'en'
-                    ? `Place Bet ($${state.crashBetAmount})`
-                    : `Поставить ($${state.crashBetAmount})`
+                    ? `Place Bet ($${state.crashBetAmount}) · ⚡ -${casinoFocusCost}%`
+                    : `Поставить ($${state.crashBetAmount}) · ⚡ -${casinoFocusCost}%`
                 : crashRound.phase === 'flying'
                   ? activeBet && !activeBet.cashedOut
                     ? state.lang === 'en'
@@ -883,7 +889,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeMines} · RTP 87%</span>
               <span>
-                🧠 +{lossStress}% / {state.lang === 'en' ? 'mine' : 'мина'}
+                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'mine' : 'мина'}
               </span>
             </div>
           </div>
@@ -1117,7 +1123,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeDice} · RTP 87%</span>
               <span>
-                🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
+                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
               </span>
             </div>
           </div>
@@ -1244,7 +1250,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeWheel} · RTP 87%</span>
               <span>
-                🧠 +{lossStress}% / {state.lang === 'en' ? 'miss' : 'мимо'}
+                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'miss' : 'мимо'}
               </span>
             </div>
           </div>

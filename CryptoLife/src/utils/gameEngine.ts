@@ -146,7 +146,6 @@ export function createInitialState(): GameState {
     loanRepayAmount: 0,
     focus: 100,
     stress: 10,
-    energyDepletionExpiresAtMs: null,
     day: 1,
     daySecLeft: DAY_SECONDS,
     rentDaysLeft: 7,
@@ -436,39 +435,48 @@ export function getActiveDailyEvent(day: number): DailyEvent {
   return DAILY_EVENTS[(Math.max(1, day) - 1) % DAILY_EVENTS.length];
 }
 
+export type StressTier = 'normal' | 'tense' | 'panicked' | 'tilt';
+export type FocusTier = 'normal' | 'tired' | 'drained' | 'burnout';
+
 export function getStatusModifiers(state: GameState) {
   const focus = Math.max(0, Math.min(100, Number(state.focus) || 0));
   const stress = Math.max(0, Math.min(100, Number(state.stress) || 0));
   const dailyEv = getActiveDailyEvent(state.day);
 
-  // Stress tiers
+  // Stress tiers (neutral 0-44, 3 escalating penalty tiers)
   const isTense = stress >= 45 && stress < 70;
   const isPanicked = stress >= 70 && stress < 85;
   const isTilt = stress >= 85;
+  const stressTier: StressTier = isTilt ? 'tilt' : isPanicked ? 'panicked' : isTense ? 'tense' : 'normal';
 
-  // Focus tiers
+  // Focus tiers (neutral 50-100, 3 escalating penalty tiers)
   const isTired = focus >= 35 && focus < 50;
   const isDrained = focus >= 15 && focus < 35;
   const isBurnout = focus < 15;
+  const focusTier: FocusTier = isBurnout ? 'burnout' : isDrained ? 'drained' : isTired ? 'tired' : 'normal';
 
-  let feeAdd = 0;
-  if (isTilt) feeAdd += 0.50;
-  else if (isPanicked) feeAdd += 0.25;
-  else if (isTense) feeAdd += 0.10;
+  // Multiplicative spot fee surcharge (0.40% baseline -> up to 0.92% worst case)
+  let spotFeeMult = 1;
+  if (isTilt) spotFeeMult += 0.80;
+  else if (isPanicked) spotFeeMult += 0.40;
+  else if (isTense) spotFeeMult += 0.15;
 
-  if (isBurnout) feeAdd += 0.35;
-  else if (isDrained) feeAdd += 0.15;
-  else if (isTired) feeAdd += 0.05;
+  if (isBurnout) spotFeeMult += 0.50;
+  else if (isDrained) spotFeeMult += 0.25;
+  else if (isTired) spotFeeMult += 0.10;
+  spotFeeMult = Number(spotFeeMult.toFixed(2));
 
+  // Spot slippage surcharge
   let slipAdd = 0;
-  if (isTilt) slipAdd += 0.04;
-  else if (isPanicked) slipAdd += 0.018;
-  else if (isTense) slipAdd += 0.006;
+  if (isTilt) slipAdd += 0.030;
+  else if (isPanicked) slipAdd += 0.014;
+  else if (isTense) slipAdd += 0.005;
 
-  if (isBurnout) slipAdd += 0.03;
+  if (isBurnout) slipAdd += 0.025;
   else if (isDrained) slipAdd += 0.012;
   else if (isTired) slipAdd += 0.004;
 
+  // Side jobs payout multiplier
   let jobMult = dailyEv.jobBonusMult;
   if (isTilt) jobMult -= 0.40;
   else if (isPanicked) jobMult -= 0.25;
@@ -477,29 +485,88 @@ export function getStatusModifiers(state: GameState) {
   if (isBurnout) jobMult -= 0.50;
   else if (isDrained) jobMult -= 0.25;
   else if (isTired) jobMult -= 0.10;
-  jobMult = Math.max(0.2, Number(jobMult.toFixed(2)));
 
+  const sb = getShopBonuses(state);
+  jobMult = Math.max(0.2, Math.min(1.35, Number((jobMult * sb.jobMult).toFixed(2))));
+
+  // Risky P2P scam chance bonus
   let p2pScamBonus = dailyEv.scamBonus;
-  if (isTilt) p2pScamBonus += 0.18;
+  if (isTilt) p2pScamBonus += 0.15;
   else if (isPanicked) p2pScamBonus += 0.08;
   else if (isTense) p2pScamBonus += 0.03;
 
   if (isBurnout) p2pScamBonus += 0.12;
-  else if (isDrained) p2pScamBonus += 0.05;
+  else if (isDrained) p2pScamBonus += 0.06;
+  else if (isTired) p2pScamBonus += 0.02;
+  p2pScamBonus = Number(p2pScamBonus.toFixed(4));
 
-  let maxLeverage = 50;
-  if (isTilt || isBurnout) maxLeverage = 5;
-  else if (isPanicked || isDrained) maxLeverage = 20;
+  // Escrow & User P2P execution/fee penalty
+  let p2pEscrowPenalty = 0;
+  if (isTilt) p2pEscrowPenalty += 0.030;
+  else if (isPanicked) p2pEscrowPenalty += 0.015;
+  else if (isTense) p2pEscrowPenalty += 0.005;
 
-  let extraEnergyCost = 0;
-  if (isTilt) extraEnergyCost += 2;
-  else if (isPanicked) extraEnergyCost += 1;
+  if (isBurnout) p2pEscrowPenalty += 0.030;
+  else if (isDrained) p2pEscrowPenalty += 0.015;
+  else if (isTired) p2pEscrowPenalty += 0.005;
+  p2pEscrowPenalty = Number(p2pEscrowPenalty.toFixed(4));
 
+  // Options payout multiplier reduction
+  let optionPayoutPenalty = 0;
+  if (isTilt) optionPayoutPenalty += 0.15;
+  else if (isPanicked) optionPayoutPenalty += 0.08;
+  else if (isTense) optionPayoutPenalty += 0.03;
+
+  if (isBurnout) optionPayoutPenalty += 0.14;
+  else if (isDrained) optionPayoutPenalty += 0.07;
+  else if (isTired) optionPayoutPenalty += 0.02;
+  optionPayoutPenalty = Number(optionPayoutPenalty.toFixed(2));
+
+  // Listings & Copy Trading fee add-on
+  let derivateFeeAdd = 0;
+  if (isTilt) derivateFeeAdd += 0.025;
+  else if (isPanicked) derivateFeeAdd += 0.012;
+  else if (isTense) derivateFeeAdd += 0.004;
+
+  if (isBurnout) derivateFeeAdd += 0.025;
+  else if (isDrained) derivateFeeAdd += 0.012;
+  else if (isTired) derivateFeeAdd += 0.004;
+  derivateFeeAdd = Number(derivateFeeAdd.toFixed(4));
+
+  // Futures max leverage cap
+  const stressLevCap = isTilt ? 5 : isPanicked ? 20 : 50;
+  const focusLevCap = isBurnout ? 5 : isDrained ? 10 : isTired ? 25 : 50;
+  const maxLeverage = Math.min(stressLevCap, focusLevCap);
+
+  // Extra focus cost per active action
+  let extraFocusCost = 0;
+  if (isTilt) extraFocusCost += 2;
+  else if (isPanicked) extraFocusCost += 1;
+
+  if (isBurnout) extraFocusCost += 2;
+  else if (isDrained) extraFocusCost += 1;
+
+  // Stress accumulation multiplier
   let stressGainMult = 1;
-  if (isBurnout) stressGainMult += 0.50;
+  if (isTilt) stressGainMult += 0.45;
+  else if (isPanicked) stressGainMult += 0.25;
+  else if (isTense) stressGainMult += 0.10;
 
-  const sb = getShopBonuses(state);
-  jobMult = Math.max(0.2, Math.min(1.35, Number((jobMult * sb.jobMult).toFixed(2))));
+  if (isBurnout) stressGainMult += 0.50;
+  else if (isDrained) stressGainMult += 0.25;
+  else if (isTired) stressGainMult += 0.10;
+  stressGainMult = Number(stressGainMult.toFixed(2));
+
+  // Sleep & food recovery effectiveness multiplier
+  let recoveryMult = 1;
+  if (isTilt) recoveryMult -= 0.25;
+  else if (isPanicked) recoveryMult -= 0.15;
+  else if (isTense) recoveryMult -= 0.05;
+
+  if (isBurnout) recoveryMult -= 0.15;
+  else if (isDrained) recoveryMult -= 0.10;
+  else if (isTired) recoveryMult -= 0.05;
+  recoveryMult = Math.max(0.55, Number(recoveryMult.toFixed(2)));
 
   let spotSlipRate = slipAdd;
   const totalSlipCut = 1 - (1 - sb.slipCut) * (1 - sb.tradeEdge);
@@ -510,29 +577,43 @@ export function getStatusModifiers(state: GameState) {
     let add = lev >= 50 ? 5 : lev >= 25 ? 3 : 1;
     if (isTilt) add += 4;
     else if (isPanicked) add += 2;
+    else if (isTense) add += 1;
+
+    if (isBurnout) add += 3;
+    else if (isDrained) add += 2;
+    else if (isTired) add += 1;
+
     if (hasStressShield) add = Math.max(1, add - 1);
-    return Math.round(add * stressGainMult);
+    return Math.round(add * sb.stressMult * stressGainMult);
   };
 
-  let casinoLossStress = isTilt ? 4 : isPanicked ? 2 : 0;
+  let casinoLossStress =
+    (isTilt ? 4 : isPanicked ? 2 : isTense ? 1 : 0) +
+    (isBurnout ? 3 : isDrained ? 2 : isTired ? 1 : 0);
   if (hasStressShield && casinoLossStress > 0) casinoLossStress = Math.max(1, casinoLossStress - 1);
 
   return {
     focus,
     stress,
+    stressTier,
+    focusTier,
     isTense,
     isPanicked,
     isTilt,
     isTired,
     isDrained,
     isBurnout,
-    feeAdd,
+    spotFeeMult,
     jobMult,
     p2pScamBonus,
+    p2pEscrowPenalty,
+    optionPayoutPenalty,
+    derivateFeeAdd,
     spotSlipRate,
     maxLeverage,
-    extraEnergyCost,
+    extraFocusCost,
     stressGainMult,
+    recoveryMult,
     getFuturesOpenStress,
     casinoLossStress,
     lowFocus: isTired || isDrained || isBurnout,
@@ -541,6 +622,11 @@ export function getStatusModifiers(state: GameState) {
     severeStress: isTilt,
     calmStress: stress < 30,
   };
+}
+
+export function getActionFocusCost(state: GameState, baseCost: number): number {
+  if (baseCost <= 0) return 0;
+  return baseCost + getStatusModifiers(state).extraFocusCost;
 }
 
 export function getFuturesPnl(pos: FuturesPosition | null, coins: Coin[]): number {
@@ -564,7 +650,7 @@ export function getMaxLimitOrders(state: GameState): number {
 export function getSpotFeeRate(state: GameState): number {
   const sb = getShopBonuses(state);
   const m = getStatusModifiers(state);
-  let discounted = (BALANCE.spot.baseFeeRate + m.feeAdd) * (1 - sb.tradeEdge * 5);
+  let discounted = BALANCE.spot.baseFeeRate * m.spotFeeMult * (1 - sb.tradeEdge * 5);
   if (hasClan(state) && state.clanUpgrades?.clan_fee_cut) {
     discounted *= 0.88;
   }

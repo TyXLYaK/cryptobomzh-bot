@@ -27,6 +27,22 @@ export const BALANCE = {
   start: {
     cash: STARTING_BALANCE,
   },
+  focusCosts: {
+    spotBuy: 2,
+    spotSell: 0,
+    limitOrder: 2,
+    futuresOpen: 4,
+    futuresLev25Extra: 2,
+    futuresLev50Extra: 4,
+    option30s: 3,
+    option60s: 2,
+    listingEnter: 5,
+    copyStart: 4,
+    p2pEscrow: 2,
+    p2pRisky: 3,
+    p2pOrder: 2,
+    casinoSpin: 2,
+  },
   spot: {
     baseFeeRate: 0.004,
     minFeeRate: 0.0012,

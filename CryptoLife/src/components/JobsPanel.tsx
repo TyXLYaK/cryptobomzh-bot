@@ -49,11 +49,11 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
   const promoPay = Math.max(BALANCE.sideJob.minPayout, Math.round(promoCfg.payout * m.jobMult));
   const courierFocus = Math.max(
     BALANCE.sideJob.minFocusCost,
-    Math.round(courierCfg.focusCost * sb.jobFocusMult)
+    Math.round(courierCfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
   );
   const promoFocus = Math.max(
     BALANCE.sideJob.minFocusCost,
-    Math.round(promoCfg.focusCost * sb.jobFocusMult)
+    Math.round(promoCfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
   );
 
   const jobCards = [
@@ -64,7 +64,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
       pay: courierPay,
       durationSec: courierCfg.timeCostSec,
       focusCost: courierFocus,
-      stressGain: Number((courierCfg.stressGain * sb.stressMult).toFixed(1)),
+      stressGain: Number((courierCfg.stressGain * sb.stressMult * m.stressGainMult).toFixed(1)),
     },
     {
       id: 'promo' as const,
@@ -73,7 +73,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
       pay: promoPay,
       durationSec: promoCfg.timeCostSec,
       focusCost: promoFocus,
-      stressGain: Number((promoCfg.stressGain * sb.stressMult).toFixed(1)),
+      stressGain: Number((promoCfg.stressGain * sb.stressMult * m.stressGainMult).toFixed(1)),
     },
   ];
 

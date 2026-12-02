@@ -59,9 +59,12 @@ export function sideJobTable(state: GameState = createInitialState()): SideJobRo
   const sb = getShopBonuses(state);
   return (['courier', 'promo'] as const).map((job) => {
     const cfg = BALANCE.sideJob[job];
-    const focusCost = Math.max(BALANCE.sideJob.minFocusCost, Math.round(cfg.focusCost * sb.jobFocusMult));
+    const focusCost = Math.max(
+      BALANCE.sideJob.minFocusCost,
+      Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
+    );
     const payout = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
-    const stressGain = Number((cfg.stressGain * sb.stressMult).toFixed(1));
+    const stressGain = Number((cfg.stressGain * sb.stressMult * m.stressGainMult).toFixed(1));
     const jobsFromFullFocus = Math.floor(100 / focusCost);
     return {
       job,

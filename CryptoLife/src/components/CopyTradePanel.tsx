@@ -22,7 +22,14 @@ import {
   normalizeCopyStyle,
   normalizeFavCoins,
 } from '../core/copytrade';
-import { formatUsd, getCosmeticDef, getNetWorth } from '../utils/gameEngine';
+import {
+  formatUsd,
+  getActionFocusCost,
+  getCosmeticDef,
+  getNetWorth,
+  getShopBonuses,
+  getStatusModifiers,
+} from '../utils/gameEngine';
 import { AvatarDisplay } from './AvatarDisplay';
 
 interface CopyTradePanelProps {
@@ -111,7 +118,11 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
   const validSl = BALANCE.copy.validStopLosses as readonly number[];
   const stopLossPct = validSl.includes(state.copyStopLossPct) ? state.copyStopLossPct : 35;
 
-  const netPreview = Number((effectiveStake * (1 - BALANCE.copy.entryFeeRate)).toFixed(2));
+  const m = getStatusModifiers(state);
+  const sb = getShopBonuses(state, nowMs);
+  const effFeeRate = Math.min(0.1, BALANCE.copy.entryFeeRate + m.derivateFeeAdd);
+  const copyFocusCost = getActionFocusCost(state, BALANCE.focusCosts.copyStart);
+  const netPreview = Number((effectiveStake * (1 - effFeeRate)).toFixed(2));
   const presetValues = [25, 50, 100];
 
   const activePos = state.activeCopy;
@@ -450,7 +461,9 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                           {isEn ? 'share' : 'доля'}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>🧠 +{trader.entryStress}%</span>
+                        <span>
+                          🧠 +{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}%
+                        </span>
                       </div>
 
                       <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/70 font-mono-num text-[10px]">
@@ -613,7 +626,9 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
 
               <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400 gap-2">
                 <span className="truncate">
-                  {isEn ? 'Net stake (-0.5%):' : 'В работе (-0.5%):'}{' '}
+                  {isEn
+                    ? `Net stake (-${(effFeeRate * 100).toFixed(1)}%):`
+                    : `В работе (-${(effFeeRate * 100).toFixed(1)}%):`}{' '}
                   <strong className="text-slate-200">{formatUsd(netPreview)}</strong>
                 </span>
                 <span className="shrink-0">
@@ -635,8 +650,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                 <span>
                   {canAffordMin
                     ? isEn
-                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)}`
-                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)}`
+                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}%`
+                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}%`
                     : isEn
                       ? `Need at least $${BALANCE.copy.minStake}`
                       : `Нужно минимум $${BALANCE.copy.minStake}`}

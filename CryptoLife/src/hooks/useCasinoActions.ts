@@ -15,6 +15,7 @@ import {
   createCrashRound,
   formatShortTime,
   formatUsd,
+  getActionFocusCost,
   getStatusModifiers,
   SLOT_SYMBOLS,
   stepCrashRound,
@@ -130,7 +131,12 @@ export function useCasinoActions({
             s.crashBet && s.crashBet.roundId === nextRound.roundId && !s.crashBet.cashedOut;
           if (hasLostBet && s.crashBet) {
             const lostStake = s.crashBet.stake;
-            const stressGain = Math.max(2, getStatusModifiers(s).casinoLossStress || 2);
+            const m = getStatusModifiers(s);
+            const shieldMult = s.upgrades.stress_shield ? 0.85 : 1;
+            const stressGain = Math.max(
+              2,
+              Math.round((2 + m.casinoLossStress) * shieldMult * m.stressGainMult)
+            );
             setState((prev) => {
               const lossEntry: CrashBetHistoryEntry = {
                 id: `cb_${nextRound.roundId}_${Date.now()}`,
@@ -343,7 +349,11 @@ export function useCasinoActions({
     if (curState.spinning) return;
     if (crashRound.phase === 'betting') {
       const stake = Math.max(1, Math.min(100, Math.round(Number(curState.crashBetAmount) || 25)));
-      const betResult: { status: 'placed' | 'noMoney' | 'ignored' } = { status: 'ignored' };
+      const betResult: { status: 'placed' | 'noMoney' | 'noFocus' | 'ignored'; focusCost: number; curFocus: number } = {
+        status: 'ignored',
+        focusCost: BALANCE.focusCosts.casinoSpin,
+        curFocus: curState.focus,
+      };
       updateAndSave((s) => {
         if (s.gameOverReason || s.activeSideJob || s.sleepSecLeft > 0 || s.spinning) return s;
         if (s.crashBet && s.crashBet.roundId === crashRound.roundId) return s;
@@ -351,10 +361,18 @@ export function useCasinoActions({
           betResult.status = 'noMoney';
           return s;
         }
+        const focusCost = getActionFocusCost(s, BALANCE.focusCosts.casinoSpin);
+        betResult.focusCost = focusCost;
+        betResult.curFocus = s.focus;
+        if (s.focus < focusCost) {
+          betResult.status = 'noFocus';
+          return s;
+        }
         betResult.status = 'placed';
         return {
           ...s,
           balance: Number((s.balance - stake).toFixed(2)),
+          focus: Math.max(0, s.focus - focusCost),
           crashBet: {
             roundId: crashRound.roundId,
             stake,
@@ -367,6 +385,14 @@ export function useCasinoActions({
       if (betResult.status === 'noMoney') {
         playSfx('loss');
         notify(I18N[curState.lang].noMoney);
+      } else if (betResult.status === 'noFocus') {
+        playSfx('loss');
+        const curInt = Math.floor(Math.max(0, betResult.curFocus));
+        notify(
+          curState.lang === 'en'
+            ? `Not enough focus (need ${betResult.focusCost}⚡, have ${curInt}⚡). Rest or use Shop items.`
+            : `Не хватает фокуса (нужно ${betResult.focusCost}⚡, сейчас ${curInt}⚡). Отдохните или поешьте в Магазине.`
+        );
       } else if (betResult.status === 'placed') {
         playSfx('crash_bet');
         telegram.haptic('light');

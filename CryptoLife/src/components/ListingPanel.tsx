@@ -7,7 +7,14 @@ import {
   getListingNetWorthCap,
   type ListingRoundState,
 } from '../core/listing';
-import { formatUsd, formatUsdUnit, getNetWorth } from '../utils/gameEngine';
+import {
+  formatUsd,
+  formatUsdUnit,
+  getActionFocusCost,
+  getNetWorth,
+  getShopBonuses,
+  getStatusModifiers,
+} from '../utils/gameEngine';
 
 interface ListingPanelProps {
   state: GameState;
@@ -207,7 +214,13 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
     ctx.fillText(`x${round.currentMult.toFixed(2)}`, cssW - padR + 6, Math.max(12, Math.min(cssH - 6, lastY + 4)));
   }, [round]);
 
-  const netAllocationPreview = Number((effectiveStake * (1 - BALANCE.listing.feeRate)).toFixed(2));
+  const m = getStatusModifiers(state);
+  const sb = getShopBonuses(state);
+  const effFeeRate = Math.min(0.12, BALANCE.listing.feeRate + m.derivateFeeAdd);
+  const baseStress = round.token.tier === 3 ? 8 : round.token.tier === 2 ? 5 : 3;
+  const effStress = Math.max(1, Math.round(baseStress * sb.stressMult * m.stressGainMult));
+  const focusCost = getActionFocusCost(state, BALANCE.focusCosts.listingEnter);
+  const netAllocationPreview = Number((effectiveStake * (1 - effFeeRate)).toFixed(2));
   const presetValues = [15, 50, 150];
 
   return (
@@ -289,7 +302,7 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
                 {isEn ? 'Fee · Stress' : 'Ком. · Стресс'}
               </div>
               <div className="text-xs sm:text-sm font-bold text-amber-300 mt-0.5 truncate">
-                2% · {tierMeta.stress}
+                {(effFeeRate * 100).toFixed(1)}% · +{effStress}%
               </div>
             </div>
           </div>
@@ -431,7 +444,9 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
 
               <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
                 <span>
-                  {isEn ? 'Net stake (after 2% fee):' : 'Чистая позиция (-2%):'}{' '}
+                  {isEn
+                    ? `Net stake (after ${(effFeeRate * 100).toFixed(1)}% fee):`
+                    : `Чистая позиция (-${(effFeeRate * 100).toFixed(1)}%):`}{' '}
                   <strong className="text-slate-200">{formatUsd(netAllocationPreview)}</strong>
                 </span>
                 <span>
@@ -449,8 +464,8 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
                 <span>
                   {canAffordMin
                     ? isEn
-                      ? `Subscribe ${formatUsd(effectiveStake)}`
-                      : `Войти в листинг · ${formatUsd(effectiveStake)}`
+                      ? `Subscribe ${formatUsd(effectiveStake)} · ⚡ -${focusCost}%`
+                      : `Войти в листинг · ${formatUsd(effectiveStake)} · ⚡ -${focusCost}%`
                     : isEn
                       ? `Need at least $${BALANCE.listing.minStake}`
                       : `Нужно минимум $${BALANCE.listing.minStake}`}

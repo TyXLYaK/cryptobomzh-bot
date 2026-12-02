@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Coffee, Wrench, Home, Car } from 'lucide-react';
 import { CARS, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import type { GameState } from '../types/game';
+import { getStatusModifiers } from '../utils/gameEngine';
 
 type ShopCategory = 'consumables' | 'upgrades' | 'housing' | 'cars';
 
@@ -24,6 +25,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const [category, setCategory] = useState<ShopCategory>('consumables');
   const [upgradeFilter, setUpgradeFilter] = useState<'avail' | 'all'>('avail');
 
+  const m = getStatusModifiers(state);
   const ownedCount = UPGRADES.filter((u) => Boolean(state.upgrades[u.id])).length;
   const activeHome = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
   const activeCar = CARS.find((c) => c.id === state.carId) || CARS[0];
@@ -72,6 +74,9 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             <span className="font-bold text-sm text-white">{t.consumablesTitle}</span>
             <span className="text-amber-300 font-mono-num">
               ⚡ {Math.round(state.focus)}% · 🧠 {Math.round(state.stress)}%
+              {m.recoveryMult < 1
+                ? ` · ${state.lang === 'en' ? 'Rec' : 'Отдых'} ×${Math.round(m.recoveryMult * 100)}%`
+                : ''}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

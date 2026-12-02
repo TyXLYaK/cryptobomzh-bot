@@ -8,6 +8,7 @@ import {
   formatUsd,
   formatUsdUnit,
   generateSystemScamP2POffers,
+  getActionFocusCost,
   getStatusModifiers,
   isUserOrderFillable,
 } from '../utils/gameEngine';
@@ -51,12 +52,15 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
   const bucket = Math.floor(Math.max(0, DAY_SECONDS - state.daySecLeft) / 60);
   const scamOffers = generateSystemScamP2POffers(state.day, bucket);
   const m = getStatusModifiers(state);
+  const escrowFocusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pEscrow);
+  const riskyFocusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pRisky);
+  const orderFocusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pOrder);
 
   const selectedOrderCoin = coins.find((c) => c.id === orderCoinId) || coins[0];
   const parsedQty = Math.max(0, Number(orderQty) || 0);
   const parsedRate = Math.max(0, Number(orderRate) || 0);
   const orderTotalUsd = parsedQty * parsedRate;
-  const p2pFee = BALANCE.p2p.userOrderFeeRate;
+  const p2pFee = Math.min(0.1, BALANCE.p2p.userOrderFeeRate + m.p2pEscrowPenalty);
   const netBuyQty = parsedQty * (1 - p2pFee);
   const netSellUsd = orderTotalUsd * (1 - p2pFee);
   const orderMarketValid = isUserOrderFillable(orderSide, parsedRate, selectedOrderCoin.price);
@@ -218,8 +222,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                         ? 'Daily limit reached'
                         : 'Дневной лимит исчерпан'
                       : state.lang === 'en'
-                        ? `Buy for ${formatUsd(d.amountUsd)}`
-                        : `Купить на ${formatUsd(d.amountUsd)}`}
+                        ? `Buy for ${formatUsd(d.amountUsd)} · ⚡ -${escrowFocusCost}%${m.p2pEscrowPenalty > 0 ? ` (-${(m.p2pEscrowPenalty * 100).toFixed(1)}%)` : ''}`
+                        : `Купить на ${formatUsd(d.amountUsd)} · ⚡ -${escrowFocusCost}%${m.p2pEscrowPenalty > 0 ? ` (-${(m.p2pEscrowPenalty * 100).toFixed(1)}%)` : ''}`}
                   </button>
                 </div>
               );
@@ -320,11 +324,11 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 <div>
                   {orderSide === 'buy'
                     ? state.lang === 'en'
-                      ? `Escrow: ${formatUsd(orderTotalUsd)} · Net coin (-1.5%): ${formatCoinQty(netBuyQty, orderCoinId)} ${orderCoinId}`
-                      : `Эскроу: ${formatUsd(orderTotalUsd)} · На счёт (-1.5%): ${formatCoinQty(netBuyQty, orderCoinId)} ${orderCoinId}`
+                      ? `Escrow: ${formatUsd(orderTotalUsd)} · Net coin (-${(p2pFee * 100).toFixed(1)}%): ${formatCoinQty(netBuyQty, orderCoinId)} ${orderCoinId}`
+                      : `Эскроу: ${formatUsd(orderTotalUsd)} · На счёт (-${(p2pFee * 100).toFixed(1)}%): ${formatCoinQty(netBuyQty, orderCoinId)} ${orderCoinId}`
                     : state.lang === 'en'
-                      ? `Escrow: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Net payout (-1.5%): ${formatUsd(netSellUsd)}`
-                      : `Эскроу: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Выплата (-1.5%): ${formatUsd(netSellUsd)}`}
+                      ? `Escrow: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Net payout (-${(p2pFee * 100).toFixed(1)}%): ${formatUsd(netSellUsd)}`
+                      : `Эскроу: ${formatCoinQty(parsedQty, orderCoinId)} ${orderCoinId} · Выплата (-${(p2pFee * 100).toFixed(1)}%): ${formatUsd(netSellUsd)}`}
                 </div>
                 {!orderMarketValid && parsedRate > 0 && (
                   <div className="text-amber-300">
@@ -348,7 +352,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                     ? state.lang === 'en'
                       ? `Queue full (${BALANCE.p2p.maxActiveOrders})`
                       : `Очередь заполнена (${BALANCE.p2p.maxActiveOrders})`
-                    : t.p2pPublishBtn}
+                    : `${t.p2pPublishBtn} · ⚡ -${orderFocusCost}%`}
               </button>
             </form>
           </div>
@@ -529,8 +533,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                       className="w-full min-h-[42px] rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-bold font-mono-num transition"
                     >
                       {state.lang === 'en'
-                        ? `Risky deal for ${formatUsd(d.amountUsd)}`
-                        : `Рискнуть на ${formatUsd(d.amountUsd)}`}
+                        ? `Risky deal for ${formatUsd(d.amountUsd)} · ⚡ -${riskyFocusCost}%`
+                        : `Рискнуть на ${formatUsd(d.amountUsd)} · ⚡ -${riskyFocusCost}%`}
                     </button>
                   </div>
                 );

@@ -18,14 +18,14 @@ export function getOptionMaxStake(balance: number, netWorth: number): number {
 export function getOptionPayoutMult(
   durationSec: OptionDurationSec,
   coinId: CoinId,
-  nowMs: number
+  nowMs: number,
+  payoutPenalty = 0
 ): { mult: number; whaleSpread: boolean } {
   const base = durationSec === 30 ? BALANCE.options.payout30s : BALANCE.options.payout60s;
   const whale = getWhaleWaveState(nowMs);
   const whaleSpread = whale.isActive && whale.coinId === coinId;
-  const mult = whaleSpread
-    ? Number((base - BALANCE.options.whaleSpreadPenalty).toFixed(2))
-    : base;
+  const afterWhale = whaleSpread ? base - BALANCE.options.whaleSpreadPenalty : base;
+  const mult = Math.max(1.2, Number((afterWhale - Math.max(0, payoutPenalty)).toFixed(2)));
   return { mult, whaleSpread };
 }
 

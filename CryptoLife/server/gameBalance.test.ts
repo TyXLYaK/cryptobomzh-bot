@@ -6,6 +6,7 @@ import {
   getCrashPointForRound,
   getSlotBetAmount,
   getSpotExecutionPrices,
+  getSpotFeeRate,
   getStatusModifiers,
 } from '../src/utils/gameEngine';
 import {
@@ -85,7 +86,7 @@ describe('game economy balance', () => {
       );
       expect(settle.ok).toBe(true);
       totalReturned += start.dice?.payout ?? 0;
-      state = settle.state;
+      state = { ...settle.state, focus: 100, stress: 10 };
     }
 
     const measuredRtp = totalReturned / (rolls * bet);
@@ -119,7 +120,7 @@ describe('game economy balance', () => {
       if (start.wheel!.mult > 0) {
         totalReturned += Number((bet * start.wheel!.mult).toFixed(2));
       }
-      state = settle.state;
+      state = { ...settle.state, focus: 100, stress: 10 };
     }
 
     const measuredRtp = totalReturned / (spins * bet);
@@ -209,4 +210,158 @@ describe('game economy balance', () => {
     }
   });
 });
+
+describe('3-tier focus & stress mechanics across all markets', () => {
+  test('neutral zone keeps clean 1.0x baseline without OP flow buff', () => {
+    const base = { ...createInitialState(), focus: 100, stress: 10 };
+    const edgeNeutral = { ...createInitialState(), focus: 50, stress: 44 };
+    for (const st of [base, edgeNeutral]) {
+      const m = getStatusModifiers(st);
+      expect(m.stressTier).toBe('normal');
+      expect(m.focusTier).toBe('normal');
+      expect(m.spotFeeMult).toBe(1);
+      expect(getSpotFeeRate(st)).toBeCloseTo(0.004, 6);
+      expect(m.spotSlipRate).toBe(0);
+      expect(m.p2pEscrowPenalty).toBe(0);
+      expect(m.optionPayoutPenalty).toBe(0);
+      expect(m.derivateFeeAdd).toBe(0);
+      expect(m.maxLeverage).toBe(50);
+      expect(m.extraFocusCost).toBe(0);
+      expect(m.stressGainMult).toBe(1);
+      expect(m.recoveryMult).toBe(1);
+    }
+  });
+
+  test('3 stress tiers and 3 focus tiers escalate across every market system and cap spot fee safely', () => {
+    const base = createInitialState();
+    const sTense = getStatusModifiers({ ...base, focus: 80, stress: 55 });
+    const sPanic = getStatusModifiers({ ...base, focus: 80, stress: 75 });
+    const sTilt = getStatusModifiers({ ...base, focus: 80, stress: 90 });
+
+    expect(sTense.stressTier).toBe('tense');
+    expect(sPanic.stressTier).toBe('panicked');
+    expect(sTilt.stressTier).toBe('tilt');
+    expect(sTense.spotFeeMult).toBeGreaterThan(1);
+    expect(sPanic.spotFeeMult).toBeGreaterThan(sTense.spotFeeMult);
+    expect(sTilt.spotFeeMult).toBeGreaterThan(sPanic.spotFeeMult);
+    expect(sTense.optionPayoutPenalty).toBeGreaterThan(0);
+    expect(sTense.p2pEscrowPenalty).toBeGreaterThan(0);
+    expect(sTense.derivateFeeAdd).toBeGreaterThan(0);
+    expect(sTilt.maxLeverage).toBe(5);
+    expect(sPanic.maxLeverage).toBe(20);
+
+    const fTired = getStatusModifiers({ ...base, focus: 40, stress: 10 });
+    const fDrained = getStatusModifiers({ ...base, focus: 20, stress: 10 });
+    const fBurnout = getStatusModifiers({ ...base, focus: 5, stress: 10 });
+
+    expect(fTired.focusTier).toBe('tired');
+    expect(fDrained.focusTier).toBe('drained');
+    expect(fBurnout.focusTier).toBe('burnout');
+    expect(fTired.spotFeeMult).toBeGreaterThan(1);
+    expect(fDrained.spotFeeMult).toBeGreaterThan(fTired.spotFeeMult);
+    expect(fBurnout.spotFeeMult).toBeGreaterThan(fDrained.spotFeeMult);
+    expect(fTired.maxLeverage).toBe(25);
+    expect(fDrained.maxLeverage).toBe(10);
+    expect(fBurnout.maxLeverage).toBe(5);
+    expect(fDrained.extraFocusCost).toBeGreaterThanOrEqual(1);
+    expect(fBurnout.extraFocusCost).toBeGreaterThan(fDrained.extraFocusCost);
+
+    const worstState = { ...base, focus: 0, stress: 100 };
+    const worstMod = getStatusModifiers(worstState);
+    expect(worstMod.spotFeeMult).toBe(2.3);
+    expect(getSpotFeeRate(worstState)).toBeCloseTo(0.0092, 6);
+    expect(worstMod.recoveryMult).toBe(0.6);
+  });
+
+  test('active market & casino actions consume focus while exits/recovery stay unlocked at 0 focus', () => {
+    const coins = createInitialCoins();
+    const base = {
+      ...createInitialState(),
+      day: 7,
+      balance: 5000,
+      focus: 80,
+      stress: 10,
+      selectedCoin: 'BTC' as const,
+      holdings: { ...createInitialState().holdings, BTC: 0.05 },
+    };
+
+    const spotBuy = applyCommand(
+      base,
+      { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(spotBuy.ok).toBe(true);
+    expect(spotBuy.state.focus).toBe(80 - BALANCE.focusCosts.spotBuy);
+
+    const futOpen = applyCommand(
+      base,
+      { type: 'openFutures', side: 'long', margin: 50, tpPct: null, slPct: null },
+      { coins }
+    );
+    expect(futOpen.ok).toBe(true);
+    expect(futOpen.state.focus).toBe(80 - BALANCE.focusCosts.futuresOpen);
+
+    const p2pDeal = applyCommand(
+      base,
+      { type: 'buyEscrowP2P', sellerId: 's1', amountUsd: 50 },
+      { coins }
+    );
+    expect(p2pDeal.ok).toBe(true);
+    expect(p2pDeal.state.focus).toBe(80 - BALANCE.focusCosts.p2pEscrow);
+
+    const optOpen = applyCommand(
+      base,
+      { type: 'openOption', coinId: 'BTC', direction: 'up', durationSec: 30, stake: 25, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(optOpen.ok).toBe(true);
+    expect(optOpen.state.focus).toBe(80 - BALANCE.focusCosts.option30s);
+
+    const exhausted = { ...base, focus: 0 };
+    expect(
+      applyCommand(exhausted, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 }, { coins })
+        .error
+    ).toBe('noFocus');
+    expect(
+      applyCommand(exhausted, { type: 'openFutures', side: 'long', margin: 50, tpPct: null, slPct: null }, { coins })
+        .error
+    ).toBe('locked');
+    expect(
+      applyCommand(
+        { ...exhausted, leverage: 5 },
+        { type: 'openFutures', side: 'long', margin: 50, tpPct: null, slPct: null },
+        { coins }
+      ).error
+    ).toBe('noFocus');
+    expect(applyCommand(exhausted, { type: 'slotsStart', bet: 25 }, { coins }).error).toBe('noFocus');
+
+    // Selling spot & closing futures & buying food remain available even at 0 focus
+    const spotSellAtZero = applyCommand(
+      exhausted,
+      { type: 'spotTrade', side: 'sell', qty: 0.01, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(spotSellAtZero.ok).toBe(true);
+
+    const closeFutAtZero = applyCommand(
+      { ...futOpen.state, focus: 0 },
+      { type: 'closeFutures', nowMs: 1_700_000_005_000 },
+      { coins }
+    );
+    expect(closeFutAtZero.ok).toBe(true);
+
+    const foodAtZero = applyCommand(exhausted, { type: 'buyConsumable', id: 'energy' }, { coins });
+    expect(foodAtZero.ok).toBe(true);
+    expect(foodAtZero.state.focus).toBeGreaterThan(0);
+
+    // Leverage cap enforcement in high stress / burnout
+    const stressed = { ...base, leverage: 25, stress: 90 };
+    expect(applyCommand(stressed, { type: 'setLeverage', leverage: 25 }, { coins }).error).toBe('locked');
+    expect(
+      applyCommand(stressed, { type: 'openFutures', side: 'long', margin: 50, tpPct: null, slPct: null }, { coins })
+        .error
+    ).toBe('locked');
+  });
+});
+
 

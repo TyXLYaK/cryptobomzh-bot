@@ -40,7 +40,6 @@ import {
   ACHIEVEMENTS,
   AVATARS,
   CARS,
-  CONSUMABLES,
   DAILY_TASKS,
   GLOSSARY,
   HOUSING,
@@ -2496,102 +2495,6 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
             )}
           </div>
         </div>
-      </div>
-    </div>
-  );
-};
-
-interface EnergyDepletionWarningModalProps {
-  state: GameState;
-  nowMs: number;
-  onBuyConsumable: (itemId: string) => void;
-  onDecline: () => void;
-}
-
-export const EnergyDepletionWarningModal: React.FC<EnergyDepletionWarningModalProps> = ({
-  state,
-  nowMs,
-  onBuyConsumable,
-  onDecline,
-}) => {
-  if (!state.energyDepletionExpiresAtMs || state.focus > 0) return null;
-  const timeLeftSec = Math.max(0, Math.ceil((state.energyDepletionExpiresAtMs - nowMs) / 1000));
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#0c101b] border border-amber-500/50 p-5 space-y-4 shadow-2xl text-center">
-        <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto animate-pulse">
-          <Flame className="w-6 h-6" />
-        </div>
-        <div className="space-y-1">
-          <h2 className="text-base font-extrabold text-white">
-            {state.lang === 'en' ? '⚠️ Energy Depleted — Positions at Risk!' : '⚠️ Энергия на исходе — Сделки под угрозой!'}
-          </h2>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            {state.lang === 'en'
-              ? 'Your energy has dropped to 0 ⚡. You cannot maintain open positions. If you do not restore energy within the time limit, your trades will be forcefully closed right now!'
-              : 'Ваша энергия упала до 0 ⚡. Вы больше не можете удерживать открытые сделки. Если не восстановить энергию, позиции будут принудительно закрыты!'}
-          </p>
-        </div>
-
-        <div className="rounded-xl bg-amber-950/30 border border-amber-500/30 p-3 flex items-center justify-center gap-3">
-          <span className="text-xs font-bold text-amber-300">
-            {state.lang === 'en' ? 'Auto-close in:' : 'Закрытие через:'}
-          </span>
-          <span className="text-lg font-extrabold text-white font-mono-num animate-bounce">
-            {timeLeftSec}s
-          </span>
-        </div>
-
-        <div className="space-y-2 text-left">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            {state.lang === 'en' ? 'Choose energy restorer:' : 'Выберите средство восстановления:'}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {CONSUMABLES.map((item) => {
-              const canAfford = state.balance >= item.price;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onBuyConsumable(item.id)}
-                  disabled={!canAfford}
-                  className={`rounded-xl p-2.5 border text-left flex flex-col justify-between transition ${
-                    canAfford
-                      ? 'bg-[#070a12] border-slate-700 hover:border-amber-500/50 cursor-pointer'
-                      : 'bg-slate-900/40 border-slate-800 opacity-50 cursor-not-allowed'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-lg">{item.icon}</span>
-                    <span className="text-xs font-bold text-emerald-400 font-mono-num">
-                      {formatUsd(item.price, 0)}
-                    </span>
-                  </div>
-                  <div className="mt-1">
-                    <div className="text-xs font-bold text-white truncate">
-                      {state.lang === 'en' ? item.enName : item.ruName}
-                    </div>
-                    <div className="text-[10px] text-amber-300 font-mono-num mt-0.5">
-                      +{item.focusGain}⚡
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={onDecline}
-          className="w-full min-h-[44px] rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
-        >
-          <X className="w-4 h-4" />
-          <span>
-            {state.lang === 'en' ? 'Decline & Close Positions' : 'Отказаться (Закрыть сделки)'}
-          </span>
-        </button>
       </div>
     </div>
   );

@@ -39,10 +39,12 @@ import {
   formatMmSs,
   formatUsd,
   formatUsdUnit,
+  getActionFocusCost,
   getAvailableLeverages,
   getFuturesPnl,
   getMaxLimitOrders,
   getNetWorth,
+  getShopBonuses,
   getSpotExecutionPrices,
   getSpotFeeRate,
   getStatusModifiers,
@@ -144,11 +146,28 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const newsUnlocked = state.newsAnalyzedIds.includes(currentNews.id);
 
   const m = getStatusModifiers(state);
+  const sb = getShopBonuses(state, nowMs);
   const netWorth = getNetWorth(state, coins);
   const allowedLeverages = getAvailableLeverages(state.day, netWorth);
   const spotFeeRate = getSpotFeeRate(state);
   const maxLimitOrders = getMaxLimitOrders(state);
   const execPrices = getSpotExecutionPrices(activeCoin.price, m.spotSlipRate, spotFeeRate);
+  const futFocusCost = getActionFocusCost(
+    state,
+    BALANCE.focusCosts.futuresOpen +
+      (state.leverage >= 50
+        ? BALANCE.focusCosts.futuresLev50Extra
+        : state.leverage >= 25
+          ? BALANCE.focusCosts.futuresLev25Extra
+          : 0)
+  );
+  const spotFocusCost =
+    spotSide === 'buy' || effectiveSpotMode === 'limit'
+      ? getActionFocusCost(
+          state,
+          effectiveSpotMode === 'limit' ? BALANCE.focusCosts.limitOrder : BALANCE.focusCosts.spotBuy
+        )
+      : 0;
 
   const availBalance = Math.max(0, Number(state.balance.toFixed(2)));
   const effectiveFutMargin = Math.min(availBalance, Math.max(0, futMargin));
@@ -799,7 +818,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <span className="text-indigo-300">({futPct}%)</span>
                 </span>
                 <span>
-                  🧠 +{m.getFuturesOpenStress(state.leverage)}% · {state.lang === 'en' ? 'Bal' : 'Бал'}:{' '}
+                  ⚡ -{futFocusCost}% · 🧠 +{m.getFuturesOpenStress(state.leverage)}% · {state.lang === 'en' ? 'Bal' : 'Бал'}:{' '}
                   {formatUsd(availBalance)}
                 </span>
               </div>
@@ -810,21 +829,32 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <div className="grid grid-cols-5 gap-1 flex-1 min-w-0">
                 {[2, 5, 10, 25, 50].map((lv) => {
                   const unlocked = allowedLeverages.includes(lv);
+                  const capped = lv > m.maxLeverage;
+                  const levAvailable = unlocked && !capped;
                   const active = state.leverage === lv;
                   return (
                     <button
                       key={lv}
                       type="button"
                       onClick={() => onSetLeverage(lv)}
+                      title={
+                        capped
+                          ? state.lang === 'en'
+                            ? `Capped at x${m.maxLeverage} by stress/fatigue`
+                            : `Ограничено до x${m.maxLeverage} из-за стресса/усталости`
+                          : undefined
+                      }
                       className={`h-8 rounded-lg text-[11px] font-bold border font-mono-num flex items-center justify-center gap-0.5 transition ${
                         active
-                          ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100'
-                          : unlocked
+                          ? levAvailable
+                            ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100'
+                            : 'bg-rose-950/40 border-rose-500/60 text-rose-200'
+                          : levAvailable
                             ? 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                             : 'bg-slate-950 border-slate-800/70 text-slate-600'
                       }`}
                     >
-                      {!unlocked && <Lock className="w-2.5 h-2.5" />}
+                      {!levAvailable && <Lock className="w-2.5 h-2.5" />}
                       <span>x{lv}</span>
                     </button>
                   );
@@ -947,9 +977,21 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             const optHardCap = getOptionHardCap(netWorth);
             const optMaxAllowed = getOptionMaxStake(availBalance, netWorth);
             const dur: OptionDurationSec = state.optionDurationSec === 60 ? 60 : 30;
-            const p30 = getOptionPayoutMult(30, activeCoin.id, nowMs);
-            const p60 = getOptionPayoutMult(60, activeCoin.id, nowMs);
+            const p30 = getOptionPayoutMult(30, activeCoin.id, nowMs, m.optionPayoutPenalty);
+            const p60 = getOptionPayoutMult(60, activeCoin.id, nowMs, m.optionPayoutPenalty);
             const activePayout = dur === 30 ? p30 : p60;
+            const optFocusCost = getActionFocusCost(
+              state,
+              dur === 30 ? BALANCE.focusCosts.option30s : BALANCE.focusCosts.option60s
+            );
+            const optStressGain = Math.max(
+              1,
+              Math.round(
+                (dur === 30 ? BALANCE.options.entryStress30s : BALANCE.options.entryStress60s) *
+                  sb.stressMult *
+                  m.stressGainMult
+              )
+            );
             const rawStake = Number(state.optionStakeAmount || BALANCE.options.minStake);
             const effectiveOptStake =
               optMaxAllowed >= BALANCE.options.minStake
@@ -1196,7 +1238,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                           <span className="text-emerald-400">(+{formatUsd(estProfit)})</span>
                         </span>
                         <span>
-                          {state.lang === 'en' ? 'Cap:' : 'Лимит:'} ${optHardCap} · 🧠 +{dur === 30 ? BALANCE.options.entryStress30s : BALANCE.options.entryStress60s}%
+                          {state.lang === 'en' ? 'Cap:' : 'Лимит:'} ${optHardCap} · ⚡ -{optFocusCost}% · 🧠 +{optStressGain}%
                         </span>
                       </div>
                     </div>
@@ -1445,6 +1487,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     : effectiveSpotMode === 'limit'
                       ? ` · ${state.spotLimitOrders.length}/${maxLimitOrders}`
                       : ''}
+                  {spotFocusCost > 0 ? ` · ⚡ -${spotFocusCost}%` : ''}
                 </div>
               </div>
               <button

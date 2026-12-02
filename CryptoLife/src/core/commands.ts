@@ -26,6 +26,7 @@ import {
   generateSystemScamP2POffers,
   getAvailableBankLoan,
   getAvailableLeverages,
+  getActionFocusCost,
   getBankLoanLimit,
   getClanLevelProgress,
   getFuturesPnl,
@@ -242,6 +243,14 @@ function fail(state: GameState, error: CommandError, msg?: LocalizedText, sfx: C
 
 const noMoneyMsg: LocalizedText = { ru: I18N.ru.noMoney, en: I18N.en.noMoney };
 
+function notEnoughFocusMsg(needed: number, cur: number): LocalizedText {
+  const curInt = Math.floor(Math.max(0, cur));
+  return {
+    ru: `Не хватает фокуса (нужно ${needed}⚡, сейчас ${curInt}⚡). Поспите, купите еду в Магазине или ждите +2⚡ каждые 30с.`,
+    en: `Not enough focus (need ${needed}⚡, have ${curInt}⚡). Sleep, buy items in Shop, or wait +2⚡ every 30s.`,
+  };
+}
+
 function usd(n: number, digits = 2) {
   return `$${n.toFixed(digits)}`;
 }
@@ -310,11 +319,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!item) return fail(state, 'invalid');
       if (state.balance < item.price) return fail(state, 'noMoney', noMoneyMsg);
       const sb = getShopBonuses(state);
-      const gainFocus = item.focusGain + sb.foodFocusBonus;
+      const m = getStatusModifiers(state);
+      const gainFocus = Math.max(1, Math.round((item.focusGain + sb.foodFocusBonus) * m.recoveryMult));
       const netStress =
         item.stressGain < 0
-          ? item.stressGain - sb.foodStressRelief
-          : Math.max(0, round1(item.stressGain * sb.stressMult));
+          ? Math.min(-1, Math.round((item.stressGain - sb.foodStressRelief) * m.recoveryMult))
+          : Math.max(0, round1(item.stressGain * sb.stressMult * m.stressGainMult));
       const text = `${item.icon} ⚡ +${gainFocus}% · 🧠 ${netStress > 0 ? '+' : ''}${netStress}%`;
       return {
         ok: true,
@@ -458,10 +468,13 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       const m = getStatusModifiers(state);
       const sb = getShopBonuses(state, nowMs);
-      const focusCost = Math.max(BALANCE.sideJob.minFocusCost, Math.round(cfg.focusCost * sb.jobFocusMult));
-      const stressGain = round1(cfg.stressGain * sb.stressMult);
+      const focusCost = Math.max(
+        BALANCE.sideJob.minFocusCost,
+        Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
+      );
+      const stressGain = round1(cfg.stressGain * sb.stressMult * m.stressGainMult);
       if (state.focus < focusCost) {
-        return fail(state, 'noFocus', { ru: 'Не хватает фокуса!', en: 'Not enough focus!' });
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
       }
       const payout = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
       const durationSec = Math.max(
@@ -540,12 +553,22 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (state.spinning) return { ok: false, state, error: 'busy' };
       const bet = getSlotBetAmount(cmd.bet);
       if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
       const outcome = pickSlotOutcome(rng);
       return {
         ok: true,
         sfx: 'spin',
         slots: { reels: outcome.reels, mult: outcome.mult, bet },
-        state: { ...state, bet, spinning: true, balance: round2(state.balance - bet) },
+        state: {
+          ...state,
+          bet,
+          spinning: true,
+          focus: Math.max(0, state.focus - focusCost),
+          balance: round2(state.balance - bet),
+        },
       };
     }
 
@@ -574,7 +597,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           },
         };
       }
-      const lossStress = Math.max(BALANCE.slots.minLossStress, getStatusModifiers(state).casinoLossStress);
+      const m = getStatusModifiers(state);
+      const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
+      const lossStress = Math.max(
+        BALANCE.slots.minLossStress,
+        Math.round((BALANCE.slots.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
+      );
       const text = `-$${bet} · 🧠 +${lossStress}%`;
       return {
         ok: true,
@@ -595,6 +623,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const validCounts = BALANCE.mines.validMinesCounts as readonly number[];
       if (!validCounts.includes(cmd.minesCount)) return fail(state, 'invalid');
       if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
 
       const pool = Array.from({ length: BALANCE.mines.gridSize }, (_, idx) => idx);
       for (let i = 0; i < cmd.minesCount; i++) {
@@ -611,6 +643,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           bet,
+          focus: Math.max(0, state.focus - focusCost),
           balance: round2(state.balance - bet),
           activeMines: {
             stake: bet,
@@ -633,7 +666,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
 
       if (mines.mineIndices.includes(cmd.index)) {
-        const lossStress = Math.max(BALANCE.mines.minLossStress, getStatusModifiers(state).casinoLossStress);
+        const m = getStatusModifiers(state);
+        const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
+        const lossStress = Math.max(
+          BALANCE.mines.minLossStress,
+          Math.round((BALANCE.mines.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
+        );
         const text = `💥 -$${mines.stake} · 🧠 +${lossStress}%`;
         return {
           ok: true,
@@ -750,6 +788,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'invalid');
       }
       if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
 
       const roll = (1 + pickIndex(rng, BALANCE.dice.faces.length)) as DiceFace;
       const won = uniqueFaces.includes(roll);
@@ -764,6 +806,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           bet,
           spinning: true,
+          focus: Math.max(0, state.focus - focusCost),
           balance: round2(state.balance - bet),
         },
       };
@@ -800,7 +843,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           },
         };
       }
-      const lossStress = Math.max(BALANCE.dice.minLossStress, getStatusModifiers(state).casinoLossStress);
+      const m = getStatusModifiers(state);
+      const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
+      const lossStress = Math.max(
+        BALANCE.dice.minLossStress,
+        Math.round((BALANCE.dice.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
+      );
       const text = `-$${bet} · 🧠 +${lossStress}%`;
       return {
         ok: true,
@@ -816,6 +864,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!sectorDef) return fail(state, 'invalid');
       const bet = getSlotBetAmount(cmd.bet);
       if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
 
       const segmentIndex = pickIndex(rng, WHEEL_SEGMENTS.length);
       const landedSector = WHEEL_SEGMENTS[segmentIndex];
@@ -835,6 +887,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           bet,
           spinning: true,
+          focus: Math.max(0, state.focus - focusCost),
           balance: round2(state.balance - bet),
         },
       };
@@ -865,7 +918,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           },
         };
       }
-      const lossStress = Math.max(BALANCE.wheel.minLossStress, getStatusModifiers(state).casinoLossStress);
+      const m = getStatusModifiers(state);
+      const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
+      const lossStress = Math.max(
+        BALANCE.wheel.minLossStress,
+        Math.round((BALANCE.wheel.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
+      );
       const text = `-$${bet} · 🧠 +${lossStress}%`;
       return {
         ok: true,
@@ -876,12 +934,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'spotTrade': {
-      if (state.focus <= 0) {
-        return fail(state, 'noFocus', {
-          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
-          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
-        });
-      }
       const coin = ctx.coins.find((c) => c.id === state.selectedCoin) || ctx.coins[0];
       if (!Number.isFinite(cmd.qty) || cmd.qty <= 0) {
         return fail(state, 'invalid', { ru: 'Задай количество монет', en: 'Set coin amount' });
@@ -894,6 +946,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const MIN_COUNTED_TRADE_USD = 1;
 
       if (cmd.side === 'buy') {
+        const focusCost = getActionFocusCost(state, BALANCE.focusCosts.spotBuy);
+        if (state.focus < focusCost) {
+          return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+        }
         const effectivePrice = executionPrices.buyPrice;
         const spend = round2(cmd.qty * effectivePrice);
         if (spend <= 0 || spend > state.balance + 0.01) {
@@ -908,6 +964,13 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         const tInfo = getTournamentBonusMult(state, 'spot', coin.id, cmd.nowMs);
         const nextUnlocked = [...state.unlockedCosmetics];
         if (countsAsTrade && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
+        const rawBuyStress =
+          (m.isTilt ? 3 : m.isPanicked ? 2 : m.isTense ? 1 : 0) +
+          (m.isBurnout ? 2 : m.isDrained ? 1 : m.isTired ? 1 : 0);
+        const buyStress =
+          rawBuyStress > 0
+            ? Math.max(1, Math.round(rawBuyStress * getShopBonuses(state, cmd.nowMs).stressMult))
+            : 0;
         const qtyText = `${formatCoinQty(boughtQty, coin.id)} ${coin.name}`;
         return {
           ok: true,
@@ -916,6 +979,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           state: {
             ...state,
             balance: round2(state.balance - cappedSpend),
+            focus: Math.max(0, state.focus - focusCost),
             holdings: { ...state.holdings, [coin.id]: Number((prevQty + boughtQty).toFixed(6)) },
             avgEntryPrices: { ...state.avgEntryPrices, [coin.id]: nextAvg },
             unlockedCosmetics: nextUnlocked,
@@ -933,7 +997,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
               },
               ...state.tradeHistory,
             ].slice(0, 30),
-            stress: m.severeStress ? clamp100(state.stress + 2) : state.stress,
+            stress: buyStress > 0 ? clamp100(round1(state.stress + buyStress)) : state.stress,
             dailyStats: {
               ...state.dailyStats,
               tradesToday: state.dailyStats.tradesToday + (countsAsTrade ? 1 : 0),
@@ -1030,6 +1094,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Set valid qty and target price',
         });
       }
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.limitOrder);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
       if (cmd.side === 'buy') {
         const feeRate = getSpotFeeRate(state);
         const lockUsd = round2(cleanQty * cleanPrice * (1 + feeRate));
@@ -1044,6 +1112,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           state: {
             ...state,
             balance: round2(state.balance - cappedLock),
+            focus: Math.max(0, state.focus - focusCost),
             spotLimitOrders: [
               {
                 id: `lim_${cmd.nowMs}_${state.rngCounter}_${state.spotLimitOrders.length}`,
@@ -1070,6 +1139,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         msg: { ru: 'Лимитный ордер размещён', en: 'Limit order placed' },
         state: {
           ...state,
+          focus: Math.max(0, state.focus - focusCost),
           holdings: {
             ...state.holdings,
             [coin.id]: Math.max(0, Number((held - sellQty).toFixed(6))),
@@ -1127,16 +1197,17 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
               }
         );
       }
+      const m = getStatusModifiers(state);
+      if (cmd.leverage > m.maxLeverage) {
+        return fail(state, 'locked', {
+          ru: `Из-за стресса/усталости макс. плечо сейчас x${m.maxLeverage}`,
+          en: `Max leverage capped at x${m.maxLeverage} due to stress/fatigue`,
+        });
+      }
       return { ok: true, sfx: 'click', state: { ...state, leverage: cmd.leverage } };
     }
 
     case 'openFutures': {
-      if (state.focus <= 0) {
-        return fail(state, 'noFocus', {
-          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
-          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
-        });
-      }
       if (state.futuresPos) {
         return fail(state, 'already', {
           ru: 'Сначала закрой активную позицию',
@@ -1145,6 +1216,20 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       const allowedLev = getAvailableLeverages(state.day, getNetWorth(state, ctx.coins));
       const lev = allowedLev.includes(state.leverage) ? state.leverage : allowedLev[0];
+      const m = getStatusModifiers(state);
+      if (lev > m.maxLeverage) {
+        return fail(state, 'locked', {
+          ru: `Плечо x${lev} недоступно: из-за стресса/усталости лимит x${m.maxLeverage}`,
+          en: `x${lev} unavailable: stress/fatigue caps leverage at x${m.maxLeverage}`,
+        });
+      }
+      const baseFocus =
+        BALANCE.focusCosts.futuresOpen +
+        (lev >= 50 ? BALANCE.focusCosts.futuresLev50Extra : lev >= 25 ? BALANCE.focusCosts.futuresLev25Extra : 0);
+      const focusCost = getActionFocusCost(state, baseFocus);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
       if (!Number.isFinite(cmd.margin) || cmd.margin < 10 || cmd.margin > state.balance) {
         return fail(state, 'noMoney', noMoneyMsg);
       }
@@ -1169,7 +1254,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
       const coin = ctx.coins.find((c) => c.id === state.selectedCoin) || ctx.coins[0];
-      const m = getStatusModifiers(state);
       const addedStress = m.getFuturesOpenStress(lev);
       const label = `${cmd.side === 'long' ? 'LONG' : 'SHORT'} ${coin.name} x${lev}`;
       return {
@@ -1181,7 +1265,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           leverage: lev,
           balance: round2(state.balance - cmd.margin),
           stress: clamp100(state.stress + addedStress),
-          focus: m.exhaustedFocus ? Math.max(0, state.focus - 2) : state.focus,
+          focus: Math.max(0, state.focus - focusCost),
           futuresPos: {
             coinId: coin.id,
             side: cmd.side,
@@ -1267,12 +1351,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
       if (state.balance < spend) return fail(state, 'noMoney', noMoneyMsg);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pEscrow);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
       const unitPrice = coin.price * seller.priceMult;
       const sb = getShopBonuses(state);
-      const qty = Number(((spend / unitPrice) * (1 + sb.p2pEdge)).toFixed(6));
+      const m = getStatusModifiers(state);
+      const qty = Number(((spend / unitPrice) * Math.max(0.85, 1 + sb.p2pEdge - m.p2pEscrowPenalty)).toFixed(6));
       const prevQty = state.holdings[coin.id] || 0;
       const prevAvg = state.avgEntryPrices[coin.id] || coin.price;
       const effectivePrice = qty > 0 ? spend / qty : unitPrice;
+      const stressAdd = m.highStress || m.isDrained || m.isBurnout ? 1 : 0;
       const text = `${seller.nick}: +${formatCoinQty(qty, coin.id)} ${coin.name}`;
       return {
         ok: true,
@@ -1281,6 +1371,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance - spend),
+          focus: Math.max(0, state.focus - focusCost),
+          stress: stressAdd > 0 ? clamp100(state.stress + stressAdd) : state.stress,
           holdings: { ...state.holdings, [coin.id]: Number((prevQty + qty).toFixed(6)) },
           avgEntryPrices: {
             ...state.avgEntryPrices,
@@ -1321,6 +1413,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const cleanRate = Number(cmd.rate.toFixed(coin.price < 1 ? 6 : 2));
       const totalUsd = round2(cleanQty * cleanRate);
       if (totalUsd <= 0) return fail(state, 'invalid');
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pOrder);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
       const fillDelayMs = rollP2pFillDelayMs(rng);
       const fillableNow = isUserOrderFillable(cmd.side, cleanRate, coin.price);
       const msg: LocalizedText = fillableNow
@@ -1336,6 +1432,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           state: {
             ...state,
             balance: round2(state.balance - totalUsd),
+            focus: Math.max(0, state.focus - focusCost),
             dailyStats: {
               ...state.dailyStats,
               p2pUserOrdersToday: state.dailyStats.p2pUserOrdersToday + 1,
@@ -1372,6 +1469,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         msg,
         state: {
           ...state,
+          focus: Math.max(0, state.focus - focusCost),
           holdings: { ...state.holdings, [cmd.coinId]: Number((held - cleanQty).toFixed(6)) },
           dailyStats: {
             ...state.dailyStats,
@@ -1733,9 +1831,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const amount = cmd.amountUsd;
       if (!Number.isFinite(amount) || amount <= 0) return { ok: false, state, error: 'invalid' };
       if (state.balance < amount) return fail(state, 'noMoney', noMoneyMsg);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pRisky);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
 
       const coin = ctx.coins.find((c) => c.id === offer.coinId) || ctx.coins[0];
       const mods = getStatusModifiers(state);
+      const sb = getShopBonuses(state);
       const scamChance = Math.max(0.05, Math.min(0.75, offer.scamChance + mods.p2pScamBonus));
       const unitPrice = coin.price * offer.priceMult;
       const qty = Number((amount / unitPrice).toFixed(6));
@@ -1745,7 +1848,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       };
 
       if (rng.next() < scamChance) {
-        const stressHit = state.upgrades.stress_shield ? 5 : 8;
+        const baseStressHit = state.upgrades.stress_shield ? 5 : 8;
+        const stressHit = Math.max(4, Math.round(baseStressHit * sb.stressMult * mods.stressGainMult));
         return {
           ok: true,
           sfx: 'loss',
@@ -1757,7 +1861,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             ...common,
             balance: round2(state.balance - amount),
-            stress: Math.min(100, state.stress + stressHit),
+            focus: Math.max(0, state.focus - focusCost),
+            stress: clamp100(round1(state.stress + stressHit)),
             p2pActivityLog: [
               { day: state.day, text: `Скам от ${offer.nick}: -${usd(amount)}` },
               ...state.p2pActivityLog,
@@ -1777,6 +1882,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           ...common,
           balance: round2(state.balance - amount),
+          focus: Math.max(0, state.focus - focusCost),
           holdings: { ...state.holdings, [coin.id]: Number((prevQty + qty).toFixed(6)) },
           avgEntryPrices: {
             ...state.avgEntryPrices,
@@ -2276,12 +2382,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'enterListing': {
-      if (state.focus <= 0) {
-        return fail(state, 'noFocus', {
-          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
-          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
-        });
-      }
       const round = getListingRoundState(cmd.nowMs);
       if (round.phase !== 'subscription') {
         return fail(state, 'locked', {
@@ -2313,9 +2413,17 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: `Round cap is $${maxAllowed.toFixed(0)} (up to 35% net worth, max $${BALANCE.listing.maxStakeCap})`,
         });
       }
-      const netStakeUsd = round2(rawStake * (1 - BALANCE.listing.feeRate));
+      const m = getStatusModifiers(state);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.listingEnter);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
+      const feeRate = Math.min(0.12, BALANCE.listing.feeRate + m.derivateFeeAdd);
+      const netStakeUsd = round2(rawStake * (1 - feeRate));
       const tokenQty = Number((netStakeUsd / round.entryPrice).toFixed(4));
-      const stressGain = round.token.tier === 3 ? 8 : round.token.tier === 2 ? 5 : 3;
+      const sb = getShopBonuses(state, cmd.nowMs);
+      const baseStress = round.token.tier === 3 ? 8 : round.token.tier === 2 ? 5 : 3;
+      const stressGain = Math.max(1, Math.round(baseStress * sb.stressMult * m.stressGainMult));
 
       return {
         ok: true,
@@ -2327,6 +2435,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance - rawStake),
+          focus: Math.max(0, state.focus - focusCost),
           stress: clamp100(state.stress + stressGain),
           listingStakeAmount: rawStake,
           activeListing: {
@@ -2468,12 +2577,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'openOption': {
-      if (state.focus <= 0) {
-        return fail(state, 'noFocus', {
-          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
-          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
-        });
-      }
       if (state.activeOption) {
         return fail(state, 'already', {
           ru: 'Дождись завершения текущего опциона',
@@ -2505,9 +2608,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
 
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
-      const { mult } = getOptionPayoutMult(cmd.durationSec, coin.id, nowMs);
-      const stressGain =
+      const m = getStatusModifiers(state);
+      const baseFocus =
+        cmd.durationSec === 30 ? BALANCE.focusCosts.option30s : BALANCE.focusCosts.option60s;
+      const focusCost = getActionFocusCost(state, baseFocus);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
+      const { mult } = getOptionPayoutMult(cmd.durationSec, coin.id, nowMs, m.optionPayoutPenalty);
+      const sb = getShopBonuses(state, nowMs);
+      const baseStress =
         cmd.durationSec === 30 ? BALANCE.options.entryStress30s : BALANCE.options.entryStress60s;
+      const stressGain = Math.max(1, Math.round(baseStress * sb.stressMult * m.stressGainMult));
       const dirArrow = cmd.direction === 'up' ? '▲' : '▼';
 
       return {
@@ -2520,6 +2632,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance - rawStake),
+          focus: Math.max(0, state.focus - focusCost),
           stress: clamp100(state.stress + stressGain),
           optionStakeAmount: rawStake,
           optionDurationSec: cmd.durationSec,
@@ -2616,12 +2729,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'startCopyTrade': {
-      if (state.focus <= 0) {
-        return fail(state, 'noFocus', {
-          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
-          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
-        });
-      }
       if (state.activeCopy) {
         return fail(state, 'already', {
           ru: 'У тебя уже запущено копирование трейдера',
@@ -2666,8 +2773,16 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
 
-      const netStakeUsd = round2(rawStake * (1 - BALANCE.copy.entryFeeRate));
+      const m = getStatusModifiers(state);
+      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.copyStart);
+      if (state.focus < focusCost) {
+        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
+      }
+      const feeRate = Math.min(0.10, BALANCE.copy.entryFeeRate + m.derivateFeeAdd);
+      const netStakeUsd = round2(rawStake * (1 - feeRate));
       const startSlotId = Math.floor(nowMs / BALANCE.copy.tradeIntervalMs);
+      const sb = getShopBonuses(state, nowMs);
+      const entryStress = Math.max(1, Math.round(styleParams.entryStress * sb.stressMult * m.stressGainMult));
 
       return {
         ok: true,
@@ -2679,7 +2794,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance - rawStake),
-          stress: clamp100(state.stress + styleParams.entryStress),
+          focus: Math.max(0, state.focus - focusCost),
+          stress: clamp100(state.stress + entryStress),
           copyStakeAmount: rawStake,
           copyStopLossPct: stopLossPct,
           activeCopy: {

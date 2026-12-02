@@ -15,6 +15,7 @@ import {
   getCosmeticDef,
   getNetWorth,
   getPlayerSyndicateInfo,
+  getSpotFeeRate,
   getStatusModifiers,
   getWeeklyUpkeep,
   hasClan,
@@ -66,6 +67,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, [state.balance]);
 
   const m = getStatusModifiers(state);
+  const spotFeePct = (getSpotFeeRate(state) * 100).toFixed(2);
   const mins = String(Math.floor(Math.max(0, state.daySecLeft) / 60)).padStart(2, '0');
   const secs = String(Math.max(0, state.daySecLeft) % 60).padStart(2, '0');
   const cosmetic = getCosmeticDef(state.equippedCosmeticId);
@@ -86,25 +88,59 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const stressPct = Math.max(0, Math.min(100, Math.round(state.stress)));
 
   const focusBarClass =
-    focusPct < 20
-      ? 'bg-rose-400'
-      : focusPct < 40
-        ? 'bg-amber-400'
-        : 'bg-emerald-400';
+    m.focusTier === 'burnout'
+      ? 'bg-rose-500'
+      : m.focusTier === 'drained'
+        ? 'bg-orange-400'
+        : m.focusTier === 'tired'
+          ? 'bg-amber-400'
+          : 'bg-emerald-400';
 
   const stressBarClass =
-    stressPct >= 75
+    m.stressTier === 'tilt'
       ? 'bg-rose-500'
-      : stressPct >= 45
-        ? 'bg-amber-400'
-        : 'bg-sky-400';
+      : m.stressTier === 'panicked'
+        ? 'bg-orange-400'
+        : m.stressTier === 'tense'
+          ? 'bg-amber-400'
+          : 'bg-sky-400';
+
+  const focusTierLabel =
+    m.focusTier === 'burnout'
+      ? state.lang === 'en'
+        ? 'Burnout'
+        : 'Выгорание'
+      : m.focusTier === 'drained'
+        ? state.lang === 'en'
+          ? 'Drained'
+          : 'Истощение'
+        : m.focusTier === 'tired'
+          ? state.lang === 'en'
+            ? 'Tired'
+            : 'Усталость'
+          : null;
+
+  const stressTierLabel =
+    m.stressTier === 'tilt'
+      ? state.lang === 'en'
+        ? 'Tilt'
+        : 'Тильт'
+      : m.stressTier === 'panicked'
+        ? state.lang === 'en'
+          ? 'Panicked'
+          : 'Паника'
+        : m.stressTier === 'tense'
+          ? state.lang === 'en'
+            ? 'Tense'
+            : 'Напряжён'
+          : null;
 
   const jobMultTone =
     m.jobMult > 1 ? 'text-emerald-400' : m.jobMult < 1 ? 'text-rose-400' : 'text-slate-200';
 
   const hasWarningState =
     m.severeStress || m.exhaustedFocus || state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65;
-  const hasCautionState = !hasWarningState && (m.highStress || m.lowFocus || state.debt > 0);
+  const hasCautionState = !hasWarningState && (m.highStress || m.lowFocus || m.isTense || state.debt > 0);
   const toggleLabel = isExpanded
     ? state.lang === 'en'
       ? 'Collapse header stats'
@@ -293,10 +329,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <div className="px-2.5 py-1.5 min-w-0 space-y-1">
           <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
-            <span className="text-slate-400 truncate">⚡ {t.statFocus}</span>
+            <span className="text-slate-400 truncate">
+              ⚡ {focusTierLabel || t.statFocus}
+            </span>
             <span
               className={`font-bold font-mono-num shrink-0 ${
-                focusPct < 35 ? 'text-rose-300' : 'text-amber-300'
+                m.focusTier === 'burnout'
+                  ? 'text-rose-400'
+                  : m.focusTier === 'drained'
+                    ? 'text-orange-300'
+                    : m.focusTier === 'tired'
+                      ? 'text-amber-300'
+                      : 'text-emerald-300'
               }`}
             >
               {focusPct}%
@@ -312,10 +356,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <div className="px-2.5 py-1.5 min-w-0 space-y-1">
           <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
-            <span className="text-slate-400 truncate">🧠 {t.statStress}</span>
+            <span className="text-slate-400 truncate">
+              🧠 {stressTierLabel || t.statStress}
+            </span>
             <span
               className={`font-bold font-mono-num shrink-0 ${
-                stressPct >= 70 ? 'text-rose-400' : stressPct >= 45 ? 'text-amber-300' : 'text-sky-300'
+                m.stressTier === 'tilt'
+                  ? 'text-rose-400'
+                  : m.stressTier === 'panicked'
+                    ? 'text-orange-300'
+                    : m.stressTier === 'tense'
+                      ? 'text-amber-300'
+                      : 'text-sky-300'
               }`}
             >
               {stressPct}%
@@ -329,6 +381,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
       </div>
+
+      {(focusTierLabel || stressTierLabel) && (
+        <div className="rounded-xl bg-amber-950/20 border border-amber-500/25 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[10px] text-amber-200 font-mono-num">
+          <span className="font-bold text-amber-300">
+            {[focusTierLabel && `⚡ ${focusTierLabel}`, stressTierLabel && `🧠 ${stressTierLabel}`]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+          <span className="text-slate-300">
+            {state.lang === 'en'
+              ? `Fee ${spotFeePct}% · Slip +${(m.spotSlipRate * 100).toFixed(1)}% · Max x${m.maxLeverage}${m.extraFocusCost > 0 ? ` · +${m.extraFocusCost}⚡` : ''}`
+              : `Ком. ${spotFeePct}% · Спред +${(m.spotSlipRate * 100).toFixed(1)}% · Макс x${m.maxLeverage}${m.extraFocusCost > 0 ? ` · +${m.extraFocusCost}⚡` : ''}`}
+          </span>
+        </div>
+      )}
 
       {state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65 ? (
         <div className="rounded-xl bg-rose-950/35 border border-rose-500/40 px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] text-rose-200">
@@ -398,7 +465,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </div>
 
       {showDetails && (
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 text-[11px] font-mono-num">
+        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 grid grid-cols-3 items-center gap-2 text-[11px] font-mono-num">
           <div className="min-w-0 text-left">
             <div className="text-slate-400 truncate">{t.rentShort}</div>
             <div className="font-bold text-sky-300 truncate">
@@ -407,12 +474,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           </div>
           <div className="min-w-0 text-center">
-            <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Home' : 'Жильё'}</div>
-            <div className="font-bold text-amber-200 truncate">
-              {activeHome.icon} {homeLabel}
+            <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Spot / Max' : 'Спот / Плечо'}</div>
+            <div className={`font-bold truncate ${m.spotFeeMult > 1 ? 'text-amber-300' : 'text-slate-200'}`}>
+              {spotFeePct}% · x{m.maxLeverage}
             </div>
           </div>
-          <div className="min-w-0 text-center justify-self-end">
+          <div className="min-w-0 text-right">
             <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Side jobs' : 'Подработки'}</div>
             <div className={`font-bold truncate ${jobMultTone}`}>
               x{m.jobMult.toFixed(2)}
