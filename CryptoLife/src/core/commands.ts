@@ -876,6 +876,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'spotTrade': {
+      if (state.focus <= 0) {
+        return fail(state, 'noFocus', {
+          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
+          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
+        });
+      }
       const coin = ctx.coins.find((c) => c.id === state.selectedCoin) || ctx.coins[0];
       if (!Number.isFinite(cmd.qty) || cmd.qty <= 0) {
         return fail(state, 'invalid', { ru: 'Задай количество монет', en: 'Set coin amount' });
@@ -1125,6 +1131,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'openFutures': {
+      if (state.focus <= 0) {
+        return fail(state, 'noFocus', {
+          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
+          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
+        });
+      }
       if (state.futuresPos) {
         return fail(state, 'already', {
           ru: 'Сначала закрой активную позицию',
@@ -2264,6 +2276,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'enterListing': {
+      if (state.focus <= 0) {
+        return fail(state, 'noFocus', {
+          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
+          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
+        });
+      }
       const round = getListingRoundState(cmd.nowMs);
       if (round.phase !== 'subscription') {
         return fail(state, 'locked', {
@@ -2450,6 +2468,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'openOption': {
+      if (state.focus <= 0) {
+        return fail(state, 'noFocus', {
+          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
+          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
+        });
+      }
       if (state.activeOption) {
         return fail(state, 'already', {
           ru: 'Дождись завершения текущего опциона',
@@ -2592,6 +2616,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'startCopyTrade': {
+      if (state.focus <= 0) {
+        return fail(state, 'noFocus', {
+          ru: 'Недостаточно энергии (0 ⚡)! Отдохните или купите энергетик в магазине.',
+          en: 'Not enough energy (0 ⚡)! Rest or buy an energy drink in the shop.',
+        });
+      }
       if (state.activeCopy) {
         return fail(state, 'already', {
           ru: 'У тебя уже запущено копирование трейдера',

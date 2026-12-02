@@ -64,7 +64,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
   {
     id: 'av_star_street_hacker',
     emoji: '🕶️',
-    imageUrl: '/src/assets/images/avatar_street_hacker_1796028748646.webp',
+    imageUrl: '/src/assets/images/avatar_street_hacker_1796028748646.jpg',
     bgClass: 'bg-gradient-to-br from-emerald-950 via-slate-950 to-teal-950',
     accentClass: 'text-emerald-300',
     rarity: 'epic',
@@ -77,7 +77,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
   {
     id: 'av_star_shiba_ronin',
     emoji: '🐕',
-    imageUrl: '/src/assets/images/avatar_shiba_ronin_1796028752372.webp',
+    imageUrl: '/src/assets/images/avatar_shiba_ronin_1796028752372.jpg',
     bgClass: 'bg-gradient-to-br from-amber-950 via-slate-950 to-orange-950',
     accentClass: 'text-amber-300',
     rarity: 'epic',
@@ -90,7 +90,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
   {
     id: 'av_star_abyss_whale',
     emoji: '🐋',
-    imageUrl: '/src/assets/images/avatar_abyss_whale_1796028750489.webp',
+    imageUrl: '/src/assets/images/avatar_abyss_whale_1796028750489.jpg',
     bgClass: 'bg-gradient-to-br from-cyan-950 via-slate-950 to-blue-950',
     accentClass: 'text-cyan-300',
     rarity: 'legend',
@@ -103,7 +103,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
   {
     id: 'av_star_golden_bull',
     emoji: '🐂',
-    imageUrl: '/src/assets/images/avatar_golden_bull_1796028750134.webp',
+    imageUrl: '/src/assets/images/avatar_golden_bull_1796028750134.jpg',
     bgClass: 'bg-gradient-to-br from-amber-950 via-stone-950 to-yellow-950',
     accentClass: 'text-amber-200',
     rarity: 'legend',
@@ -116,7 +116,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
   {
     id: 'av_star_moon_cosmonaut',
     emoji: '🧑‍🚀',
-    imageUrl: '/src/assets/images/avatar_moon_cosmonaut_1796028753748.webp',
+    imageUrl: '/src/assets/images/avatar_moon_cosmonaut_1796028753748.jpg',
     bgClass: 'bg-gradient-to-br from-indigo-950 via-slate-950 to-emerald-950',
     accentClass: 'text-emerald-200',
     rarity: 'legend',
@@ -129,7 +129,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
   {
     id: 'av_star_satoshi_ghost',
     emoji: '🎭',
-    imageUrl: '/src/assets/images/avatar_satoshi_ghost_1796028753453.webp',
+    imageUrl: '/src/assets/images/avatar_satoshi_ghost_1796028753453.jpg',
     bgClass: 'bg-gradient-to-br from-slate-900 via-emerald-950 to-amber-950',
     accentClass: 'text-amber-200',
     rarity: 'mythic',

@@ -146,6 +146,7 @@ export function createInitialState(): GameState {
     loanRepayAmount: 0,
     focus: 100,
     stress: 10,
+    energyDepletionExpiresAtMs: null,
     day: 1,
     daySecLeft: DAY_SECONDS,
     rentDaysLeft: 7,

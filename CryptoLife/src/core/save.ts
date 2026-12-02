@@ -212,6 +212,7 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     debt: Math.max(0, Number.isFinite(Number(parsed.state.debt)) ? Number(parsed.state.debt) : baseState.debt),
     focus: Math.max(0, Math.min(100, Number.isFinite(rawFocus) ? rawFocus : baseState.focus)),
     stress: Math.max(0, Math.min(100, Number.isFinite(rawStress) ? rawStress : baseState.stress)),
+    energyDepletionExpiresAtMs: Number.isFinite(Number(parsed.state.energyDepletionExpiresAtMs)) ? Number(parsed.state.energyDepletionExpiresAtMs) : null,
     day: Math.max(1, Number.isFinite(rawDay) ? Math.floor(rawDay) : baseState.day),
     daySecLeft: Math.max(1, Math.min(baseState.daySecLeft, Number.isFinite(rawDaySec) ? Math.floor(rawDaySec) : baseState.daySecLeft)),
     rentDaysLeft: Math.max(1, Math.min(7, Number.isFinite(rawRentDays) ? Math.floor(rawRentDays) : baseState.rentDaysLeft)),

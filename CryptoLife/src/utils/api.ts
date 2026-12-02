@@ -4,7 +4,7 @@ import type { ClanRoleId, ClanRoleLabels, CoinId, CopyTraderProfile } from '../t
 import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
-const SYNC_MIN_INTERVAL_MS = 8000;
+const SYNC_MIN_INTERVAL_MS = 5000;
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, '') || '';
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 const API_ROOT = SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/game-api` : '/api';
@@ -46,7 +46,6 @@ let authIsAdmin = false;
 let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
 let lastFlushAt = 0;
-let lastSyncedSignature = "";
 
 function endpoint(path: string): string {
   if (!SUPABASE_URL) return `${API_ROOT}${path}`;
@@ -150,16 +149,11 @@ export function setSyncViolationHandler(handler: ((info: SyncViolationInfo) => v
   syncViolationHandler = handler;
 }
 
-function flush(force = false): void {
+function flush(): void {
   if (!pending) return;
   const payload = pending;
   pending = null;
-  const serialized = JSON.stringify(payload);
-  if (!force && serialized === lastSyncedSignature && Date.now() - lastFlushAt < 45_000) {
-    return;
-  }
   lastFlushAt = Date.now();
-  lastSyncedSignature = serialized;
   void (async () => {
     try {
       const res = await fetch(endpoint('/sync'), {
@@ -169,7 +163,7 @@ function flush(force = false): void {
           ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: serialized,
+        body: JSON.stringify(payload),
       });
       if (res.status === 422 || res.status === 403) {
         const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
@@ -192,7 +186,7 @@ export function queueSync(payload: SyncPayload, immediate = false): void {
       window.clearTimeout(flushTimer);
       flushTimer = null;
     }
-    flush(true);
+    flush();
     return;
   }
   if (flushTimer != null) return;
@@ -736,21 +730,3 @@ export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
 
 
 
-
-
-export interface PulseSnapshot {
-  unreadDmCount: number;
-  pendingInvitesCount: number;
-  latestGlobalId: string | null;
-  latestGlobalIsSelf: boolean;
-  latestClanId: string | null;
-  latestClanIsSelf: boolean;
-}
-
-/** Unified lightweight background badge pulse (replaces 3-4 separate polling calls). */
-export async function fetchPulse(): Promise<PulseSnapshot | null> {
-  if (!token) return null;
-  const res = await request('/pulse');
-  if (!res || typeof res.unreadDmCount !== 'number') return null;
-  return res as PulseSnapshot;
-}

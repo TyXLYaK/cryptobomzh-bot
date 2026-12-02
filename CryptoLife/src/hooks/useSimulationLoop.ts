@@ -115,6 +115,52 @@ export function useSimulationLoop({
 
       let shouldPersistNow = false;
 
+      // Energy regeneration: +2 every 30 ticks (~30 seconds)
+      let nextFocus = s.focus;
+      if (simSubTickRef.current % 30 === 0 && nextFocus < 100) {
+        nextFocus = Math.min(100, Number((nextFocus + 2).toFixed(1)));
+        shouldPersistNow = true;
+      }
+
+      // Active positions energy depletion check & 10s warning
+      const hasActivePositions = Boolean(s.futuresPos || s.activeCopy || s.activeListing || s.activeOption);
+      let nextEnergyExpiresAt = s.energyDepletionExpiresAtMs;
+
+      if (hasActivePositions && nextFocus <= 0) {
+        if (!nextEnergyExpiresAt) {
+          nextEnergyExpiresAt = tickNowMs + 10000; // 10 seconds warning
+        } else if (tickNowMs >= nextEnergyExpiresAt) {
+          // Timer expired! Force close active positions
+          s = {
+            ...s,
+            futuresPos: null,
+            activeCopy: null,
+            activeListing: null,
+            activeOption: null,
+            energyDepletionExpiresAtMs: null,
+          };
+          shouldPersistNow = true;
+          playSfx('loss');
+          telegram.haptic('error');
+          notify(
+            s.lang === 'en'
+              ? 'Energy depleted! Open positions forcefully closed.'
+              : '⚡ Энергия исчерпана! Открытые сделки принудительно закрыты.'
+          );
+          nextEnergyExpiresAt = null;
+        }
+      } else {
+        if (nextEnergyExpiresAt !== null && nextFocus > 0) {
+          nextEnergyExpiresAt = null; // Restored energy!
+        }
+      }
+
+      s = {
+        ...s,
+        focus: nextFocus,
+        energyDepletionExpiresAtMs: nextEnergyExpiresAt,
+      };
+
       // Active Side Job completion check
       if (s.activeSideJob && tickNowMs >= s.activeSideJob.endsAtMs) {
         const doneJob = s.activeSideJob;

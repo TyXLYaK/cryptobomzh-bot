@@ -704,6 +704,7 @@ export interface GameState {
   loanRepayAmount: number;
   focus: number;
   stress: number;
+  energyDepletionExpiresAtMs: number | null;
   day: number;
   daySecLeft: number;
   rentDaysLeft: number;

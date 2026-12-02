@@ -102,20 +102,8 @@ const SCHEMA_CLAN_INVITES = `
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
-  drop index if exists players_verified_season_idx;
-  create index players_verified_season_idx
-    on players (season_number, season_points desc, net_worth desc, updated_at asc)
-    where is_banned = false and score_verified = true;
-  create index if not exists players_syndicate_active_idx
-    on players (syndicate_tag, updated_at desc)
-    where syndicate_tag is not null and is_banned = false;
-  create index if not exists dm_sender_id_idx
-    on direct_messages (sender_user_id, id desc);
-  create index if not exists dm_recipient_id_idx
-    on direct_messages (recipient_user_id, id desc);
-  create index if not exists chat_messages_global_id_idx
-    on chat_messages (id desc)
-    where channel = 'global';
+  create index if not exists players_verified_season_idx
+    on players (season_number, is_banned, score_verified, season_points desc);
   create index if not exists star_purchases_user_idx
     on star_purchases (user_id, created_at desc);
   create index if not exists chat_messages_channel_idx
@@ -141,13 +129,6 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists is_banned boolean not null default false;`);
   await db.exec(`alter table players add column if not exists last_verified_at timestamptz;`);
   await db.exec(`alter table players add column if not exists referral_code text;`);
-  await db.exec(`alter table players add column if not exists message_frame_id text not null default 'msg_default';`);
-  await db.exec(`alter table players add column if not exists cosmetic_id text not null default 'cos_default';`);
-  await db.exec(`alter table players add column if not exists daily_tournament_pnl double precision not null default 0;`);
-  await db.exec(`alter table players add column if not exists clan_contrib_total integer not null default 0;`);
-  await db.exec(`alter table players add column if not exists profile_hidden boolean not null default false;`);
-  await db.exec(`alter table players add column if not exists trades_count integer not null default 0;`);
-  await db.exec(`alter table players add column if not exists copy_profile jsonb not null default '{}'::jsonb;`);
   await db.exec(SCHEMA_SAVES);
   await db.exec(SCHEMA_STAR_PURCHASES);
   await db.exec(SCHEMA_CHAT_MESSAGES);

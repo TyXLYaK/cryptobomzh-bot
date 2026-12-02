@@ -166,6 +166,9 @@ const SleepOverlay = lazyRetry(() =>
 const GameOverModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.GameOverModal }))
 );
+const EnergyDepletionWarningModal = lazyRetry(() =>
+  import('./components/Modals').then((m) => ({ default: m.EnergyDepletionWarningModal }))
+);
 
 const TabSkeleton: React.FC = () => (
   <div className="min-h-[320px] rounded-2xl bg-[#0c101b] border border-slate-800/80 p-4 space-y-3 animate-pulse">
@@ -1510,6 +1513,26 @@ export default function App() {
             coins={coins}
             onRestart={handleRestartGame}
             onShare={handleShareProfile}
+          />
+        )}
+
+        {state.energyDepletionExpiresAtMs && state.focus <= 0 && (
+          <EnergyDepletionWarningModal
+            state={state}
+            nowMs={nowMs}
+            onBuyConsumable={handleBuyConsumable}
+            onDecline={() => {
+              updateAndSave((s) => ({
+                ...s,
+                futuresPos: null,
+                activeCopy: null,
+                activeListing: null,
+                activeOption: null,
+                energyDepletionExpiresAtMs: null,
+              }));
+              playSfx('loss');
+              notify(state.lang === 'en' ? 'Positions closed.' : 'Сделки закрыты.');
+            }}
           />
         )}
         </Suspense>

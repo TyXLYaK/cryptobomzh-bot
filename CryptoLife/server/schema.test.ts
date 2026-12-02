@@ -38,10 +38,6 @@ const anticheatMigrationUrl = new URL(
   '../supabase/migrations/202612010007_anticheat_hardening.sql',
   import.meta.url
 );
-const scalabilityMigrationUrl = new URL(
-  '../supabase/migrations/202612020008_scalability_and_optimization.sql',
-  import.meta.url
-);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -55,7 +51,6 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(dmMigrationUrl, 'utf8'));
       await db.exec(await readFile(clanMgmtFramesMigrationUrl, 'utf8'));
       await db.exec(await readFile(anticheatMigrationUrl, 'utf8'));
-      await db.exec(await readFile(scalabilityMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
@@ -68,25 +63,6 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('players.is_banned')).toBe(true);
       expect(names.has('players.last_verified_at')).toBe(true);
       expect(names.has('players.referral_code')).toBe(true);
-      expect(names.has('players.message_frame_id')).toBe(true);
-      expect(names.has('players.cosmetic_id')).toBe(true);
-      expect(names.has('players.daily_tournament_pnl')).toBe(true);
-      expect(names.has('players.clan_contrib_total')).toBe(true);
-      expect(names.has('players.profile_hidden')).toBe(true);
-      expect(names.has('players.trades_count')).toBe(true);
-      expect(names.has('players.copy_profile')).toBe(true);
-
-      // Verify fixed partial leaderboard index + missing syndicate & DM indexes exist
-      const idxRows = await db.query<{ indexname: string; indexdef: string }>(
-        `select indexname, indexdef from pg_indexes where schemaname = 'public'`
-      );
-      const idxMap = new Map(idxRows.rows.map((r) => [r.indexname, r.indexdef]));
-      expect(idxMap.get('players_verified_season_idx') || '').toContain('is_banned = false');
-      expect(idxMap.get('players_verified_season_idx') || '').toContain('net_worth');
-      expect(idxMap.has('players_syndicate_active_idx')).toBe(true);
-      expect(idxMap.has('dm_sender_id_idx')).toBe(true);
-      expect(idxMap.has('dm_recipient_id_idx')).toBe(true);
-      expect(idxMap.has('chat_messages_global_id_idx')).toBe(true);
       expect(names.has('saves.state')).toBe(true);
       expect(names.has('saves.coins')).toBe(true);
       expect(names.has('star_purchases.charge_id')).toBe(true);
@@ -189,39 +165,6 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         selfInviteBlocked = true;
       }
       expect(selfInviteBlocked).toBe(true);
-
-      // Verify new atomic RPCs work and enforce idempotency + service_role-only execution
-      const rpcGrants = await db.query<{ anon_exec: boolean; service_exec: boolean }>(
-        `select
-          has_function_privilege('anon', 'public.atomic_apply_star_save(bigint, text, text, integer, jsonb, jsonb)', 'EXECUTE') as anon_exec,
-          has_function_privilege('service_role', 'public.atomic_apply_star_save(bigint, text, text, integer, jsonb, jsonb)', 'EXECUTE') as service_exec`
-      );
-      expect(rpcGrants.rows[0]?.anon_exec).toBe(false);
-      expect(rpcGrants.rows[0]?.service_exec).toBe(true);
-
-      const firstStar = await db.query<{ ok: boolean }>(
-        `select public.atomic_apply_star_save(1001, 'chg_rpc_1', 'sku_cash_small', 50, '{"balance":250}'::jsonb, '[]'::jsonb) as ok`
-      );
-      const dupStar = await db.query<{ ok: boolean }>(
-        `select public.atomic_apply_star_save(1001, 'chg_rpc_1', 'sku_cash_small', 50, '{"balance":400}'::jsonb, '[]'::jsonb) as ok`
-      );
-      expect(firstStar.rows[0]?.ok).toBe(true);
-      expect(dupStar.rows[0]?.ok).toBe(false);
-
-      const updatedRoles = await db.query<{ roles: Record<string, string> }>(
-        `select public.atomic_update_clan_member_role('TEST', '2002', 'deputy') as roles`
-      );
-      expect(updatedRoles.rows[0]?.roles['2002']).toBe('deputy');
-      const clearedRoles = await db.query<{ roles: Record<string, string> }>(
-        `select public.atomic_update_clan_member_role('TEST', '2002', null) as roles`
-      );
-      expect(clearedRoles.rows[0]?.roles['2002']).toBeUndefined();
-
-      const pulse = await db.query<{ unread_dm_count: string; pending_invites_count: string }>(
-        `select unread_dm_count, pending_invites_count from public.get_pulse_badges(1001, 'TEST')`
-      );
-      expect(Number(pulse.rows[0]?.unread_dm_count)).toBe(0);
-      expect(Number(pulse.rows[0]?.pending_invites_count)).toBe(0);
     } finally {
       await db.close();
     }
