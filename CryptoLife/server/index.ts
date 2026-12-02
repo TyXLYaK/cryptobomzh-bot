@@ -392,6 +392,45 @@ const server = Bun.serve({
         });
       }
 
+      // --- unified lightweight pulse ----------------------------------------
+      if (path === '/api/pulse' && req.method === 'GET') {
+        const userId = session.userId;
+        const meRes = await db.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1`,
+          [userId]
+        );
+        const myTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        const [dmRes, invRes, globRes, clanRes] = await Promise.all([
+          db.query<{ cnt: string }>(
+            `select count(*)::text as cnt from direct_messages where recipient_user_id = $1 and read_at is null`,
+            [userId]
+          ),
+          myTag
+            ? Promise.resolve({ rows: [{ cnt: '0' }] })
+            : db.query<{ cnt: string }>(
+                `select count(*)::text as cnt from clan_invites where invitee_user_id = $1 and status = 'pending'`,
+                [userId]
+              ),
+          db.query<{ id: number; user_id: number }>(
+            `select id, user_id from chat_messages where channel = 'global' order by id desc limit 1`
+          ),
+          myTag
+            ? db.query<{ id: number; user_id: number }>(
+                `select id, user_id from chat_messages where channel = 'clan' and clan_tag = $1 order by id desc limit 1`,
+                [myTag]
+              )
+            : Promise.resolve({ rows: [] }),
+        ]);
+        return sendJson({
+          unreadDmCount: Number(dmRes.rows[0]?.cnt || 0),
+          pendingInvitesCount: Number(invRes.rows[0]?.cnt || 0),
+          latestGlobalId: globRes.rows[0]?.id ? `srv_${globRes.rows[0].id}` : null,
+          latestGlobalIsSelf: String(globRes.rows[0]?.user_id || '') === String(userId),
+          latestClanId: clanRes.rows[0]?.id ? `srv_${clanRes.rows[0].id}` : null,
+          latestClanIsSelf: String(clanRes.rows[0]?.user_id || '') === String(userId),
+        });
+      }
+
       // --- leaderboard ------------------------------------------------------
       if (path === '/api/leaderboard' && req.method === 'GET') {
         const rawLimit = Number(url.searchParams.get('limit') || 50);

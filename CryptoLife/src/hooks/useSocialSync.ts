@@ -25,6 +25,7 @@ import {
   fetchCopyTraders,
   fetchDmMessages,
   fetchDmThreads,
+  fetchPulse,
   fetchLeaderboard,
   fetchPlayerProfile,
   fetchReferralStatus,
@@ -447,34 +448,13 @@ export function useSocialSync({
     };
   }, [state.activeTab, state.syndicateId, myClanTag, sessionReady, syncClanRoster]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Pending clan invites polling when player is not in a clan
-  useEffect(() => {
-    if (!sessionReady || hasClan(state)) {
-      setClanInvites([]);
-      return;
-    }
-    let cancelled = false;
-    const loadInvites = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const list = await fetchClanInvites();
-      if (!cancelled && list) setClanInvites(list);
-    };
-    void loadInvites();
-    const id = window.setInterval(loadInvites, 20000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [sessionReady, state.syndicateId, state.activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Live chat polling (global + clan)
+  // Live chat fetcher (global + clan)
   const refreshRemoteChat = useCallback(async (channels: Array<'global' | 'clan'>) => {
     if (!hasSession()) return;
     for (const ch of channels) {
       if (ch === 'clan' && !hasClan(stateRef.current)) continue;
       const remote = await fetchChatMessages(ch, 40);
       if (!remote) continue;
-
       const latest = remote[remote.length - 1] ?? null;
       const prevSeenId = lastSeenServerChatIdRef.current[ch];
       const isViewingChannel = modalOpenRef.current.chatOpen && chatChannelRef.current === ch;
@@ -484,11 +464,9 @@ export function useSocialSync({
         latest!.id !== prevSeenId &&
         !latest!.isSelf &&
         !isViewingChannel;
-
       if (latest) {
         lastSeenServerChatIdRef.current[ch] = latest.id;
       }
-
       setState((prev) => {
         if (ch === 'clan') {
           const nextMsgs = mergeRemoteChatList(prev.clanChatMessages, remote);
@@ -512,46 +490,114 @@ export function useSocialSync({
     }
   }, [modalOpenRef, setState, stateRef]);
 
+  // Unified lightweight background /pulse heartbeat (replaces 3-4 separate background polls)
+  const lastPulseInvitesRef = useRef<number>(-1);
+  const lastPulseDmUnreadRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!sessionReady) return;
-    const poll = () => {
+    if (hasClan(state)) {
+      setClanInvites([]);
+      lastPulseInvitesRef.current = 0;
+    }
+    let cancelled = false;
+
+    const runPulse = async () => {
+      if (cancelled) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const channels: Array<'global' | 'clan'> =
-        chatOpen && chatChannel !== 'dm'
-          ? [chatChannel]
-          : hasClan(stateRef.current)
-            ? ['global', 'clan']
-            : ['global'];
-      void refreshRemoteChat(channels);
+      const pulse = await fetchPulse();
+      if (cancelled || !pulse) return;
+
+      const viewingGlobal = modalOpenRef.current.chatOpen && chatChannelRef.current === 'global';
+      const viewingClan = modalOpenRef.current.chatOpen && chatChannelRef.current === 'clan';
+
+      let markGlobalUnread = false;
+      if (pulse.latestGlobalId) {
+        const prevGlobal = lastSeenServerChatIdRef.current.global;
+        if (prevGlobal !== null && pulse.latestGlobalId !== prevGlobal && !pulse.latestGlobalIsSelf && !viewingGlobal) {
+          markGlobalUnread = true;
+        }
+        lastSeenServerChatIdRef.current.global = pulse.latestGlobalId;
+      }
+
+      let markClanUnread = false;
+      if (pulse.latestClanId && hasClan(stateRef.current)) {
+        const prevClan = lastSeenServerChatIdRef.current.clan;
+        if (prevClan !== null && pulse.latestClanId !== prevClan && !pulse.latestClanIsSelf && !viewingClan) {
+          markClanUnread = true;
+        }
+        lastSeenServerChatIdRef.current.clan = pulse.latestClanId;
+      }
+
+      if (markGlobalUnread || markClanUnread) {
+        setState((prev) => {
+          const updated: GameState = {
+            ...prev,
+            unreadChat: markGlobalUnread ? true : prev.unreadChat,
+            unreadClanChat: markClanUnread ? true : prev.unreadClanChat,
+          };
+          stateRef.current = updated;
+          return updated;
+        });
+      }
+
+      if (!(modalOpenRef.current.chatOpen && chatChannelRef.current === 'dm')) {
+        if (lastPulseDmUnreadRef.current !== null && pulse.unreadDmCount > lastPulseDmUnreadRef.current) {
+          playSfx('dm_notify');
+        }
+        lastPulseDmUnreadRef.current = pulse.unreadDmCount;
+        setDmUnreadCount(pulse.unreadDmCount);
+      }
+
+      if (!hasClan(stateRef.current)) {
+        if (pulse.pendingInvitesCount === 0) {
+          if (lastPulseInvitesRef.current !== 0) {
+            setClanInvites([]);
+            lastPulseInvitesRef.current = 0;
+          }
+        } else if (pulse.pendingInvitesCount !== lastPulseInvitesRef.current || stateRef.current.activeTab === 'clans') {
+          lastPulseInvitesRef.current = pulse.pendingInvitesCount;
+          const list = await fetchClanInvites();
+          if (!cancelled && list) setClanInvites(list);
+        }
+      }
     };
 
-    poll();
-    const intervalMs = chatOpen && chatChannel !== 'dm' ? 2500 : 15000;
-    const id = window.setInterval(poll, intervalMs);
-    return () => window.clearInterval(id);
-  }, [sessionReady, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat, stateRef]);
+    void runPulse();
+    const id = window.setInterval(() => void runPulse(), 20_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [sessionReady, state.syndicateId, state.activeTab, modalOpenRef, playSfx, setState, stateRef]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // DM threads polling
+  // Active chat channel polling (ONLY runs while Chat modal is open on global/clan)
   useEffect(() => {
-    if (!sessionReady) return;
+    if (!sessionReady || !chatOpen || chatChannel === 'dm') return;
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refreshRemoteChat([chatChannel]);
+    };
+    poll();
+    const id = window.setInterval(poll, 3000);
+    return () => window.clearInterval(id);
+  }, [sessionReady, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat]);
+
+  // Active DM threads polling (ONLY runs while Chat modal is open on DM tab)
+  useEffect(() => {
+    if (!sessionReady || !chatOpen || chatChannel !== 'dm') return;
     let cancelled = false;
     const loadThreads = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const res = await fetchDmThreads();
       if (cancelled || !res) return;
-
-      const viewingPeerId =
-        modalOpenRef.current.chatOpen && chatChannelRef.current === 'dm'
-          ? activeDmPeerIdRef.current
-          : null;
-
+      const viewingPeerId = activeDmPeerIdRef.current;
       const adjustedThreads = viewingPeerId
         ? res.threads.map((th) =>
             th.peerId === viewingPeerId ? { ...th, unreadCount: 0 } : th
           )
         : res.threads;
       const adjustedUnread = adjustedThreads.reduce((sum, th) => sum + th.unreadCount, 0);
-
       const prevMap = prevDmUnreadMapRef.current;
       if (prevMap !== null) {
         const hasNewIncoming = adjustedThreads.some(
@@ -564,18 +610,18 @@ export function useSocialSync({
       prevDmUnreadMapRef.current = new Map(
         adjustedThreads.map((th) => [th.peerId, th.unreadCount])
       );
-
+      lastPulseDmUnreadRef.current = adjustedUnread;
       setDmThreads(adjustedThreads);
       setDmUnreadCount(adjustedUnread);
     };
     void loadThreads();
-    const intervalMs = chatOpen && chatChannel === 'dm' && !activeDmPeer ? 3000 : 15000;
+    const intervalMs = activeDmPeer ? 12_000 : 4000;
     const id = window.setInterval(loadThreads, intervalMs);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [sessionReady, chatOpen, chatChannel, activeDmPeer, modalOpenRef, playSfx]);
+  }, [sessionReady, chatOpen, chatChannel, activeDmPeer, playSfx]);
 
   // Active 1-on-1 DM conversation polling
   useEffect(() => {
@@ -630,7 +676,7 @@ export function useSocialSync({
     void loadConversation(true);
     const id = window.setInterval(() => {
       void loadConversation(false);
-    }, 2500);
+    }, 3000);
     return () => {
       cancelled = true;
       window.clearInterval(id);

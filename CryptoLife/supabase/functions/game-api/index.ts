@@ -1578,6 +1578,88 @@ async function callTelegramApi(method: string, payload: Record<string, unknown>)
   return data;
 }
 
+// --- In-isolate short-TTL cache (slashes repeated Postgres reads across warm requests) ---
+interface IsolateCacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+const isolateCache = new Map<string, IsolateCacheEntry<unknown>>();
+const ISOLATE_CACHE_MAX = 64;
+
+function getCached<T>(key: string): T | null {
+  const entry = isolateCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    isolateCache.delete(key);
+    return null;
+  }
+  return entry.value as T;
+}
+
+function setCached<T>(key: string, value: T, ttlMs: number): void {
+  if (isolateCache.size >= ISOLATE_CACHE_MAX) {
+    const firstKey = isolateCache.keys().next().value;
+    if (firstKey !== undefined) isolateCache.delete(firstKey);
+  }
+  isolateCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+function invalidateCachePrefix(prefix: string): void {
+  for (const key of Array.from(isolateCache.keys())) {
+    if (key.startsWith(prefix)) isolateCache.delete(key);
+  }
+}
+
+const VALID_COPY_COINS = new Set([
+  'BTC', 'ETH', 'SOL', 'TON', 'PEPE', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX',
+  'LINK', 'DOT', 'TRX', 'LTC', 'NEAR', 'APT', 'SUI', 'ARB', 'SHIB', 'WIF',
+]);
+
+function buildCompactCopyProfile(snap: Record<string, unknown> | null, netWorth: number): Record<string, unknown> {
+  const statsObj = snap?.stats && typeof snap.stats === 'object' ? (snap.stats as Record<string, unknown>) : {};
+  const rawHistory = Array.isArray(snap?.tradeHistory) ? snap.tradeHistory : [];
+  const futPos = snap?.futuresPos && typeof snap.futuresPos === 'object' ? (snap.futuresPos as Record<string, unknown>) : null;
+  let maxLev = Number(futPos?.leverage) || 1;
+  const coinSet: string[] = [];
+  const recentTrades: Array<{ coinId: string; side: 'LONG' | 'SHORT' | 'SPOT'; leverage: number; returnPct: number }> = [];
+  let histWins = 0;
+  let histClosed = 0;
+
+  for (const item of rawHistory.slice(0, 16)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const cid = typeof rec.coinId === 'string' && VALID_COPY_COINS.has(rec.coinId) ? rec.coinId : '';
+    if (cid && !coinSet.includes(cid)) coinSet.push(cid);
+    const lev = Math.max(1, Number(rec.leverage) || 1);
+    if (lev > maxLev) maxLev = lev;
+    const pnl = typeof rec.pnlUsd === 'number' && Number.isFinite(rec.pnlUsd) ? rec.pnlUsd : null;
+    if (pnl !== null) {
+      histClosed += 1;
+      if (pnl > 0) histWins += 1;
+      if (recentTrades.length < 4 && cid) {
+        const rawSide = String(rec.side || '').toUpperCase();
+        const side = rawSide === 'LONG' || rawSide === 'SHORT' ? rawSide : 'SPOT';
+        const pct = Math.max(-25, Math.min(35, Number(((pnl / Math.max(25, netWorth || 100)) * 100).toFixed(1))));
+        recentTrades.push({
+          coinId: cid,
+          side,
+          leverage: lev,
+          returnPct: pct === 0 ? (pnl > 0 ? 1.2 : -1.2) : pct,
+        });
+      }
+    }
+  }
+
+  const futOpened = Math.max(0, Number(statsObj.futuresOpened) || 0);
+  const style = maxLev >= 15 ? 'degen' : maxLev >= 5 || futOpened >= 2 || futPos ? 'momentum' : 'steady';
+  const profitShareRate = style === 'degen' ? 0.2 : style === 'momentum' ? 0.15 : 0.1;
+  const entryStress = style === 'degen' ? 6 : style === 'momentum' ? 4 : 2;
+  const winRatePct = histClosed >= 3 ? Math.round((histWins / histClosed) * 100) : style === 'degen' ? 38 : style === 'momentum' ? 48 : 54;
+  const favCoins = coinSet.length > 0 ? coinSet.slice(0, 6) : ['BTC', 'ETH', 'SOL', 'TON'];
+
+  return { style, profitShareRate, entryStress, winRatePct, favCoins, recentTrades };
+}
+
 Deno.serve(async (request) => {
   const origin = request.headers.get('origin');
   const headers = corsHeaders(origin);
@@ -1711,43 +1793,53 @@ Deno.serve(async (request) => {
             { onConflict: 'user_id', ignoreDuplicates: true }
           );
 
-          const { data: insertedCharge, error: chargeErr } = await db
-            .from('star_purchases')
-            .upsert(
-              {
-                charge_id: chargeId,
-                user_id: userId,
-                sku_id: sku.id,
-                stars_amount: sku.stars,
-              },
-              { onConflict: 'charge_id', ignoreDuplicates: true }
-            )
-            .select('charge_id');
+          const { data: saveRow } = await db
+            .from('saves')
+            .select('state, coins')
+            .eq('user_id', userId)
+            .maybeSingle();
 
-          if (!chargeErr && Array.isArray(insertedCharge) && insertedCharge.length > 0) {
-            const { data: saveRow } = await db
-              .from('saves')
-              .select('state, coins')
-              .eq('user_id', userId)
-              .maybeSingle();
+          const applied = applyStarPurchaseToSnapshot(
+            (saveRow?.state as Record<string, unknown> | null) ?? null,
+            sku,
+            chargeId,
+            Date.now()
+          );
 
-            const applied = applyStarPurchaseToSnapshot(
-              (saveRow?.state as Record<string, unknown> | null) ?? null,
-              sku,
-              chargeId,
-              Date.now()
-            );
-
-            if (applied.ok) {
-              await db.from('saves').upsert(
-                {
-                  user_id: userId,
-                  state: applied.state,
-                  coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
-                  updated_at: new Date().toISOString(),
-                },
-                { onConflict: 'user_id' }
-              );
+          if (applied.ok) {
+            const nextCoins = Array.isArray(saveRow?.coins) ? saveRow.coins : [];
+            const { error: rpcErr } = await db.rpc('atomic_apply_star_save', {
+              p_user_id: userId,
+              p_charge_id: chargeId,
+              p_sku_id: sku.id,
+              p_stars_amount: sku.stars,
+              p_next_state: applied.state,
+              p_next_coins: nextCoins,
+            });
+            if (rpcErr) {
+              const { data: insertedCharge, error: chargeErr } = await db
+                .from('star_purchases')
+                .upsert(
+                  {
+                    charge_id: chargeId,
+                    user_id: userId,
+                    sku_id: sku.id,
+                    stars_amount: sku.stars,
+                  },
+                  { onConflict: 'charge_id', ignoreDuplicates: true }
+                )
+                .select('charge_id');
+              if (!chargeErr && Array.isArray(insertedCharge) && insertedCharge.length > 0) {
+                await db.from('saves').upsert(
+                  {
+                    user_id: userId,
+                    state: applied.state,
+                    coins: nextCoins,
+                    updated_at: new Date().toISOString(),
+                  },
+                  { onConflict: 'user_id' }
+                );
+              }
             }
           }
         }
@@ -1956,6 +2048,8 @@ Deno.serve(async (request) => {
       );
       if (error) throw error;
 
+      const verifiedStateObj = verified.verifiedState as Record<string, unknown>;
+      const dailyPnlRaw = Number(verifiedStateObj.dailyTournamentPnl || 0);
       const profileUpdate: Record<string, unknown> = {
         lang: verified.lang,
         balance: verified.balance,
@@ -1964,13 +2058,40 @@ Deno.serve(async (request) => {
         season_number: verified.seasonNumber,
         league_id: verified.leagueId,
         syndicate_tag: verified.syndicateTag || null,
+        message_frame_id: resolveVerifiedMessageFrameId(verifiedStateObj),
+        cosmetic_id:
+          typeof verifiedStateObj.equippedCosmeticId === 'string'
+            ? verifiedStateObj.equippedCosmeticId.slice(0, 32)
+            : 'cos_default',
+        daily_tournament_pnl: Number.isFinite(dailyPnlRaw) ? Math.round(dailyPnlRaw * 100) / 100 : 0,
+        clan_contrib_total: Math.max(0, Math.round(Number(verifiedStateObj.clanContribTotal || 0))),
+        profile_hidden: Boolean(verifiedStateObj.profileHidden),
+        trades_count: verified.tradesCount,
+        copy_profile: buildCompactCopyProfile(verifiedStateObj, verified.netWorth),
         score_verified: true,
         last_verified_at: nowIso,
         updated_at: nowIso,
       };
       if (verified.nick) profileUpdate.display_name = verified.nick;
       if (verified.avatar) profileUpdate.avatar = verified.avatar;
-      await db.from('players').update(profileUpdate).eq('user_id', userId);
+      const { error: profErr } = await db.from('players').update(profileUpdate).eq('user_id', userId);
+      if (profErr) {
+        const legacyUpdate: Record<string, unknown> = {
+          lang: verified.lang,
+          balance: verified.balance,
+          net_worth: verified.netWorth,
+          season_points: verified.seasonPoints,
+          season_number: verified.seasonNumber,
+          league_id: verified.leagueId,
+          syndicate_tag: verified.syndicateTag || null,
+          score_verified: true,
+          last_verified_at: nowIso,
+          updated_at: nowIso,
+        };
+        if (verified.nick) legacyUpdate.display_name = verified.nick;
+        if (verified.avatar) legacyUpdate.avatar = verified.avatar;
+        await db.from('players').update(legacyUpdate).eq('user_id', userId);
+      }
 
       // Mark referral qualified if invitee crossed day >= 2, trades >= 3, grossAssets >= 150
       if (verified.day >= 2 && verified.tradesCount >= 3 && verified.grossAssets >= 150) {
@@ -1995,29 +2116,119 @@ Deno.serve(async (request) => {
       return json({ save: data || null }, 200, origin);
     }
 
-    // --- Live season leaderboard --------------------------------------------
+    // --- Unified lightweight background pulse (replaces 3-4 separate polling calls) ---
+    if (action === 'pulse' && request.method === 'GET') {
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const myTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+
+      const { data: rpcRows, error: rpcErr } = await db.rpc('get_pulse_badges', {
+        p_user_id: userId,
+        p_clan_tag: myTag,
+      });
+
+      if (!rpcErr && Array.isArray(rpcRows) && rpcRows[0]) {
+        const row = rpcRows[0] as Record<string, unknown>;
+        return json(
+          {
+            unreadDmCount: Number(row.unread_dm_count || 0),
+            pendingInvitesCount: Number(row.pending_invites_count || 0),
+            latestGlobalId: row.latest_global_id ? `srv_${row.latest_global_id}` : null,
+            latestGlobalIsSelf: String(row.latest_global_user_id || '') === String(userId),
+            latestClanId: row.latest_clan_id ? `srv_${row.latest_clan_id}` : null,
+            latestClanIsSelf: String(row.latest_clan_user_id || '') === String(userId),
+          },
+          200,
+          origin
+        );
+      }
+
+      const [dmUnreadRes, invitesRes, globalRes, clanRes] = await Promise.all([
+        db
+          .from('direct_messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('recipient_user_id', userId)
+          .is('read_at', null),
+        myTag
+          ? Promise.resolve({ count: 0 })
+          : db
+              .from('clan_invites')
+              .select('id', { count: 'exact', head: true })
+              .eq('invitee_user_id', userId)
+              .eq('status', 'pending'),
+        db
+          .from('chat_messages')
+          .select('id, user_id')
+          .eq('channel', 'global')
+          .order('id', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        myTag
+          ? db
+              .from('chat_messages')
+              .select('id, user_id')
+              .eq('channel', 'clan')
+              .eq('clan_tag', myTag)
+              .order('id', { ascending: false })
+              .limit(1)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+
+      return json(
+        {
+          unreadDmCount: Number(dmUnreadRes.count || 0),
+          pendingInvitesCount: Number(invitesRes.count || 0),
+          latestGlobalId: globalRes.data?.id ? `srv_${globalRes.data.id}` : null,
+          latestGlobalIsSelf: String(globalRes.data?.user_id || '') === String(userId),
+          latestClanId: clanRes.data?.id ? `srv_${clanRes.data.id}` : null,
+          latestClanIsSelf: String(clanRes.data?.user_id || '') === String(userId),
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Live season leaderboard (isolate-cached 8s) ------------------------
     if (action === 'leaderboard' && request.method === 'GET') {
       const rawSeason = Number(url.searchParams.get('season') || 1);
       const rawLimit = Number(url.searchParams.get('limit') || 50);
       const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
       const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
-      const { data: scores, error } = await db
-        .from('players')
-        .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at')
-        .eq('season_number', season)
-        .eq('is_banned', false)
-        .eq('score_verified', true)
-        .order('season_points', { ascending: false })
-        .order('net_worth', { ascending: false })
-        .order('updated_at', { ascending: true })
-        .limit(limit);
-      if (error) throw error;
+      const cacheKey = `lb:${season}:${limit}`;
+      type RawLbScore = {
+        user_id: number;
+        season_points: number;
+        display_name: string | null;
+        avatar: string | null;
+        syndicate_tag: string | null;
+        updated_at: string | null;
+      };
+      let scores = getCached<RawLbScore[]>(cacheKey);
+      if (!scores) {
+        const { data, error } = await db
+          .from('players')
+          .select('user_id, season_points, display_name, avatar, syndicate_tag, updated_at')
+          .eq('season_number', season)
+          .eq('is_banned', false)
+          .eq('score_verified', true)
+          .order('season_points', { ascending: false })
+          .order('net_worth', { ascending: false })
+          .order('updated_at', { ascending: true })
+          .limit(limit);
+        if (error) throw error;
+        scores = (data || []) as RawLbScore[];
+        setCached(cacheKey, scores, 8_000);
+      }
 
       const nowMs = Date.now();
       return json(
         {
           season,
-          rows: (scores || []).map((score) => {
+          rows: scores.map((score) => {
             const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
             const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
             return {
@@ -2043,132 +2254,78 @@ Deno.serve(async (request) => {
       const rawLimit = Number(url.searchParams.get('limit') || 12);
       const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
       const limit = Math.max(1, Math.min(25, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 12));
-      const { data: scores, error } = await db
-        .from('players')
-        .select('user_id, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at')
-        .eq('season_number', season)
-        .eq('is_banned', false)
-        .eq('score_verified', true)
-        .order('season_points', { ascending: false })
-        .order('net_worth', { ascending: false })
-        .order('updated_at', { ascending: true })
-        .limit(limit + 5);
-      if (error) throw error;
+      const cacheKey = `copy:${season}:${limit}`;
+      let cachedPool = getCached<Array<Record<string, unknown>>>(cacheKey);
 
-      const userIds = (scores || []).map((s) => s.user_id).filter(Boolean);
-      const saveMap = new Map<number, Record<string, unknown>>();
-      if (userIds.length > 0) {
-        const { data: saveRows } = await db
-          .from('saves')
-          .select('user_id, state')
-          .in('user_id', userIds);
-        for (const row of saveRows || []) {
-          if (row.state && typeof row.state === 'object' && !Array.isArray(row.state)) {
-            saveMap.set(Number(row.user_id), row.state as Record<string, unknown>);
-          }
-        }
-      }
+      if (!cachedPool) {
+        const { data: scores, error } = await db
+          .from('players')
+          .select('user_id, season_points, net_worth, display_name, avatar, syndicate_tag, cosmetic_id, profile_hidden, trades_count, daily_tournament_pnl, copy_profile, updated_at')
+          .eq('season_number', season)
+          .eq('is_banned', false)
+          .eq('score_verified', true)
+          .order('season_points', { ascending: false })
+          .order('net_worth', { ascending: false })
+          .order('updated_at', { ascending: true })
+          .limit(limit + 5);
+        if (error) throw error;
 
-      const VALID_COINS = new Set([
-        'BTC', 'ETH', 'SOL', 'TON', 'PEPE', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX',
-        'LINK', 'DOT', 'TRX', 'LTC', 'NEAR', 'APT', 'SUI', 'ARB', 'SHIB', 'WIF',
-      ]);
-      const nowMs = Date.now();
-      const traders = [];
-      for (let i = 0; i < (scores || []).length; i++) {
-        const score = scores![i];
-        const rank = i + 1;
-        if (String(score.user_id) === String(userId)) continue;
-        const snap = saveMap.get(Number(score.user_id)) || null;
-        if (snap?.profileHidden) continue;
-
-        const statsObj =
-          snap?.stats && typeof snap.stats === 'object' ? (snap.stats as Record<string, unknown>) : {};
-        const rawHistory = Array.isArray(snap?.tradeHistory) ? snap.tradeHistory : [];
-        const futPos =
-          snap?.futuresPos && typeof snap.futuresPos === 'object'
-            ? (snap.futuresPos as Record<string, unknown>)
-            : null;
-
-        let maxLev = Number(futPos?.leverage) || 1;
-        const coinSet: string[] = [];
-        const realRecent: Array<{
-          coinId: string;
-          side: 'LONG' | 'SHORT' | 'SPOT';
-          leverage: number;
-          returnPct: number;
-        }> = [];
-        let histWins = 0;
-        let histClosed = 0;
-
-        for (const item of rawHistory.slice(0, 16)) {
-          if (!item || typeof item !== 'object') continue;
-          const rec = item as Record<string, unknown>;
-          const cid = typeof rec.coinId === 'string' && VALID_COINS.has(rec.coinId) ? rec.coinId : '';
-          if (cid && !coinSet.includes(cid)) coinSet.push(cid);
-          const lev = Math.max(1, Number(rec.leverage) || 1);
-          if (lev > maxLev) maxLev = lev;
-          const pnl = typeof rec.pnlUsd === 'number' && Number.isFinite(rec.pnlUsd) ? rec.pnlUsd : null;
-          if (pnl !== null) {
-            histClosed += 1;
-            if (pnl > 0) histWins += 1;
-            if (realRecent.length < 4 && cid) {
-              const rawSide = String(rec.side || '').toUpperCase();
-              const side = rawSide === 'LONG' || rawSide === 'SHORT' ? rawSide : 'SPOT';
-              const pct = Math.max(
-                -25,
-                Math.min(35, Number(((pnl / Math.max(25, Number(score.net_worth) || 100)) * 100).toFixed(1)))
-              );
-              realRecent.push({
-                coinId: cid,
-                side,
-                leverage: lev,
-                returnPct: pct === 0 ? (pnl > 0 ? 1.2 : -1.2) : pct,
-              });
+        const missingIds = (scores || [])
+          .filter((s) => !s.copy_profile || Object.keys(s.copy_profile as Record<string, unknown>).length === 0)
+          .map((s) => s.user_id)
+          .filter(Boolean);
+        const saveMap = new Map<number, Record<string, unknown>>();
+        if (missingIds.length > 0) {
+          const { data: saveRows } = await db.from('saves').select('user_id, state').in('user_id', missingIds);
+          for (const row of saveRows || []) {
+            if (row.state && typeof row.state === 'object' && !Array.isArray(row.state)) {
+              saveMap.set(Number(row.user_id), row.state as Record<string, unknown>);
             }
           }
         }
 
-        const futOpened = Math.max(0, Number(statsObj.futuresOpened) || 0);
-        const style = maxLev >= 15 ? 'degen' : maxLev >= 5 || futOpened >= 2 || futPos ? 'momentum' : 'steady';
-        const profitShareRate = style === 'degen' ? 0.2 : style === 'momentum' ? 0.15 : 0.1;
-        const entryStress = style === 'degen' ? 6 : style === 'momentum' ? 4 : 2;
-        const winRatePct =
-          histClosed >= 3
-            ? Math.round((histWins / histClosed) * 100)
-            : style === 'degen'
-              ? 38
-              : style === 'momentum'
-                ? 48
-                : 54;
-        const favCoins = coinSet.length > 0 ? coinSet.slice(0, 6) : ['BTC', 'ETH', 'SOL', 'TON'];
-        const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
+        const nowMs = Date.now();
+        cachedPool = [];
+        for (let i = 0; i < (scores || []).length; i++) {
+          const score = scores![i];
+          const snap = saveMap.get(Number(score.user_id)) || null;
+          if (score.profile_hidden || snap?.profileHidden) continue;
 
-        traders.push({
-          id: String(score.user_id),
-          rank,
-          nick: score.display_name || 'CryptoBum',
-          avatar: score.avatar || '👤',
-          tag: score.syndicate_tag || '',
-          cosmeticId:
-            typeof snap?.equippedCosmeticId === 'string'
-              ? snap.equippedCosmeticId.slice(0, 32)
-              : 'cos_default',
-          isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
-          points: Number(score.season_points || 0),
-          netWorth: Math.max(0, Math.round(Number(score.net_worth || 0) * 100) / 100),
-          tradesCount: Math.max(0, Math.trunc(Number(statsObj.tradesCount) || 0)),
-          dailyPnl: Math.round(Number(snap?.dailyTournamentPnl || 0) * 100) / 100,
-          winRatePct,
-          style,
-          profitShareRate,
-          entryStress,
-          favCoins,
-          recentTrades: realRecent,
-        });
-        if (traders.length >= limit) break;
+          const pre =
+            score.copy_profile && typeof score.copy_profile === 'object' && Object.keys(score.copy_profile as Record<string, unknown>).length > 0
+              ? (score.copy_profile as Record<string, unknown>)
+              : buildCompactCopyProfile(snap, Number(score.net_worth || 100));
+          const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
+
+          cachedPool.push({
+            id: String(score.user_id),
+            rank: i + 1,
+            nick: score.display_name || 'CryptoBum',
+            avatar: score.avatar || '👤',
+            tag: score.syndicate_tag || '',
+            cosmeticId:
+              typeof score.cosmetic_id === 'string' && score.cosmetic_id
+                ? score.cosmetic_id.slice(0, 32)
+                : typeof snap?.equippedCosmeticId === 'string'
+                  ? snap.equippedCosmeticId.slice(0, 32)
+                  : 'cos_default',
+            isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+            points: Number(score.season_points || 0),
+            netWorth: Math.max(0, Math.round(Number(score.net_worth || 0) * 100) / 100),
+            tradesCount: Math.max(0, Math.trunc(Number(score.trades_count || 0))),
+            dailyPnl: Math.round(Number(score.daily_tournament_pnl || 0) * 100) / 100,
+            winRatePct: Number(pre.winRatePct ?? 54),
+            style: pre.style || 'steady',
+            profitShareRate: Number(pre.profitShareRate ?? 0.1),
+            entryStress: Number(pre.entryStress ?? 2),
+            favCoins: Array.isArray(pre.favCoins) ? pre.favCoins : ['BTC', 'ETH', 'SOL', 'TON'],
+            recentTrades: Array.isArray(pre.recentTrades) ? pre.recentTrades : [],
+          });
+        }
+        setCached(cacheKey, cachedPool, 8_000);
       }
 
+      const traders = cachedPool.filter((t) => t.id !== String(userId)).slice(0, limit);
       return json({ season, traders }, 200, origin);
     }
 
@@ -2401,7 +2558,7 @@ Deno.serve(async (request) => {
 
       const { data: me } = await db
         .from('players')
-        .select('display_name, avatar, syndicate_tag, is_banned')
+        .select('display_name, avatar, syndicate_tag, is_banned, message_frame_id')
         .eq('user_id', userId)
         .maybeSingle();
 
@@ -2430,14 +2587,10 @@ Deno.serve(async (request) => {
         }
       }
 
-      const { data: saveRow } = await db
-        .from('saves')
-        .select('state')
-        .eq('user_id', userId)
-        .maybeSingle();
-      const messageFrameId = resolveVerifiedMessageFrameId(
-        saveRow?.state && typeof saveRow.state === 'object' ? (saveRow.state as Record<string, unknown>) : null
-      );
+      const messageFrameId =
+        typeof me?.message_frame_id === 'string' && me.message_frame_id
+          ? me.message_frame_id.slice(0, 40)
+          : 'msg_default';
 
       const { data: latestMsg } = await db
         .from('chat_messages')
@@ -2629,11 +2782,24 @@ Deno.serve(async (request) => {
 
     // --- Player-Created Clans Directory & Management ------------------------
     if (action === 'clans' && request.method === 'GET') {
-      const { data: clanRows, error: clanErr } = await db
-        .from('clans')
-        .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
-        .order('created_at', { ascending: false })
-        .limit(100);
+      const cachedClans = getCached<unknown[]>('clans:list');
+      if (cachedClans) {
+        return json({ clans: cachedClans }, 200, origin);
+      }
+
+      const [{ data: clanRows, error: clanErr }, { data: activePlayers }] = await Promise.all([
+        db
+          .from('clans')
+          .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
+          .order('created_at', { ascending: false })
+          .limit(100),
+        db
+          .from('players')
+          .select('user_id, season_points, syndicate_tag, daily_tournament_pnl, updated_at')
+          .eq('is_banned', false)
+          .not('syndicate_tag', 'is', null)
+          .limit(1000),
+      ]);
 
       const clanMap = new Map<
         string,
@@ -2666,27 +2832,6 @@ Deno.serve(async (request) => {
         }
       }
 
-      const { data: activePlayers } = await db
-        .from('players')
-        .select('user_id, display_name, season_points, syndicate_tag, updated_at')
-        .eq('is_banned', false)
-        .not('syndicate_tag', 'is', null)
-        .limit(500);
-
-      const memberUserIds = (activePlayers || []).map((p) => p.user_id);
-      const saveMap = new Map<number, Record<string, unknown>>();
-      if (memberUserIds.length > 0) {
-        const { data: saveRows } = await db
-          .from('saves')
-          .select('user_id, state')
-          .in('user_id', memberUserIds);
-        for (const s of saveRows || []) {
-          if (s.state && typeof s.state === 'object' && !Array.isArray(s.state)) {
-            saveMap.set(Number(s.user_id), s.state as Record<string, unknown>);
-          }
-        }
-      }
-
       const nowMs = Date.now();
       const statsMap = new Map<
         string,
@@ -2695,33 +2840,12 @@ Deno.serve(async (request) => {
 
       for (const p of activePlayers || []) {
         const tag = typeof p.syndicate_tag === 'string' ? p.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
-        if (tag.length < 2) continue;
-        const snap = saveMap.get(Number(p.user_id));
-        const customSyn =
-          snap?.customSyndicate && typeof snap.customSyndicate === 'object'
-            ? (snap.customSyndicate as Record<string, unknown>)
-            : null;
-        if (!clanMap.has(tag)) {
-          if (typeof customSyn?.tag === 'string' && typeof customSyn?.name === 'string') {
-            clanMap.set(tag, {
-              tag,
-              name: String(customSyn.name).trim().slice(0, 20),
-              icon: typeof customSyn.icon === 'string' ? customSyn.icon.slice(0, 8) : '⚔️',
-              motto: typeof customSyn.motto === 'string' ? customSyn.motto.slice(0, 120) : '',
-              founderUserId: String(customSyn.founderUserId || p.user_id),
-              founderName: String(customSyn.founderName || p.display_name || 'CryptoBum').slice(0, 48),
-              roleLabels: {},
-              createdAt: String(p.updated_at || new Date().toISOString()),
-            });
-          } else {
-            continue;
-          }
-        }
+        if (tag.length < 2 || !clanMap.has(tag)) continue;
 
         const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
         const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
         const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
-        const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
+        const dailyPnl = Number(p.daily_tournament_pnl || 0);
         statsMap.set(tag, {
           members: prev.members + 1,
           onlineCount: prev.onlineCount + (isOnline ? 1 : 0),
@@ -2737,6 +2861,7 @@ Deno.serve(async (request) => {
         })
         .sort((a, b) => b.teamPnl - a.teamPnl || b.members - a.members || b.totalPoints - a.totalPoints);
 
+      setCached('clans:list', clans, 8_000);
       return json({ clans }, 200, origin);
     }
 
@@ -2762,42 +2887,24 @@ Deno.serve(async (request) => {
 
       const { data: memberRows, error: memErr } = await db
         .from('players')
-        .select('user_id, display_name, avatar, syndicate_tag, updated_at')
+        .select('user_id, display_name, avatar, syndicate_tag, profile_hidden, clan_contrib_total, daily_tournament_pnl, updated_at')
         .eq('syndicate_tag', clanTag)
         .eq('is_banned', false)
         .limit(100);
       if (memErr) throw memErr;
 
-      const ids = (memberRows || []).map((m) => m.user_id);
-      const saveMap = new Map<number, Record<string, unknown>>();
-      if (ids.length > 0) {
-        const { data: saveRows } = await db.from('saves').select('user_id, state').in('user_id', ids);
-        for (const s of saveRows || []) {
-          if (s.state && typeof s.state === 'object' && !Array.isArray(s.state)) {
-            saveMap.set(Number(s.user_id), s.state as Record<string, unknown>);
-          }
-        }
-      }
-
       const nowMs = Date.now();
       const members = (memberRows || [])
         .map((m) => {
-          const snap = saveMap.get(Number(m.user_id));
           const isPlayer = String(m.user_id) === String(userId);
-          const hidden = Boolean(snap?.profileHidden) && !isPlayer;
-          const customSyn =
-            snap?.customSyndicate && typeof snap.customSyndicate === 'object'
-              ? (snap.customSyndicate as Record<string, unknown>)
-              : null;
-          const isFounder = founderId
-            ? String(m.user_id) === founderId
-            : Boolean(customSyn?.isFounder);
+          const hidden = Boolean(m.profile_hidden) && !isPlayer;
+          const isFounder = Boolean(founderId && String(m.user_id) === founderId);
           const roleId: ClanRoleId = isFounder
             ? 'leader'
             : getMemberRoleFromClan(founderId, memberRoles, String(m.user_id));
           const { roleRu, roleEn } = getRoleDisplayTitles(roleId, roleLabels);
-          const contrib = Math.max(0, Math.round(Number(snap?.clanContribTotal || 0)));
-          const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
+          const contrib = Math.max(0, Math.round(Number(m.clan_contrib_total || 0)));
+          const dailyPnl = Number(m.daily_tournament_pnl || 0);
           const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
           const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
 
@@ -2902,6 +3009,7 @@ Deno.serve(async (request) => {
       }
 
       await db.from('players').update({ syndicate_tag: tag }).eq('user_id', userId);
+      invalidateCachePrefix('clans:');
 
       return json(
         {
@@ -2995,6 +3103,7 @@ Deno.serve(async (request) => {
       }
 
       await db.from('players').update({ syndicate_tag: resolved.tag }).eq('user_id', userId);
+      invalidateCachePrefix('clans:');
       await db
         .from('clan_invites')
         .update({ status: 'accepted' })
@@ -3027,18 +3136,26 @@ Deno.serve(async (request) => {
       if (me?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
       const prevTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
       if (prevTag) {
-        const { data: clanRow } = await db
-          .from('clans')
-          .select('member_roles')
-          .eq('tag', prevTag)
-          .maybeSingle();
-        if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
-          const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
-          delete nextRoles[String(userId)];
-          await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
+        const { error: rpcErr } = await db.rpc('atomic_update_clan_member_role', {
+          p_clan_tag: prevTag,
+          p_target_user_id: String(userId),
+          p_role: null,
+        });
+        if (rpcErr) {
+          const { data: clanRow } = await db
+            .from('clans')
+            .select('member_roles')
+            .eq('tag', prevTag)
+            .maybeSingle();
+          if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
+            const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
+            delete nextRoles[String(userId)];
+            await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
+          }
         }
       }
       await db.from('players').update({ syndicate_tag: null }).eq('user_id', userId);
+      invalidateCachePrefix('clans:');
       return json({ ok: true }, 200, origin);
     }
 
@@ -3085,6 +3202,7 @@ Deno.serve(async (request) => {
 
       const { error: updErr } = await db.from('clans').update(updates).eq('tag', clanTag);
       if (updErr) throw updErr;
+      invalidateCachePrefix('clans:');
 
       return json(
         {
@@ -3145,13 +3263,21 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'not_in_same_clan' }, 404, origin);
       }
 
-      const nextRoles =
-        clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
-          ? { ...(clanRow.member_roles as Record<string, unknown>) }
-          : {};
-      delete nextRoles[String(targetUserId)];
-      await db.from('clans').update({ member_roles: nextRoles }).eq('tag', clanTag);
+      const { error: roleRpcErr } = await db.rpc('atomic_update_clan_member_role', {
+        p_clan_tag: clanTag,
+        p_target_user_id: String(targetUserId),
+        p_role: null,
+      });
+      if (roleRpcErr) {
+        const nextRoles =
+          clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+            ? { ...(clanRow.member_roles as Record<string, unknown>) }
+            : {};
+        delete nextRoles[String(targetUserId)];
+        await db.from('clans').update({ member_roles: nextRoles }).eq('tag', clanTag);
+      }
       await db.from('players').update({ syndicate_tag: null }).eq('user_id', targetUserId);
+      invalidateCachePrefix('clans:');
 
       // Clear clan fields from target's cloud snapshot so they cleanly sync out
       const { data: targetSave } = await db
@@ -3235,18 +3361,24 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'not_in_same_clan' }, 404, origin);
       }
 
-      const nextRoles =
-        clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
-          ? { ...(clanRow.member_roles as Record<string, unknown>) }
-          : {};
-      if (nextRoleRaw === 'member') {
-        delete nextRoles[String(targetUserId)];
-      } else {
-        nextRoles[String(targetUserId)] = nextRoleRaw;
+      const { error: roleRpcErr } = await db.rpc('atomic_update_clan_member_role', {
+        p_clan_tag: clanTag,
+        p_target_user_id: String(targetUserId),
+        p_role: nextRoleRaw === 'member' ? null : nextRoleRaw,
+      });
+      if (roleRpcErr) {
+        const nextRoles =
+          clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+            ? { ...(clanRow.member_roles as Record<string, unknown>) }
+            : {};
+        if (nextRoleRaw === 'member') {
+          delete nextRoles[String(targetUserId)];
+        } else {
+          nextRoles[String(targetUserId)] = nextRoleRaw;
+        }
+        const { error: updErr } = await db.from('clans').update({ member_roles: nextRoles }).eq('tag', clanTag);
+        if (updErr) throw updErr;
       }
-
-      const { error: updErr } = await db.from('clans').update({ member_roles: nextRoles }).eq('tag', clanTag);
-      if (updErr) throw updErr;
 
       return json({ ok: true, role: nextRoleRaw }, 200, origin);
     }
@@ -3485,36 +3617,55 @@ Deno.serve(async (request) => {
 
     // --- Private Direct Messages (1-to-1) -----------------------------------
     if (action === 'dm/threads' && request.method === 'GET') {
-      const { data: rows, error: dmErr } = await db
-        .from('direct_messages')
-        .select('id, sender_user_id, recipient_user_id, text, read_at, created_at')
-        .or(`sender_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
-        .order('id', { ascending: false })
-        .limit(300);
-
-      if (dmErr) {
-        // Graceful fallback if table hasn't been migrated yet
-        return json({ threads: [], totalUnread: 0 }, 200, origin);
-      }
-
       const threadMap = new Map<
         string,
         { peerId: string; lastText: string; lastAt: string; lastFromSelf: boolean; unreadCount: number }
       >();
-      for (const row of rows || []) {
-        const isSelf = String(row.sender_user_id) === String(userId);
-        const peerId = isSelf ? String(row.recipient_user_id) : String(row.sender_user_id);
-        const existing = threadMap.get(peerId);
-        if (!existing) {
+
+      const { data: rpcThreads, error: rpcDmErr } = await db.rpc('get_dm_threads', {
+        p_user_id: userId,
+        p_limit: 40,
+      });
+
+      if (!rpcDmErr && Array.isArray(rpcThreads)) {
+        for (const row of rpcThreads as Array<Record<string, unknown>>) {
+          const peerId = String(row.peer_id || '');
+          if (!peerId) continue;
           threadMap.set(peerId, {
             peerId,
-            lastText: String(row.text || ''),
-            lastAt: String(row.created_at || ''),
-            lastFromSelf: isSelf,
-            unreadCount: !isSelf && !row.read_at ? 1 : 0,
+            lastText: String(row.last_text || ''),
+            lastAt: String(row.last_at || ''),
+            lastFromSelf: Boolean(row.last_from_self),
+            unreadCount: Math.max(0, Number(row.unread_count || 0)),
           });
-        } else if (!isSelf && !row.read_at) {
-          existing.unreadCount += 1;
+        }
+      } else {
+        const { data: rows, error: dmErr } = await db
+          .from('direct_messages')
+          .select('id, sender_user_id, recipient_user_id, text, read_at, created_at')
+          .or(`sender_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
+          .order('id', { ascending: false })
+          .limit(300);
+
+        if (dmErr) {
+          return json({ threads: [], totalUnread: 0 }, 200, origin);
+        }
+
+        for (const row of rows || []) {
+          const isSelf = String(row.sender_user_id) === String(userId);
+          const peerId = isSelf ? String(row.recipient_user_id) : String(row.sender_user_id);
+          const existing = threadMap.get(peerId);
+          if (!existing) {
+            threadMap.set(peerId, {
+              peerId,
+              lastText: String(row.text || ''),
+              lastAt: String(row.created_at || ''),
+              lastFromSelf: isSelf,
+              unreadCount: !isSelf && !row.read_at ? 1 : 0,
+            });
+          } else if (!isSelf && !row.read_at) {
+            existing.unreadCount += 1;
+          }
         }
       }
 
@@ -3640,7 +3791,7 @@ Deno.serve(async (request) => {
       }
 
       const [{ data: senderRow }, { data: peerRow }] = await Promise.all([
-        db.from('players').select('is_banned').eq('user_id', userId).maybeSingle(),
+        db.from('players').select('is_banned, message_frame_id').eq('user_id', userId).maybeSingle(),
         db.from('players').select('user_id').eq('user_id', peerId).maybeSingle(),
       ]);
       if (senderRow?.is_banned) {
@@ -3650,14 +3801,10 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'player_not_found' }, 404, origin);
       }
 
-      const { data: saveRow } = await db
-        .from('saves')
-        .select('state')
-        .eq('user_id', userId)
-        .maybeSingle();
-      const messageFrameId = resolveVerifiedMessageFrameId(
-        saveRow?.state && typeof saveRow.state === 'object' ? (saveRow.state as Record<string, unknown>) : null
-      );
+      const messageFrameId =
+        typeof senderRow?.message_frame_id === 'string' && senderRow.message_frame_id
+          ? senderRow.message_frame_id.slice(0, 40)
+          : 'msg_default';
 
       const { data: latestDm } = await db
         .from('direct_messages')
