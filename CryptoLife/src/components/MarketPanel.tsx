@@ -169,8 +169,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         )
       : 0;
 
-  const availBalance = Math.max(0, Number(state.balance.toFixed(2)));
-  const effectiveFutMargin = Math.min(availBalance, Math.max(0, futMargin));
+  const availBalance = Math.floor(Math.max(0, state.balance) * 100) / 100;
+  const futLevCapRatio = state.leverage >= 50 ? 0.25 : state.leverage >= 25 ? 0.35 : 1;
+  const maxFutMargin = Math.floor(availBalance * futLevCapRatio * 100) / 100;
+  const minFutMargin = maxFutMargin >= 10 ? 10 : 0;
+  const effectiveFutMargin =
+    maxFutMargin >= 10
+      ? Math.min(maxFutMargin, Math.max(minFutMargin, Number(futMargin) || minFutMargin))
+      : Math.min(maxFutMargin, Math.max(0, Number(futMargin) || 0));
   const futPct = availBalance > 0 ? Math.min(100, Math.round((effectiveFutMargin / availBalance) * 100)) : 0;
 
   const parsedLimitPrice = Math.max(0, Number(limitPriceInput) || 0);
@@ -183,7 +189,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     spotSide === 'sell'
       ? Math.max(0, heldQty)
       : effectiveBuyPrice > 0
-        ? Math.max(0, Number((availBalance / effectiveBuyPrice).toFixed(6)))
+        ? Math.max(0, Math.floor((availBalance / effectiveBuyPrice) * 1e6) / 1e6)
         : 0;
   const clampedSpotQty = Math.min(maxSpotQty, Math.max(0, spotQty));
   const spotEstUsd =
@@ -515,8 +521,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <span className="text-sky-200 truncate font-semibold">
               🐋{' '}
               {state.lang === 'en'
-                ? `${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+20% PnL)`
-                : `Киты: ${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+20% PnL)`}
+                ? `${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+10% PnL)`
+                : `Киты: ${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+10% PnL)`}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>
@@ -759,7 +765,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </span>
                 <input
                   type="number"
-                  min={0}
+                  min={minFutMargin}
+                  max={maxFutMargin}
                   step={10}
                   value={effectiveFutMargin}
                   onChange={(e) => setFutMargin(Math.max(0, Number(e.target.value) || 0))}
@@ -772,9 +779,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => setFutMargin(Math.min(availBalance, preset))}
-                    className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition ${
-                      effectiveFutMargin === Math.min(availBalance, preset) && availBalance > 0
+                    disabled={maxFutMargin < preset}
+                    onClick={() => setFutMargin(Math.min(maxFutMargin, preset))}
+                    className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
+                      effectiveFutMargin === Math.min(maxFutMargin, preset) && maxFutMargin >= preset
                         ? 'bg-indigo-600/25 border-indigo-400/50 text-indigo-100'
                         : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
                     }`}
@@ -784,14 +792,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 ))}
                 <button
                   type="button"
+                  disabled={maxFutMargin < 10}
                   onClick={() =>
                     setConfirm({
                       title: t.confirmAllInTitle,
                       body: t.confirmAllInBody,
-                      action: () => setFutMargin(availBalance),
+                      action: () => setFutMargin(maxFutMargin),
                     })
                   }
-                  className="h-8 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap"
+                  className="h-8 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap disabled:opacity-40"
                 >
                   ALL
                 </button>
@@ -802,15 +811,18 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <div className="space-y-1">
               <input
                 type="range"
-                min={0}
-                max={1000}
-                step={1}
-                value={availBalance > 0 ? Math.round((effectiveFutMargin / availBalance) * 1000) : 0}
+                min={minFutMargin}
+                max={Math.max(minFutMargin, maxFutMargin)}
+                step={maxFutMargin - minFutMargin >= 20 ? 1 : 0.5}
+                disabled={maxFutMargin < 10}
+                value={effectiveFutMargin}
                 onChange={(e) => {
-                  const ratio = Number(e.target.value) / 1000;
-                  setFutMargin(Number((availBalance * ratio).toFixed(2)));
+                  const nextVal = Number(e.target.value);
+                  if (Number.isFinite(nextVal)) {
+                    setFutMargin(Math.min(maxFutMargin, Math.max(minFutMargin, Number(nextVal.toFixed(2)))));
+                  }
                 }}
-                className="w-full accent-indigo-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block"
+                className="w-full accent-indigo-400 cursor-pointer h-1.5 rounded-lg bg-slate-800 block disabled:opacity-50"
               />
               <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
                 <span>
@@ -818,8 +830,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <span className="text-indigo-300">({futPct}%)</span>
                 </span>
                 <span>
-                  ⚡ -{futFocusCost}% · 🧠 +{m.getFuturesOpenStress(state.leverage)}% · {state.lang === 'en' ? 'Bal' : 'Бал'}:{' '}
-                  {formatUsd(availBalance)}
+                  ⚡ -{futFocusCost}% · 🧠 +{m.getFuturesOpenStress(state.leverage)}% ·{' '}
+                  {state.lang === 'en' ? 'Max' : 'Макс'}: {formatUsd(maxFutMargin)}
                 </span>
               </div>
             </div>
@@ -952,7 +964,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   className="min-h-[40px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 transition flex items-center justify-center gap-1.5 font-mono-num px-2"
                 >
                   <span className="text-xs font-extrabold">{t.openLong}</span>
-                  <span className="text-[11px] text-emerald-300">{formatUsd(effectiveFutMargin, 0)}</span>
+                  <span className="text-[11px] text-emerald-300">
+                    {formatUsd(effectiveFutMargin, Number.isInteger(effectiveFutMargin) ? 0 : 2)}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -967,7 +981,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   className="min-h-[40px] rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-100 transition flex items-center justify-center gap-1.5 font-mono-num px-2"
                 >
                   <span className="text-xs font-extrabold">{t.openShort}</span>
-                  <span className="text-[11px] text-rose-300">{formatUsd(effectiveFutMargin, 0)}</span>
+                  <span className="text-[11px] text-rose-300">
+                    {formatUsd(effectiveFutMargin, Number.isInteger(effectiveFutMargin) ? 0 : 2)}
+                  </span>
                 </button>
               </div>
             )}

@@ -34,6 +34,7 @@ interface UseCasinoActionsParams {
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
   spawnFloater: (text: string, tone: 'emerald' | 'rose' | 'amber' | 'sky') => void;
+  onMaxStress?: () => void;
 }
 
 export function useCasinoActions({
@@ -47,6 +48,7 @@ export function useCasinoActions({
   notify,
   playSfx,
   spawnFloater,
+  onMaxStress,
 }: UseCasinoActionsParams) {
   const [crashRound, setCrashRound] = useState<CrashRoundState>(() =>
     createCrashRound(Math.floor(Date.now() / 15000), Date.now())
@@ -349,7 +351,11 @@ export function useCasinoActions({
     if (curState.spinning) return;
     if (crashRound.phase === 'betting') {
       const stake = Math.max(1, Math.min(100, Math.round(Number(curState.crashBetAmount) || 25)));
-      const betResult: { status: 'placed' | 'noMoney' | 'noFocus' | 'ignored'; focusCost: number; curFocus: number } = {
+      const betResult: {
+        status: 'placed' | 'maxStress' | 'noMoney' | 'noFocus' | 'ignored';
+        focusCost: number;
+        curFocus: number;
+      } = {
         status: 'ignored',
         focusCost: BALANCE.focusCosts.casinoSpin,
         curFocus: curState.focus,
@@ -357,6 +363,10 @@ export function useCasinoActions({
       updateAndSave((s) => {
         if (s.gameOverReason || s.activeSideJob || s.sleepSecLeft > 0 || s.spinning) return s;
         if (s.crashBet && s.crashBet.roundId === crashRound.roundId) return s;
+        if (s.stress >= 100) {
+          betResult.status = 'maxStress';
+          return s;
+        }
         if (s.balance < stake) {
           betResult.status = 'noMoney';
           return s;
@@ -382,7 +392,19 @@ export function useCasinoActions({
           },
         };
       });
-      if (betResult.status === 'noMoney') {
+      if (betResult.status === 'maxStress') {
+        playSfx('loss');
+        telegram.haptic('error');
+        if (onMaxStress) {
+          onMaxStress();
+        } else {
+          notify(
+            curState.lang === 'en'
+              ? 'Your hands are shaking, you need to relieve tension (Lower your stress level)'
+              : 'У вас трясутся руки, нужно снять напряжение (Понизьте уровень стресса)'
+          );
+        }
+      } else if (betResult.status === 'noMoney') {
         playSfx('loss');
         notify(I18N[curState.lang].noMoney);
       } else if (betResult.status === 'noFocus') {

@@ -1,0 +1,155 @@
+import React from 'react';
+import { AlertTriangle, Zap } from 'lucide-react';
+import { BALANCE } from '../core/balance';
+import { CONSUMABLES } from '../data/gameData';
+import type { Coin, GameState } from '../types/game';
+import {
+  formatUsd,
+  formatUsdUnit,
+  getFuturesPnl,
+  getShopBonuses,
+  getStatusModifiers,
+} from '../utils/gameEngine';
+
+interface EnergyDepletionModalProps {
+  state: GameState;
+  coins: Coin[];
+  secLeft: number;
+  onBuyConsumable: (id: string) => void;
+  onDeclineClose: () => void;
+}
+
+export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
+  state,
+  coins,
+  secLeft,
+  onBuyConsumable,
+  onDeclineClose,
+}) => {
+  const pos = state.futuresPos;
+  if (!pos || secLeft <= 0) return null;
+
+  const isEn = state.lang === 'en';
+  const coin = coins.find((c) => c.id === pos.coinId) || coins[0];
+  const pnl = getFuturesPnl(pos, coins);
+  const roePct = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
+  const sb = getShopBonuses(state);
+  const m = getStatusModifiers(state);
+  const pct = Math.max(0, Math.min(100, (secLeft / BALANCE.passive.futuresZeroWarningSec) * 100));
+  const shopItems = CONSUMABLES.filter((c) => c.focusGain > 0);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="energy-warning-title"
+        className="w-full max-w-md rounded-2xl bg-[#0c101b] border border-rose-500/60 shadow-[0_0_32px_rgba(244,63,94,0.28)] p-4 space-y-3"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/45 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5 text-rose-400 animate-pulse" />
+            </div>
+            <div className="min-w-0">
+              <h3 id="energy-warning-title" className="text-sm font-extrabold text-rose-200 leading-tight">
+                {isEn ? '⚡ Energy Hit 0!' : '⚡ Энергия на нуле!'}
+              </h3>
+              <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                {isEn
+                  ? 'Buy an energy item below right now, or your open position will close at market.'
+                  : 'Восстановите энергию товаром из магазина прямо сейчас, иначе позиция закроется по текущему курсу.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="px-2.5 py-1 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 font-mono-num font-extrabold text-sm shrink-0">
+            {secLeft}{isEn ? 's' : 'с'}
+          </div>
+        </div>
+
+        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-300"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+
+        <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <div className="font-bold text-slate-100 truncate">
+              {coin.icon} {pos.coinId} · {pos.side === 'long' ? 'LONG' : 'SHORT'} x{pos.leverage}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono-num">
+              {isEn ? 'Margin' : 'Маржа'} {formatUsd(pos.margin, 0)} · {formatUsdUnit(coin.price)}
+            </div>
+          </div>
+          <div className="text-right font-mono-num shrink-0">
+            <div className={`text-xs font-extrabold ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {pnl >= 0 ? '+' : ''}{formatUsd(pnl)}
+            </div>
+            <div className={`text-[10px] ${roePct >= 0 ? 'text-emerald-300/90' : 'text-rose-300/90'}`}>
+              {roePct >= 0 ? '+' : ''}{roePct.toFixed(1)}%
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <span>{isEn ? 'Quick Shop Restore' : 'Быстрое восстановление из магазина'}</span>
+            <span className="font-mono-num text-emerald-300 font-bold">
+              {isEn ? 'Cash:' : 'Баланс:'} {formatUsd(state.balance)}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {shopItems.map((item) => {
+              const canAfford = state.balance >= item.price;
+              const actualFocus = Math.max(1, Math.round((item.focusGain + sb.foodFocusBonus) * m.recoveryMult));
+              const actualStress =
+                item.stressGain < 0
+                  ? Math.min(-1, Math.round((item.stressGain - sb.foodStressRelief) * m.recoveryMult))
+                  : Math.max(0, Number((item.stressGain * sb.stressMult * m.stressGainMult).toFixed(1)));
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!canAfford}
+                  onClick={() => onBuyConsumable(item.id)}
+                  className="text-left rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 hover:border-emerald-400/50 disabled:opacity-45 disabled:hover:bg-slate-900/90 px-2.5 py-2 transition active:scale-95 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-100 truncate">
+                      {item.icon} {isEn ? item.enName : item.ruName}
+                    </div>
+                    <div className="text-[10px] font-mono-num text-slate-400">
+                      <span className="text-emerald-300">+{actualFocus}⚡</span>
+                      {' · '}
+                      <span className={actualStress <= 0 ? 'text-sky-300' : 'text-amber-300'}>
+                        {actualStress > 0 ? '+' : ''}{actualStress}🧠
+                      </span>
+                    </div>
+                  </div>
+                  <span className="px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold font-mono-num shrink-0 flex items-center gap-0.5">
+                    <Zap className="w-3 h-3" />
+                    ${item.price}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onDeclineClose}
+          className="w-full py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-200 text-xs font-bold transition active:scale-[0.99]"
+        >
+          {isEn
+            ? `Decline & close position at market (${secLeft}s)`
+            : `Отказаться и закрыть по текущему курсу (${secLeft}с)`}
+        </button>
+      </div>
+    </div>
+  );
+};

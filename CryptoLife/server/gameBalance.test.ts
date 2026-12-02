@@ -8,17 +8,21 @@ import {
   getSpotExecutionPrices,
   getSpotFeeRate,
   getStatusModifiers,
+  getTournamentBonusMult,
+  getWhaleWaveState,
 } from '../src/utils/gameEngine';
 import {
   BALANCE,
   calcDiceMultiplier,
   calcMinesMultiplier,
+  stepPassiveFocusStress,
   wheelExpectedReturn,
   WHEEL_SEGMENTS,
 } from '../src/core/balance';
 import { applyCommand } from '../src/core/commands';
 import { COPY_STYLE_PARAMS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
+import { stepPrices } from '../src/core/world';
 
 describe('game economy balance', () => {
   test('crash cashout near 1.08x stays close to the configured 87% RTP', () => {
@@ -362,6 +366,205 @@ describe('3-tier focus & stress mechanics across all markets', () => {
         .error
     ).toBe('locked');
   });
+
+  test('passive focus (+1/120s), stress (-1/180s), and open futures (-5/+3 every 20s) timers work accurately', () => {
+    // 1. Open futures drains -5 focus and +3 stress every 20s regardless of leverage
+    let focus = 80;
+    let stress = 10;
+    let timers = { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 0 };
+
+    for (let sec = 1; sec <= 20; sec++) {
+      const res = stepPassiveFocusStress(focus, stress, true, timers);
+      focus = res.focus;
+      stress = res.stress;
+      timers = res.timers;
+      if (sec < 20) {
+        expect(res.futuresDrainSecLeft).toBe(20 - sec);
+        expect(focus).toBe(80);
+        expect(stress).toBe(10);
+      } else {
+        expect(res.futuresDrainSecLeft).toBe(20);
+        expect(res.changed).toBe(true);
+        expect(focus).toBe(75);
+        expect(stress).toBe(13);
+      }
+    }
+
+    // 2. Without futures, focus recovers +1 every 120s and stress recovers -1 every 180s
+    let res = stepPassiveFocusStress(75, 13, false, { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 5 });
+    expect(res.futuresDrainSecLeft).toBe(0);
+    expect(res.timers.futuresDrainSec).toBe(0);
+    expect(res.focusRegenSecLeft).toBe(119);
+    expect(res.stressReliefSecLeft).toBe(179);
+
+    timers = { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 0 };
+    focus = 98;
+    stress = 2;
+    for (let sec = 1; sec <= 180; sec++) {
+      res = stepPassiveFocusStress(focus, stress, false, timers);
+      focus = res.focus;
+      stress = res.stress;
+      timers = res.timers;
+      if (sec === 120) {
+        expect(focus).toBe(99);
+        expect(res.changed).toBe(true);
+      }
+    }
+    // At t=180: stress dropped -1 to 1, focus gained +1 again only at t=240
+    expect(focus).toBe(99);
+    expect(stress).toBe(1);
+    expect(res.focusRegenSecLeft).toBe(60);
+    expect(res.stressReliefSecLeft).toBe(180);
+
+    // Next 180 ticks hit 100 focus (clamped, timer 0) and 0 stress (clamped, timer 0)
+    for (let sec = 181; sec <= 360; sec++) {
+      res = stepPassiveFocusStress(focus, stress, false, timers);
+      focus = res.focus;
+      stress = res.stress;
+      timers = res.timers;
+    }
+    expect(focus).toBe(100);
+    expect(stress).toBe(0);
+    expect(res.focusRegenSecLeft).toBe(0);
+    expect(res.stressReliefSecLeft).toBe(0);
+    expect(BALANCE.passive.futuresZeroWarningSec).toBe(10);
+
+    // At 0 focus with an open futures position, shop consumables recover energy and keep position open,
+    // while declining closes the futures position cleanly at the current coin price
+    const coins = createInitialCoins();
+    const opened = applyCommand(
+      { ...createInitialState(), day: 7, balance: 1000, focus: 50, stress: 10, leverage: 5 },
+      { type: 'openFutures', side: 'long', margin: 100, tpPct: null, slPct: null },
+      { coins }
+    );
+    expect(opened.ok).toBe(true);
+    const drained = { ...opened.state, focus: 0 };
+
+    const recovered = applyCommand(drained, { type: 'buyConsumable', id: 'coffee' }, { coins });
+    expect(recovered.ok).toBe(true);
+    expect(recovered.state.focus).toBeGreaterThan(0);
+    expect(recovered.state.futuresPos).not.toBeNull();
+
+    const bumpedCoins = coins.map((c) =>
+      c.id === drained.futuresPos!.coinId ? { ...c, price: Number((c.price * 1.02).toFixed(2)) } : c
+    );
+    const declinedClose = applyCommand(
+      drained,
+      { type: 'closeFutures', nowMs: 1_700_000_010_000 },
+      { coins: bumpedCoins }
+    );
+    expect(declinedClose.ok).toBe(true);
+    expect(declinedClose.state.futuresPos).toBeNull();
+    expect(declinedClose.state.balance).toBeGreaterThan(drained.balance + 100);
+  });
+
+  test('nerfed whale wave keeps drift gentle and PnL bonus modest', () => {
+    // Minute :50 inside an hour is guaranteed active (2700s..3599s)
+    const activeMs = 3_600_000 * 1000 + 3_000_000;
+    const whale = getWhaleWaveState(activeMs);
+    expect(whale.isActive).toBe(true);
+    expect(whale.magnitudePct).toBeGreaterThanOrEqual(0.6);
+    expect(whale.magnitudePct).toBeLessThanOrEqual(1.4);
+
+    const coins = createInitialCoins();
+    const zeroRand = { next: () => 0.5 };
+    const pumped = stepPrices(
+      coins,
+      {
+        walk: true,
+        newsChanged: false,
+        whale: { isActive: true, coinId: 'BTC', direction: 'pump' },
+      },
+      zeroRand
+    );
+    const btcBefore = coins.find((c) => c.id === 'BTC')!.price;
+    const btcAfter = pumped.find((c) => c.id === 'BTC')!.price;
+    const stepPct = Math.abs((btcAfter - btcBefore) / btcBefore);
+    // Nerfed drift (~0.000408 per 1s tick) stays well under 0.15% on a neutral tick
+    expect(stepPct).toBeLessThan(0.0015);
+
+    const soloState = createInitialState();
+    const soloBonus = getTournamentBonusMult(soloState, 'futures', whale.coinId, activeMs);
+    expect(soloBonus.whaleHit).toBe(true);
+    expect(soloBonus.mult).toBeCloseTo(1.1, 4);
+
+    const clanRadarState = {
+      ...soloState,
+      syndicateId: 'syn_custom',
+      customSyndicate: {
+        name: 'Whales',
+        tag: 'WHL',
+        icon: '🐋',
+        motto: '',
+        role: 'leader' as const,
+        isFounder: true,
+        roleLabels: {},
+        createdAtMs: 1,
+      },
+      clanUpgrades: { clan_whale_radar: true },
+    };
+    const radarBonus = getTournamentBonusMult(clanRadarState, 'futures', whale.coinId, activeMs);
+    expect(radarBonus.whaleHit).toBe(true);
+    // 1 + 0.12 (clan base) + 0.10 (whale) + 0.12 (whale radar) = 1.34
+    expect(radarBonus.mult).toBeCloseTo(1.34, 4);
+  });
+
+  test('stress === 100 locks stress-adding actions while keeping relief and exits unlocked, and slider margins work cleanly', () => {
+    const coins = createInitialCoins();
+    const base = {
+      ...createInitialState(),
+      day: 7,
+      balance: 2000,
+      focus: 100,
+      stress: 100,
+      debt: 100,
+      leverage: 5,
+      selectedCoin: 'BTC' as const,
+      holdings: { ...createInitialState().holdings, BTC: 0.05 },
+    };
+    const nowMs = 1_700_000_000_000;
+    const expectedRu = 'У вас трясутся руки, нужно снять напряжение (Понизьте уровень стресса)';
+
+    const subNowMs = 3_600_000_000;
+    const lockedCalls = [
+      applyCommand(base, { type: 'openFutures', side: 'long', margin: 37.5, tpPct: null, slPct: null }, { coins }),
+      applyCommand(base, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs }, { coins }),
+      applyCommand(base, { type: 'createLimitOrder', side: 'buy', qty: 0.001, targetPrice: 50_000, nowMs }, { coins }),
+      applyCommand(base, { type: 'borrow', amount: 50 }, { coins }),
+      applyCommand({ ...base, balance: 100, holdings: {} }, { type: 'sideJob', job: 'courier', nowMs }, { coins }),
+      applyCommand(base, { type: 'slotsStart', bet: 25 }, { coins }),
+      applyCommand(base, { type: 'minesStart', bet: 25, minesCount: 3 }, { coins }),
+      applyCommand(base, { type: 'diceStart', bet: 25, faces: [6] }, { coins }),
+      applyCommand(base, { type: 'wheelStart', bet: 25, sector: 'bull' }, { coins }),
+      applyCommand(base, { type: 'buyEscrowP2P', sellerId: 's1', amountUsd: 50 }, { coins }),
+      applyCommand(base, { type: 'buyRiskyP2P', offerId: 'sc1', amountUsd: 50 }, { coins }),
+      applyCommand(base, { type: 'openOption', coinId: 'BTC', direction: 'up', durationSec: 30, stake: 25, nowMs }, { coins }),
+      applyCommand(base, { type: 'enterListing', stake: 25, nowMs: subNowMs }, { coins }),
+      applyCommand(base, { type: 'buyConsumable', id: 'energy' }, { coins }),
+    ];
+
+    for (const res of lockedCalls) {
+      expect(res.ok).toBe(false);
+      expect(res.error).toBe('maxStress');
+      expect(res.msg?.ru).toBe(expectedRu);
+    }
+
+    // Stress relief, repaying debt, and selling spot remain unlocked at 100 stress
+    expect(applyCommand(base, { type: 'buyConsumable', id: 'coffee' }, { coins }).ok).toBe(true);
+    expect(applyCommand(base, { type: 'repay', amount: 50 }, { coins }).ok).toBe(true);
+    expect(applyCommand(base, { type: 'spotTrade', side: 'sell', qty: 0.001, nowMs }, { coins }).ok).toBe(true);
+
+    // Exact fractional / non-preset slider futures margins work across leverages
+    const calmState = { ...base, stress: 10, leverage: 25, balance: 1000 };
+    const sliderOpen = applyCommand(
+      calmState,
+      { type: 'openFutures', side: 'long', margin: 37.5, tpPct: null, slPct: null },
+      { coins }
+    );
+    expect(sliderOpen.ok).toBe(true);
+    expect(sliderOpen.state.futuresPos?.margin).toBe(37.5);
+  });
 });
+
 
 

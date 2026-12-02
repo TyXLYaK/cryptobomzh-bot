@@ -342,23 +342,47 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
           ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
           : 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100';
 
+    const sliderAccent =
+      accent === 'amber'
+        ? 'accent-amber-400'
+        : accent === 'cyan'
+          ? 'accent-cyan-400'
+          : 'accent-fuchsia-400';
+
     return (
-      <div className="grid grid-cols-4 gap-1.5">
-        {[10, 25, 50, 100].map((amt) => (
-          <button
-            key={amt}
-            type="button"
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2 rounded-lg bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5">
+          <span className="text-[11px] font-semibold text-slate-300 shrink-0">
+            {t.stakeAmountLabel}: <strong className="text-white font-mono-num">${state.bet}</strong>
+          </span>
+          <input
+            type="range"
+            min={10}
+            max={100}
+            step={1}
             disabled={disabled}
-            onClick={() => onSetBet(amt)}
-            className={`h-9 rounded-lg text-xs font-bold border font-mono-num transition disabled:opacity-50 ${
-              state.bet === amt
-                ? activeCls
-                : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            ${amt}
-          </button>
-        ))}
+            value={Math.max(10, Math.min(100, Math.round(Number(state.bet) || 25)))}
+            onChange={(e) => onSetBet(Number(e.target.value))}
+            className={`flex-1 min-w-0 cursor-pointer h-1.5 rounded-lg bg-slate-800 disabled:opacity-50 ${sliderAccent}`}
+          />
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {[10, 25, 50, 100].map((amt) => (
+            <button
+              key={amt}
+              type="button"
+              disabled={disabled}
+              onClick={() => onSetBet(amt)}
+              className={`h-9 rounded-lg text-xs font-bold border font-mono-num transition disabled:opacity-50 ${
+                state.bet === amt
+                  ? activeCls
+                  : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              ${amt}
+            </button>
+          ))}
+        </div>
       </div>
     );
   };

@@ -910,7 +910,7 @@ export function getWhaleWaveState(nowMs = Date.now()): WhaleWaveState {
   const coinIdx = Math.floor(seededRandom(hourIndex * 313 + 17) * WHALE_COINS.length);
   const coinId = WHALE_COINS[coinIdx] || 'BTC';
   const direction = seededRandom(hourIndex * 911 + 5) >= 0.42 ? 'pump' : 'dump';
-  const magnitudePct = Number((1.6 + seededRandom(hourIndex * 433 + 11) * 1.6).toFixed(1));
+  const magnitudePct = Number((0.6 + seededRandom(hourIndex * 433 + 11) * 0.8).toFixed(1));
   return {
     hourIndex,
     isActive,
@@ -1010,8 +1010,8 @@ export function getTournamentBonusMult(
   const whale = getWhaleWaveState(nowMs);
   const whaleHit = whale.isActive && whale.coinId === coinId;
   if (whaleHit) {
-    mult += 0.2;
-    if (inClan && state.clanUpgrades?.clan_whale_radar) mult += 0.25;
+    mult += 0.1;
+    if (inClan && state.clanUpgrades?.clan_whale_radar) mult += 0.12;
   }
   return { mult, whaleHit };
 }

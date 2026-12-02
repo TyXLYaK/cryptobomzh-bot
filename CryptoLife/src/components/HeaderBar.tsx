@@ -30,11 +30,21 @@ interface HeaderBarProps {
   tgActive: boolean;
   forceExpanded?: boolean;
   unreadDmCount?: number;
+  focusRegenSecLeft?: number;
+  stressReliefSecLeft?: number;
+  futuresDrainSecLeft?: number;
   onOpenProfile: () => void;
   onOpenTour: () => void;
   onOpenChat: () => void;
   onSleep: () => void;
   onOpenRoadmap: () => void;
+}
+
+function formatCompactClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -44,6 +54,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   tgActive,
   forceExpanded = false,
   unreadDmCount = 0,
+  focusRegenSecLeft = 0,
+  stressReliefSecLeft = 0,
+  futuresDrainSecLeft = 0,
   onOpenProfile,
   onOpenTour,
   onOpenChat,
@@ -86,6 +99,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   const focusPct = Math.max(0, Math.min(100, Math.round(state.focus)));
   const stressPct = Math.max(0, Math.min(100, Math.round(state.stress)));
+  const secSuffix = state.lang === 'en' ? 's' : 'с';
+  const displayFocusRegenSec = focusPct < 100 ? (focusRegenSecLeft > 0 ? focusRegenSecLeft : 120) : 0;
+  const displayStressReliefSec = stressPct > 0 ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : 180) : 0;
+  const displayFuturesDrainSec = state.futuresPos ? (futuresDrainSecLeft > 0 ? futuresDrainSecLeft : 20) : 0;
 
   const focusBarClass =
     m.focusTier === 'burnout'
@@ -298,15 +315,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
       </div>
 
-      {isExpanded && (
-        <div className="space-y-2 pt-0.5">
-
-      {/* Row 2: Game-feel 3-stat strip with visual bars */}
+      {/* Row 2: Always-visible Balance, Energy (Focus) & Stress with recovery/drain timers */}
       <div
         data-tour="header-stats"
         className="grid grid-cols-3 divide-x divide-slate-800/70 rounded-xl bg-[#070a12] border border-slate-800/80 overflow-hidden"
       >
-        <div className="px-2.5 py-1.5 min-w-0 flex flex-col justify-between">
+        <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] leading-tight text-slate-400 truncate">{t.statBalance}</span>
             <span className="text-[9px] font-mono-num text-slate-500 shrink-0">
@@ -327,7 +341,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
 
-        <div className="px-2.5 py-1.5 min-w-0 space-y-1">
+        <div className="px-2 sm:px-2.5 py-1.5 min-w-0 space-y-1">
           <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
             <span className="text-slate-400 truncate">
               ⚡ {focusTierLabel || t.statFocus}
@@ -352,9 +366,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               style={{ width: `${focusPct}%` }}
             />
           </div>
+          <div className="flex items-center justify-between gap-1 text-[9px] leading-none font-mono-num whitespace-nowrap pt-0.5">
+            <span
+              className={displayFocusRegenSec > 0 ? 'text-emerald-400/90' : 'text-slate-500'}
+              title={state.lang === 'en' ? '+1⚡ every 2 min' : '+1⚡ каждые 2 мин'}
+            >
+              {displayFocusRegenSec > 0
+                ? `+1/${formatCompactClock(displayFocusRegenSec)}`
+                : state.lang === 'en'
+                  ? 'Full'
+                  : 'Макс'}
+            </span>
+            {displayFuturesDrainSec > 0 && (
+              <span
+                className="text-rose-400 font-bold"
+                title={state.lang === 'en' ? 'Open futures: -5⚡ every 20s' : 'Открытый фьючерс: -5⚡ каждые 20с'}
+              >
+                -5/{displayFuturesDrainSec}{secSuffix}
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="px-2.5 py-1.5 min-w-0 space-y-1">
+        <div className="px-2 sm:px-2.5 py-1.5 min-w-0 space-y-1">
           <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
             <span className="text-slate-400 truncate">
               🧠 {stressTierLabel || t.statStress}
@@ -379,8 +413,31 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               style={{ width: `${stressPct}%` }}
             />
           </div>
+          <div className="flex items-center justify-between gap-1 text-[9px] leading-none font-mono-num whitespace-nowrap pt-0.5">
+            <span
+              className={displayStressReliefSec > 0 ? 'text-sky-400/90' : 'text-slate-500'}
+              title={state.lang === 'en' ? '-1🧠 every 3 min' : '-1🧠 каждые 3 мин'}
+            >
+              {displayStressReliefSec > 0
+                ? `-1/${formatCompactClock(displayStressReliefSec)}`
+                : state.lang === 'en'
+                  ? 'Calm'
+                  : 'Норма'}
+            </span>
+            {displayFuturesDrainSec > 0 && (
+              <span
+                className="text-rose-400 font-bold"
+                title={state.lang === 'en' ? 'Open futures: +3🧠 every 20s' : 'Открытый фьючерс: +3🧠 каждые 20с'}
+              >
+                +3/{displayFuturesDrainSec}{secSuffix}
+              </span>
+            )}
+          </div>
         </div>
       </div>
+
+      {isExpanded && (
+        <div className="space-y-2 pt-0.5">
 
       {(focusTierLabel || stressTierLabel) && (
         <div className="rounded-xl bg-amber-950/20 border border-amber-500/25 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[10px] text-amber-200 font-mono-num">
@@ -474,9 +531,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           </div>
           <div className="min-w-0 text-center">
-            <div className="text-slate-400 truncate">{state.lang === 'en' ? 'Spot / Max' : 'Спот / Плечо'}</div>
-            <div className={`font-bold truncate ${m.spotFeeMult > 1 ? 'text-amber-300' : 'text-slate-200'}`}>
-              {spotFeePct}% · x{m.maxLeverage}
+            <div className="text-slate-400 truncate">{t.housingTitle}</div>
+            <div className="font-bold text-slate-200 truncate" title={homeLabel}>
+              {activeHome.icon} {homeLabel}
             </div>
           </div>
           <div className="min-w-0 text-right">

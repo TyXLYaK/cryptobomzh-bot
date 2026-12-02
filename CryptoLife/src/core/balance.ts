@@ -66,6 +66,16 @@ export const BALANCE = {
   sleep: {
     durationSec: SLEEP_DURATION_SEC,
   },
+  passive: {
+    focusRegenSec: 120,
+    focusRegenAmount: 1,
+    stressReliefSec: 180,
+    stressReliefAmount: 1,
+    futuresDrainSec: 20,
+    futuresDrainFocus: 5,
+    futuresDrainStress: 3,
+    futuresZeroWarningSec: 10,
+  },
   sideJob: {
     maxGrossAssets: SIDE_JOB_MAX_GROSS_ASSETS,
     minFocusCost: 4,
@@ -228,4 +238,84 @@ export function wheelExpectedReturn(sectorId: (typeof WHEEL_SEGMENTS)[number]): 
   const sec = BALANCE.wheel.sectors.find((s) => s.id === sectorId);
   if (!sec) return 0;
   return (sec.count / WHEEL_SEGMENTS.length) * sec.mult;
+}
+
+export interface PassiveTimers {
+  focusRegenSec: number;
+  stressReliefSec: number;
+  futuresDrainSec: number;
+}
+
+export interface PassiveTickResult {
+  focus: number;
+  stress: number;
+  changed: boolean;
+  timers: PassiveTimers;
+  focusRegenSecLeft: number;
+  stressReliefSecLeft: number;
+  futuresDrainSecLeft: number;
+}
+
+export function stepPassiveFocusStress(
+  focus: number,
+  stress: number,
+  hasFuturesPos: boolean,
+  prevTimers: PassiveTimers
+): PassiveTickResult {
+  const cfg = BALANCE.passive;
+  let nextFocus = Math.max(0, Math.min(100, focus));
+  let nextStress = Math.max(0, Math.min(100, stress));
+  let changed = false;
+
+  // Open futures drain: -5⚡ focus & +3🧠 stress every 20s
+  let futuresDrainSec = 0;
+  if (hasFuturesPos) {
+    futuresDrainSec = prevTimers.futuresDrainSec + 1;
+    if (futuresDrainSec >= cfg.futuresDrainSec) {
+      futuresDrainSec = 0;
+      const drainedFocus = Math.max(0, Number((nextFocus - cfg.futuresDrainFocus).toFixed(1)));
+      const gainedStress = Math.min(100, Number((nextStress + cfg.futuresDrainStress).toFixed(1)));
+      if (drainedFocus !== nextFocus || gainedStress !== nextStress) changed = true;
+      nextFocus = drainedFocus;
+      nextStress = gainedStress;
+    }
+  }
+
+  // Passive Focus recovery: +1⚡ every 2 minutes (120s)
+  let focusRegenSec = 0;
+  if (nextFocus < 100) {
+    focusRegenSec = prevTimers.focusRegenSec + 1;
+    if (focusRegenSec >= cfg.focusRegenSec) {
+      focusRegenSec = 0;
+      const healedFocus = Math.min(100, Number((nextFocus + cfg.focusRegenAmount).toFixed(1)));
+      if (healedFocus !== nextFocus) changed = true;
+      nextFocus = healedFocus;
+    }
+  }
+
+  // Passive Stress relief: -1🧠 every 3 minutes (180s)
+  let stressReliefSec = 0;
+  if (nextStress > 0) {
+    stressReliefSec = prevTimers.stressReliefSec + 1;
+    if (stressReliefSec >= cfg.stressReliefSec) {
+      stressReliefSec = 0;
+      const relievedStress = Math.max(0, Number((nextStress - cfg.stressReliefAmount).toFixed(1)));
+      if (relievedStress !== nextStress) changed = true;
+      nextStress = relievedStress;
+    }
+  }
+
+  return {
+    focus: nextFocus,
+    stress: nextStress,
+    changed,
+    timers: {
+      focusRegenSec,
+      stressReliefSec,
+      futuresDrainSec,
+    },
+    focusRegenSecLeft: nextFocus < 100 ? Math.max(1, cfg.focusRegenSec - focusRegenSec) : 0,
+    stressReliefSecLeft: nextStress > 0 ? Math.max(1, cfg.stressReliefSec - stressReliefSec) : 0,
+    futuresDrainSecLeft: hasFuturesPos ? Math.max(1, cfg.futuresDrainSec - futuresDrainSec) : 0,
+  };
 }

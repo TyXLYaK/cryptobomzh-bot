@@ -76,6 +76,7 @@ import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useCasinoActions } from './hooks/useCasinoActions';
 import { useSocialSync } from './hooks/useSocialSync';
 import { HeaderBar } from './components/HeaderBar';
+import { EnergyDepletionModal } from './components/EnergyDepletionModal';
 import { MarketPanel } from './components/MarketPanel';
 import { PortfolioSidebar } from './components/PortfolioSidebar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
@@ -252,20 +253,46 @@ export default function App() {
   const playerName =
     telegram.getUserInfo()?.displayName || (state.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
 
+  const [stressShakeSeq, setStressShakeSeq] = useState(0);
+  const [stressShaking, setStressShaking] = useState(false);
+  const [stressBannerVisible, setStressBannerVisible] = useState(false);
+  const stressShakeTimerRef = useRef<number | null>(null);
+  const stressBannerTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (stressShakeTimerRef.current) window.clearTimeout(stressShakeTimerRef.current);
+      if (stressBannerTimerRef.current) window.clearTimeout(stressBannerTimerRef.current);
+    };
+  }, []);
+
+  const triggerMaxStressEffect = useCallback(() => {
+    setStressShakeSeq((prev) => prev + 1);
+    setStressShaking(true);
+    setStressBannerVisible(true);
+    if (stressShakeTimerRef.current) window.clearTimeout(stressShakeTimerRef.current);
+    if (stressBannerTimerRef.current) window.clearTimeout(stressBannerTimerRef.current);
+    stressShakeTimerRef.current = window.setTimeout(() => {
+      setStressShaking(false);
+    }, 450);
+    stressBannerTimerRef.current = window.setTimeout(() => {
+      setStressBannerVisible(false);
+    }, 3000);
+  }, []);
+
   const updateAndSave = useCallback(
     (updater: (prev: GameState) => GameState, nextCoins = coinsRef.current) => {
       const tickNow = Date.now();
+      const prev = stateRef.current;
       const pName =
         telegram.getUserInfo()?.displayName ||
-        (stateRef.current.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
-      setState((prev) => {
-        const updated = evaluateAchievements(updater(prev), nextCoins, pName, tickNow);
-        const nw = getNetWorth(updated, nextCoins);
-        const finalState = nw > updated.peakNetWorth ? { ...updated, peakNetWorth: nw } : updated;
-        stateRef.current = finalState;
-        persist(finalState, nextCoins);
-        return finalState;
-      });
+        (prev.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
+      const updated = evaluateAchievements(updater(prev), nextCoins, pName, tickNow);
+      const nw = getNetWorth(updated, nextCoins);
+      const finalState = nw > updated.peakNetWorth ? { ...updated, peakNetWorth: nw } : updated;
+      stateRef.current = finalState;
+      setState(finalState);
+      persist(finalState, nextCoins);
     },
     [persist]
   );
@@ -296,11 +323,15 @@ export default function App() {
         const fDiff = Math.round(res.state.focus - before.focus);
         if (fDiff > 0) spawnFloater(`⚡ +${fDiff}%`, 'amber');
       }
-      if (res.msg) notify(before.lang === 'en' ? res.msg.en : res.msg.ru);
+      if (!res.ok && res.error === 'maxStress') {
+        triggerMaxStressEffect();
+      } else if (res.msg) {
+        notify(before.lang === 'en' ? res.msg.en : res.msg.ru);
+      }
       if (res.ok) updateAndSave(() => res.state);
       return res;
     },
-    [notify, playSfx, spawnFloater, updateAndSave]
+    [notify, playSfx, spawnFloater, triggerMaxStressEffect, updateAndSave]
   );
 
   const modalOpenRef = useRef({ chatOpen });
@@ -372,7 +403,14 @@ export default function App() {
     inspectedOpen: Boolean(social.inspectedTarget),
   };
 
-  const { priceTickSeq } = useSimulationLoop({
+  const {
+    priceTickSeq,
+    focusRegenSecLeft,
+    stressReliefSecLeft,
+    futuresDrainSecLeft,
+    energyWarningSecLeft,
+    resetEnergyWarning,
+  } = useSimulationLoop({
     stateRef,
     coinsRef,
     setState,
@@ -395,6 +433,7 @@ export default function App() {
     notify,
     playSfx,
     spawnFloater,
+    onMaxStress: triggerMaxStressEffect,
   });
 
   useEffect(() => {
@@ -883,11 +922,27 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070910] text-slate-100">
+    <div className={`min-h-screen bg-[#070910] text-slate-100 ${stressShaking ? 'screen-shake' : ''}`}>
       {toast && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[110] pointer-events-none max-w-[92vw]">
           <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
             {toast}
+          </div>
+        </div>
+      )}
+
+      {stressBannerVisible && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[115] pointer-events-none max-w-[92vw] w-max">
+          <div
+            key={stressShakeSeq}
+            className="stress-fade-banner px-4 py-2.5 rounded-xl bg-rose-950/95 border border-rose-400/70 text-xs sm:text-sm font-extrabold text-rose-100 shadow-2xl backdrop-blur-md text-center flex items-center gap-2"
+          >
+            <span className="shrink-0">🫨</span>
+            <span>
+              {state.lang === 'en'
+                ? 'Your hands are shaking, you need to relieve tension (Lower your stress level)'
+                : 'У вас трясутся руки, нужно снять напряжение (Понизьте уровень стресса)'}
+            </span>
           </div>
         </div>
       )}
@@ -921,6 +976,9 @@ export default function App() {
           tgActive={telegram.isActive()}
           forceExpanded={Boolean(tourTab)}
           unreadDmCount={social.dmUnreadCount}
+          focusRegenSecLeft={focusRegenSecLeft}
+          stressReliefSecLeft={stressReliefSecLeft}
+          futuresDrainSecLeft={futuresDrainSecLeft}
           onOpenProfile={() => {
             playSfx('click');
             setProfileOpen(true);
@@ -1513,6 +1571,29 @@ export default function App() {
           />
         )}
         </Suspense>
+
+        {energyWarningSecLeft > 0 && state.futuresPos && state.focus <= 0 && !state.gameOverReason && (
+          <EnergyDepletionModal
+            state={state}
+            coins={coins}
+            secLeft={energyWarningSecLeft}
+            onBuyConsumable={(id) => {
+              const res = dispatch({ type: 'buyConsumable', id });
+              if (res.ok && res.state.focus > 0) resetEnergyWarning();
+            }}
+            onDeclineClose={() => {
+              resetEnergyWarning();
+              const res = dispatch({ type: 'closeFutures', nowMs: Date.now() });
+              if (res.ok) {
+                notify(
+                  state.lang === 'en'
+                    ? '⚡ Energy declined — futures closed at current price'
+                    : '⚡ Отказ от энергии — фьючерс закрыт по текущему курсу'
+                );
+              }
+            }}
+          />
+        )}
       </LazyErrorBoundary>
     </div>
   );

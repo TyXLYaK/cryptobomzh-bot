@@ -171,6 +171,7 @@ export type CommandError =
   | 'noMoney'
   | 'limit'
   | 'noFocus'
+  | 'maxStress'
   | 'locked'
   | 'invalid'
   | 'already'
@@ -243,11 +244,16 @@ function fail(state: GameState, error: CommandError, msg?: LocalizedText, sfx: C
 
 const noMoneyMsg: LocalizedText = { ru: I18N.ru.noMoney, en: I18N.en.noMoney };
 
+const maxStressMsg: LocalizedText = {
+  ru: 'У вас трясутся руки, нужно снять напряжение (Понизьте уровень стресса)',
+  en: 'Your hands are shaking, you need to relieve tension (Lower your stress level)',
+};
+
 function notEnoughFocusMsg(needed: number, cur: number): LocalizedText {
   const curInt = Math.floor(Math.max(0, cur));
   return {
-    ru: `Не хватает фокуса (нужно ${needed}⚡, сейчас ${curInt}⚡). Поспите, купите еду в Магазине или ждите +2⚡ каждые 30с.`,
-    en: `Not enough focus (need ${needed}⚡, have ${curInt}⚡). Sleep, buy items in Shop, or wait +2⚡ every 30s.`,
+    ru: `Не хватает фокуса (нужно ${needed}⚡, сейчас ${curInt}⚡). Поспите, купите еду в Магазине или ждите +1⚡ каждые 2 мин.`,
+    en: `Not enough focus (need ${needed}⚡, have ${curInt}⚡). Sleep, buy items in Shop, or wait +1⚡ every 2 min.`,
   };
 }
 
@@ -317,6 +323,9 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     case 'buyConsumable': {
       const item = CONSUMABLES.find((c) => c.id === cmd.id);
       if (!item) return fail(state, 'invalid');
+      if (item.stressGain > 0 && state.stress >= 100) {
+        return fail(state, 'maxStress', maxStressMsg);
+      }
       if (state.balance < item.price) return fail(state, 'noMoney', noMoneyMsg);
       const sb = getShopBonuses(state);
       const m = getStatusModifiers(state);
@@ -383,6 +392,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'borrow': {
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       if (!Number.isFinite(cmd.amount) || cmd.amount <= 0) {
         return fail(state, 'invalid');
       }
@@ -464,6 +474,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: `Side jobs require gross assets ≤ $${cap}`,
         });
       }
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const cfg = BALANCE.sideJob[cmd.job];
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       const m = getStatusModifiers(state);
@@ -551,6 +562,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
 
     case 'slotsStart': {
       if (state.spinning) return { ok: false, state, error: 'busy' };
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const bet = getSlotBetAmount(cmd.bet);
       if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
       const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
@@ -619,6 +631,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Finish the current round first!',
         });
       }
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const bet = getSlotBetAmount(cmd.bet);
       const validCounts = BALANCE.mines.validMinesCounts as readonly number[];
       if (!validCounts.includes(cmd.minesCount)) return fail(state, 'invalid');
@@ -774,6 +787,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
 
     case 'diceStart': {
       if (state.spinning) return fail(state, 'busy');
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const bet = getSlotBetAmount(cmd.bet);
       if (!Array.isArray(cmd.faces)) return fail(state, 'invalid');
       const uniqueFaces: DiceFace[] = [];
@@ -860,6 +874,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
 
     case 'wheelStart': {
       if (state.spinning) return fail(state, 'busy');
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const sectorDef = BALANCE.wheel.sectors.find((s) => s.id === cmd.sector);
       if (!sectorDef) return fail(state, 'invalid');
       const bet = getSlotBetAmount(cmd.bet);
@@ -946,6 +961,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const MIN_COUNTED_TRADE_USD = 1;
 
       if (cmd.side === 'buy') {
+        if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
         const focusCost = getActionFocusCost(state, BALANCE.focusCosts.spotBuy);
         if (state.focus < focusCost) {
           return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
@@ -1078,6 +1094,9 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ru: `Лимит слотов (${maxSlots}): улучши жильё для большего числа ордеров`,
           en: `Limit slots full (${maxSlots}): upgrade housing for more slots`,
         });
+      }
+      if (cmd.side === 'buy' && state.stress >= 100) {
+        return fail(state, 'maxStress', maxStressMsg);
       }
       const coin = ctx.coins.find((c) => c.id === state.selectedCoin) || ctx.coins[0];
       if (!Number.isFinite(cmd.qty) || cmd.qty <= 0 || !Number.isFinite(cmd.targetPrice) || cmd.targetPrice <= 0) {
@@ -1214,6 +1233,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Close active position first',
         });
       }
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const allowedLev = getAvailableLeverages(state.day, getNetWorth(state, ctx.coins));
       const lev = allowedLev.includes(state.leverage) ? state.leverage : allowedLev[0];
       const m = getStatusModifiers(state);
@@ -1230,12 +1250,13 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (state.focus < focusCost) {
         return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
       }
-      if (!Number.isFinite(cmd.margin) || cmd.margin < 10 || cmd.margin > state.balance) {
+      const margin = round2(Number(cmd.margin) || 0);
+      if (!Number.isFinite(margin) || margin < 10 || margin > state.balance) {
         return fail(state, 'noMoney', noMoneyMsg);
       }
       const maxMarginByLev =
         lev >= 50 ? state.balance * 0.25 : lev >= 25 ? state.balance * 0.35 : state.balance;
-      if (cmd.margin > maxMarginByLev + 0.01) {
+      if (margin > maxMarginByLev + 0.01) {
         return fail(state, 'limit', {
           ru: `Лимит высокого плеча: макс. маржа $${maxMarginByLev.toFixed(0)} при x${lev}`,
           en: `High leverage limit: max margin $${maxMarginByLev.toFixed(0)} at x${lev}`,
@@ -1263,14 +1284,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           leverage: lev,
-          balance: round2(state.balance - cmd.margin),
+          balance: round2(state.balance - margin),
           stress: clamp100(state.stress + addedStress),
           focus: Math.max(0, state.focus - focusCost),
           futuresPos: {
             coinId: coin.id,
             side: cmd.side,
             entryPrice: coin.price,
-            margin: cmd.margin,
+            margin,
             leverage: lev,
             tpPct: cmd.tpPct,
             slPct: cmd.slPct,
@@ -1338,6 +1359,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'buyEscrowP2P': {
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const seller = P2P_SELLERS.find((s) => s.id === cmd.sellerId);
       if (!seller) return fail(state, 'invalid');
       const coin = ctx.coins.find((c) => c.id === seller.coinId) || ctx.coins[0];
@@ -1401,6 +1423,9 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ru: `Лимит P2P-ордеров на день: ${BALANCE.p2p.maxUserOrdersPerDay}`,
           en: `Daily P2P order limit reached (${BALANCE.p2p.maxUserOrdersPerDay})`,
         });
+      }
+      if (cmd.side === 'buy' && state.stress >= 100) {
+        return fail(state, 'maxStress', maxStressMsg);
       }
       const coin = ctx.coins.find((c) => c.id === cmd.coinId) || ctx.coins[0];
       if (!Number.isFinite(cmd.qty) || cmd.qty <= 0 || !Number.isFinite(cmd.rate) || cmd.rate <= 0) {
@@ -1825,6 +1850,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'buyRiskyP2P': {
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const bucket = Math.floor(Math.max(0, DAY_SECONDS - state.daySecLeft) / 60);
       const offer = generateSystemScamP2POffers(state.day, bucket).find((o) => o.id === cmd.offerId);
       if (!offer) return { ok: false, state, error: 'invalid' };
@@ -2395,6 +2421,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Already entered this listing round',
         });
       }
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const rawStake = round2(Number(cmd.stake) || 0);
       if (!Number.isFinite(rawStake) || rawStake < BALANCE.listing.minStake) {
         return fail(state, 'invalid', {
@@ -2583,6 +2610,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Wait for your active option to expire',
         });
       }
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const coin = ctx.coins.find((c) => c.id === cmd.coinId);
       if (!coin || coin.price <= 0) return fail(state, 'invalid');
       if (cmd.durationSec !== 30 && cmd.durationSec !== 60) return fail(state, 'invalid');
@@ -2735,6 +2763,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'You already have an active copy session',
         });
       }
+      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
       const rawTrader = cmd.trader;
       const traderId = String(rawTrader?.id || '').trim().slice(0, 64);
       if (!traderId || traderId === 'player' || traderId === 'self') {

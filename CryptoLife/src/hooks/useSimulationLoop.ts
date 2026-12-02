@@ -1,7 +1,7 @@
 import type React from 'react';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyCommand } from '../core/commands';
-import { BALANCE } from '../core/balance';
+import { BALANCE, stepPassiveFocusStress, type PassiveTimers } from '../core/balance';
 import { createCounterRng } from '../core/rng';
 import { PRICE_TICK_MS, rollStreetEvent, stepPrices } from '../core/world';
 import { getListingRoundState } from '../core/listing';
@@ -59,6 +59,23 @@ export function useSimulationLoop({
   spawnFloater,
 }: UseSimulationLoopParams) {
   const simSubTickRef = useRef(0);
+  const passiveTimersRef = useRef<PassiveTimers>({
+    focusRegenSec: 0,
+    stressReliefSec: 0,
+    futuresDrainSec: 0,
+  });
+  const passiveSecLeftRef = useRef({
+    focusRegenSecLeft: 0,
+    stressReliefSecLeft: 0,
+    futuresDrainSecLeft: 0,
+  });
+  const energyWarningSecLeftRef = useRef(0);
+  const [energyWarningSecLeft, setEnergyWarningSecLeft] = useState(0);
+
+  const resetEnergyWarning = useCallback(() => {
+    energyWarningSecLeftRef.current = 0;
+    setEnergyWarningSecLeft(0);
+  }, []);
 
   // Unified 1s simulation tick:
   // Live coin prices, active side job payout, limit orders & futures TP/SL,
@@ -116,29 +133,27 @@ export function useSimulationLoop({
 
       let shouldPersistNow = false;
 
-      // Passive Focus: +2 every 30 ticks (~30s), or -1 every 30s while holding >=10x leverage futures
-      let nextFocus = s.focus;
-      let nextStress = s.stress;
-      if (simSubTickRef.current % 30 === 0) {
-        if (s.futuresPos && s.futuresPos.leverage >= 10) {
-          if (nextFocus > 0) {
-            nextFocus = Math.max(0, Number((nextFocus - 1).toFixed(1)));
-            shouldPersistNow = true;
-          }
-          if (s.futuresPos.leverage >= 25 && nextStress < 100) {
-            nextStress = Math.min(100, Number((nextStress + 0.5).toFixed(1)));
-            shouldPersistNow = true;
-          }
-        } else if (nextFocus < 100) {
-          nextFocus = Math.min(100, Number((nextFocus + 2).toFixed(1)));
-          shouldPersistNow = true;
-        }
+      // Passive Focus (+1⚡/2m), Stress (-1🧠/3m) & Open Futures drain (-5⚡, +3🧠 / 20s)
+      const passiveStep = stepPassiveFocusStress(
+        s.focus,
+        s.stress,
+        Boolean(s.futuresPos),
+        passiveTimersRef.current
+      );
+      passiveTimersRef.current = passiveStep.timers;
+      passiveSecLeftRef.current = {
+        focusRegenSecLeft: passiveStep.focusRegenSecLeft,
+        stressReliefSecLeft: passiveStep.stressReliefSecLeft,
+        futuresDrainSecLeft: passiveStep.futuresDrainSecLeft,
+      };
+      if (passiveStep.changed) {
+        shouldPersistNow = true;
       }
 
       s = {
         ...s,
-        focus: nextFocus,
-        stress: nextStress,
+        focus: passiveStep.focus,
+        stress: passiveStep.stress,
       };
 
       // Active Side Job completion check
@@ -325,10 +340,48 @@ export function useSimulationLoop({
             ].slice(0, 30),
           };
           shouldPersistNow = true;
+          passiveTimersRef.current.futuresDrainSec = 0;
+          passiveSecLeftRef.current.futuresDrainSecLeft = 0;
           playSfx(pnl >= 0 ? 'win' : 'loss');
           notify(closeReason);
         }
       }
+
+      // Open futures zero-energy 10s warning & automatic market close
+      if (s.futuresPos && s.focus <= 0) {
+        if (energyWarningSecLeftRef.current <= 0) {
+          energyWarningSecLeftRef.current = BALANCE.passive.futuresZeroWarningSec;
+          playSfx('loss');
+          telegram.haptic('error');
+        } else {
+          const nextWarn = energyWarningSecLeftRef.current - 1;
+          if (nextWarn <= 0) {
+            const forcedClose = applyCommand(
+              s,
+              { type: 'closeFutures', nowMs: tickNowMs },
+              { coins: nextCoins }
+            );
+            if (forcedClose.ok) {
+              s = forcedClose.state;
+              shouldPersistNow = true;
+              passiveTimersRef.current.futuresDrainSec = 0;
+              passiveSecLeftRef.current.futuresDrainSecLeft = 0;
+              if (forcedClose.sfx) playSfx(forcedClose.sfx);
+              notify(
+                s.lang === 'en'
+                  ? '⚡ Out of energy — futures closed at current price'
+                  : '⚡ Энергия на нуле — фьючерс закрыт по текущему курсу'
+              );
+            }
+            energyWarningSecLeftRef.current = 0;
+          } else {
+            energyWarningSecLeftRef.current = nextWarn;
+          }
+        }
+      } else {
+        energyWarningSecLeftRef.current = 0;
+      }
+      setEnergyWarningSecLeft(energyWarningSecLeftRef.current);
 
       // Sleep countdown
       if (s.sleepSecLeft > 0) {
@@ -587,5 +640,12 @@ export function useSimulationLoop({
     return () => window.clearInterval(id);
   }, [notify, persist, playSfx, setCoins, setNowMs, setState, spawnFloater, stateRef, coinsRef]);
 
-  return { priceTickSeq: simSubTickRef.current };
+  return {
+    priceTickSeq: simSubTickRef.current,
+    focusRegenSecLeft: passiveSecLeftRef.current.focusRegenSecLeft,
+    stressReliefSecLeft: passiveSecLeftRef.current.stressReliefSecLeft,
+    futuresDrainSecLeft: passiveSecLeftRef.current.futuresDrainSecLeft,
+    energyWarningSecLeft,
+    resetEnergyWarning,
+  };
 }
