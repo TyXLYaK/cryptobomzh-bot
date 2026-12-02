@@ -31,7 +31,9 @@ import {
   getClanLevelProgress,
   getFuturesPnl,
   getMaxBankRepay,
+  getMaxFocus,
   getMaxLimitOrders,
+  getMaxStress,
   getNetWorth,
   getNextStreakDay,
   getShopBonuses,
@@ -235,8 +237,11 @@ export interface CommandResult {
 }
 
 const round2 = (n: number) => Number(n.toFixed(2));
-const round1 = (n: number) => Number(n.toFixed(1));
-const clamp100 = (n: number) => Math.max(0, Math.min(100, n));
+const clampFocus = (state: GameState, n: number) =>
+  Math.max(0, Math.min(getMaxFocus(state), Math.round(n)));
+const clampStress = (state: GameState, n: number) =>
+  Math.max(0, Math.min(getMaxStress(state), Math.round(n)));
+const isAtMaxStress = (state: GameState) => state.stress >= getMaxStress(state);
 
 function fail(state: GameState, error: CommandError, msg?: LocalizedText, sfx: CommandSfx = 'loss'): CommandResult {
   return { ok: false, state, error, msg, sfx };
@@ -323,7 +328,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     case 'buyConsumable': {
       const item = CONSUMABLES.find((c) => c.id === cmd.id);
       if (!item) return fail(state, 'invalid');
-      if (item.stressGain > 0 && state.stress >= 100) {
+      if (item.stressGain > 0 && isAtMaxStress(state)) {
         return fail(state, 'maxStress', maxStressMsg);
       }
       if (state.balance < item.price) return fail(state, 'noMoney', noMoneyMsg);
@@ -333,8 +338,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const netStress =
         item.stressGain < 0
           ? Math.min(-1, Math.round((item.stressGain - sb.foodStressRelief) * m.recoveryMult))
-          : Math.max(0, round1(item.stressGain * sb.stressMult * m.stressGainMult));
-      const text = `${item.icon} ⚡ +${gainFocus}% · 🧠 ${netStress > 0 ? '+' : ''}${netStress}%`;
+          : Math.max(0, Math.round(item.stressGain * sb.stressMult * m.stressGainMult));
+      const text = `${item.icon} ⚡ +${gainFocus} · 🧠 ${netStress > 0 ? '+' : ''}${netStress}`;
       return {
         ok: true,
         sfx: 'trade',
@@ -342,8 +347,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance - item.price),
-          focus: clamp100(state.focus + gainFocus),
-          stress: clamp100(round1(state.stress + netStress)),
+          focus: clampFocus(state, state.focus + gainFocus),
+          stress: clampStress(state, state.stress + netStress),
         },
       };
     }
@@ -370,11 +375,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!home) return fail(state, 'invalid');
       if (state.housingId === cmd.id) return fail(state, 'already', undefined, 'click');
       if (home.price > 0 && state.balance < home.price) return fail(state, 'noMoney', noMoneyMsg);
+      const nextState: GameState = { ...state, balance: round2(state.balance - home.price), housingId: home.id };
+      nextState.focus = clampFocus(nextState, nextState.focus);
+      nextState.stress = clampStress(nextState, nextState.stress);
       return {
         ok: true,
         sfx: 'win',
         msg: { ru: `${home.icon} ${home.ruName}`, en: `${home.icon} ${home.enName}` },
-        state: { ...state, balance: round2(state.balance - home.price), housingId: home.id },
+        state: nextState,
       };
     }
 
@@ -383,21 +391,24 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!car) return fail(state, 'invalid');
       if (state.carId === cmd.id) return fail(state, 'already', undefined, 'click');
       if (car.price > 0 && state.balance < car.price) return fail(state, 'noMoney', noMoneyMsg);
+      const nextState: GameState = { ...state, balance: round2(state.balance - car.price), carId: car.id };
+      nextState.focus = clampFocus(nextState, nextState.focus);
+      nextState.stress = clampStress(nextState, nextState.stress);
       return {
         ok: true,
         sfx: 'win',
         msg: { ru: `${car.icon} ${car.ruName}`, en: `${car.icon} ${car.enName}` },
-        state: { ...state, balance: round2(state.balance - car.price), carId: car.id },
+        state: nextState,
       };
     }
 
     case 'borrow': {
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       if (!Number.isFinite(cmd.amount) || cmd.amount <= 0) {
         return fail(state, 'invalid');
       }
-      const cap = getBankLoanLimit(state.housingId);
-      const take = Math.min(getAvailableBankLoan(state.debt, state.housingId), cmd.amount);
+      const cap = getBankLoanLimit(state.housingId, state.p2pTrust);
+      const take = Math.min(getAvailableBankLoan(state.debt, state.housingId, state.p2pTrust), cmd.amount);
       if (!(take > 0)) {
         return fail(state, 'limit', {
           ru: `Лимит займа ($${cap}) исчерпан — улучши жильё`,
@@ -412,7 +423,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           debt: round2(state.debt + take),
           balance: round2(state.balance + take),
-          stress: Math.min(100, state.stress + BALANCE.bank.borrowStress),
+          stress: clampStress(state, state.stress + BALANCE.bank.borrowStress),
         },
       };
     }
@@ -474,7 +485,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: `Side jobs require gross assets ≤ $${cap}`,
         });
       }
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const cfg = BALANCE.sideJob[cmd.job];
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       const m = getStatusModifiers(state);
@@ -483,7 +494,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         BALANCE.sideJob.minFocusCost,
         Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
       );
-      const stressGain = round1(cfg.stressGain * sb.stressMult * m.stressGainMult);
+      const stressGain = Math.max(1, Math.round(cfg.stressGain * sb.stressMult * m.stressGainMult));
       if (state.focus < focusCost) {
         return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
       }
@@ -554,15 +565,15 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           claimedDailyTaskIds: [...state.claimedDailyTaskIds, task.id],
           balance: round2(state.balance + task.rewardCash),
-          focus: clamp100(state.focus + task.rewardFocus),
-          stress: clamp100(state.stress + task.rewardStress),
+          focus: clampFocus(state, state.focus + task.rewardFocus),
+          stress: clampStress(state, state.stress + task.rewardStress),
         },
       };
     }
 
     case 'slotsStart': {
       if (state.spinning) return { ok: false, state, error: 'busy' };
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const bet = getSlotBetAmount(cmd.bet);
       if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
       const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
@@ -605,7 +616,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             spinning: false,
             balance: round2(state.balance + winAmt),
-            stress: Math.max(0, round1(state.stress - relief)),
+            stress: clampStress(state, state.stress - relief),
           },
         };
       }
@@ -615,12 +626,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         BALANCE.slots.minLossStress,
         Math.round((BALANCE.slots.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
       );
-      const text = `-$${bet} · 🧠 +${lossStress}%`;
+      const text = `-$${bet} · 🧠 +${lossStress}`;
       return {
         ok: true,
         sfx: 'loss',
         msg: { ru: text, en: text },
-        state: { ...state, spinning: false, stress: Math.min(100, round1(state.stress + lossStress)) },
+        state: { ...state, spinning: false, stress: clampStress(state, state.stress + lossStress) },
       };
     }
 
@@ -631,7 +642,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Finish the current round first!',
         });
       }
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const bet = getSlotBetAmount(cmd.bet);
       const validCounts = BALANCE.mines.validMinesCounts as readonly number[];
       if (!validCounts.includes(cmd.minesCount)) return fail(state, 'invalid');
@@ -685,7 +696,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           BALANCE.mines.minLossStress,
           Math.round((BALANCE.mines.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
         );
-        const text = `💥 -$${mines.stake} · 🧠 +${lossStress}%`;
+        const text = `💥 -$${mines.stake} · 🧠 +${lossStress}`;
         return {
           ok: true,
           sfx: 'loss',
@@ -698,7 +709,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           state: {
             ...state,
             activeMines: null,
-            stress: Math.min(100, round1(state.stress + lossStress)),
+            stress: clampStress(state, state.stress + lossStress),
           },
         };
       }
@@ -728,7 +739,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             activeMines: null,
             balance: round2(state.balance + payout),
-            stress: Math.max(0, round1(state.stress - relief)),
+            stress: clampStress(state, state.stress - relief),
           },
         };
       }
@@ -780,14 +791,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           activeMines: null,
           balance: round2(state.balance + payout),
-          stress: Math.max(0, round1(state.stress - relief)),
+          stress: clampStress(state, state.stress - relief),
         },
       };
     }
 
     case 'diceStart': {
       if (state.spinning) return fail(state, 'busy');
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const bet = getSlotBetAmount(cmd.bet);
       if (!Array.isArray(cmd.faces)) return fail(state, 'invalid');
       const uniqueFaces: DiceFace[] = [];
@@ -853,7 +864,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             spinning: false,
             balance: round2(state.balance + winAmt),
-            stress: Math.max(0, round1(state.stress - relief)),
+            stress: clampStress(state, state.stress - relief),
           },
         };
       }
@@ -863,18 +874,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         BALANCE.dice.minLossStress,
         Math.round((BALANCE.dice.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
       );
-      const text = `-$${bet} · 🧠 +${lossStress}%`;
+      const text = `-$${bet} · 🧠 +${lossStress}`;
       return {
         ok: true,
         sfx: 'loss',
         msg: { ru: text, en: text },
-        state: { ...state, spinning: false, stress: Math.min(100, round1(state.stress + lossStress)) },
+        state: { ...state, spinning: false, stress: clampStress(state, state.stress + lossStress) },
       };
     }
 
     case 'wheelStart': {
       if (state.spinning) return fail(state, 'busy');
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const sectorDef = BALANCE.wheel.sectors.find((s) => s.id === cmd.sector);
       if (!sectorDef) return fail(state, 'invalid');
       const bet = getSlotBetAmount(cmd.bet);
@@ -929,7 +940,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             spinning: false,
             balance: round2(state.balance + winAmt),
-            stress: Math.max(0, round1(state.stress - relief)),
+            stress: clampStress(state, state.stress - relief),
           },
         };
       }
@@ -939,12 +950,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         BALANCE.wheel.minLossStress,
         Math.round((BALANCE.wheel.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
       );
-      const text = `-$${bet} · 🧠 +${lossStress}%`;
+      const text = `-$${bet} · 🧠 +${lossStress}`;
       return {
         ok: true,
         sfx: 'loss',
         msg: { ru: text, en: text },
-        state: { ...state, spinning: false, stress: Math.min(100, round1(state.stress + lossStress)) },
+        state: { ...state, spinning: false, stress: clampStress(state, state.stress + lossStress) },
       };
     }
 
@@ -961,7 +972,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const MIN_COUNTED_TRADE_USD = 1;
 
       if (cmd.side === 'buy') {
-        if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+        if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
         const focusCost = getActionFocusCost(state, BALANCE.focusCosts.spotBuy);
         if (state.focus < focusCost) {
           return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
@@ -1013,7 +1024,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
               },
               ...state.tradeHistory,
             ].slice(0, 30),
-            stress: buyStress > 0 ? clamp100(round1(state.stress + buyStress)) : state.stress,
+            stress: buyStress > 0 ? clampStress(state, state.stress + buyStress) : state.stress,
             dailyStats: {
               ...state.dailyStats,
               tradesToday: state.dailyStats.tradesToday + (countsAsTrade ? 1 : 0),
@@ -1095,7 +1106,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: `Limit slots full (${maxSlots}): upgrade housing for more slots`,
         });
       }
-      if (cmd.side === 'buy' && state.stress >= 100) {
+      if (cmd.side === 'buy' && isAtMaxStress(state)) {
         return fail(state, 'maxStress', maxStressMsg);
       }
       const coin = ctx.coins.find((c) => c.id === state.selectedCoin) || ctx.coins[0];
@@ -1233,7 +1244,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Close active position first',
         });
       }
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const allowedLev = getAvailableLeverages(state.day, getNetWorth(state, ctx.coins));
       const lev = allowedLev.includes(state.leverage) ? state.leverage : allowedLev[0];
       const m = getStatusModifiers(state);
@@ -1285,7 +1296,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           leverage: lev,
           balance: round2(state.balance - margin),
-          stress: clamp100(state.stress + addedStress),
+          stress: clampStress(state, state.stress + addedStress),
           focus: Math.max(0, state.focus - focusCost),
           futuresPos: {
             coinId: coin.id,
@@ -1323,7 +1334,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           balance: round2(state.balance + Math.max(0, pos.margin + pnl)),
           futuresPos: null,
-          stress: clamp100(state.stress + stressDelta),
+          stress: clampStress(state, state.stress + stressDelta),
           unlockedCosmetics: nextUnlocked,
           dailyTournamentPnl: round2(state.dailyTournamentPnl + pnl * tInfo.mult),
           seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnl * 0.25)),
@@ -1359,7 +1370,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'buyEscrowP2P': {
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const seller = P2P_SELLERS.find((s) => s.id === cmd.sellerId);
       if (!seller) return fail(state, 'invalid');
       const coin = ctx.coins.find((c) => c.id === seller.coinId) || ctx.coins[0];
@@ -1394,7 +1405,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           balance: round2(state.balance - spend),
           focus: Math.max(0, state.focus - focusCost),
-          stress: stressAdd > 0 ? clamp100(state.stress + stressAdd) : state.stress,
+          stress: stressAdd > 0 ? clampStress(state, state.stress + stressAdd) : state.stress,
           holdings: { ...state.holdings, [coin.id]: Number((prevQty + qty).toFixed(6)) },
           avgEntryPrices: {
             ...state.avgEntryPrices,
@@ -1424,7 +1435,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: `Daily P2P order limit reached (${BALANCE.p2p.maxUserOrdersPerDay})`,
         });
       }
-      if (cmd.side === 'buy' && state.stress >= 100) {
+      if (cmd.side === 'buy' && isAtMaxStress(state)) {
         return fail(state, 'maxStress', maxStressMsg);
       }
       const coin = ctx.coins.find((c) => c.id === cmd.coinId) || ctx.coins[0];
@@ -1843,14 +1854,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           loginStreak: state.lastStreakClaimDate ? streakDay : 1,
           lastStreakClaimDate: todayKey,
           balance: round2(state.balance + reward.cash),
-          focus: clamp100(state.focus + reward.focus),
-          stress: clamp100(state.stress + reward.stress),
+          focus: clampFocus(state, state.focus + reward.focus),
+          stress: clampStress(state, state.stress + reward.stress),
         },
       };
     }
 
     case 'buyRiskyP2P': {
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const bucket = Math.floor(Math.max(0, DAY_SECONDS - state.daySecLeft) / 60);
       const offer = generateSystemScamP2POffers(state.day, bucket).find((o) => o.id === cmd.offerId);
       if (!offer) return { ok: false, state, error: 'invalid' };
@@ -1888,7 +1899,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...common,
             balance: round2(state.balance - amount),
             focus: Math.max(0, state.focus - focusCost),
-            stress: clamp100(round1(state.stress + stressHit)),
+            stress: clampStress(state, state.stress + stressHit),
             p2pActivityLog: [
               { day: state.day, text: `Скам от ${offer.nick}: -${usd(amount)}` },
               ...state.p2pActivityLog,
@@ -2056,8 +2067,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: Math.max(0, round2(balance)),
-          focus: clamp100(focus),
-          stress: clamp100(stress),
+          focus: clampFocus(state, focus),
+          stress: clampStress(state, stress),
           holdings,
           avgEntryPrices,
           activeStreetEvent: null,
@@ -2137,13 +2148,13 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Бонус за приглашение получен: +$${REFERRAL_CONFIG.inviteeRewardCash} и ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}%`,
-          en: `Referral bonus claimed: +$${REFERRAL_CONFIG.inviteeRewardCash} & ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}%`,
+          ru: `Бонус за приглашение получен: +$${REFERRAL_CONFIG.inviteeRewardCash} и ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}`,
+          en: `Referral bonus claimed: +$${REFERRAL_CONFIG.inviteeRewardCash} & ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}`,
         },
         state: {
           ...state,
           balance: round2(state.balance + REFERRAL_CONFIG.inviteeRewardCash),
-          focus: clamp100(state.focus + REFERRAL_CONFIG.inviteeRewardFocus),
+          focus: clampFocus(state, state.focus + REFERRAL_CONFIG.inviteeRewardFocus),
           referral: {
             ...state.referral,
             inviteeBonusClaimed: true,
@@ -2239,13 +2250,13 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}%`,
-          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}%`,
+          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}`,
+          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}`,
         },
         state: {
           ...state,
           balance: round2(state.balance + milestone.rewardCash),
-          focus: clamp100(state.focus + milestone.rewardFocus),
+          focus: clampFocus(state, state.focus + milestone.rewardFocus),
           unlockedCosmetics: nextCosmetics,
           referral: {
             ...state.referral,
@@ -2421,7 +2432,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Already entered this listing round',
         });
       }
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const rawStake = round2(Number(cmd.stake) || 0);
       if (!Number.isFinite(rawStake) || rawStake < BALANCE.listing.minStake) {
         return fail(state, 'invalid', {
@@ -2463,7 +2474,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           balance: round2(state.balance - rawStake),
           focus: Math.max(0, state.focus - focusCost),
-          stress: clamp100(state.stress + stressGain),
+          stress: clampStress(state, state.stress + stressGain),
           listingStakeAmount: rawStake,
           activeListing: {
             roundId: round.roundId,
@@ -2526,7 +2537,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance + payoutUsd),
-          stress: clamp100(state.stress + stressDelta),
+          stress: clampStress(state, state.stress + stressDelta),
           activeListing: null,
           listingLastSettledRoundId: pos.roundId,
           listingHistory: [histEntry, ...state.listingHistory].slice(0, 20),
@@ -2610,7 +2621,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Wait for your active option to expire',
         });
       }
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const coin = ctx.coins.find((c) => c.id === cmd.coinId);
       if (!coin || coin.price <= 0) return fail(state, 'invalid');
       if (cmd.durationSec !== 30 && cmd.durationSec !== 60) return fail(state, 'invalid');
@@ -2661,7 +2672,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           balance: round2(state.balance - rawStake),
           focus: Math.max(0, state.focus - focusCost),
-          stress: clamp100(state.stress + stressGain),
+          stress: clampStress(state, state.stress + stressGain),
           optionStakeAmount: rawStake,
           optionDurationSec: cmd.durationSec,
           activeOption: {
@@ -2735,7 +2746,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance + payoutUsd),
-          stress: clamp100(state.stress + stressDelta),
+          stress: clampStress(state, state.stress + stressDelta),
           activeOption: null,
           optionHistory: [histEntry, ...state.optionHistory].slice(0, 20),
           dailyTournamentPnl: round2(state.dailyTournamentPnl + pnlUsd),
@@ -2763,7 +2774,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'You already have an active copy session',
         });
       }
-      if (state.stress >= 100) return fail(state, 'maxStress', maxStressMsg);
+      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const rawTrader = cmd.trader;
       const traderId = String(rawTrader?.id || '').trim().slice(0, 64);
       if (!traderId || traderId === 'player' || traderId === 'self') {
@@ -2824,7 +2835,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           ...state,
           balance: round2(state.balance - rawStake),
           focus: Math.max(0, state.focus - focusCost),
-          stress: clamp100(state.stress + entryStress),
+          stress: clampStress(state, state.stress + entryStress),
           copyStakeAmount: rawStake,
           copyStopLossPct: stopLossPct,
           activeCopy: {
@@ -2903,7 +2914,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance + computed.payoutUsd),
-          stress: clamp100(state.stress + stressDelta),
+          stress: clampStress(state, state.stress + stressDelta),
           activeCopy: null,
           copyHistory: [histEntry, ...state.copyHistory].slice(0, 20),
           dailyTournamentPnl: round2(state.dailyTournamentPnl + computed.pnlUsd),

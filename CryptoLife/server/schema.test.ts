@@ -38,6 +38,14 @@ const anticheatMigrationUrl = new URL(
   '../supabase/migrations/202612010007_anticheat_hardening.sql',
   import.meta.url
 );
+const hotIndexesMigrationUrl = new URL(
+  '../supabase/migrations/202612020008_scalability_and_optimization.sql',
+  import.meta.url
+);
+const playerP2pMigrationUrl = new URL(
+  '../supabase/migrations/202612020009_player_p2p_exchange.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -51,10 +59,12 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(dmMigrationUrl, 'utf8'));
       await db.exec(await readFile(clanMgmtFramesMigrationUrl, 'utf8'));
       await db.exec(await readFile(anticheatMigrationUrl, 'utf8'));
+      await db.exec(await readFile(hotIndexesMigrationUrl, 'utf8'));
+      await db.exec(await readFile(playerP2pMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('players.score_verified')).toBe(true);
@@ -84,6 +94,16 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('direct_messages.text')).toBe(true);
       expect(names.has('direct_messages.read_at')).toBe(true);
       expect(names.has('direct_messages.message_frame_id')).toBe(true);
+      expect(names.has('players.p2p_trust_score')).toBe(true);
+      expect(names.has('players.p2p_rated_deals')).toBe(true);
+      expect(names.has('players.p2p_scam_strikes')).toBe(true);
+      expect(names.has('p2p_orders.maker_user_id')).toBe(true);
+      expect(names.has('p2p_orders.locked_usd')).toBe(true);
+      expect(names.has('p2p_deals.maker_escrow_locked')).toBe(true);
+      expect(names.has('p2p_deals.is_scam_attempt')).toBe(true);
+      expect(names.has('p2p_deal_messages.deal_id')).toBe(true);
+      expect(names.has('p2p_reviews.verified_outcome')).toBe(true);
+      expect(names.has('p2p_settlements.claimed_at')).toBe(true);
 
       const grants = await db.query<{
         anon_saves: boolean;
@@ -165,6 +185,43 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         selfInviteBlocked = true;
       }
       expect(selfInviteBlocked).toBe(true);
+
+      // Constraint check: self P2P deal and self P2P review must be rejected by Postgres
+      const p2pGrants = await db.query<{
+        anon_orders: boolean;
+        anon_deals: boolean;
+        service_orders: boolean;
+        service_deals: boolean;
+        service_reviews: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.p2p_orders', 'SELECT') as anon_orders,
+                has_table_privilege('anon', 'public.p2p_deals', 'SELECT') as anon_deals,
+                has_table_privilege('service_role', 'public.p2p_orders', 'INSERT') as service_orders,
+                has_table_privilege('service_role', 'public.p2p_deals', 'INSERT') as service_deals,
+                has_table_privilege('service_role', 'public.p2p_reviews', 'INSERT') as service_reviews`
+      );
+      expect(p2pGrants.rows[0]?.anon_orders).toBe(false);
+      expect(p2pGrants.rows[0]?.anon_deals).toBe(false);
+      expect(p2pGrants.rows[0]?.service_orders).toBe(true);
+      expect(p2pGrants.rows[0]?.service_deals).toBe(true);
+      expect(p2pGrants.rows[0]?.service_reviews).toBe(true);
+
+      const ordRes = await db.query<{ id: number }>(
+        `insert into public.p2p_orders (maker_user_id, side, coin_id, qty, rate, usd_total, method, locked_coin_qty)
+         values (1001, 'sell', 'BTC', 0.001, 60000, 60, 'СБП / Карта', 0.001) returning id`
+      );
+      const ordId = ordRes.rows[0]?.id;
+      let selfDealBlocked = false;
+      try {
+        await db.query(
+          `insert into public.p2p_deals (order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, rate, usd_total, method, expires_at)
+           values ($1, 1001, 1001, 1001, 1001, 'BTC', 0.001, 60000, 60, 'СБП / Карта', now() + interval '15 minutes')`,
+          [ordId]
+        );
+      } catch {
+        selfDealBlocked = true;
+      }
+      expect(selfDealBlocked).toBe(true);
     } finally {
       await db.close();
     }
@@ -180,6 +237,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes('sanitizeAndVerifySync')).toBe(true);
     expect(indexSource.includes('ANTI_CHEAT_BAN_THRESHOLD')).toBe(true);
     expect(indexSource.includes('integrity_violation')).toBe(true);
+    expect(indexSource.includes("'p2p/board'")).toBe(true);
+    expect(indexSource.includes("'p2p/orders/take'")).toBe(true);
+    expect(indexSource.includes("'p2p/deals/dispute'")).toBe(true);
+    expect(indexSource.includes("'p2p/reviews/submit'")).toBe(true);
+    expect(indexSource.includes('notifyPlayerViaTelegramBot')).toBe(true);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
 

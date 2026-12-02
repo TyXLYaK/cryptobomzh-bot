@@ -71,7 +71,9 @@ import {
   getIsAdmin,
   hasSession,
   queueSync,
+  type P2PMutationResponse,
 } from './utils/api';
+import type { P2PTrustSummary } from './core/p2pTrust';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useCasinoActions } from './hooks/useCasinoActions';
 import { useSocialSync } from './hooks/useSocialSync';
@@ -543,8 +545,19 @@ export default function App() {
   };
 
   const handleSwitchTab = (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => {
-    if (tab === 'p2p' && !unlockedFeatures.p2p) {
-      handleLockedFeature('p2p');
+    if (tab === 'p2p') {
+      if (!unlockedFeatures.p2p) {
+        handleLockedFeature('p2p');
+        return;
+      }
+      if (state.activeTab !== 'market' || state.marketTradeTab !== 'p2p') playSfx('click');
+      setMoreMenuOpen(false);
+      setOpenNavMenu(null);
+      updateAndSave((s) => ({
+        ...s,
+        activeTab: 'market',
+        marketTradeTab: 'p2p',
+      }));
       return;
     }
     if (tab === 'casino' && !unlockedFeatures.casino) {
@@ -617,20 +630,70 @@ export default function App() {
     updateAndSave((s) => ({ ...s, optionDurationSec: dur }));
   };
 
-  // P2P & City handlers
-  const handleBuyEscrowP2P = (sellerId: string, amountUsd: number) =>
-    dispatch({ type: 'buyEscrowP2P', sellerId, amountUsd });
-  const handleBuyRiskyP2P = (offerId: string, amountUsd: number) =>
-    dispatch({ type: 'buyRiskyP2P', offerId, amountUsd });
-  const handleCreateUserOrder = (
-    side: 'buy' | 'sell',
-    coinId: CoinId,
-    qty: number,
-    rate: number,
-    method: string
-  ) => dispatch({ type: 'createUserP2pOrder', side, coinId, qty, rate, method, nowMs: Date.now() });
-  const handleCancelUserOrder = (orderId: string) =>
-    dispatch({ type: 'cancelUserP2pOrder', orderId });
+  // Real-player P2P server delta & trust sync handlers
+  const handleApplyP2PServerDelta = useCallback(
+    (res: P2PMutationResponse, logText?: string) => {
+      updateAndSave((s) => {
+        const nextHoldings = { ...s.holdings };
+        let computedP2pDeltaUsd = Number(res.balanceDelta) || 0;
+        for (const [cid, delta] of Object.entries(res.coinDeltas || {})) {
+          if (cid in nextHoldings) {
+            const key = cid as CoinId;
+            const dNum = Number(delta) || 0;
+            nextHoldings[key] = Math.max(0, Number(((nextHoldings[key] || 0) + dNum).toFixed(6)));
+            const coinPx = coinsRef.current.find((c) => c.id === key)?.price || 0;
+            computedP2pDeltaUsd += dNum * coinPx;
+          }
+        }
+        const balDelta = Number(res.balanceDelta) || 0;
+        const dealsDelta = Math.max(0, Math.floor(Number(res.dealsCountDelta) || 0));
+        const nextAdminRev =
+          typeof res.adminRevision === 'number' && Number.isFinite(res.adminRevision)
+            ? Math.max(s.adminRevision || 0, Math.floor(res.adminRevision))
+            : s.adminRevision;
+        const nextSeasonP2pProfit =
+          typeof res.seasonP2pProfit === 'number' && Number.isFinite(res.seasonP2pProfit)
+            ? Number(res.seasonP2pProfit.toFixed(2))
+            : Number(((Number(s.seasonP2pProfit) || 0) + computedP2pDeltaUsd).toFixed(2));
+        return {
+          ...s,
+          balance: Math.max(0, Number((s.balance + balDelta).toFixed(2))),
+          holdings: nextHoldings,
+          seasonP2pProfit: nextSeasonP2pProfit,
+          adminRevision: nextAdminRev,
+          stats: dealsDelta > 0 ? { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + dealsDelta } : s.stats,
+          dailyStats:
+            dealsDelta > 0
+              ? { ...s.dailyStats, p2pDealsToday: s.dailyStats.p2pDealsToday + dealsDelta }
+              : s.dailyStats,
+          p2pActivityLog: logText
+            ? [{ day: s.day, text: logText }, ...s.p2pActivityLog].slice(0, 20)
+            : s.p2pActivityLog,
+        };
+      });
+    },
+    [updateAndSave]
+  );
+
+  const handleUpdateP2PTrust = useCallback(
+    (trust: P2PTrustSummary) => {
+      updateAndSave((s) => {
+        const prev = s.p2pTrust;
+        if (
+          prev &&
+          prev.ratingPct === trust.ratingPct &&
+          prev.ratedDeals === trust.ratedDeals &&
+          prev.scamStrikes === trust.scamStrikes &&
+          prev.dealsToday === trust.dealsToday
+        ) {
+          return s;
+        }
+        return { ...s, p2pTrust: trust };
+      });
+    },
+    [updateAndSave]
+  );
+
   const handleBuyConsumable = (id: string) => dispatch({ type: 'buyConsumable', id });
   const handleBuyUpgrade = (id: string) => dispatch({ type: 'buyUpgrade', id });
   const handleBuyHousing = (id: string) => dispatch({ type: 'buyHousing', id });
@@ -818,6 +881,9 @@ export default function App() {
         updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
       }
     } else if (tab === 'p2p') {
+      if (state.activeTab !== 'market' || state.marketTradeTab !== 'p2p') {
+        updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'p2p' }));
+      }
       if (tour === 'p2p-deals' || tour === 'p2p-risky') {
         setP2PSubtab('deals');
       }
@@ -900,9 +966,7 @@ export default function App() {
   const navSharedProps = {
     state,
     coins,
-    nowMs,
     unlockedFeatures,
-    p2pSubtab,
     openNavMenu,
     moreMenuOpen,
     settingsOpen,
@@ -910,7 +974,6 @@ export default function App() {
     pendingClanInvitesCount: social.clanInvites.length,
     setOpenNavMenu,
     setMoreMenuOpen,
-    setP2PSubtab,
     onOpenPortfolio: () => setPortfolioOpen(true),
     onOpenDaily: () => setDailyOpen(true),
     onOpenRoadmap: () => setRoadmapOpen(true),
@@ -987,7 +1050,11 @@ export default function App() {
             playSfx('click');
             setMoreMenuOpen(false);
             setOpenNavMenu(null);
-            setTourTab(state.activeTab);
+            setTourTab(
+              state.activeTab === 'market' && state.marketTradeTab === 'p2p'
+                ? 'p2p'
+                : state.activeTab
+            );
           }}
           onOpenChat={openChatRouting}
           onSleep={handleSleep}
@@ -1015,81 +1082,104 @@ export default function App() {
               resetKey={`${state.activeTab}:${state.marketTradeTab}:${state.citySubtab}`}
             >
               <Suspense fallback={<TabSkeleton />}>
-              {state.activeTab === 'market' &&
-                (state.marketTradeTab === 'listing' && unlockedFeatures.listing ? (
-                  <ListingPanel
-                    state={state}
-                    coins={coins}
-                    round={listingRound}
-                    onSetStake={handleSetListingStake}
-                    onEnterListing={handleEnterListing}
-                    onSellListing={handleSellListing}
-                  />
-                ) : state.marketTradeTab === 'copy' && unlockedFeatures.copy ? (
-                  <CopyTradePanel
-                    state={state}
-                    coins={coins}
-                    nowMs={nowMs}
-                    liveTop={social.liveTop}
-                    liveCopyTraders={social.liveCopyTraders}
-                    onSetStake={handleSetCopyStake}
-                    onSetStopLoss={handleSetCopyStopLoss}
-                    onStartCopy={handleStartCopyTrade}
-                    onStopCopy={handleStopCopyTrade}
-                    onInspectPlayer={social.handleInspectPlayer}
-                    onOpenTop={() => handleSwitchTab('social', undefined, 'top')}
-                  />
-                ) : (
-                  <MarketPanel
-                    state={state}
-                    coins={coins}
-                    nowMs={nowMs}
-                    priceTickSeq={priceTickSeq}
-                    futuresUnlocked={unlockedFeatures.futures}
-                    limitOrdersUnlocked={unlockedFeatures.limit_orders}
-                    optionsUnlocked={unlockedFeatures.options}
-                    onLockedFeature={handleLockedFeature}
-                    onSelectCoin={(id) => {
-                      playSfx('click');
-                      updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
-                    }}
-                    onSetMarketTab={(tab: MarketTradeTab) => {
-                      if (tab === 'futures' && !unlockedFeatures.futures) {
-                        handleLockedFeature('futures');
-                        return;
-                      }
-                      if (tab === 'options' && !unlockedFeatures.options) {
-                        handleLockedFeature('options');
-                        return;
-                      }
-                      if (tab === 'listing' && !unlockedFeatures.listing) {
-                        handleLockedFeature('listing');
-                        return;
-                      }
-                      if (tab === 'copy' && !unlockedFeatures.copy) {
-                        handleLockedFeature('copy');
-                        return;
-                      }
-                      playSfx('click');
-                      updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
-                    }}
-                    onSetChartStyle={(style: ChartStyle) => {
-                      playSfx('click');
-                      updateAndSave((s) => ({ ...s, chartStyle: style }));
-                    }}
-                    onAnalyzeNews={handleAnalyzeNews}
-                    onOpenFutures={handleOpenFutures}
-                    onCloseFutures={handleCloseFutures}
-                    onSetLeverage={handleSetLeverage}
-                    onSpotTrade={handleSpotTrade}
-                    onCreateLimitOrder={handleCreateLimitOrder}
-                    onCancelLimitOrder={handleCancelLimitOrder}
-                    onOpenOption={handleOpenOption}
-                    onSetOptionStake={handleSetOptionStake}
-                    onSetOptionDuration={handleSetOptionDuration}
-                    onShareTrade={handleShareTrade}
-                  />
-                ))}
+              {state.activeTab === 'market' && (
+                <div className="space-y-2 sm:space-y-2.5">
+                  {state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
+                    <P2PPanel
+                      state={state}
+                      coins={coins}
+                      nowMs={nowMs}
+                      sessionReady={social.sessionReady}
+                      subtab={p2pSubtab}
+                      onSetSubtab={(sub) => {
+                        playSfx('click');
+                        setP2PSubtab(sub);
+                      }}
+                      onApplyServerDelta={handleApplyP2PServerDelta}
+                      onUpdateTrust={handleUpdateP2PTrust}
+                      notify={notify}
+                      playSfx={playSfx}
+                    />
+                  ) : state.marketTradeTab === 'listing' && unlockedFeatures.listing ? (
+                    <ListingPanel
+                      state={state}
+                      coins={coins}
+                      round={listingRound}
+                      onSetStake={handleSetListingStake}
+                      onEnterListing={handleEnterListing}
+                      onSellListing={handleSellListing}
+                    />
+                  ) : state.marketTradeTab === 'copy' && unlockedFeatures.copy ? (
+                    <CopyTradePanel
+                      state={state}
+                      coins={coins}
+                      nowMs={nowMs}
+                      liveTop={social.liveTop}
+                      liveCopyTraders={social.liveCopyTraders}
+                      onSetStake={handleSetCopyStake}
+                      onSetStopLoss={handleSetCopyStopLoss}
+                      onStartCopy={handleStartCopyTrade}
+                      onStopCopy={handleStopCopyTrade}
+                      onInspectPlayer={social.handleInspectPlayer}
+                      onOpenTop={() => handleSwitchTab('social', undefined, 'top')}
+                    />
+                  ) : (
+                    <MarketPanel
+                      state={state}
+                      coins={coins}
+                      nowMs={nowMs}
+                      priceTickSeq={priceTickSeq}
+                      futuresUnlocked={unlockedFeatures.futures}
+                      limitOrdersUnlocked={unlockedFeatures.limit_orders}
+                      optionsUnlocked={unlockedFeatures.options}
+                      onLockedFeature={handleLockedFeature}
+                      onSelectCoin={(id) => {
+                        playSfx('click');
+                        updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
+                      }}
+                      onSetMarketTab={(tab: MarketTradeTab) => {
+                        if (tab === 'futures' && !unlockedFeatures.futures) {
+                          handleLockedFeature('futures');
+                          return;
+                        }
+                        if (tab === 'options' && !unlockedFeatures.options) {
+                          handleLockedFeature('options');
+                          return;
+                        }
+                        if (tab === 'listing' && !unlockedFeatures.listing) {
+                          handleLockedFeature('listing');
+                          return;
+                        }
+                        if (tab === 'copy' && !unlockedFeatures.copy) {
+                          handleLockedFeature('copy');
+                          return;
+                        }
+                        if (tab === 'p2p' && !unlockedFeatures.p2p) {
+                          handleLockedFeature('p2p');
+                          return;
+                        }
+                        playSfx('click');
+                        updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
+                      }}
+                      onSetChartStyle={(style: ChartStyle) => {
+                        playSfx('click');
+                        updateAndSave((s) => ({ ...s, chartStyle: style }));
+                      }}
+                      onAnalyzeNews={handleAnalyzeNews}
+                      onOpenFutures={handleOpenFutures}
+                      onCloseFutures={handleCloseFutures}
+                      onSetLeverage={handleSetLeverage}
+                      onSpotTrade={handleSpotTrade}
+                      onCreateLimitOrder={handleCreateLimitOrder}
+                      onCancelLimitOrder={handleCancelLimitOrder}
+                      onOpenOption={handleOpenOption}
+                      onSetOptionStake={handleSetOptionStake}
+                      onSetOptionDuration={handleSetOptionDuration}
+                      onShareTrade={handleShareTrade}
+                    />
+                  )}
+                </div>
+              )}
 
               {state.activeTab === 'casino' && (
                 <CasinoPanel
@@ -1127,18 +1217,6 @@ export default function App() {
                   onRollDice={casino.handleRollDice}
                   onSelectWheelSector={casino.handleSelectWheelSector}
                   onSpinWheel={casino.handleSpinWheel}
-                />
-              )}
-
-              {state.activeTab === 'p2p' && (
-                <P2PPanel
-                  state={state}
-                  coins={coins}
-                  subtab={p2pSubtab}
-                  onBuyEscrow={handleBuyEscrowP2P}
-                  onBuyRisky={handleBuyRiskyP2P}
-                  onCreateOrder={handleCreateUserOrder}
-                  onCancelOrder={handleCancelUserOrder}
                 />
               )}
 
@@ -1218,6 +1296,8 @@ export default function App() {
                   coins={coins}
                   playerName={playerName}
                   nowMs={nowMs}
+                  clanView={state.clanSubtab || (hasClan(state) ? 'hq' : 'browse')}
+                  onSetClanView={(view) => updateAndSave((s) => ({ ...s, clanSubtab: view }))}
                   liveClans={social.liveClans}
                   liveRoster={social.liveClanRoster}
                   clanInvites={social.clanInvites}

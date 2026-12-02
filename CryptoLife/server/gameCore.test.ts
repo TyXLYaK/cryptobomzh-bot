@@ -400,6 +400,27 @@ describe('save hydration & migration hardening', () => {
     });
     expect(migratedFriends.state.activeTab).toBe('referral');
 
+    // Legacy activeTab='p2p' migrates into Market panel with marketTradeTab='p2p' when unlocked
+    const migratedP2p = hydrateState({
+      version: 3,
+      state: {
+        activeTab: 'p2p',
+        stats: { ...createInitialState().stats, tradesCount: 1 },
+      },
+    });
+    expect(migratedP2p.state.activeTab).toBe('market');
+    expect(migratedP2p.state.marketTradeTab).toBe('p2p');
+
+    // When p2p is still locked, fallback goes safely to spot
+    const lockedP2p = hydrateState({
+      version: 3,
+      state: {
+        activeTab: 'p2p',
+      },
+    });
+    expect(lockedP2p.state.activeTab).toBe('market');
+    expect(lockedP2p.state.marketTradeTab).toBe('spot');
+
     // Roundtrip serialization preserves state cleanly
     const raw = serializeSave(corrupted.state, corrupted.coins);
     const parsed = parseSave(raw);

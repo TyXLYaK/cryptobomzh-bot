@@ -17,13 +17,12 @@ import {
   Compass,
   Settings,
   Shield,
+  Swords,
+  Crown,
   Star,
   Link2,
   Rocket,
   Users,
-  ShieldCheck,
-  ListOrdered,
-  History,
   Lock,
   X,
 } from 'lucide-react';
@@ -37,26 +36,21 @@ import type {
   SocialSubtab,
   TabId,
 } from '../types/game';
-import type { P2PSubtab } from './P2PPanel';
 import {
   canClaimStreakToday,
-  formatDurationHhMmSs,
   formatUsd,
-  getClanLevelProgress,
   getNetWorth,
-  getPlayerSyndicateInfo,
   hasClan,
 } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
 
-export type NavMenuKey = 'market' | 'p2p' | 'city' | 'casino';
+export type NavMenuKey = 'market' | 'city' | 'casino' | 'clans';
+type MainNavId = NavMenuKey;
 
 interface NavMenusSharedProps {
   state: GameState;
   coins: Coin[];
-  nowMs: number;
   unlockedFeatures: Record<FeatureUnlockId, boolean>;
-  p2pSubtab: P2PSubtab;
   openNavMenu: NavMenuKey | null;
   moreMenuOpen: boolean;
   settingsOpen: boolean;
@@ -64,7 +58,6 @@ interface NavMenusSharedProps {
   pendingClanInvitesCount?: number;
   setOpenNavMenu: React.Dispatch<React.SetStateAction<NavMenuKey | null>>;
   setMoreMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setP2PSubtab: React.Dispatch<React.SetStateAction<P2PSubtab>>;
   onOpenPortfolio: () => void;
   onOpenDaily: () => void;
   onOpenRoadmap: () => void;
@@ -79,16 +72,12 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   const {
     state,
     coins,
-    nowMs,
     unlockedFeatures,
-    p2pSubtab,
     moreMenuOpen,
     settingsOpen,
     claimableReferralCount,
-    pendingClanInvitesCount = 0,
     setOpenNavMenu,
     setMoreMenuOpen,
-    setP2PSubtab,
     onOpenPortfolio,
     onOpenDaily,
     onOpenRoadmap,
@@ -100,29 +89,22 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   } = props;
 
   const t = I18N[state.lang];
-  const mainNavItems: Array<{ id: NavMenuKey; label: string; icon: React.ReactNode }> = [
+  const mainNavItems: Array<{ id: MainNavId; label: string; icon: React.ReactNode }> = [
     { id: 'market', label: t.navMarket, icon: <TrendingUp className="w-4 h-4" /> },
-    { id: 'p2p', label: t.navP2P, icon: <Handshake className="w-4 h-4" /> },
     { id: 'city', label: t.navCity, icon: <Building2 className="w-4 h-4" /> },
     { id: 'casino', label: t.navCasino, icon: <Dices className="w-4 h-4" /> },
+    { id: 'clans', label: t.navClan, icon: <Shield className="w-4 h-4" /> },
   ];
 
   const readyTasksCount = DAILY_TASKS.filter(
     (task) => !state.claimedDailyTaskIds.includes(task.id) && state.dailyStats[task.statKey] >= task.target
   ).length;
   const readyTotalCount = readyTasksCount + (canClaimStreakToday(state) ? 1 : 0);
-  const mySyn = getPlayerSyndicateInfo(state);
-  const clanLv = getClanLevelProgress(state.clanXp || 0);
-  const hasMoreAlert =
-    readyTotalCount > 0 ||
-    claimableReferralCount > 0 ||
-    (unlockedFeatures.clans && pendingClanInvitesCount > 0) ||
-    (hasClan(state) && state.unreadClanChat);
+  const hasMoreAlert = readyTotalCount > 0 || claimableReferralCount > 0;
   const isMoreActive =
     moreMenuOpen ||
     settingsOpen ||
     state.activeTab === 'social' ||
-    state.activeTab === 'clans' ||
     state.activeTab === 'referral' ||
     state.activeTab === 'donate';
 
@@ -160,54 +142,6 @@ function useNavMenuElements(props: NavMenusSharedProps) {
 
       <button
         type="button"
-        onClick={() => onSwitchTab('clans')}
-        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
-          state.activeTab === 'clans'
-            ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
-            : unlockedFeatures.clans
-              ? 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-200'
-              : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
-        }`}
-      >
-        {unlockedFeatures.clans ? (
-          <Shield className="w-5 h-5 text-sky-400" />
-        ) : (
-          <Lock className="w-4 h-4 text-slate-500" />
-        )}
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navClan}</span>
-        <span className="text-[10px] text-sky-300/80 font-mono-num leading-none truncate max-w-full">
-          {unlockedFeatures.clans
-            ? hasClan(state)
-              ? `[${mySyn.tag}] · Lv.${clanLv.current.level}`
-              : pendingClanInvitesCount > 0
-                ? state.lang === 'en'
-                  ? `Invites: ${pendingClanInvitesCount}`
-                  : `Пригл.: ${pendingClanInvitesCount}`
-                : state.clanCooldownUntilMs > nowMs
-                  ? `⏳ ${formatDurationHhMmSs(state.clanCooldownUntilMs - nowMs, state.lang)}`
-                  : state.lang === 'en'
-                    ? 'No clan'
-                    : 'Без клана'
-            : state.lang === 'en'
-              ? 'Day 4 or $420'
-              : 'День 4 или $420'}
-        </span>
-        {unlockedFeatures.clans && pendingClanInvitesCount > 0 ? (
-          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none">
-            !{pendingClanInvitesCount}
-          </span>
-        ) : (
-          unlockedFeatures.clans &&
-          hasClan(state) &&
-          state.unreadClanChat && (
-            <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-emerald-400" />
-          )
-        )}
-      </button>
-
-      {/* Row 2: Player Assets & Daily Tasks */}
-      <button
-        type="button"
         onClick={() => {
           playSfx('click');
           setMoreMenuOpen(false);
@@ -222,6 +156,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         </span>
       </button>
 
+      {/* Row 2: Daily Tasks & Roadmap */}
       <button
         type="button"
         onClick={() => {
@@ -238,6 +173,19 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             !{readyTotalCount}
           </span>
         )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setMoreMenuOpen(false);
+          onOpenRoadmap();
+        }}
+        className="min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+      >
+        <Compass className="w-5 h-5 text-emerald-400" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.roadmapTab}</span>
       </button>
 
       {/* Row 3: Growth & Stars */}
@@ -282,20 +230,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         </span>
       </button>
 
-      {/* Row 4: Career & Settings */}
-      <button
-        type="button"
-        onClick={() => {
-          playSfx('click');
-          setMoreMenuOpen(false);
-          onOpenRoadmap();
-        }}
-        className="min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
-      >
-        <Compass className="w-5 h-5 text-emerald-400" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.roadmapTab}</span>
-      </button>
-
+      {/* Row 4: Settings */}
       <button
         type="button"
         onClick={() => {
@@ -303,12 +238,12 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenSettings();
         }}
-        className="relative min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+        className="col-span-2 relative min-h-[56px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex items-center justify-center gap-2 transition active:scale-95"
       >
         <Settings className="w-5 h-5 text-slate-300" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.settingsTitle}</span>
-        <span className="text-[10px] text-slate-400 leading-none truncate max-w-full">
-          {state.lang.toUpperCase()} · {state.soundEnabled ? '🔊' : '🔇'}
+        <span className="text-xs font-bold truncate">{t.settingsTitle}</span>
+        <span className="text-[11px] text-slate-400 leading-none truncate">
+          · {state.lang.toUpperCase()} · {state.soundEnabled ? '🔊' : '🔇'}
         </span>
       </button>
     </div>
@@ -325,7 +260,9 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             ...s,
             activeTab: 'market',
             marketTradeTab:
-              s.marketTradeTab === 'listing' || s.marketTradeTab === 'copy'
+              s.marketTradeTab === 'listing' ||
+              s.marketTradeTab === 'copy' ||
+              s.marketTradeTab === 'p2p'
                 ? 'spot'
                 : s.marketTradeTab,
           }));
@@ -333,7 +270,8 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
           state.activeTab === 'market' &&
           state.marketTradeTab !== 'listing' &&
-          state.marketTradeTab !== 'copy'
+          state.marketTradeTab !== 'copy' &&
+          state.marketTradeTab !== 'p2p'
             ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
             : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
         }`}
@@ -344,6 +282,42 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         </span>
         {state.activeOption && (
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          if (!unlockedFeatures.p2p) {
+            onLockedFeature('p2p');
+            return;
+          }
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'market',
+            marketTradeTab: 'p2p',
+          }));
+        }}
+        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'market' && state.marketTradeTab === 'p2p'
+            ? 'bg-indigo-500/20 border border-indigo-400/55 text-indigo-200'
+            : unlockedFeatures.p2p
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+              : 'bg-[#070a12]/70 border border-slate-800/70 text-slate-500'
+        }`}
+      >
+        {unlockedFeatures.p2p ? (
+          <Handshake className="w-4 h-4 text-emerald-300 shrink-0" />
+        ) : (
+          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        )}
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.navP2P}
+        </span>
+        {unlockedFeatures.p2p && state.userP2pOrders.length > 0 && (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-400" />
         )}
       </button>
 
@@ -417,73 +391,6 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         {unlockedFeatures.copy && state.activeCopy && (
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-400" />
         )}
-      </button>
-    </div>
-  );
-
-  const p2pMenuColumn = (
-    <div className="rounded-2xl bg-[#0c101b] border border-slate-700/90 p-1 shadow-2xl flex flex-col gap-1 screen-enter">
-      <button
-        type="button"
-        onClick={() => {
-          playSfx('click');
-          setOpenNavMenu(null);
-          setP2PSubtab('deals');
-          updateAndSave((s) => ({ ...s, activeTab: 'p2p' }));
-        }}
-        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
-          state.activeTab === 'p2p' && p2pSubtab === 'deals'
-            ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
-        }`}
-      >
-        <ShieldCheck className="w-4 h-4 shrink-0" />
-        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
-          {t.p2pTabDeals}
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          playSfx('click');
-          setOpenNavMenu(null);
-          setP2PSubtab('orders');
-          updateAndSave((s) => ({ ...s, activeTab: 'p2p' }));
-        }}
-        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
-          state.activeTab === 'p2p' && p2pSubtab === 'orders'
-            ? 'bg-indigo-500/20 border border-indigo-400/55 text-indigo-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
-        }`}
-      >
-        <ListOrdered className="w-4 h-4 text-indigo-300 shrink-0" />
-        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
-          {t.p2pTabOrders}
-        </span>
-        {state.userP2pOrders.length > 0 && (
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-400" />
-        )}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          playSfx('click');
-          setOpenNavMenu(null);
-          setP2PSubtab('log');
-          updateAndSave((s) => ({ ...s, activeTab: 'p2p' }));
-        }}
-        className={`relative min-h-[52px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
-          state.activeTab === 'p2p' && p2pSubtab === 'log'
-            ? 'bg-sky-500/20 border border-sky-400/55 text-sky-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
-        }`}
-      >
-        <History className="w-4 h-4 text-slate-300 shrink-0" />
-        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
-          {t.p2pTabLog}
-        </span>
       </button>
     </div>
   );
@@ -672,11 +579,129 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     </div>
   );
 
+  const inClan = hasClan(state);
+  const activeClanView = state.clanSubtab || (inClan ? 'hq' : 'browse');
+  const pendingInvites = props.pendingClanInvitesCount || 0;
+
+  const clanMenuColumn = (
+    <div className="rounded-2xl bg-[#0c101b] border border-slate-700/90 p-1 shadow-2xl flex flex-col gap-1 screen-enter">
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'clans',
+            clanSubtab: inClan ? 'hq' : 'browse',
+          }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'clans' && activeClanView === 'hq' && inClan
+            ? 'bg-sky-500/20 border border-sky-400/55 text-sky-200'
+            : inClan
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+              : 'bg-[#070a12]/70 border border-slate-800/70 text-slate-500'
+        }`}
+      >
+        {inClan ? (
+          <Shield className="w-4 h-4 text-sky-300 shrink-0" />
+        ) : (
+          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        )}
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.clanSubHq}
+        </span>
+        {inClan && state.unreadClanChat && (
+          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400" />
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'clans',
+            clanSubtab: inClan ? 'roster' : 'browse',
+          }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'clans' && activeClanView === 'roster' && inClan
+            ? 'bg-emerald-500/20 border border-emerald-400/55 text-emerald-200'
+            : inClan
+              ? 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+              : 'bg-[#070a12]/70 border border-slate-800/70 text-slate-500'
+        }`}
+      >
+        {inClan ? (
+          <Users className="w-4 h-4 text-emerald-300 shrink-0" />
+        ) : (
+          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        )}
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.clanSubRoster}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'clans',
+            clanSubtab: 'war',
+          }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'clans' && activeClanView === 'war'
+            ? 'bg-amber-500/20 border border-amber-400/55 text-amber-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Swords className="w-4 h-4 text-amber-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {t.clanSubWar}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('click');
+          setOpenNavMenu(null);
+          updateAndSave((s) => ({
+            ...s,
+            activeTab: 'clans',
+            clanSubtab: 'browse',
+          }));
+        }}
+        className={`relative min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+          state.activeTab === 'clans' && activeClanView === 'browse'
+            ? 'bg-indigo-500/20 border border-indigo-400/55 text-indigo-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-300'
+        }`}
+      >
+        <Crown className="w-4 h-4 text-indigo-300 shrink-0" />
+        <span className="text-[10px] font-bold truncate max-w-full leading-tight">
+          {inClan ? t.clanSubBrowse : state.lang === 'en' ? 'Clans' : 'Кланы'}
+        </span>
+        {pendingInvites > 0 && (
+          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+        )}
+      </button>
+    </div>
+  );
+
   const navMenuColumns: Record<NavMenuKey, React.ReactNode> = {
     market: marketMenuColumn,
-    p2p: p2pMenuColumn,
     city: cityMenuColumn,
     casino: casinoMenuColumn,
+    clans: clanMenuColumn,
   };
 
   return { t, mainNavItems, hasMoreAlert, isMoreActive, moreMenuGrid, navMenuColumns };
@@ -688,8 +713,10 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
     unlockedFeatures,
     openNavMenu,
     moreMenuOpen,
+    pendingClanInvitesCount = 0,
     setOpenNavMenu,
     setMoreMenuOpen,
+    onSwitchTab,
     onLockedFeature,
     playSfx,
   } = props;
@@ -697,14 +724,14 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
     useNavMenuElements(props);
 
   return (
-    <nav className="relative z-40 hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
+    <nav className="relative z-20 hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
       {mainNavItems.map((item) => {
-        const navKey = item.id;
+        const navKey: NavMenuKey = item.id;
         const active = state.activeTab === item.id;
         const menuOpen = openNavMenu === navKey;
         const locked =
-          (item.id === 'p2p' && !unlockedFeatures.p2p) ||
-          (item.id === 'casino' && !unlockedFeatures.casino);
+          (item.id === 'casino' && !unlockedFeatures.casino) ||
+          (item.id === 'clans' && !unlockedFeatures.clans);
         const dotColor =
           item.id === 'market'
             ? state.activeListing
@@ -713,16 +740,20 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
                 ? 'bg-sky-400'
                 : state.activeOption
                   ? 'bg-amber-400'
-                  : null
-            : item.id === 'p2p' && state.userP2pOrders.length > 0
-              ? 'bg-indigo-400'
-              : item.id === 'city' && state.activeSideJob
-                ? 'bg-sky-400'
-                : item.id === 'casino' && (state.crashBet || state.activeMines)
-                  ? state.crashBet
+                  : unlockedFeatures.p2p && state.userP2pOrders.length > 0
+                    ? 'bg-indigo-400'
+                    : null
+            : item.id === 'city' && state.activeSideJob
+              ? 'bg-sky-400'
+              : item.id === 'casino' && (state.crashBet || state.activeMines)
+                ? state.crashBet
+                  ? 'bg-emerald-400'
+                  : 'bg-amber-400'
+                : item.id === 'clans' && unlockedFeatures.clans && pendingClanInvitesCount > 0
+                  ? 'bg-amber-400'
+                  : item.id === 'clans' && unlockedFeatures.clans && hasClan(state) && state.unreadClanChat
                     ? 'bg-emerald-400'
-                    : 'bg-amber-400'
-                  : null;
+                    : null;
 
         return (
           <div key={item.id} className="relative">
@@ -730,19 +761,19 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
               type="button"
               data-tour={`nav-${item.id}`}
               onClick={() => {
-                if (item.id === 'p2p' && !unlockedFeatures.p2p) {
-                  onLockedFeature('p2p');
-                  return;
-                }
                 if (item.id === 'casino' && !unlockedFeatures.casino) {
                   onLockedFeature('casino');
+                  return;
+                }
+                if (item.id === 'clans' && !unlockedFeatures.clans) {
+                  onLockedFeature('clans');
                   return;
                 }
                 playSfx('click');
                 setMoreMenuOpen(false);
                 setOpenNavMenu((prev) => (prev === navKey ? null : navKey));
               }}
-              aria-expanded={locked ? undefined : menuOpen}
+              aria-expanded={!locked ? menuOpen : undefined}
               className={`w-full relative min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition whitespace-nowrap ${
                 active || menuOpen
                   ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300'
@@ -755,7 +786,7 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
               <span>{item.label}</span>
               {dotColor && <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />}
             </button>
-            {menuOpen && (
+            {menuOpen && navKey && (
               <div className="absolute left-0 right-0 top-[calc(100%+10px)] z-50">
                 {navMenuColumns[navKey]}
               </div>
@@ -808,8 +839,10 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
     unlockedFeatures,
     openNavMenu,
     moreMenuOpen,
+    pendingClanInvitesCount = 0,
     setOpenNavMenu,
     setMoreMenuOpen,
+    onSwitchTab,
     onLockedFeature,
     playSfx,
   } = props;
@@ -850,13 +883,13 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/95 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav">
         <div className="max-w-3xl mx-auto grid grid-cols-5 gap-0.5 px-1 pt-1.5">
           {mainNavItems.map((item) => {
-            const navKey = item.id;
+            const navKey: NavMenuKey = item.id;
             const active = state.activeTab === item.id;
             const menuOpen = openNavMenu === navKey;
             const primary = item.id === 'market';
             const locked =
-              (item.id === 'p2p' && !unlockedFeatures.p2p) ||
-              (item.id === 'casino' && !unlockedFeatures.casino);
+              (item.id === 'casino' && !unlockedFeatures.casino) ||
+              (item.id === 'clans' && !unlockedFeatures.clans);
             const dotColor =
               item.id === 'market'
                 ? state.activeListing
@@ -865,16 +898,20 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                     ? 'bg-sky-400'
                     : state.activeOption
                       ? 'bg-amber-400'
-                      : null
-                : item.id === 'p2p' && state.userP2pOrders.length > 0
-                  ? 'bg-indigo-400'
-                  : item.id === 'city' && state.activeSideJob
-                    ? 'bg-sky-400'
-                    : item.id === 'casino' && (state.crashBet || state.activeMines)
-                      ? state.crashBet
+                      : unlockedFeatures.p2p && state.userP2pOrders.length > 0
+                        ? 'bg-indigo-400'
+                        : null
+                : item.id === 'city' && state.activeSideJob
+                  ? 'bg-sky-400'
+                  : item.id === 'casino' && (state.crashBet || state.activeMines)
+                    ? state.crashBet
+                      ? 'bg-emerald-400'
+                      : 'bg-amber-400'
+                    : item.id === 'clans' && unlockedFeatures.clans && pendingClanInvitesCount > 0
+                      ? 'bg-amber-400'
+                      : item.id === 'clans' && unlockedFeatures.clans && hasClan(state) && state.unreadClanChat
                         ? 'bg-emerald-400'
-                        : 'bg-amber-400'
-                      : null;
+                        : null;
 
             return (
               <div key={item.id} className="relative">
@@ -887,19 +924,19 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                   type="button"
                   data-tour={`nav-${item.id}`}
                   onClick={() => {
-                    if (item.id === 'p2p' && !unlockedFeatures.p2p) {
-                      onLockedFeature('p2p');
-                      return;
-                    }
                     if (item.id === 'casino' && !unlockedFeatures.casino) {
                       onLockedFeature('casino');
+                      return;
+                    }
+                    if (item.id === 'clans' && !unlockedFeatures.clans) {
+                      onLockedFeature('clans');
                       return;
                     }
                     playSfx('click');
                     setMoreMenuOpen(false);
                     setOpenNavMenu((prev) => (prev === navKey ? null : navKey));
                   }}
-                  aria-expanded={locked ? undefined : menuOpen}
+                  aria-expanded={!locked ? menuOpen : undefined}
                   aria-current={active ? 'page' : undefined}
                   className={`w-full relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
                     active || menuOpen

@@ -92,20 +92,20 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'indigo',
     ruName: 'P2P-обменник',
     enName: 'P2P Exchange',
-    ruBadge: 'Новый раздел',
-    enBadge: 'New section',
+    ruBadge: 'Меню «Рынок»',
+    enBadge: 'Market menu',
     ruSummary:
       'Теперь можно покупать монеты напрямую у людей дешевле рынка и перепродавать их на Бирже в плюс.',
     enSummary:
       'You can now buy coins directly from traders below market price and resell them on the Market for profit.',
     ruSteps: [
-      'В разделе «Сделки» проверенные продавцы (Эскроу) отдают монеты со скидкой, но у каждого есть дневной лимит.',
-      'Купил дешевле в P2P → зашёл на Биржу (Спот) → продал по рыночной цене и забрал чистую разницу.',
+      'Открой «Рынок» → «Обмен»: в «Сделках» проверенные продавцы (Эскроу) отдают монеты со скидкой в рамках дневного лимита.',
+      'Купил дешевле в P2P → переключился на «Торги» (Спот) → продал по рыночной цене и забрал чистую разницу.',
       'В «Ордерах» можно выставить свою заявку (±1.5% от рынка) — она сама исполнится, когда цена коснётся курса.',
     ],
     enSteps: [
-      'In Deals, verified Escrow sellers offer discounted coins with a daily volume cap.',
-      'Buy cheaper on P2P, then sell at market price on Spot to pocket the spread.',
+      'Open Market → P2P: in Deals, verified Escrow sellers offer discounted coins within daily caps.',
+      'Buy cheaper on P2P, then switch to Trade (Spot) and resell at market price to pocket the spread.',
       'In Orders, post your own listing (±1.5% from market) — it auto-fills when price reaches your rate.',
     ],
     ruTip:
@@ -114,7 +114,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Risky P2P offers steep discounts with real scam risk (higher when stress 🧠 is high). Never bet your last cash!',
     ruCta: 'Открыть P2P',
     enCta: 'Open P2P',
-    targetTab: 'p2p',
+    targetTab: 'market',
+    targetMarketTab: 'p2p',
     check: (s, nw) =>
       s.stats.tradesCount >= 1 ||
       s.day >= 2 ||
@@ -419,8 +420,8 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     accentClass: 'sky',
     ruName: 'Кланы (20 уровней) и Турнир дня',
     enName: 'Clans (20 Levels) & Tournament',
-    ruBadge: 'В меню «Ещё»',
-    enBadge: 'In More menu',
+    ruBadge: 'В нижней панели',
+    enBadge: 'In bottom bar',
     ruSummary:
       'Объединяйся с живыми игроками: 20 уровней клана, кастомные названия ролей, приглашения, скидки на комиссии и ежедневный турнир.',
     enSummary:
@@ -436,9 +437,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Leaders can rename roles, while leaders & deputies can edit the motto, invite from chat/profiles, and manage members.',
     ],
     ruTip:
-      'Торгуй во время часовой «Волны китов» (последние 15 минут часа), чтобы получать +20% к очкам турнира дня!',
+      'Торгуй во время часовой «Волны китов» (последние 15 минут часа), чтобы получать +10% к очкам турнира дня!',
     enTip:
-      'Trade during hourly Whale Waves (last 15 mins of every hour) for +20% daily tournament PnL!',
+      'Trade during hourly Whale Waves (last 15 mins of every hour) for +10% daily tournament PnL!',
     ruCta: 'Открыть Кланы',
     enCta: 'Open Clans',
     targetTab: 'clans',

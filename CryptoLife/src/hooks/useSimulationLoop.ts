@@ -1,7 +1,12 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyCommand } from '../core/commands';
-import { BALANCE, stepPassiveFocusStress, type PassiveTimers } from '../core/balance';
+import {
+  applyOfflinePassiveRecovery,
+  BALANCE,
+  stepPassiveFocusStress,
+  type PassiveTimers,
+} from '../core/balance';
 import { createCounterRng } from '../core/rng';
 import { PRICE_TICK_MS, rollStreetEvent, stepPrices } from '../core/world';
 import { getListingRoundState } from '../core/listing';
@@ -21,6 +26,8 @@ import {
   formatShortTime,
   formatUsd,
   getFuturesPnl,
+  getMaxFocus,
+  getMaxStress,
   getNetWorth,
   getShopBonuses,
   getSpotFeeRate,
@@ -69,6 +76,7 @@ export function useSimulationLoop({
     stressReliefSecLeft: 0,
     futuresDrainSecLeft: 0,
   });
+  const lastTickMsRef = useRef<number>(Date.now());
   const energyWarningSecLeftRef = useRef(0);
   const [energyWarningSecLeft, setEnergyWarningSecLeft] = useState(0);
 
@@ -133,12 +141,39 @@ export function useSimulationLoop({
 
       let shouldPersistNow = false;
 
+      // Catch up passive energy (+1⚡/2m) & stress relief (-1🧠/3m) if the tab/app was backgrounded or asleep
+      const wallDeltaSec = Math.max(1, Math.floor((tickNowMs - lastTickMsRef.current) / 1000));
+      lastTickMsRef.current = tickNowMs;
+      const curMaxFocus = getMaxFocus(s, tickNowMs);
+      const curMaxStress = getMaxStress(s, tickNowMs);
+      if (wallDeltaSec > 1) {
+        const offlineCatchup = applyOfflinePassiveRecovery(
+          s.focus,
+          s.stress,
+          wallDeltaSec - 1,
+          passiveTimersRef.current,
+          curMaxFocus,
+          curMaxStress
+        );
+        passiveTimersRef.current = offlineCatchup.timers;
+        if (offlineCatchup.focusGained > 0 || offlineCatchup.stressRelieved > 0) {
+          shouldPersistNow = true;
+        }
+        s = {
+          ...s,
+          focus: offlineCatchup.focus,
+          stress: offlineCatchup.stress,
+        };
+      }
+
       // Passive Focus (+1⚡/2m), Stress (-1🧠/3m) & Open Futures drain (-5⚡, +3🧠 / 20s)
       const passiveStep = stepPassiveFocusStress(
         s.focus,
         s.stress,
         Boolean(s.futuresPos),
-        passiveTimersRef.current
+        passiveTimersRef.current,
+        curMaxFocus,
+        curMaxStress
       );
       passiveTimersRef.current = passiveStep.timers;
       passiveSecLeftRef.current = {
@@ -154,6 +189,7 @@ export function useSimulationLoop({
         ...s,
         focus: passiveStep.focus,
         stress: passiveStep.stress,
+        lastPassiveAtMs: tickNowMs,
       };
 
       // Active Side Job completion check
@@ -162,7 +198,7 @@ export function useSimulationLoop({
         s = {
           ...s,
           balance: Number((s.balance + doneJob.payout).toFixed(2)),
-          stress: Math.min(100, Number((s.stress + doneJob.stressGain).toFixed(1))),
+          stress: Math.min(curMaxStress, Math.round(s.stress + doneJob.stressGain)),
           activeSideJob: null,
           dailyStats: { ...s.dailyStats, jobsToday: s.dailyStats.jobsToday + 1 },
         };
@@ -307,7 +343,7 @@ export function useSimulationLoop({
             ...s,
             balance: Number((s.balance + returned).toFixed(2)),
             futuresPos: null,
-            stress: Math.max(0, Math.min(100, s.stress + stressDelta)),
+            stress: Math.max(0, Math.min(curMaxStress, Math.round(s.stress + stressDelta))),
             unlockedCosmetics: nextUnlocked,
             dailyTournamentPnl: Number((s.dailyTournamentPnl + pnl * tInfo.mult).toFixed(2)),
             seasonBonusPoints: Math.max(0, s.seasonBonusPoints + Math.round(pnl * 0.25)),
@@ -394,15 +430,15 @@ export function useSimulationLoop({
           s = {
             ...s,
             sleepSecLeft: 0,
-            focus: Math.min(100, s.focus + focusGain),
-            stress: Math.max(0, s.stress - stressRelief),
+            focus: Math.min(curMaxFocus, Math.round(s.focus + focusGain)),
+            stress: Math.max(0, Math.round(s.stress - stressRelief)),
           };
           shouldPersistNow = true;
           playSfx('win');
           notify(
             s.lang === 'en'
-              ? `Awake! ⚡ +${focusGain}% · 🧠 -${stressRelief}%`
-              : `Проснулся! ⚡ +${focusGain}% · 🧠 -${stressRelief}%`
+              ? `Awake! ⚡ +${focusGain} · 🧠 -${stressRelief}`
+              : `Проснулся! ⚡ +${focusGain} · 🧠 -${stressRelief}`
           );
         } else {
           s = { ...s, sleepSecLeft: nextSleep };
@@ -600,8 +636,8 @@ export function useSimulationLoop({
           rentDaysLeft: nextRent,
           balance: nextBalance,
           debt: nextDebt,
-          focus: Math.min(100, s.focus + 15 + sb.dayFocusBonus),
-          stress: Math.max(0, s.stress - (5 + sb.dayStressRelief)),
+          focus: Math.min(curMaxFocus, Math.round(s.focus + 15 + sb.dayFocusBonus)),
+          stress: Math.max(0, Math.round(s.stress - (5 + sb.dayStressRelief))),
           dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0 },
           claimedDailyTaskIds: [],
           p2pSellerUsedToday: {},

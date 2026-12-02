@@ -194,6 +194,7 @@ export function useSocialSync({
         const remoteParsed = parseSave(
           JSON.stringify({
             version: (remote as { version?: number }).version,
+            savedAtMs: remoteSavedAtMs || undefined,
             state: remote.state,
             coins: remote.coins,
           })

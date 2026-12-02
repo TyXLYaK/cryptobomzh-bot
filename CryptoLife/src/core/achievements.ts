@@ -154,6 +154,7 @@ export function evaluateAchievements(
       activeSeasonNumber: seasonClock.seasonNumber,
       seasonStartNetWorth: nw,
       seasonBonusPoints: 0,
+      seasonP2pProfit: 0,
       seasonPeakPoints: 0,
     };
   }

@@ -43,6 +43,7 @@ import type {
 import { BALANCE } from '../core/balance';
 import { computeCopySessionState } from '../core/copytrade';
 import { createInitialDonateState, DONATE_CONFIG, isBoostActive } from '../core/donate';
+import { DEFAULT_P2P_TRUST, getP2PTrustProfile } from '../core/p2pTrust';
 import { createInitialReferralState } from '../core/referral';
 import { defaultRng, pickIndex, randomSeed, type Rng } from '../core/rng';
 import { PRICE_STEP_SCALE } from '../core/world';
@@ -175,7 +176,9 @@ export function createInitialState(): GameState {
     activeSeasonNumber: getSeasonClockState().seasonNumber,
     seasonStartNetWorth: STARTING_BALANCE,
     seasonBonusPoints: 0,
+    seasonP2pProfit: 0,
     seasonPeakPoints: 0,
+    clanSubtab: 'hq',
     seasonMedals: [],
     unlockedCosmetics: ['cos_default', 'cos_bronze'],
     equippedCosmeticId: 'cos_default',
@@ -203,6 +206,8 @@ export function createInitialState(): GameState {
     tutorialDone: false,
     tutorialStep: 0,
     seenFeatureTutorials: [],
+    lastPassiveAtMs: Date.now(),
+    p2pTrust: { ...DEFAULT_P2P_TRUST },
   };
 }
 
@@ -343,6 +348,8 @@ export function getSlotBetAmount(value: number): number {
 
 export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<ShopBonus> {
   const b: Required<ShopBonus> = {
+    maxFocusBonus: 0,
+    maxStressBonus: 0,
     foodFocusBonus: 0,
     foodStressRelief: 0,
     sleepFocusBonus: 0,
@@ -359,6 +366,8 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
 
   const apply = (obj?: ShopBonus) => {
     if (!obj) return;
+    if (obj.maxFocusBonus) b.maxFocusBonus += obj.maxFocusBonus;
+    if (obj.maxStressBonus) b.maxStressBonus += obj.maxStressBonus;
     if (obj.foodFocusBonus) b.foodFocusBonus += obj.foodFocusBonus;
     if (obj.foodStressRelief) b.foodStressRelief += obj.foodStressRelief;
     if (obj.sleepFocusBonus) b.sleepFocusBonus += obj.sleepFocusBonus;
@@ -423,12 +432,22 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     b.stressMult *= DONATE_CONFIG.vipBoost.stressMult;
   }
 
+  b.maxFocusBonus = Math.max(0, Math.min(50, Math.round(b.maxFocusBonus)));
+  b.maxStressBonus = Math.max(0, Math.min(50, Math.round(b.maxStressBonus)));
   b.jobMult = Math.min(1.3, Number(b.jobMult.toFixed(4)));
   b.jobFocusMult = Math.max(0.75, Math.min(1, Number(b.jobFocusMult.toFixed(4))));
   b.tradeEdge = Math.min(0.1, Number(b.tradeEdge.toFixed(4)));
   b.p2pEdge = Math.min(0.04, Number(b.p2pEdge.toFixed(4)));
   b.stressMult = Math.max(0.55, Math.min(1.15, Number(b.stressMult.toFixed(4))));
   return b;
+}
+
+export function getMaxFocus(state: GameState, nowMs = Date.now()): number {
+  return 100 + getShopBonuses(state, nowMs).maxFocusBonus;
+}
+
+export function getMaxStress(state: GameState, nowMs = Date.now()): number {
+  return 100 + getShopBonuses(state, nowMs).maxStressBonus;
 }
 
 export function getActiveDailyEvent(day: number): DailyEvent {
@@ -439,23 +458,29 @@ export type StressTier = 'normal' | 'tense' | 'panicked' | 'tilt';
 export type FocusTier = 'normal' | 'tired' | 'drained' | 'burnout';
 
 export function getStatusModifiers(state: GameState) {
-  const focus = Math.max(0, Math.min(100, Number(state.focus) || 0));
-  const stress = Math.max(0, Math.min(100, Number(state.stress) || 0));
+  const sb = getShopBonuses(state);
+  const maxFocus = 100 + sb.maxFocusBonus;
+  const maxStress = 100 + sb.maxStressBonus;
+  const focus = Math.max(0, Math.min(maxFocus, Math.round(Number(state.focus) || 0)));
+  const stress = Math.max(0, Math.min(maxStress, Math.round(Number(state.stress) || 0)));
+  const stressPct = maxStress > 0 ? (stress / maxStress) * 100 : 100;
   const dailyEv = getActiveDailyEvent(state.day);
 
-  // Stress tiers (neutral 0-44, 3 escalating penalty tiers)
-  const isTense = stress >= 45 && stress < 70;
-  const isPanicked = stress >= 70 && stress < 85;
-  const isTilt = stress >= 85;
+  // Stress tiers scale proportionally with maxStress (neutral <45%, Tense 45-69%, Panicked 70-84%, Tilt >=85%)
+  const isTense = stressPct >= 45 && stressPct < 70;
+  const isPanicked = stressPct >= 70 && stressPct < 85;
+  const isTilt = stressPct >= 85;
   const stressTier: StressTier = isTilt ? 'tilt' : isPanicked ? 'panicked' : isTense ? 'tense' : 'normal';
 
-  // Focus tiers (neutral 50-100, 3 escalating penalty tiers)
+  // Focus tiers stay at fixed low-energy thresholds so raising maxFocus adds pure safe working energy
   const isTired = focus >= 35 && focus < 50;
   const isDrained = focus >= 15 && focus < 35;
   const isBurnout = focus < 15;
   const focusTier: FocusTier = isBurnout ? 'burnout' : isDrained ? 'drained' : isTired ? 'tired' : 'normal';
 
-  // Multiplicative spot fee surcharge (0.40% baseline -> up to 0.92% worst case)
+  const trustProfile = getP2PTrustProfile(state.p2pTrust);
+
+  // Multiplicative spot fee surcharge (0.40% baseline -> up to 0.92% worst case), modified by P2P trust tier
   let spotFeeMult = 1;
   if (isTilt) spotFeeMult += 0.80;
   else if (isPanicked) spotFeeMult += 0.40;
@@ -464,10 +489,10 @@ export function getStatusModifiers(state: GameState) {
   if (isBurnout) spotFeeMult += 0.50;
   else if (isDrained) spotFeeMult += 0.25;
   else if (isTired) spotFeeMult += 0.10;
-  spotFeeMult = Number(spotFeeMult.toFixed(2));
+  spotFeeMult = Number((spotFeeMult * trustProfile.spotFeeMult).toFixed(2));
 
   // Spot slippage surcharge
-  let slipAdd = 0;
+  let slipAdd = trustProfile.spotSlipAdd;
   if (isTilt) slipAdd += 0.030;
   else if (isPanicked) slipAdd += 0.014;
   else if (isTense) slipAdd += 0.005;
@@ -486,8 +511,7 @@ export function getStatusModifiers(state: GameState) {
   else if (isDrained) jobMult -= 0.25;
   else if (isTired) jobMult -= 0.10;
 
-  const sb = getShopBonuses(state);
-  jobMult = Math.max(0.2, Math.min(1.35, Number((jobMult * sb.jobMult).toFixed(2))));
+  jobMult = Math.max(0.2, Math.min(1.55, Number((jobMult * sb.jobMult * trustProfile.jobMult).toFixed(2))));
 
   // Risky P2P scam chance bonus
   let p2pScamBonus = dailyEv.scamBonus;
@@ -511,8 +535,8 @@ export function getStatusModifiers(state: GameState) {
   else if (isTired) p2pEscrowPenalty += 0.005;
   p2pEscrowPenalty = Number(p2pEscrowPenalty.toFixed(4));
 
-  // Options payout multiplier reduction
-  let optionPayoutPenalty = 0;
+  // Options payout multiplier reduction (positive trust optionPayoutDelta improves payout)
+  let optionPayoutPenalty = -trustProfile.optionPayoutDelta;
   if (isTilt) optionPayoutPenalty += 0.15;
   else if (isPanicked) optionPayoutPenalty += 0.08;
   else if (isTense) optionPayoutPenalty += 0.03;
@@ -533,10 +557,10 @@ export function getStatusModifiers(state: GameState) {
   else if (isTired) derivateFeeAdd += 0.004;
   derivateFeeAdd = Number(derivateFeeAdd.toFixed(4));
 
-  // Futures max leverage cap
+  // Futures max leverage cap (also capped if player has low P2P trust rating)
   const stressLevCap = isTilt ? 5 : isPanicked ? 20 : 50;
   const focusLevCap = isBurnout ? 5 : isDrained ? 10 : isTired ? 25 : 50;
-  const maxLeverage = Math.min(stressLevCap, focusLevCap);
+  const maxLeverage = Math.min(stressLevCap, focusLevCap, trustProfile.maxLeverageCap);
 
   // Extra focus cost per active action
   let extraFocusCost = 0;
@@ -555,7 +579,7 @@ export function getStatusModifiers(state: GameState) {
   if (isBurnout) stressGainMult += 0.50;
   else if (isDrained) stressGainMult += 0.25;
   else if (isTired) stressGainMult += 0.10;
-  stressGainMult = Number(stressGainMult.toFixed(2));
+  stressGainMult = Math.max(0.75, Number((stressGainMult * trustProfile.stressGainMult).toFixed(2)));
 
   // Sleep & food recovery effectiveness multiplier
   let recoveryMult = 1;
@@ -595,6 +619,8 @@ export function getStatusModifiers(state: GameState) {
   return {
     focus,
     stress,
+    maxFocus,
+    maxStress,
     stressTier,
     focusTier,
     isTense,
@@ -620,7 +646,7 @@ export function getStatusModifiers(state: GameState) {
     exhaustedFocus: isBurnout,
     highStress: isPanicked || isTilt,
     severeStress: isTilt,
-    calmStress: stress < 30,
+    calmStress: stressPct < 30,
   };
 }
 
@@ -722,13 +748,19 @@ export function getAvailableLeverages(day: number, netWorth: number): number[] {
   return list;
 }
 
-export function getBankLoanLimit(housingId?: string): number {
+export function getBankLoanLimit(housingId?: string, p2pTrust?: GameState['p2pTrust']): number {
   const home = HOUSING.find((h) => h.id === housingId);
-  return home?.bankLoanLimit ?? BANK_LOAN_LIMIT;
+  const base = home?.bankLoanLimit ?? BANK_LOAN_LIMIT;
+  const mult = p2pTrust ? getP2PTrustProfile(p2pTrust).bankLoanMult : 1;
+  return Math.max(50, Math.round((base * mult) / 10) * 10);
 }
 
-export function getAvailableBankLoan(debt: number, housingId?: string): number {
-  const cap = getBankLoanLimit(housingId);
+export function getAvailableBankLoan(
+  debt: number,
+  housingId?: string,
+  p2pTrust?: GameState['p2pTrust']
+): number {
+  const cap = getBankLoanLimit(housingId, p2pTrust);
   return Math.max(0, Number((cap - Math.max(0, debt)).toFixed(2)));
 }
 
@@ -1016,15 +1048,22 @@ export function getTournamentBonusMult(
   return { mult, whaleHit };
 }
 
+export function getSeasonEffectiveNetWorth(state: GameState, netWorth: number): number {
+  const excludedP2p = Math.max(0, Number(state.seasonP2pProfit) || 0);
+  return Number((netWorth - excludedP2p).toFixed(2));
+}
+
 export function getSeasonPoints(state: GameState, netWorth: number): number {
   const base = state.seasonStartNetWorth || STARTING_BALANCE;
-  const growth = Math.max(0, Math.round(netWorth - base));
+  const effectiveNetWorth = getSeasonEffectiveNetWorth(state, netWorth);
+  const growth = Math.max(0, Math.round(effectiveNetWorth - base));
   return Math.max(0, growth + Math.round(state.seasonBonusPoints || 0));
 }
 
 export function getSeasonRoiPct(state: GameState, netWorth: number): number {
   const base = Math.max(1, state.seasonStartNetWorth || STARTING_BALANCE);
-  return Math.round(((netWorth - base) / base) * 100);
+  const effectiveNetWorth = getSeasonEffectiveNetWorth(state, netWorth);
+  return Math.round(((effectiveNetWorth - base) / base) * 100);
 }
 
 export function getLeagueProgress(points: number): {

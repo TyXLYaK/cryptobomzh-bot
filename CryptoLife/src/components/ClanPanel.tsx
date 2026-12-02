@@ -28,6 +28,7 @@ import { AvatarDisplay } from './AvatarDisplay';
 import type {
   ClanRoleId,
   ClanRoleLabels,
+  ClanSubtab,
   Coin,
   CustomSyndicate,
   GameState,
@@ -56,6 +57,8 @@ interface ClanPanelProps {
   coins: Coin[];
   playerName: string;
   nowMs: number;
+  clanView: ClanSubtab;
+  onSetClanView: (view: ClanSubtab) => void;
   liveClans?: RemoteClan[] | null;
   liveRoster?: RemoteClanMember[] | null;
   clanInvites?: ClanInviteRow[];
@@ -82,6 +85,8 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   state,
   playerName,
   nowMs,
+  clanView,
+  onSetClanView,
   liveClans,
   liveRoster,
   clanInvites = [],
@@ -113,9 +118,6 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   const [customMotto, setCustomMotto] = useState('');
   const [customIcon, setCustomIcon] = useState(CLAN_ICONS[0]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [clanView, setClanView] = useState<'hq' | 'roster' | 'war' | 'browse'>(() =>
-    inClan ? 'hq' : 'browse'
-  );
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
 
   // Clan management UI state
@@ -134,9 +136,9 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
   useEffect(() => {
     if (!inClan && (clanView === 'hq' || clanView === 'roster')) {
-      setClanView('browse');
+      onSetClanView('browse');
     }
-  }, [inClan, clanView]);
+  }, [inClan, clanView, onSetClanView]);
 
   const mySyndicate = getPlayerSyndicateInfo(state);
   const clanLv = getClanLevelProgress(state.clanXp || 0);
@@ -183,9 +185,6 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
       )
     : directoryClans;
 
-  const mySyndicateRank = inClan
-    ? directoryClans.findIndex((r) => r.tag === state.customSyndicate?.tag) + 1
-    : 0;
   const utcDaily = getUtcDayCountdown(nowMs);
   const whale = getWhaleWaveState(nowMs);
 
@@ -197,7 +196,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
       setCustomTag('');
       setCustomName('');
       setCustomMotto('');
-      setClanView('hq');
+      onSetClanView('hq');
     }
   };
 
@@ -376,61 +375,6 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
           </div>
         )}
 
-        {/* 4-Way Clan Sub-Navigation */}
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
-          <button
-            type="button"
-            onClick={() => setClanView('hq')}
-            className={`min-h-[36px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
-              clanView === 'hq'
-                ? 'bg-sky-500/20 border border-sky-400/45 text-sky-200'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{t.clanSubHq}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setClanView('roster')}
-            className={`min-h-[36px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
-              clanView === 'roster'
-                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{t.clanSubRoster}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setClanView('war')}
-            className={`min-h-[36px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
-              clanView === 'war'
-                ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Swords className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">
-              {mySyndicateRank > 0 ? `${t.clanSubWar} #${mySyndicateRank}` : t.clanSubWar}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setClanView('browse')}
-            className={`min-h-[36px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
-              clanView === 'browse'
-                ? 'bg-indigo-500/20 border border-indigo-400/45 text-indigo-200'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Crown className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">
-              {inClan ? t.clanSubBrowse : isEn ? 'Clans' : 'Кланы'}
-            </span>
-          </button>
-        </div>
       </div>
 
       {/* Pending Clan Invitations (shown when player is clanless and has invites) */}
@@ -482,7 +426,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                         setBusyInviteId(inv.id);
                         await onRespondClanInvite(inv.id, true);
                         setBusyInviteId(null);
-                        setClanView('hq');
+                        onSetClanView('hq');
                       }}
                       className="min-h-[36px] rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold transition disabled:opacity-50"
                     >
@@ -865,7 +809,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setClanView('browse')}
+              onClick={() => onSetClanView('browse')}
               className="min-h-[40px] px-4 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/35 border border-indigo-400/45 text-indigo-100 text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <Crown className="w-3.5 h-3.5" />
@@ -1433,7 +1377,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                             founderName: syn.founderName,
                             isFounder: false,
                           });
-                          setClanView('hq');
+                          onSetClanView('hq');
                         }}
                         className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
                           isJoined
@@ -1479,7 +1423,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
         onConfirm={() => {
           setConfirmLeaveOpen(false);
           onLeaveSyndicate();
-          setClanView('browse');
+          onSetClanView('browse');
         }}
         onCancel={() => setConfirmLeaveOpen(false)}
       />

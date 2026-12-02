@@ -3,7 +3,13 @@ import {
   CRASH_CONFIG,
   createInitialCoins,
   createInitialState,
+  getBankLoanLimit,
   getCrashPointForRound,
+  getMaxFocus,
+  getMaxStress,
+  getSeasonPoints,
+  getSeasonRoiPct,
+  getShopBonuses,
   getSlotBetAmount,
   getSpotExecutionPrices,
   getSpotFeeRate,
@@ -11,7 +17,10 @@ import {
   getTournamentBonusMult,
   getWhaleWaveState,
 } from '../src/utils/gameEngine';
+import { sanitizeAndVerifySync } from '../src/core/antiCheat';
+import { CARS, CONSUMABLES, HOUSING, UPGRADES } from '../src/data/gameData';
 import {
+  applyOfflinePassiveRecovery,
   BALANCE,
   calcDiceMultiplier,
   calcMinesMultiplier,
@@ -22,6 +31,13 @@ import {
 import { applyCommand } from '../src/core/commands';
 import { COPY_STYLE_PARAMS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
+import {
+  calculateP2PTrustScore,
+  getAllowedReviewRatingBounds,
+  getP2PTrustProfile,
+  P2P_RULES,
+} from '../src/core/p2pTrust';
+import { hydrateState } from '../src/core/save';
 import { stepPrices } from '../src/core/world';
 
 describe('game economy balance', () => {
@@ -564,7 +580,205 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(sliderOpen.ok).toBe(true);
     expect(sliderOpen.state.futuresPos?.margin).toBe(37.5);
   });
+
+  test('offline passive recovery restores energy (+1/2m) and reduces stress (-1/3m) while player is away', () => {
+    // 600s (10 minutes) offline -> +5 focus (600/120), -3 stress (600/180 = 3 rem 60)
+    const r = applyOfflinePassiveRecovery(40, 50, 600);
+    expect(r.focus).toBe(45);
+    expect(r.focusGained).toBe(5);
+    expect(r.stress).toBe(47);
+    expect(r.stressRelieved).toBe(3);
+    expect(r.timers.focusRegenSec).toBe(0);
+    expect(r.timers.stressReliefSec).toBe(60);
+
+    // Hydrating a saved bundle from 12 minutes ago applies offline recovery automatically
+    const savedAt = 1_700_000_000_000;
+    const nowAt = savedAt + 720 * 1000; // 12 min -> +6 focus, -4 stress
+    const hydrated = hydrateState(
+      {
+        version: 4,
+        savedAtMs: savedAt,
+        state: { focus: 20, stress: 30, lastPassiveAtMs: savedAt },
+      },
+      nowAt
+    );
+    expect(hydrated.state.focus).toBe(26);
+    expect(hydrated.state.stress).toBe(26);
+    expect(hydrated.state.lastPassiveAtMs).toBe(nowAt);
+  });
+
+  test('P2P trust enforces newbie $150 cap (<10 reviews), anti-bombing unique-pair dedup, and game-wide buffs/debuffs', () => {
+    const baseMs = 1_700_000_000_000;
+    // Duplicate reviews from the same reviewer within 7 days only count once
+    const farmed = calculateP2PTrustScore(
+      Array.from({ length: 12 }, (_, i) => ({
+        reviewerUserId: 9001,
+        rating: 5,
+        isScamFlag: false,
+        createdAtMs: baseMs + i * 60_000,
+      }))
+    );
+    expect(farmed.ratedDeals).toBe(1);
+    expect(farmed.ratingPct).toBeNull(); // still probation (<10 unique reviews)
+
+    const newbieProfile = getP2PTrustProfile({
+      ratingPct: farmed.ratingPct,
+      ratedDeals: farmed.ratedDeals,
+      scamStrikes: 0,
+      dealsToday: 0,
+    });
+    expect(newbieProfile.tier).toBe('newbie');
+    expect(newbieProfile.maxDealUsd).toBe(P2P_RULES.newbieMaxDealUsd);
+
+    // 10 unique 5-star reviews unlock Elite (98-100%)
+    const eliteScore = calculateP2PTrustScore(
+      Array.from({ length: 10 }, (_, i) => ({
+        reviewerUserId: 2000 + i,
+        rating: 5,
+        isScamFlag: false,
+        createdAtMs: baseMs + i * 60_000,
+      }))
+    );
+    expect(eliteScore.ratedDeals).toBe(10);
+    expect(eliteScore.ratingPct).toBe(100);
+
+    // Honest completed deals cannot be review-bombed below 4 stars
+    expect(getAllowedReviewRatingBounds('completed_honest')).toEqual({
+      minStars: 4,
+      maxStars: 5,
+      allowScamFlag: false,
+    });
+    expect(getAllowedReviewRatingBounds('disputed_scam_caught').allowScamFlag).toBe(true);
+
+    // Game-wide buffs for Elite vs debuffs for Scammer
+    const neutralState = { ...createInitialState(), focus: 100, stress: 10 };
+    const eliteState = {
+      ...neutralState,
+      p2pTrust: { ratingPct: 99, ratedDeals: 14, scamStrikes: 0, dealsToday: 0 },
+    };
+    const scammerState = {
+      ...neutralState,
+      p2pTrust: { ratingPct: 35, ratedDeals: 12, scamStrikes: 3, dealsToday: 0 },
+    };
+
+    const neutralMod = getStatusModifiers(neutralState);
+    const eliteMod = getStatusModifiers(eliteState);
+    const scammerMod = getStatusModifiers(scammerState);
+
+    expect(eliteMod.spotFeeMult).toBeLessThan(neutralMod.spotFeeMult);
+    expect(eliteMod.jobMult).toBeGreaterThan(neutralMod.jobMult);
+    expect(eliteMod.stressGainMult).toBeLessThan(neutralMod.stressGainMult);
+    expect(getBankLoanLimit('home_box', eliteState.p2pTrust)).toBeGreaterThan(
+      getBankLoanLimit('home_box', neutralState.p2pTrust)
+    );
+
+    expect(scammerMod.spotFeeMult).toBeGreaterThan(neutralMod.spotFeeMult);
+    expect(scammerMod.jobMult).toBeLessThan(neutralMod.jobMult);
+    expect(scammerMod.stressGainMult).toBeGreaterThan(neutralMod.stressGainMult);
+    expect(scammerMod.maxLeverage).toBe(10);
+    expect(getBankLoanLimit('home_box', scammerState.p2pTrust)).toBeLessThan(
+      getBankLoanLimit('home_box', neutralState.p2pTrust)
+    );
+  });
+
+  test('P2P profit is excluded from seasonal points/ROI and protected against client tampering', () => {
+    const base = {
+      ...createInitialState(),
+      balance: 600,
+      seasonStartNetWorth: 100,
+      seasonBonusPoints: 0,
+      seasonP2pProfit: 350,
+    };
+    // Net worth = 600, but 350 came from P2P -> only 150 counts for season growth
+    expect(getSeasonPoints(base, 600)).toBe(150);
+    expect(getSeasonRoiPct(base, 600)).toBe(150);
+
+    // Server sync anti-tamper keeps existing server seasonP2pProfit even if client tries to zero it out
+    const coins = createInitialCoins();
+    const res = sanitizeAndVerifySync({
+      existingState: {
+        ...base,
+        seasonP2pProfit: 350,
+      } as unknown as Record<string, unknown>,
+      existingCoins: coins,
+      existingUpdatedAtMs: Date.now() - 5_000,
+      incomingState: {
+        ...base,
+        seasonP2pProfit: 0,
+      } as unknown as Record<string, unknown>,
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs: Date.now(),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.verifiedState.seasonP2pProfit).toBe(350);
+    expect(res.seasonPoints).toBe(150);
+  });
+
+  test('rebalanced shop uses integer max energy/stress caps (100..150) with challenging bounds', () => {
+    expect(CONSUMABLES.length).toBe(6);
+    expect(UPGRADES.length).toBe(18);
+    expect(HOUSING.length).toBe(5);
+    expect(CARS.length).toBe(5);
+
+    // No dead bot-P2P bonus or fractional stressMult left on any shop item; all cap bonuses are clean integers
+    for (const u of UPGRADES) {
+      expect(u.bonus.p2pEdge ?? 0).toBe(0);
+      expect(u.bonus.stressMult).toBeUndefined();
+      expect(Number.isInteger(u.bonus.maxFocusBonus ?? 0)).toBe(true);
+      expect(Number.isInteger(u.bonus.maxStressBonus ?? 0)).toBe(true);
+    }
+    for (const h of HOUSING) {
+      expect(h.bonus.p2pEdge ?? 0).toBe(0);
+      expect(h.bonus.stressMult).toBeUndefined();
+      expect(Number.isInteger(h.bonus.maxFocusBonus ?? 0)).toBe(true);
+      expect(Number.isInteger(h.bonus.maxStressBonus ?? 0)).toBe(true);
+    }
+    for (const c of CARS) {
+      expect(c.bonus.p2pEdge ?? 0).toBe(0);
+      expect(c.bonus.stressMult).toBeUndefined();
+      expect(Number.isInteger(c.bonus.maxFocusBonus ?? 0)).toBe(true);
+      expect(Number.isInteger(c.bonus.maxStressBonus ?? 0)).toBe(true);
+    }
+
+    const starter = createInitialState();
+    expect(getMaxFocus(starter)).toBe(100);
+    expect(getMaxStress(starter)).toBe(100);
+
+    // Full maxed shop (all upgrades + penthouse + hypercar) hits exact 150/150 ceiling, never OP
+    const allUpgrades = Object.fromEntries(UPGRADES.map((u) => [u.id, true]));
+    const maxedState = {
+      ...starter,
+      balance: 2000,
+      upgrades: allUpgrades,
+      housingId: 'home_penthouse',
+      carId: 'car_hyper',
+    };
+    const sb = getShopBonuses(maxedState);
+    expect(sb.maxFocusBonus).toBe(50);
+    expect(sb.maxStressBonus).toBe(50);
+    expect(getMaxFocus(maxedState)).toBe(150);
+    expect(getMaxStress(maxedState)).toBe(150);
+    expect(sb.tradeEdge).toBeGreaterThanOrEqual(0.08);
+    expect(sb.tradeEdge).toBeLessThanOrEqual(0.1);
+    expect(getSpotFeeRate(maxedState)).toBeGreaterThanOrEqual(BALANCE.spot.minFeeRate);
+
+    // Higher maxStress unlocks actions at stress=100 (below 150) and locks at stress=150
+    const coins = createInitialCoins();
+    const at100Stress = { ...maxedState, focus: 120, stress: 100 };
+    expect(getStatusModifiers(at100Stress).stressTier).toBe('tense'); // 100/150 = 66.7%
+    expect(applyCommand(at100Stress, { type: 'slotsStart', bet: 25 }, { coins }).ok).toBe(true);
+
+    const at150Stress = { ...maxedState, focus: 120, stress: 150 };
+    expect(applyCommand(at150Stress, { type: 'slotsStart', bet: 25 }, { coins }).error).toBe('maxStress');
+
+    // Passive & offline recovery respect dynamic maxFocus up to 150
+    const offRec = applyOfflinePassiveRecovery(145, 20, 1200, undefined, 150, 150);
+    expect(offRec.focus).toBe(150);
+    expect(offRec.stress).toBe(14);
+  });
 });
+
 
 
 

@@ -97,11 +97,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       : career.next.ruTitle
     : null;
 
-  const focusPct = Math.max(0, Math.min(100, Math.round(state.focus)));
-  const stressPct = Math.max(0, Math.min(100, Math.round(state.stress)));
+  const focusVal = Math.max(0, Math.min(m.maxFocus, Math.round(state.focus)));
+  const stressVal = Math.max(0, Math.min(m.maxStress, Math.round(state.stress)));
+  const focusBarPct = m.maxFocus > 0 ? Math.min(100, Math.round((focusVal / m.maxFocus) * 100)) : 0;
+  const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressVal / m.maxStress) * 100)) : 0;
   const secSuffix = state.lang === 'en' ? 's' : 'с';
-  const displayFocusRegenSec = focusPct < 100 ? (focusRegenSecLeft > 0 ? focusRegenSecLeft : 120) : 0;
-  const displayStressReliefSec = stressPct > 0 ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : 180) : 0;
+  const displayFocusRegenSec = focusVal < m.maxFocus ? (focusRegenSecLeft > 0 ? focusRegenSecLeft : 120) : 0;
+  const displayStressReliefSec = stressVal > 0 ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : 180) : 0;
   const displayFuturesDrainSec = state.futuresPos ? (futuresDrainSecLeft > 0 ? futuresDrainSecLeft : 20) : 0;
 
   const focusBarClass =
@@ -167,7 +169,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       : 'Развернуть верхнюю панель';
 
   return (
-    <header className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2 sm:p-3 space-y-2">
+    <div className="sticky top-0 z-30 -mx-2.5 px-2.5 sm:-mx-4 sm:px-4 pt-2 sm:pt-3 pb-1 -mt-2 sm:-mt-3 bg-gradient-to-b from-[#070910] via-[#070910]/95 to-transparent">
+      <header className="rounded-2xl bg-[#0c101b]/95 backdrop-blur-md border border-slate-800/90 p-2 sm:p-3 space-y-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
       {/* Row 1: Character + day/time + quick actions + expand toggle */}
       <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         <button
@@ -357,13 +360,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       : 'text-emerald-300'
               }`}
             >
-              {focusPct}%
+              {focusVal}/{m.maxFocus}
             </span>
           </div>
           <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-300 ${focusBarClass}`}
-              style={{ width: `${focusPct}%` }}
+              style={{ width: `${focusBarPct}%` }}
             />
           </div>
           <div className="flex items-center justify-between gap-1 text-[9px] leading-none font-mono-num whitespace-nowrap pt-0.5">
@@ -404,13 +407,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       : 'text-sky-300'
               }`}
             >
-              {stressPct}%
+              {stressVal}/{m.maxStress}
             </span>
           </div>
           <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-300 ${stressBarClass}`}
-              style={{ width: `${stressPct}%` }}
+              style={{ width: `${stressBarPct}%` }}
             />
           </div>
           <div className="flex items-center justify-between gap-1 text-[9px] leading-none font-mono-num whitespace-nowrap pt-0.5">
@@ -547,5 +550,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
       )}
     </header>
+    </div>
   );
 };

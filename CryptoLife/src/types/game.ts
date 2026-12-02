@@ -22,10 +22,11 @@ export type CoinId =
   | 'WIF';
 export type TabId = 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
 export type CitySubtab = 'shop' | 'money' | 'jobs';
+export type ClanSubtab = 'hq' | 'roster' | 'war' | 'browse';
 export type SocialSubtab = 'top' | 'season' | 'medals';
 export type DonateTab = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
-export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'copy';
+export type MarketTradeTab = 'futures' | 'spot' | 'options' | 'listing' | 'copy' | 'p2p';
 export type OptionDirection = 'up' | 'down';
 export type OptionDurationSec = 30 | 60;
 export type CopyTraderId = string;
@@ -371,6 +372,8 @@ export interface P2PLogEntry {
 }
 
 export interface ShopBonus {
+  maxFocusBonus?: number;
+  maxStressBonus?: number;
   foodFocusBonus?: number;
   foodStressRelief?: number;
   sleepFocusBonus?: number;
@@ -743,7 +746,9 @@ export interface GameState {
   activeSeasonNumber: number;
   seasonStartNetWorth: number;
   seasonBonusPoints: number;
+  seasonP2pProfit?: number;
   seasonPeakPoints: number;
+  clanSubtab?: ClanSubtab;
   seasonMedals: SeasonMedal[];
   unlockedCosmetics: string[];
   equippedCosmeticId: string;
@@ -772,4 +777,11 @@ export interface GameState {
   tutorialStep: number;
   seenFeatureTutorials: FeatureUnlockId[];
   adminRevision?: number;
+  lastPassiveAtMs?: number;
+  p2pTrust?: {
+    ratingPct: number | null;
+    ratedDeals: number;
+    scamStrikes: number;
+    dealsToday: number;
+  };
 }

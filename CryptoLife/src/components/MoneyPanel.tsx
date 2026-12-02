@@ -21,8 +21,8 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
   onRepay,
 }) => {
   const t = I18N[state.lang];
-  const loanCap = getBankLoanLimit(state.housingId);
-  const availLoan = getAvailableBankLoan(state.debt, state.housingId);
+  const loanCap = getBankLoanLimit(state.housingId, state.p2pTrust);
+  const availLoan = getAvailableBankLoan(state.debt, state.housingId, state.p2pTrust);
   const maxRepay = getMaxBankRepay(state.debt, state.balance);
   const [borrowAmt, setBorrowAmt] = useState<number>(() => Math.min(100, availLoan));
   const [repayAmt, setRepayAmt] = useState<number>(() => Math.min(100, maxRepay));

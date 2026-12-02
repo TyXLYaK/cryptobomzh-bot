@@ -260,11 +260,15 @@ export function stepPassiveFocusStress(
   focus: number,
   stress: number,
   hasFuturesPos: boolean,
-  prevTimers: PassiveTimers
+  prevTimers: PassiveTimers,
+  maxFocus = 100,
+  maxStress = 100
 ): PassiveTickResult {
   const cfg = BALANCE.passive;
-  let nextFocus = Math.max(0, Math.min(100, focus));
-  let nextStress = Math.max(0, Math.min(100, stress));
+  const focusCap = Math.max(100, Math.min(150, Math.round(maxFocus)));
+  const stressCap = Math.max(100, Math.min(150, Math.round(maxStress)));
+  let nextFocus = Math.max(0, Math.min(focusCap, Math.round(focus)));
+  let nextStress = Math.max(0, Math.min(stressCap, Math.round(stress)));
   let changed = false;
 
   // Open futures drain: -5⚡ focus & +3🧠 stress every 20s
@@ -273,8 +277,8 @@ export function stepPassiveFocusStress(
     futuresDrainSec = prevTimers.futuresDrainSec + 1;
     if (futuresDrainSec >= cfg.futuresDrainSec) {
       futuresDrainSec = 0;
-      const drainedFocus = Math.max(0, Number((nextFocus - cfg.futuresDrainFocus).toFixed(1)));
-      const gainedStress = Math.min(100, Number((nextStress + cfg.futuresDrainStress).toFixed(1)));
+      const drainedFocus = Math.max(0, Math.round(nextFocus - cfg.futuresDrainFocus));
+      const gainedStress = Math.min(stressCap, Math.round(nextStress + cfg.futuresDrainStress));
       if (drainedFocus !== nextFocus || gainedStress !== nextStress) changed = true;
       nextFocus = drainedFocus;
       nextStress = gainedStress;
@@ -283,11 +287,11 @@ export function stepPassiveFocusStress(
 
   // Passive Focus recovery: +1⚡ every 2 minutes (120s)
   let focusRegenSec = 0;
-  if (nextFocus < 100) {
+  if (nextFocus < focusCap) {
     focusRegenSec = prevTimers.focusRegenSec + 1;
     if (focusRegenSec >= cfg.focusRegenSec) {
       focusRegenSec = 0;
-      const healedFocus = Math.min(100, Number((nextFocus + cfg.focusRegenAmount).toFixed(1)));
+      const healedFocus = Math.min(focusCap, Math.round(nextFocus + cfg.focusRegenAmount));
       if (healedFocus !== nextFocus) changed = true;
       nextFocus = healedFocus;
     }
@@ -299,7 +303,7 @@ export function stepPassiveFocusStress(
     stressReliefSec = prevTimers.stressReliefSec + 1;
     if (stressReliefSec >= cfg.stressReliefSec) {
       stressReliefSec = 0;
-      const relievedStress = Math.max(0, Number((nextStress - cfg.stressReliefAmount).toFixed(1)));
+      const relievedStress = Math.max(0, Math.round(nextStress - cfg.stressReliefAmount));
       if (relievedStress !== nextStress) changed = true;
       nextStress = relievedStress;
     }
@@ -314,8 +318,79 @@ export function stepPassiveFocusStress(
       stressReliefSec,
       futuresDrainSec,
     },
-    focusRegenSecLeft: nextFocus < 100 ? Math.max(1, cfg.focusRegenSec - focusRegenSec) : 0,
+    focusRegenSecLeft: nextFocus < focusCap ? Math.max(1, cfg.focusRegenSec - focusRegenSec) : 0,
     stressReliefSecLeft: nextStress > 0 ? Math.max(1, cfg.stressReliefSec - stressReliefSec) : 0,
     futuresDrainSecLeft: hasFuturesPos ? Math.max(1, cfg.futuresDrainSec - futuresDrainSec) : 0,
   };
 }
+
+export interface OfflineRecoveryResult {
+  focus: number;
+  stress: number;
+  focusGained: number;
+  stressRelieved: number;
+  timers: PassiveTimers;
+}
+
+/**
+ * Applies passive energy (+1 every 120s) and stress relief (-1 every 180s)
+ * for elapsed real-world wall-clock seconds while the player was offline or backgrounded.
+ */
+export function applyOfflinePassiveRecovery(
+  focus: number,
+  stress: number,
+  elapsedSec: number,
+  prevTimers?: Partial<PassiveTimers>,
+  maxFocus = 100,
+  maxStress = 100
+): OfflineRecoveryResult {
+  const cfg = BALANCE.passive;
+  const focusCap = Math.max(100, Math.min(150, Math.round(maxFocus)));
+  const stressCap = Math.max(100, Math.min(150, Math.round(maxStress)));
+  const clampedFocus = Math.max(0, Math.min(focusCap, Number.isFinite(focus) ? Math.round(focus) : focusCap));
+  const clampedStress = Math.max(0, Math.min(stressCap, Number.isFinite(stress) ? Math.round(stress) : 0));
+  const safeElapsed = Math.max(0, Math.min(7 * 86_400, Math.floor(Number(elapsedSec) || 0)));
+
+  const prevFocusSec = Math.max(0, Math.floor(Number(prevTimers?.focusRegenSec) || 0));
+  const prevStressSec = Math.max(0, Math.floor(Number(prevTimers?.stressReliefSec) || 0));
+  const prevFuturesSec = Math.max(0, Math.floor(Number(prevTimers?.futuresDrainSec) || 0));
+
+  let nextFocus = clampedFocus;
+  let focusRegenSec = prevFocusSec;
+  if (nextFocus < focusCap && safeElapsed > 0) {
+    const totalFocusSec = prevFocusSec + safeElapsed;
+    const ticks = Math.floor(totalFocusSec / cfg.focusRegenSec);
+    if (ticks > 0) {
+      nextFocus = Math.min(focusCap, Math.round(nextFocus + ticks * cfg.focusRegenAmount));
+    }
+    focusRegenSec = nextFocus < focusCap ? totalFocusSec % cfg.focusRegenSec : 0;
+  } else if (nextFocus >= focusCap) {
+    focusRegenSec = 0;
+  }
+
+  let nextStress = clampedStress;
+  let stressReliefSec = prevStressSec;
+  if (nextStress > 0 && safeElapsed > 0) {
+    const totalStressSec = prevStressSec + safeElapsed;
+    const ticks = Math.floor(totalStressSec / cfg.stressReliefSec);
+    if (ticks > 0) {
+      nextStress = Math.max(0, Math.round(nextStress - ticks * cfg.stressReliefAmount));
+    }
+    stressReliefSec = nextStress > 0 ? totalStressSec % cfg.stressReliefSec : 0;
+  } else if (nextStress <= 0) {
+    stressReliefSec = 0;
+  }
+
+  return {
+    focus: nextFocus,
+    stress: nextStress,
+    focusGained: Math.round(nextFocus - clampedFocus),
+    stressRelieved: Math.round(clampedStress - nextStress),
+    timers: {
+      focusRegenSec,
+      stressReliefSec,
+      futuresDrainSec: prevFuturesSec,
+    },
+  };
+}
+

@@ -16,6 +16,7 @@ import {
   formatShortTime,
   formatUsd,
   getActionFocusCost,
+  getMaxStress,
   getStatusModifiers,
   SLOT_SYMBOLS,
   stepCrashRound,
@@ -154,7 +155,7 @@ export function useCasinoActions({
               };
               const updated: GameState = {
                 ...prev,
-                stress: Math.min(100, Number((prev.stress + stressGain).toFixed(1))),
+                stress: Math.min(getMaxStress(prev), Math.round(prev.stress + stressGain)),
                 crashBet: null,
                 crashLastSettledRoundId: nextRound.roundId,
                 crashHistory: [nextRound.crashPoint, ...prev.crashHistory].slice(0, 10),
@@ -363,7 +364,7 @@ export function useCasinoActions({
       updateAndSave((s) => {
         if (s.gameOverReason || s.activeSideJob || s.sleepSecLeft > 0 || s.spinning) return s;
         if (s.crashBet && s.crashBet.roundId === crashRound.roundId) return s;
-        if (s.stress >= 100) {
+        if (s.stress >= getMaxStress(s)) {
           betResult.status = 'maxStress';
           return s;
         }
@@ -462,7 +463,7 @@ export function useCasinoActions({
         return {
           ...s,
           balance: Number((s.balance + payout).toFixed(2)),
-          stress: Math.max(0, Number((s.stress - stressDrop).toFixed(1))),
+          stress: Math.max(0, Math.round(s.stress - stressDrop)),
           crashBet: { ...s.crashBet, cashedOut: true, cashoutMult: mult, payout },
           crashBetHistory: [winEntry, ...s.crashBetHistory].slice(0, 25),
         };

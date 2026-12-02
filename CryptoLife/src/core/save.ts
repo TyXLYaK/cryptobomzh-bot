@@ -1,7 +1,9 @@
 import { CARS, HOUSING, STORAGE_KEY } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
-import { createInitialCoins, createInitialState } from '../utils/gameEngine';
+import { createInitialCoins, createInitialState, getMaxFocus, getMaxStress } from '../utils/gameEngine';
+import { applyOfflinePassiveRecovery } from './balance';
 import { normalizeCopyStyle, normalizeFavCoins } from './copytrade';
+import { sanitizeP2PTrust } from './p2pTrust';
 import { randomSeed } from './rng';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures, isFeatureUnlocked } from './unlocks';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
@@ -115,10 +117,13 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
 
 const VALID_TABS = new Set(['market', 'p2p', 'casino', 'city', 'social', 'clans', 'donate', 'referral']);
 
-export function hydrateState(parsed: SavedBundle | null): { state: GameState; coins: Coin[] } {
+export function hydrateState(
+  parsed: SavedBundle | null,
+  nowMs = Date.now()
+): { state: GameState; coins: Coin[] } {
   const baseState = createInitialState();
   const baseCoins = createInitialCoins();
-  if (!parsed?.state) return { state: baseState, coins: baseCoins };
+  if (!parsed?.state) return { state: { ...baseState, lastPassiveAtMs: nowMs }, coins: baseCoins };
 
   const rawTab = parsed.state.activeTab as string | undefined;
   const rawCitySubtab = parsed.state.citySubtab as string | undefined;
@@ -130,9 +135,11 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
         ? 'referral'
         : rawTab === 'shop' || rawTab === 'loan'
           ? 'city'
-          : rawTab && VALID_TABS.has(rawTab)
-            ? (rawTab as GameState['activeTab'])
-            : baseState.activeTab;
+          : rawTab === 'p2p'
+            ? 'market'
+            : rawTab && VALID_TABS.has(rawTab)
+              ? (rawTab as GameState['activeTab'])
+              : baseState.activeTab;
 
   const migratedCitySubtab: GameState['citySubtab'] =
     rawTab === 'loan'
@@ -210,8 +217,8 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     citySubtab: migratedCitySubtab,
     balance: Math.max(0, Number.isFinite(Number(parsed.state.balance)) ? Number(parsed.state.balance) : baseState.balance),
     debt: Math.max(0, Number.isFinite(Number(parsed.state.debt)) ? Number(parsed.state.debt) : baseState.debt),
-    focus: Math.max(0, Math.min(100, Number.isFinite(rawFocus) ? rawFocus : baseState.focus)),
-    stress: Math.max(0, Math.min(100, Number.isFinite(rawStress) ? rawStress : baseState.stress)),
+    focus: Math.max(0, Math.min(150, Math.round(Number.isFinite(rawFocus) ? rawFocus : baseState.focus))),
+    stress: Math.max(0, Math.min(150, Math.round(Number.isFinite(rawStress) ? rawStress : baseState.stress))),
     day: Math.max(1, Number.isFinite(rawDay) ? Math.floor(rawDay) : baseState.day),
     daySecLeft: Math.max(1, Math.min(baseState.daySecLeft, Number.isFinite(rawDaySec) ? Math.floor(rawDaySec) : baseState.daySecLeft)),
     rentDaysLeft: Math.max(1, Math.min(7, Number.isFinite(rawRentDays) ? Math.floor(rawRentDays) : baseState.rentDaysLeft)),
@@ -299,13 +306,16 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       };
     })(),
     marketTradeTab:
-      parsed.state.marketTradeTab === 'futures' ||
-      parsed.state.marketTradeTab === 'options' ||
-      parsed.state.marketTradeTab === 'listing' ||
-      parsed.state.marketTradeTab === 'copy' ||
-      parsed.state.marketTradeTab === 'spot'
-        ? parsed.state.marketTradeTab
-        : 'spot',
+      rawTab === 'p2p'
+        ? 'p2p'
+        : parsed.state.marketTradeTab === 'futures' ||
+            parsed.state.marketTradeTab === 'options' ||
+            parsed.state.marketTradeTab === 'listing' ||
+            parsed.state.marketTradeTab === 'copy' ||
+            parsed.state.marketTradeTab === 'p2p' ||
+            parsed.state.marketTradeTab === 'spot'
+          ? parsed.state.marketTradeTab
+          : 'spot',
     listingStakeAmount: Math.max(
       15,
       Number.isFinite(Number(parsed.state.listingStakeAmount))
@@ -564,7 +574,17 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     activeSeasonNumber: Number(parsed.state.activeSeasonNumber) || baseState.activeSeasonNumber,
     seasonStartNetWorth: Number(parsed.state.seasonStartNetWorth) || baseState.seasonStartNetWorth,
     seasonBonusPoints: Number(parsed.state.seasonBonusPoints) || 0,
+    seasonP2pProfit: Number.isFinite(Number(parsed.state.seasonP2pProfit))
+      ? Number(Number(parsed.state.seasonP2pProfit).toFixed(2))
+      : 0,
     seasonPeakPoints: Number(parsed.state.seasonPeakPoints) || 0,
+    clanSubtab:
+      parsed.state.clanSubtab === 'hq' ||
+      parsed.state.clanSubtab === 'roster' ||
+      parsed.state.clanSubtab === 'war' ||
+      parsed.state.clanSubtab === 'browse'
+        ? parsed.state.clanSubtab
+        : 'hq',
     rngSeed: Number.isInteger(parsed.state.rngSeed) ? (parsed.state.rngSeed as number) : baseState.rngSeed,
     rngCounter: Number.isInteger(parsed.state.rngCounter) ? (parsed.state.rngCounter as number) : 0,
     seenFeatureTutorials: Array.isArray(parsed.state.seenFeatureTutorials)
@@ -577,12 +597,42 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
       Number.isFinite(parsed.state.activeSideJob.startedAtMs)
         ? parsed.state.activeSideJob
         : null,
+    p2pTrust: sanitizeP2PTrust(parsed.state.p2pTrust),
+    lastPassiveAtMs: nowMs,
     spinning: false,
   };
 
   if (!HOUSING.some((h) => h.id === merged.housingId)) merged.housingId = 'home_box';
   if (!CARS.some((c) => c.id === merged.carId)) merged.carId = 'car_none';
   if (!baseCoins.some((c) => c.id === merged.selectedCoin)) merged.selectedCoin = 'BTC';
+
+  const maxFocus = getMaxFocus(merged, nowMs);
+  const maxStress = getMaxStress(merged, nowMs);
+  merged.focus = Math.max(0, Math.min(maxFocus, Math.round(merged.focus)));
+  merged.stress = Math.max(0, Math.min(maxStress, Math.round(merged.stress)));
+
+  // Offline passive energy (+1/2m) and stress relief (-1/3m) while player was away
+  const refPassiveMs =
+    Number.isFinite(Number(parsed.state.lastPassiveAtMs)) && Number(parsed.state.lastPassiveAtMs) > 0
+      ? Number(parsed.state.lastPassiveAtMs)
+      : Number.isFinite(Number(parsed.savedAtMs)) && Number(parsed.savedAtMs) > 0
+        ? Number(parsed.savedAtMs)
+        : 0;
+  if (refPassiveMs > 0 && nowMs > refPassiveMs) {
+    const offlineSec = Math.floor((nowMs - refPassiveMs) / 1000);
+    if (offlineSec > 0) {
+      const recovered = applyOfflinePassiveRecovery(
+        merged.focus,
+        merged.stress,
+        offlineSec,
+        undefined,
+        maxFocus,
+        maxStress
+      );
+      merged.focus = recovered.focus;
+      merged.stress = recovered.stress;
+    }
+  }
 
   const mergedCoins = baseCoins.map((c) => {
     const saved = parsed.coins?.find((sc) => sc.id === c.id);
@@ -611,12 +661,12 @@ export function hydrateState(parsed: SavedBundle | null): { state: GameState; co
     (merged.marketTradeTab === 'futures' && !isFeatureUnlocked('futures', merged, mergedCoins)) ||
     (merged.marketTradeTab === 'options' && !isFeatureUnlocked('options', merged, mergedCoins)) ||
     (merged.marketTradeTab === 'listing' && !isFeatureUnlocked('listing', merged, mergedCoins)) ||
-    (merged.marketTradeTab === 'copy' && !isFeatureUnlocked('copy', merged, mergedCoins))
+    (merged.marketTradeTab === 'copy' && !isFeatureUnlocked('copy', merged, mergedCoins)) ||
+    (merged.marketTradeTab === 'p2p' && !isFeatureUnlocked('p2p', merged, mergedCoins))
   ) {
     merged.marketTradeTab = 'spot';
   }
   if (
-    (merged.activeTab === 'p2p' && !isFeatureUnlocked('p2p', merged, mergedCoins)) ||
     (merged.activeTab === 'casino' && !isFeatureUnlocked('casino', merged, mergedCoins)) ||
     (merged.activeTab === 'social' && !isFeatureUnlocked('social', merged, mergedCoins)) ||
     (merged.activeTab === 'clans' && !isFeatureUnlocked('clans', merged, mergedCoins))

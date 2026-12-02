@@ -15,7 +15,7 @@ body {
   padding: 0;
   background-color: #070910;
   color: #f1f5f9;
-  overflow-x: hidden;
+  overflow-x: clip;
   min-height: var(--tg-viewport-height, 100vh);
 }
 

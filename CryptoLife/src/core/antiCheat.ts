@@ -476,8 +476,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   nextState.balance = Number(safeBalance.toFixed(2));
   nextState.debt = Number(safeDebt.toFixed(2));
   nextState.day = safeDay;
-  nextState.focus = clamp(Number(nextState.focus) || 0, 0, 100);
-  nextState.stress = clamp(Number(nextState.stress) || 0, 0, 100);
+  nextState.focus = clamp(Math.round(Number(nextState.focus) || 0), 0, 150);
+  nextState.stress = clamp(Math.round(Number(nextState.stress) || 0), 0, 150);
 
   if (!HOUSING_COST_MAP.has(String(nextState.housingId || ''))) {
     nextState.housingId = 'home_box';
@@ -739,9 +739,31 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   nextState.seasonStartNetWorth = Number(seasonStartNetWorth.toFixed(2));
   nextState.activeSeasonNumber = authoritativeSeason;
 
+  const rawIncomingP2p = Number(nextState.seasonP2pProfit);
+  let seasonP2pProfit = Number.isFinite(rawIncomingP2p)
+    ? clamp(Number(rawIncomingP2p.toFixed(2)), -10_000_000, 10_000_000)
+    : 0;
+  if (existing && !isAdmin) {
+    const existingSeasonNum = Math.max(
+      1,
+      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
+    );
+    const existingP2p = Number.isFinite(Number(existing.seasonP2pProfit))
+      ? Number(existing.seasonP2pProfit)
+      : 0;
+    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
+    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
+      seasonP2pProfit = Number(Math.max(existingP2p, seasonP2pProfit).toFixed(2));
+    } else {
+      seasonP2pProfit = 0;
+    }
+  }
+  nextState.seasonP2pProfit = seasonP2pProfit;
+
   const seasonBonusPoints = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
+  const seasonEffectiveNetWorth = nextMetrics.netWorth - Math.max(0, seasonP2pProfit);
   const seasonPoints = clamp(
-    Math.max(0, Math.round(nextMetrics.netWorth - seasonStartNetWorth)) + seasonBonusPoints,
+    Math.max(0, Math.round(seasonEffectiveNetWorth - seasonStartNetWorth)) + seasonBonusPoints,
     0,
     10_000_000
   );
