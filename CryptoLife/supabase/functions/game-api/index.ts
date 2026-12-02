@@ -1,7 +1,12 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
-type StarBoostId = 'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d';
+type StarBoostId =
+  | 'boost_focus_24h'
+  | 'boost_energy_24h'
+  | 'boost_job_24h'
+  | 'boost_trader_24h'
+  | 'boost_vip_7d';
 
 interface ServerStarSku {
   id: string;
@@ -102,37 +107,69 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     avatarId: 'av_star_degen_ape',
   },
   {
+    id: 'sku_av_star_quantum_owl',
+    category: 'avatars',
+    stars: 45,
+    ruTitle: 'Квантовый Филин',
+    ruDesc: 'Ночной аналитик.',
+    avatarId: 'av_star_quantum_owl',
+  },
+  {
     id: 'sku_av_star_vip_cat',
     category: 'avatars',
     stars: 75,
     ruTitle: 'Кот-Миллионер',
-    ruDesc: 'Эпическая эмблема-аватар профиля.',
+    ruDesc: 'Резидент пентхауса.',
     avatarId: 'av_star_vip_cat',
+  },
+  {
+    id: 'sku_av_star_cyber_samurai',
+    category: 'avatars',
+    stars: 85,
+    ruTitle: 'Кибер-Самурай',
+    ruDesc: 'Холодный скальпинг.',
+    avatarId: 'av_star_cyber_samurai',
   },
   {
     id: 'sku_av_star_cyber_dragon',
     category: 'avatars',
     stars: 90,
     ruTitle: 'Дракон Биржи',
-    ruDesc: 'Эпическая эмблема-аватар профиля.',
+    ruDesc: 'Хранитель пампов.',
     avatarId: 'av_star_cyber_dragon',
   },
+  {
+    id: 'sku_av_star_void_king',
+    category: 'avatars',
+    stars: 135,
+    ruTitle: 'Король Волатильности',
+    ruDesc: 'Повелитель свечей.',
+    avatarId: 'av_star_void_king',
+  },
 
-  // Exclusive Cosmetics / Frames
+  // Exclusive Profile Frames
   {
     id: 'sku_cos_cyber',
     category: 'cosmetics',
     stars: 50,
     ruTitle: 'Неоновый контур',
-    ruDesc: 'Эксклюзивная фиолетово-индиго рамка профиля.',
+    ruDesc: 'Фиолетово-индиго рамка профиля.',
     cosmeticId: 'cos_star_cyber',
+  },
+  {
+    id: 'sku_cos_emerald',
+    category: 'cosmetics',
+    stars: 65,
+    ruTitle: 'Изумрудный Бык',
+    ruDesc: 'Изумрудная оправа зелёных свечей.',
+    cosmeticId: 'cos_star_emerald',
   },
   {
     id: 'sku_cos_crimson',
     category: 'cosmetics',
     stars: 80,
     ruTitle: 'Пламя Ликвидатора',
-    ruDesc: 'Огненно-рубиновая рамка профиля.',
+    ruDesc: 'Огненно-рубиновая оправа профиля.',
     cosmeticId: 'cos_star_crimson',
   },
   {
@@ -140,15 +177,23 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cosmetics',
     stars: 100,
     ruTitle: 'Аура Олигарха',
-    ruDesc: 'Премиальная золотая рамка и акцент тега.',
+    ruDesc: 'Золотая рамка и акцент тега.',
     cosmeticId: 'cos_star_oligarch',
+  },
+  {
+    id: 'sku_cos_solar',
+    category: 'cosmetics',
+    stars: 125,
+    ruTitle: 'Солнечный Импульс',
+    ruDesc: 'Янтарно-солнечное свечение аватара.',
+    cosmeticId: 'cos_star_solar',
   },
   {
     id: 'sku_cos_obsidian',
     category: 'cosmetics',
     stars: 150,
     ruTitle: 'Обсидиановый Кит',
-    ruDesc: 'Глубокая обсидиановая оправа с бирюзовым отливом.',
+    ruDesc: 'Обсидиановая оправа с бирюзой.',
     cosmeticId: 'cos_star_obsidian',
   },
   {
@@ -156,7 +201,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cosmetics',
     stars: 190,
     ruTitle: 'Квантовый Спектр',
-    ruDesc: 'Сапфирово-индиговый ореол профиля.',
+    ruDesc: 'Сапфирово-индиговый ореол.',
     cosmeticId: 'cos_star_prism',
   },
   {
@@ -164,7 +209,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cosmetics',
     stars: 250,
     ruTitle: 'Печать Сатоши',
-    ruDesc: 'Коллекционная платиново-изумрудная рамка.',
+    ruDesc: 'Платиново-изумрудная рамка.',
     cosmeticId: 'cos_star_satoshi',
   },
 
@@ -174,15 +219,23 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cosmetics',
     stars: 40,
     ruTitle: 'Неоновый импульс',
-    ruDesc: 'Фиолетово-неоновая рамка сообщений в чатах.',
+    ruDesc: 'Фиолетово-неоновый стиль в чатах.',
     messageFrameId: 'msg_star_neon',
+  },
+  {
+    id: 'sku_msg_plasma',
+    category: 'cosmetics',
+    stars: 50,
+    ruTitle: 'Плазма-Тренд',
+    ruDesc: 'Электрический синий стиль в чатах.',
+    messageFrameId: 'msg_star_plasma',
   },
   {
     id: 'sku_msg_emerald',
     category: 'cosmetics',
     stars: 60,
     ruTitle: 'Зелёная свеча',
-    ruDesc: 'Изумрудная терминальная рамка сообщений в чатах.',
+    ruDesc: 'Изумрудный терминальный стиль.',
     messageFrameId: 'msg_star_emerald',
   },
   {
@@ -190,7 +243,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cosmetics',
     stars: 85,
     ruTitle: 'Огонь ликвидации',
-    ruDesc: 'Рубиново-огненная рамка сообщений в чатах.',
+    ruDesc: 'Рубиново-огненный стиль чата.',
     messageFrameId: 'msg_star_crimson',
   },
   {
@@ -198,15 +251,23 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cosmetics',
     stars: 110,
     ruTitle: 'Золотой тикер',
-    ruDesc: 'Премиальная золотая рамка сообщений в чатах.',
+    ruDesc: 'Золотой стиль с короной в чате.',
     messageFrameId: 'msg_star_gold',
+  },
+  {
+    id: 'sku_msg_aurora',
+    category: 'cosmetics',
+    stars: 130,
+    ruTitle: 'Полярный Памп',
+    ruDesc: 'Сияние изумруда и фиолета.',
+    messageFrameId: 'msg_star_aurora',
   },
   {
     id: 'sku_msg_obsidian',
     category: 'cosmetics',
     stars: 150,
     ruTitle: 'Обсидиан VIP',
-    ruDesc: 'Строгая чёрно-бирюзовая VIP-рамка сообщений.',
+    ruDesc: 'Чёрно-бирюзовый VIP-стиль.',
     messageFrameId: 'msg_star_obsidian',
   },
   {
@@ -214,35 +275,53 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cosmetics',
     stars: 220,
     ruTitle: 'Генезис Сатоши',
-    ruDesc: 'Легендарная платиново-бирюзовая рамка сообщений.',
+    ruDesc: 'Платиново-бирюзовая легенда.',
     messageFrameId: 'msg_star_satoshi',
   },
 
-  // Soft Boosts
+  // Soft Integer Boosts
   {
     id: 'sku_boost_focus_24h',
     category: 'boosts',
     stars: 35,
-    ruTitle: 'Антистресс-пропуск (24ч)',
-    ruDesc: '+8 к сну, +4 от еды и -15% к росту стресса на 24 часа.',
+    ruTitle: 'Антистресс-пропуск',
+    ruDesc: '+10 лимит стресса · +8⚡ сон · +4⚡ еда',
     boostId: 'boost_focus_24h',
+    durationHours: 24,
+  },
+  {
+    id: 'sku_boost_energy_24h',
+    category: 'boosts',
+    stars: 40,
+    ruTitle: 'Энерго-резерв',
+    ruDesc: '+10 лимит энергии · +6⚡ и -4🧠 каждое утро',
+    boostId: 'boost_energy_24h',
     durationHours: 24,
   },
   {
     id: 'sku_boost_job_24h',
     category: 'boosts',
     stars: 50,
-    ruTitle: 'Турбо-смены (24ч)',
-    ruDesc: 'Подработки на 20% быстрее и на +12% выгоднее на 24 часа.',
+    ruTitle: 'Турбо-смены',
+    ruDesc: 'Смены на 20% быстрее · оплата +12%',
     boostId: 'boost_job_24h',
+    durationHours: 24,
+  },
+  {
+    id: 'sku_boost_trader_24h',
+    category: 'boosts',
+    stars: 65,
+    ruTitle: 'Терминал PRO-пасс',
+    ruDesc: '+6 лимит ⚡ · +6 лимит 🧠 · защита от паники',
+    boostId: 'boost_trader_24h',
     durationHours: 24,
   },
   {
     id: 'sku_boost_vip_7d',
     category: 'boosts',
     stars: 140,
-    ruTitle: 'VIP-комфорт (7 дней)',
-    ruDesc: '+8 каждое утро, -15% стресса, +10% к подработкам и VIP-значок.',
+    ruTitle: 'VIP-комфорт',
+    ruDesc: '+10 лимит ⚡ и 🧠 · +8⚡/-5🧠 утром · +10% смены · ★ VIP',
     boostId: 'boost_vip_7d',
     durationHours: 168,
   },
@@ -253,15 +332,23 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cash',
     stars: 25,
     ruTitle: 'Карманный старт',
-    ruDesc: 'Мгновенно +$150 на игровой баланс.',
+    ruDesc: 'На первые сделки и еду.',
     cashAmount: 150,
+  },
+  {
+    id: 'sku_cash_pro',
+    category: 'cash',
+    stars: 45,
+    ruTitle: 'Портфель скальпера',
+    ruDesc: 'Бонус +5% к базовому курсу.',
+    cashAmount: 280,
   },
   {
     id: 'sku_cash_medium',
     category: 'cash',
     stars: 75,
     ruTitle: 'Рабочий депозит',
-    ruDesc: 'Мгновенно +$500 на игровой баланс (+10% бонуса).',
+    ruDesc: 'Бонус +10% к базовому курсу.',
     cashAmount: 500,
   },
   {
@@ -269,7 +356,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cash',
     stars: 150,
     ruTitle: 'Кейс трейдера',
-    ruDesc: 'Мгновенно +$1,150 на игровой баланс (+15% бонуса).',
+    ruDesc: 'Бонус +15% к базовому курсу.',
     cashAmount: 1150,
   },
   {
@@ -277,7 +364,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cash',
     stars: 300,
     ruTitle: 'Чемодан кита',
-    ruDesc: 'Мгновенно +$2,600 на игровой баланс (+20% выгоды).',
+    ruDesc: 'Максимальный буст депозита (+20%).',
     cashAmount: 2600,
   },
 ];
@@ -450,20 +537,31 @@ const ADMIN_ALL_COSMETIC_IDS = [
   'cos_whale',
   'cos_legend',
   'cos_star_cyber',
+  'cos_star_emerald',
   'cos_star_crimson',
   'cos_star_oligarch',
   'cos_star_obsidian',
+  'cos_star_solar',
   'cos_star_prism',
   'cos_star_satoshi',
+  'cos_season_champ',
+  'cos_season_podium',
+  'cos_clan_champ',
 ];
 const ADMIN_ALL_MESSAGE_FRAME_IDS = [
   'msg_default',
   'msg_star_neon',
   'msg_star_emerald',
+  'msg_star_plasma',
   'msg_star_crimson',
   'msg_star_gold',
+  'msg_star_aurora',
   'msg_star_obsidian',
   'msg_star_satoshi',
+  'msg_season_champ',
+  'msg_season_top10',
+  'msg_clan_champ',
+  'msg_clan_top10',
 ];
 const ALLOWED_MESSAGE_FRAME_SET = new Set(ADMIN_ALL_MESSAGE_FRAME_IDS);
 
@@ -562,7 +660,13 @@ const ADMIN_ALL_COIN_IDS = [
   'BTC', 'ETH', 'SOL', 'TON', 'PEPE', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX',
   'LINK', 'DOT', 'TRX', 'LTC', 'NEAR', 'APT', 'SUI', 'ARB', 'SHIB', 'WIF',
 ];
-const ADMIN_ALL_BOOST_IDS = ['boost_focus_24h', 'boost_job_24h', 'boost_vip_7d'];
+const ADMIN_ALL_BOOST_IDS = [
+  'boost_focus_24h',
+  'boost_energy_24h',
+  'boost_job_24h',
+  'boost_trader_24h',
+  'boost_vip_7d',
+];
 
 function applyAdminGrantToSnapshot(
   existingState: Record<string, unknown> | null,
@@ -770,12 +874,18 @@ const AC_FREE_AVATAR_SET = new Set(ADMIN_FREE_AVATARS);
 const AC_STARS_AVATAR_SET = new Set(ADMIN_PREMIUM_AVATAR_IDS);
 const AC_EARNABLE_COSMETIC_SET = new Set([
   'cos_default', 'cos_bronze', 'cos_silver', 'cos_gold', 'cos_diamond', 'cos_whale', 'cos_legend',
+  'cos_season_champ', 'cos_season_podium', 'cos_clan_champ',
 ]);
 const AC_STARS_COSMETIC_SET = new Set([
-  'cos_star_cyber', 'cos_star_crimson', 'cos_star_oligarch', 'cos_star_obsidian', 'cos_star_prism', 'cos_star_satoshi',
+  'cos_star_cyber', 'cos_star_emerald', 'cos_star_crimson', 'cos_star_oligarch',
+  'cos_star_obsidian', 'cos_star_solar', 'cos_star_prism', 'cos_star_satoshi',
+]);
+const AC_EARNABLE_FRAME_SET = new Set([
+  'msg_default', 'msg_season_champ', 'msg_season_top10', 'msg_clan_champ', 'msg_clan_top10',
 ]);
 const AC_STARS_FRAME_SET = new Set([
-  'msg_star_neon', 'msg_star_emerald', 'msg_star_crimson', 'msg_star_gold', 'msg_star_obsidian', 'msg_star_satoshi',
+  'msg_star_neon', 'msg_star_emerald', 'msg_star_plasma', 'msg_star_crimson',
+  'msg_star_gold', 'msg_star_aurora', 'msg_star_obsidian', 'msg_star_satoshi',
 ]);
 const AC_VALID_COIN_SET = new Set(ADMIN_ALL_COIN_IDS);
 const AC_VALID_LEVERAGES = new Set([2, 5, 10, 25, 50]);
@@ -1030,8 +1140,10 @@ function sanitizeAndVerifySync(input: {
   const cleanFrames = new Set<string>(['msg_default', ...existingStarFrames]);
   for (const fr of Array.isArray(nextState.unlockedMessageFrames) ? nextState.unlockedMessageFrames : []) {
     if (typeof fr !== 'string') continue;
-    if (AC_STARS_FRAME_SET.has(fr) && !existingStarFrames.has(fr) && !isAdmin) {
-      flag('unauthorized_stars_tamper');
+    if (AC_STARS_FRAME_SET.has(fr)) {
+      if (!existingStarFrames.has(fr) && !isAdmin) flag('unauthorized_stars_tamper');
+    } else if (AC_EARNABLE_FRAME_SET.has(fr)) {
+      cleanFrames.add(fr);
     }
   }
   nextState.unlockedMessageFrames = Array.from(cleanFrames);
@@ -3031,7 +3143,7 @@ Deno.serve(async (request) => {
 
       const { data: activePlayers } = await db
         .from('players')
-        .select('user_id, display_name, season_points, syndicate_tag, updated_at')
+        .select('user_id, display_name, season_points, season_number, syndicate_tag, updated_at')
         .eq('is_banned', false)
         .not('syndicate_tag', 'is', null)
         .limit(500);
@@ -3051,6 +3163,8 @@ Deno.serve(async (request) => {
       }
 
       const nowMs = Date.now();
+      const currentSeasonNum =
+        Math.floor(Math.max(0, nowMs - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
       const statsMap = new Map<
         string,
         { members: number; onlineCount: number; teamPnl: number; totalPoints: number }
@@ -3085,11 +3199,14 @@ Deno.serve(async (request) => {
         const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
         const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
         const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
+        const playerSeasonNum = Number(p.season_number || 1);
+        const seasonPtsContribution =
+          playerSeasonNum === currentSeasonNum ? Math.max(0, Math.round(Number(p.season_points || 0))) : 0;
         statsMap.set(tag, {
           members: prev.members + 1,
           onlineCount: prev.onlineCount + (isOnline ? 1 : 0),
           teamPnl: Math.round((prev.teamPnl + (Number.isFinite(dailyPnl) ? dailyPnl : 0)) * 100) / 100,
-          totalPoints: prev.totalPoints + Math.max(0, Math.round(Number(p.season_points || 0))),
+          totalPoints: prev.totalPoints + seasonPtsContribution,
         });
       }
 
@@ -3098,7 +3215,7 @@ Deno.serve(async (request) => {
           const st = statsMap.get(c.tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
           return { ...c, ...st };
         })
-        .sort((a, b) => b.teamPnl - a.teamPnl || b.members - a.members || b.totalPoints - a.totalPoints);
+        .sort((a, b) => b.totalPoints - a.totalPoints || b.teamPnl - a.teamPnl || b.members - a.members);
 
       return json({ clans }, 200, origin);
     }

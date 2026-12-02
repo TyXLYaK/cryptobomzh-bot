@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Briefcase, Clock } from 'lucide-react';
-import { BALANCE } from '../core/balance';
+import { BALANCE, SIDE_JOB_IDS, SIDE_JOB_META } from '../core/balance';
+import { getSideJobDurationMultiplier } from '../core/donate';
 import { I18N, SIDE_JOB_MAX_GROSS_ASSETS } from '../data/gameData';
-import type { Coin, GameState } from '../types/game';
+import type { Coin, GameState, SideJobId } from '../types/game';
 import {
   canWorkSideJob,
   formatUsd,
@@ -15,7 +16,7 @@ interface JobsPanelProps {
   state: GameState;
   coins: Coin[];
   nowMs: number;
-  onSideJob: (type: 'courier' | 'promo') => void;
+  onSideJob: (type: SideJobId) => void;
 }
 
 export const JobsPanel: React.FC<JobsPanelProps> = ({
@@ -40,42 +41,32 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
   }, [activeJob]);
 
   const m = getStatusModifiers(state);
-  const sb = getShopBonuses(state);
+  const sb = getShopBonuses(state, nowMs);
+  const durMult = getSideJobDurationMultiplier(state, nowMs);
   const grossAssets = getGrossAssets(state, coins);
   const jobsUnlocked = canWorkSideJob(state, coins);
-  const courierCfg = BALANCE.sideJob.courier;
-  const promoCfg = BALANCE.sideJob.promo;
-  const courierPay = Math.max(BALANCE.sideJob.minPayout, Math.round(courierCfg.payout * m.jobMult));
-  const promoPay = Math.max(BALANCE.sideJob.minPayout, Math.round(promoCfg.payout * m.jobMult));
-  const courierFocus = Math.max(
-    BALANCE.sideJob.minFocusCost,
-    Math.round(courierCfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
-  );
-  const promoFocus = Math.max(
-    BALANCE.sideJob.minFocusCost,
-    Math.round(promoCfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
-  );
+  const isEn = state.lang === 'en';
 
-  const jobCards = [
-    {
-      id: 'courier' as const,
-      icon: '🚴‍♂️',
-      title: t.jobCourier,
-      pay: courierPay,
-      durationSec: courierCfg.timeCostSec,
-      focusCost: courierFocus,
-      stressGain: Number((courierCfg.stressGain * sb.stressMult * m.stressGainMult).toFixed(1)),
-    },
-    {
-      id: 'promo' as const,
-      icon: '📢',
-      title: t.jobPromo,
-      pay: promoPay,
-      durationSec: promoCfg.timeCostSec,
-      focusCost: promoFocus,
-      stressGain: Number((promoCfg.stressGain * sb.stressMult * m.stressGainMult).toFixed(1)),
-    },
-  ];
+  const jobCards = SIDE_JOB_IDS.map((id) => {
+    const cfg = BALANCE.sideJob[id];
+    const meta = SIDE_JOB_META[id];
+    const pay = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
+    const focusCost = Math.max(
+      BALANCE.sideJob.minFocusCost,
+      Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
+    );
+    const stressGain = Math.max(1, Math.round(cfg.stressGain * sb.stressMult * m.stressGainMult));
+    const durationSec = Math.max(5, Math.round(cfg.timeCostSec * durMult));
+    return {
+      id,
+      icon: meta.icon,
+      title: isEn ? meta.enTitle : meta.ruTitle,
+      pay,
+      durationSec,
+      focusCost,
+      stressGain,
+    };
+  });
 
   const activeTotalMs = activeJob ? Math.max(1000, activeJob.endsAtMs - activeJob.startedAtMs) : 1000;
   const activeLeftMs = activeJob ? Math.max(0, activeJob.endsAtMs - liveMs) : 0;
@@ -91,7 +82,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
             <span>{t.sideJobTitle}</span>
           </div>
           <div className="text-xs text-slate-400 font-mono-num">
-            {state.lang === 'en' ? 'Payout' : 'Ставка'}: {Math.round(m.jobMult * 100)}%
+            {isEn ? 'Rate' : 'Ставка'}: {Math.round(m.jobMult * 100)}%
           </div>
         </div>
 
@@ -102,7 +93,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
               : 'bg-[#070a12] border-slate-800 text-slate-400'
           }`}
         >
-          {state.lang === 'en'
+          {isEn
             ? jobsUnlocked
               ? `Open at assets ≤ $${SIDE_JOB_MAX_GROSS_ASSETS} · now ${formatUsd(grossAssets, 0)}`
               : `Locked above $${SIDE_JOB_MAX_GROSS_ASSETS} assets · now ${formatUsd(grossAssets, 0)}`
@@ -144,12 +135,10 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                     <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
                       <span className="text-emerald-200 font-semibold flex items-center gap-1">
                         <Clock className="w-3 h-3 text-emerald-400" />
-                        <span>
-                          {state.lang === 'en' ? 'Shift in progress' : 'Смена идёт'}
-                        </span>
+                        <span>{isEn ? 'Shift in progress' : 'Смена идёт'}</span>
                       </span>
                       <span className="text-emerald-300 font-bold">
-                        {state.lang === 'en' ? `${activeLeftSec}s left` : `осталось ${activeLeftSec}с`}
+                        {isEn ? `${activeLeftSec}s left` : `осталось ${activeLeftSec}с`}
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-slate-800/90 overflow-hidden">
@@ -162,13 +151,13 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                 ) : (
                   <div className="text-[11px] text-slate-400 font-mono-num flex items-center justify-between gap-2">
                     <span>
-                      {state.lang === 'en'
-                        ? `⏱ ${card.durationSec}s · ⚡ -${card.focusCost}% · 🧠 +${card.stressGain.toFixed(1)}%`
-                        : `⏱ ${card.durationSec}с · ⚡ -${card.focusCost}% · 🧠 +${card.stressGain.toFixed(1)}%`}
+                      {isEn
+                        ? `⏱ ${card.durationSec}s · ⚡ -${card.focusCost} · 🧠 +${card.stressGain}`
+                        : `⏱ ${card.durationSec}с · ⚡ -${card.focusCost} · 🧠 +${card.stressGain}`}
                     </span>
                     {isOtherRunning && (
                       <span className="text-[10px] text-slate-500 shrink-0">
-                        {state.lang === 'en' ? 'Busy' : 'Занят'}
+                        {isEn ? 'Busy' : 'Занят'}
                       </span>
                     )}
                   </div>

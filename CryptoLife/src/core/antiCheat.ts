@@ -45,7 +45,13 @@ const FREE_MESSAGE_FRAME_SET = new Set<string>(
   MESSAGE_FRAMES.filter((m) => !m.donateOnly).map((m) => m.id)
 );
 
-export const VALID_BOOST_IDS = ['boost_focus_24h', 'boost_job_24h', 'boost_vip_7d'] as const;
+export const VALID_BOOST_IDS = [
+  'boost_focus_24h',
+  'boost_energy_24h',
+  'boost_job_24h',
+  'boost_trader_24h',
+  'boost_vip_7d',
+] as const;
 const VALID_LEVERAGES = new Set([2, 5, 10, 25, 50]);
 const LEGACY_PRESET_CLAN_IDS = new Set(['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale']);
 

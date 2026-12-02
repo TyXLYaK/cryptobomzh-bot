@@ -308,7 +308,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-emerald-300 mt-1">
                     <span className="whitespace-nowrap">+${ms.rewardCash}</span>
-                    <span className="whitespace-nowrap">⚡+{ms.rewardFocus}%</span>
+                    <span className="whitespace-nowrap">⚡+{ms.rewardFocus}</span>
                     {ms.cosmeticId && (
                       <span className="whitespace-nowrap text-sky-300">
                         {isEn ? '🐋 Whale Frame' : '🐋 Рамка кита'}

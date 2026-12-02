@@ -5,6 +5,8 @@ import {
   STARTING_BALANCE,
 } from '../data/gameData';
 
+import type { SideJobId } from '../types/game';
+
 export interface SlotTier {
   /** Cumulative probability: the tier hits when roll < upTo. */
   upTo: number;
@@ -18,6 +20,75 @@ export interface SideJobBalance {
   stressGain: number;
   payout: number;
 }
+
+export interface SideJobMeta {
+  id: SideJobId;
+  icon: string;
+  ruTitle: string;
+  enTitle: string;
+  ruShiftLabel: string;
+  enShiftLabel: string;
+}
+
+export const SIDE_JOB_IDS: readonly SideJobId[] = [
+  'dogwalk',
+  'courier',
+  'barista',
+  'promo',
+  'loader',
+  'qa_test',
+] as const;
+
+export const SIDE_JOB_META: Record<SideJobId, SideJobMeta> = {
+  dogwalk: {
+    id: 'dogwalk',
+    icon: '🐕',
+    ruTitle: 'Выгул собак',
+    enTitle: 'Dog Walker',
+    ruShiftLabel: 'Прогулка с псом',
+    enShiftLabel: 'Dog walk shift',
+  },
+  courier: {
+    id: 'courier',
+    icon: '🚴‍♂️',
+    ruTitle: 'Велокурьер',
+    enTitle: 'Bike Courier',
+    ruShiftLabel: 'Смена курьера',
+    enShiftLabel: 'Courier shift',
+  },
+  barista: {
+    id: 'barista',
+    icon: '☕',
+    ruTitle: 'Ночной бариста',
+    enTitle: 'Night Barista',
+    ruShiftLabel: 'Смена бариста',
+    enShiftLabel: 'Barista shift',
+  },
+  promo: {
+    id: 'promo',
+    icon: '📢',
+    ruTitle: 'Промоутер у метро',
+    enTitle: 'Subway Promo',
+    ruShiftLabel: 'Смена промоутера',
+    enShiftLabel: 'Promo shift',
+  },
+  loader: {
+    id: 'loader',
+    icon: '📦',
+    ruTitle: 'Ночной грузчик',
+    enTitle: 'Warehouse Shift',
+    ruShiftLabel: 'Смена на складе',
+    enShiftLabel: 'Warehouse shift',
+  },
+  qa_test: {
+    id: 'qa_test',
+    icon: '💻',
+    ruTitle: 'Фриланс-тест',
+    enTitle: 'Freelance QA',
+    ruShiftLabel: 'Фриланс-заказ',
+    enShiftLabel: 'QA freelance shift',
+  },
+};
 
 /**
  * Single source of truth for economy numbers. Tweak here, the game and the
@@ -80,8 +151,12 @@ export const BALANCE = {
     maxGrossAssets: SIDE_JOB_MAX_GROSS_ASSETS,
     minFocusCost: 4,
     minPayout: 8,
+    dogwalk: { timeCostSec: 8, focusCost: 5, stressGain: 1, payout: 11 } as SideJobBalance,
     courier: { timeCostSec: 12, focusCost: 8, stressGain: 3, payout: 18 } as SideJobBalance,
-    promo: { timeCostSec: 22, focusCost: 16, stressGain: 8, payout: 28 } as SideJobBalance,
+    barista: { timeCostSec: 16, focusCost: 11, stressGain: 5, payout: 23 } as SideJobBalance,
+    promo: { timeCostSec: 22, focusCost: 16, stressGain: 8, payout: 29 } as SideJobBalance,
+    loader: { timeCostSec: 28, focusCost: 21, stressGain: 11, payout: 39 } as SideJobBalance,
+    qa_test: { timeCostSec: 35, focusCost: 25, stressGain: 14, payout: 49 } as SideJobBalance,
   },
   slots: {
     minBet: 10,

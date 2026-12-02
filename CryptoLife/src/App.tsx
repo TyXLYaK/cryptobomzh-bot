@@ -45,6 +45,7 @@ import type {
   MarketTradeTab,
   OptionDirection,
   OptionDurationSec,
+  SideJobId,
   SocialSubtab,
   SpotSide,
   TabId,
@@ -211,6 +212,7 @@ export default function App() {
 
   const stateRef = useRef(state);
   const coinsRef = useRef(coins);
+  const seasonRanksRef = useRef<{ personalRank?: number; clanRank?: number }>({});
   const toastTimerRef = useRef<number | null>(null);
   const floaterSeqRef = useRef(1);
   const lastAnnouncedUnlockRef = useRef<FeatureUnlockId | null>(null);
@@ -289,7 +291,13 @@ export default function App() {
       const pName =
         telegram.getUserInfo()?.displayName ||
         (prev.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
-      const updated = evaluateAchievements(updater(prev), nextCoins, pName, tickNow);
+      const updated = evaluateAchievements(
+        updater(prev),
+        nextCoins,
+        pName,
+        tickNow,
+        seasonRanksRef.current
+      );
       const nw = getNetWorth(updated, nextCoins);
       const finalState = nw > updated.peakNetWorth ? { ...updated, peakNetWorth: nw } : updated;
       stateRef.current = finalState;
@@ -323,7 +331,7 @@ export default function App() {
         );
       } else if (res.ok && cmd.type === 'buyConsumable') {
         const fDiff = Math.round(res.state.focus - before.focus);
-        if (fDiff > 0) spawnFloater(`⚡ +${fDiff}%`, 'amber');
+        if (fDiff > 0) spawnFloater(`⚡ +${fDiff}`, 'amber');
       }
       if (!res.ok && res.error === 'maxStress') {
         triggerMaxStressEffect();
@@ -403,6 +411,20 @@ export default function App() {
     navMenuOpen: openNavMenu !== null,
     actionSheetOpen: Boolean(social.actionSheetTarget),
     inspectedOpen: Boolean(social.inspectedTarget),
+  };
+
+  // Keep live personal and clan season ranks available for season rollover rewards
+  const myPersonalRankIdx = (social.liveTop ?? []).findIndex((entry) => entry.isPlayer);
+  const myClanTag = state.customSyndicate?.tag || (state.syndicateId ? state.syndicateId.toUpperCase() : '');
+  const sortedSeasonClans = [...(social.liveClans ?? [])].sort(
+    (a, b) => (b.totalPoints || 0) - (a.totalPoints || 0) || b.members - a.members
+  );
+  const myClanRankIdx = myClanTag
+    ? sortedSeasonClans.findIndex((c) => c.tag.toUpperCase() === myClanTag.toUpperCase())
+    : -1;
+  seasonRanksRef.current = {
+    personalRank: myPersonalRankIdx >= 0 ? myPersonalRankIdx + 1 : undefined,
+    clanRank: myClanRankIdx >= 0 ? myClanRankIdx + 1 : undefined,
   };
 
   const {
@@ -700,7 +722,7 @@ export default function App() {
   const handleBuyCar = (id: string) => dispatch({ type: 'buyCar', id });
   const handleBorrow = (amt: number) => dispatch({ type: 'borrow', amount: amt });
   const handleRepay = (amt: number) => dispatch({ type: 'repay', amount: amt });
-  const handleSideJob = (type: 'courier' | 'promo') =>
+  const handleSideJob = (type: SideJobId) =>
     dispatch({ type: 'sideJob', job: type, nowMs: Date.now() });
   const handleSleep = () => dispatch({ type: 'sleep' });
   const handleClaimTask = (taskId: string) => dispatch({ type: 'claimTask', taskId });
@@ -1286,6 +1308,7 @@ export default function App() {
                   }}
                   onShare={handleShareProfile}
                   onEquipCosmetic={handleEquipCosmetic}
+                  onEquipMessageFrame={handleEquipMessageFrame}
                   onInspectPlayer={social.handleInspectPlayer}
                 />
               )}
@@ -1582,6 +1605,7 @@ export default function App() {
             }}
             onOpenDmPeerProfile={social.handleOpenDmPeerProfile}
             onSendDm={social.handleSendDm}
+            onEquipMessageFrame={handleEquipMessageFrame}
             onSend={social.handleSendChat}
             onClose={() => setChatOpen(false)}
           />

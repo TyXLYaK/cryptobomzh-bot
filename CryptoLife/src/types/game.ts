@@ -90,6 +90,7 @@ export interface CosmeticDef {
   ringClass: string;
   accentTextClass: string;
   donateOnly?: boolean;
+  seasonExclusive?: boolean;
 }
 
 export interface MessageFrameDef {
@@ -104,6 +105,7 @@ export interface MessageFrameDef {
   senderClass: string;
   badge?: string;
   donateOnly?: boolean;
+  seasonExclusive?: boolean;
 }
 
 export type ClanRoleId = 'leader' | 'deputy' | 'officer' | 'veteran' | 'member';
@@ -124,8 +126,15 @@ export interface ClanRoleDef {
   canRenameRoles: boolean;
 }
 
+export type DonateBoostId =
+  | 'boost_focus_24h'
+  | 'boost_energy_24h'
+  | 'boost_job_24h'
+  | 'boost_trader_24h'
+  | 'boost_vip_7d';
+
 export interface DonateState {
-  activeBoosts: Partial<Record<'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d', number>>;
+  activeBoosts: Partial<Record<DonateBoostId, number>>;
   dailyCashPacksDate: string;
   dailyCashPacksCount: number;
   totalStarsSpent: number;
@@ -276,8 +285,10 @@ export interface ActiveStreetEvent {
   expiresAtMs: number;
 }
 
+export type SideJobId = 'dogwalk' | 'courier' | 'barista' | 'promo' | 'loader' | 'qa_test';
+
 export interface ActiveSideJob {
-  job: 'courier' | 'promo';
+  job: SideJobId;
   startedAtMs: number;
   endsAtMs: number;
   durationSec: number;

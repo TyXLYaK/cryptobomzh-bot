@@ -95,23 +95,23 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     ruBadge: 'Меню «Рынок»',
     enBadge: 'Market menu',
     ruSummary:
-      'Теперь можно покупать монеты напрямую у людей дешевле рынка и перепродавать их на Бирже в плюс.',
+      'Теперь можно обмениваться монетами напрямую с реальными игроками, выставлять свои ордера и растить рейтинг доверия.',
     enSummary:
-      'You can now buy coins directly from traders below market price and resell them on the Market for profit.',
+      'You can now swap coins directly with real players, post your own orders, and build your P2P trust rating.',
     ruSteps: [
-      'Открой «Рынок» → «Обмен»: в «Сделках» проверенные продавцы (Эскроу) отдают монеты со скидкой в рамках дневного лимита.',
-      'Купил дешевле в P2P → переключился на «Торги» (Спот) → продал по рыночной цене и забрал чистую разницу.',
-      'В «Ордерах» можно выставить свою заявку (±1.5% от рынка) — она сама исполнится, когда цена коснётся курса.',
+      'Открой «Рынок» → «Обмен»: в «Сделках» выбирай живые предложения других игроков по выгодному курсу.',
+      'В «Ордерах» можно выставить свою заявку на покупку или продажу — как только кто-то примет её, сделка закроется автоматически.',
+      'После каждой сделки игроки ставят оценку: высокий рейтинг доверия расширяет лимит сделки и открывает бонусы.',
     ],
     enSteps: [
-      'Open Market → P2P: in Deals, verified Escrow sellers offer discounted coins within daily caps.',
-      'Buy cheaper on P2P, then switch to Trade (Spot) and resell at market price to pocket the spread.',
-      'In Orders, post your own listing (±1.5% from market) — it auto-fills when price reaches your rate.',
+      'Open Market → Trade (P2P): browse live offers from other real players in Deals.',
+      'In Orders, post your own buy or sell rate — once another player accepts it, the swap settles automatically.',
+      'Earn positive reviews after swaps: higher trust expands your deal cap and unlocks perks.',
     ],
     ruTip:
-      '«Рисковые P2P» дают огромную скидку, но там реальный шанс кидка (растёт при высоком стрессе 🧠). Не рискуй последним кэшем!',
+      'Для честной сезонной гонки прибыль с P2P не засчитывается в сезонные очки — используй обмен для выгодного оборота!',
     enTip:
-      'Risky P2P offers steep discounts with real scam risk (higher when stress 🧠 is high). Never bet your last cash!',
+      'To keep seasonal leaderboards fair, P2P profit is excluded from seasonal points — use it for smart liquidity!',
     ruCta: 'Открыть P2P',
     enCta: 'Open P2P',
     targetTab: 'market',
@@ -258,23 +258,23 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     ruBadge: 'В меню «Ещё»',
     enBadge: 'In More menu',
     ruSummary:
-      'Теперь открыта таблица лидеров района, 21-дневная сезонная лига и коллекция вечных медалей с рамками профиля.',
+      'Открылись живой рейтинг игроков и кланов, 21-дневная сезонная лига и эксклюзивные награды за Топ-10.',
     enSummary:
-      'You have unlocked the live district leaderboard, the 21-day Season League, and eternal profile medals & badges.',
+      'You have unlocked live player & clan rankings, the 21-day Season League, and exclusive Top-10 rewards.',
     ruSteps: [
-      'Во вкладке «Топ» смотри живой рейтинг игроков и заходи в профили лидеров (позже их можно копировать!).',
-      'В «Сезоне» копи сезонные очки за рост капитала — каждые 21 день лидерам выдаются вечные медали и награды.',
-      'В «Медалях» и «Косметике» надевай заработанные рамки и титулы — они сохраняются навсегда.',
+      'В «Рейтинге» переключайся между личным топом игроков и сезонным топом кланов — профили лидеров можно изучать и копировать.',
+      'В «Сезоне» следи за лигами и эксклюзивными наградами Топ-10: уникальные рамки профиля и чата, вечные медали, кэш и опыт клана.',
+      'В «Медалях» надевай заработанные рамки — они остаются на аккаунте навсегда.',
     ],
     enSteps: [
-      'In Top, check live player rankings and inspect top traders (later you can mirror them with Copy Trade!).',
-      'In Season, earn points for net worth growth — every 21 days winners earn eternal medals and cash rewards.',
-      'In Medals, equip earned frames and cosmetics — they stay with your account forever.',
+      'In Rankings, switch between live player and clan seasonal standings — inspect top traders or mirror them in Copy Trade.',
+      'In Season, track your league and exclusive Top-10 rewards: unbuyable profile & chat frames, eternal medals, cash, and clan XP.',
+      'In Medals, equip earned frames and cosmetics — they stay on your account forever.',
     ],
     ruTip:
-      'Даже если ты новичок, каждые 3 недели сезон обнуляется — у каждого есть шанс залететь в топ!',
+      'Каждые 21 день сезон обнуляется — даже новичок может залететь в Топ-10 и забрать эксклюзивную рамку!',
     enTip:
-      'Even if you started late, seasons reset every 3 weeks — giving everyone a fair shot at Top rewards!',
+      'Seasons reset every 21 days — even newcomers get a fair shot at exclusive Top-10 frames!',
     ruCta: 'Открыть Топ',
     enCta: 'Open Top',
     targetTab: 'social',
@@ -418,28 +418,28 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     id: 'clans',
     icon: '🛡️',
     accentClass: 'sky',
-    ruName: 'Кланы (20 уровней) и Турнир дня',
-    enName: 'Clans (20 Levels) & Tournament',
+    ruName: 'Кланы (20 уровней) и Сезон кланов',
+    enName: 'Clans (20 Levels) & Clan Season',
     ruBadge: 'В нижней панели',
     enBadge: 'In bottom bar',
     ruSummary:
-      'Объединяйся с живыми игроками: 20 уровней клана, кастомные названия ролей, приглашения, скидки на комиссии и ежедневный турнир.',
+      'Объединяйся с живыми игроками: 20 уровней клана, кастомные роли, клановый чат и борьба за Топ-10 кланов сезона.',
     enSummary:
-      'Team up with real players: 20 clan levels, customizable role titles, invites, fee discounts, and daily PnL tournaments.',
+      'Team up with real players: 20 clan levels, customizable roles, clan chat, and the race for Season Top-10 Clan rewards.',
     ruSteps: [
-      'Вступи в готовый клан игроков или создай свой за $50 (выбери уникальную иконку и девиз).',
-      'Скидывайся в казну клана и открывай общие апгрейды до 20 уровня: меньше комиссии, меньше стресс и больше очков!',
-      'Глава клана может переименовывать роли, а лидеры и замы — менять описание, приглашать через чат/профиль и управлять составом.',
+      'Через меню «Клан» вступи в готовый клан или создай свой за $50 (выбери уникальную иконку, тег и девиз).',
+      'Развивай казну до 20 уровня, чтобы снижать комиссии и усиливать команду, и копи сезонные очки вместе с сокланами.',
+      'Глава клана может переименовывать роли, а лидеры и замы — редактировать девиз и приглашать игроков через чат и профили.',
     ],
     enSteps: [
-      'Join a player-run clan or found your own for $50 with a unique icon and motto.',
-      'Contribute to the treasury to unlock buffs across 20 clan levels: lower fees, less stress, and bonus points!',
-      'Leaders can rename roles, while leaders & deputies can edit the motto, invite from chat/profiles, and manage members.',
+      'Use the Clan menu to join an existing clan or found your own for $50 with a custom icon, tag, and motto.',
+      'Level up the treasury to 20 for team-wide perks and stack seasonal points together.',
+      'Leaders can rename roles, while leaders & deputies can edit the motto and invite players from chat or profiles.',
     ],
     ruTip:
-      'Торгуй во время часовой «Волны китов» (последние 15 минут часа), чтобы получать +10% к очкам турнира дня!',
+      'По итогам сезона кланы из Топ-10 получают эксклюзивные клановые рамки профиля и чата, кэш и бонусный опыт!',
     enTip:
-      'Trade during hourly Whale Waves (last 15 mins of every hour) for +10% daily tournament PnL!',
+      'Clans finishing in the Season Top-10 earn exclusive clan profile & chat frames, bonus cash, and clan XP!',
     ruCta: 'Открыть Кланы',
     enCta: 'Open Clans',
     targetTab: 'clans',

@@ -35,6 +35,7 @@ import {
   Check,
   CheckCheck,
   UserPlus,
+  Sparkles,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -44,6 +45,7 @@ import {
   GLOSSARY,
   HOUSING,
   I18N,
+  MESSAGE_FRAMES,
   STREAK_REWARDS,
   TAB_TOURS,
   TUTORIAL_CONTENT,
@@ -53,6 +55,7 @@ import {
 import { RoadmapPanel } from './NextStepCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { PREMIUM_AVATARS } from '../core/donate';
+import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
 import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, SocialSubtab, TabId } from '../types/game';
 import type { DmPeer, DmThread, RemoteDirectMessage } from '../utils/api';
@@ -1343,8 +1346,8 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
               const canClaim = !claimed && prog >= task.target;
               const rewards = [
                 `+$${task.rewardCash}`,
-                task.rewardFocus ? `⚡ +${task.rewardFocus}%` : '',
-                task.rewardStress ? `🧠 ${task.rewardStress}%` : '',
+                task.rewardFocus ? `⚡ +${task.rewardFocus}` : '',
+                task.rewardStress ? `🧠 ${task.rewardStress}` : '',
               ]
                 .filter(Boolean)
                 .join(' · ');
@@ -1599,6 +1602,7 @@ interface ChatModalProps {
   onSelectDmPeer?: (peer: DmPeer | null) => void;
   onOpenDmPeerProfile?: (peer: DmPeer) => void;
   onSendDm?: (peerId: string, text: string) => void;
+  onEquipMessageFrame?: (frameId: string) => void;
   onSend: (text: string, channel: 'global' | 'clan') => void;
   onClose: () => void;
 }
@@ -1621,11 +1625,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onSelectDmPeer,
   onOpenDmPeerProfile,
   onSendDm,
+  onEquipMessageFrame,
   onSend,
   onClose,
 }) => {
   const [text, setText] = useState('');
   const [channel, setChannel] = useState<'global' | 'clan' | 'dm'>(initialChannel);
+  const [framePickerOpen, setFramePickerOpen] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const t = I18N[state.lang];
   const isEn = state.lang === 'en';
@@ -1636,6 +1642,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     if (open) {
       const startCh = initialChannel === 'clan' && !inClan ? 'global' : initialChannel;
       setChannel(startCh);
+      setFramePickerOpen(false);
       onClearUnread?.(startCh);
     }
   }, [open, initialChannel, inClan]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1706,6 +1713,21 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              {onEquipMessageFrame && (
+                <button
+                  type="button"
+                  onClick={() => setFramePickerOpen((v) => !v)}
+                  title={isEn ? 'Message Frame' : 'Рамка сообщений'}
+                  className={`h-8 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                    framePickerOpen
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                      : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span className="hidden xs:inline">{isEn ? 'Frame' : 'Рамка'}</span>
+                </button>
+              )}
               {channel === 'clan' && onOpenClan && !activeJob && (
                 <button
                   type="button"
@@ -1728,10 +1750,66 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             </div>
           </div>
 
+          {framePickerOpen && onEquipMessageFrame && (
+            <div className="rounded-xl bg-[#0c1120] border border-slate-700/90 p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  {isEn ? 'Message frame' : 'Рамка сообщений в чате'}
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono-num">
+                  {state.unlockedMessageFrames.length}/{MESSAGE_FRAMES.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-0.5">
+                {MESSAGE_FRAMES.map((frame) => {
+                  const unlocked = state.unlockedMessageFrames.includes(frame.id);
+                  const active = (state.equippedMessageFrameId || 'msg_default') === frame.id;
+                  return (
+                    <button
+                      key={frame.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => {
+                        if (!unlocked) return;
+                        onEquipMessageFrame(frame.id);
+                      }}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition ${
+                        active
+                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100'
+                          : unlocked
+                            ? 'bg-slate-900/90 hover:bg-slate-800 border-slate-700/80 text-slate-200'
+                            : 'bg-slate-950/60 border-slate-800/70 text-slate-500 opacity-65 cursor-not-allowed'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                          frame.id === 'msg_default'
+                            ? 'bg-indigo-600/40 border-indigo-400/50'
+                            : frame.bubbleClass
+                        }`}
+                      />
+                      <span className="truncate max-w-[120px]">
+                        {isEn ? frame.enTitle : frame.ruTitle}
+                      </span>
+                      {active ? (
+                        <Check className="w-3 h-3 text-emerald-300 shrink-0" />
+                      ) : !unlocked ? (
+                        <span className="text-[9px] text-amber-400/80 shrink-0">
+                          {frame.seasonExclusive ? (isEn ? 'Top-10' : 'Топ-10') : '⭐'}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {activeJob && (
             <div className="rounded-lg bg-amber-950/35 border border-amber-500/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono-num">
               <span className="text-amber-200 font-semibold truncate">
-                {activeJob.job === 'courier' ? '🛵' : '📢'}{' '}
+                {SIDE_JOB_META[activeJob.job]?.icon ?? '💼'}{' '}
                 {isEn ? 'On shift · Chat only' : 'Идёт смена · Доступен чат'}
               </span>
               <span className="font-bold text-amber-300 shrink-0">
@@ -2168,14 +2246,14 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
   const remainingMs = Math.max(0, activeJob.endsAtMs - smoothNowMs);
   const leftSec = Math.max(0, Math.ceil(remainingMs / 1000));
   const progress = Math.max(0, Math.min(1, 1 - remainingMs / totalMs));
-  const jobLabel =
-    activeJob.job === 'courier'
-      ? isEn
-        ? 'Courier shift'
-        : 'Смена курьера'
-      : isEn
-        ? 'Promo shift'
-        : 'Смена промоутера';
+  const jobMeta = SIDE_JOB_META[activeJob.job];
+  const jobLabel = jobMeta
+    ? isEn
+      ? jobMeta.enShiftLabel
+      : jobMeta.ruShiftLabel
+    : isEn
+      ? 'Work shift'
+      : 'Смена';
   const hasUnread =
     state.unreadChat || (hasClan(state) && state.unreadClanChat) || unreadDmCount > 0;
 
@@ -2183,7 +2261,7 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
       <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-amber-400/40 p-6 text-center space-y-4 shadow-2xl">
         <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center mx-auto text-2xl">
-          {activeJob.job === 'courier' ? '🛵' : '📢'}
+          {jobMeta?.icon ?? '💼'}
         </div>
 
         <div className="space-y-1">
@@ -2207,7 +2285,7 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
             />
           </div>
           <div className="text-xs text-emerald-300 font-bold font-mono-num">
-            +{formatUsd(activeJob.payout, 0)} · 🧠 +{activeJob.stressGain}%
+            +{formatUsd(activeJob.payout, 0)} · 🧠 +{activeJob.stressGain}
           </div>
         </div>
 
@@ -2257,7 +2335,7 @@ export const SleepOverlay: React.FC<SleepOverlayProps> = ({ state }) => {
         </p>
         <div className="text-3xl font-extrabold text-sky-300 font-mono-num">{state.sleepSecLeft}s</div>
         <div className="text-xs text-emerald-300 font-bold font-mono-num">
-          ⚡ +{focusGain}% · 🧠 -{stressRelief}%
+          ⚡ +{focusGain} · 🧠 -{stressRelief}
         </div>
       </div>
     </div>

@@ -31,7 +31,7 @@ function getTierMeta(tier: 1 | 2 | 3, isEn: boolean) {
       label: isEn ? 'Tier 1 · Steady Infra' : 'Тир 1 · Надёжный',
       tone: 'text-emerald-400',
       range: isEn ? '0.65x – 2.2x' : '0.65x – 2.2x',
-      stress: '+3%',
+      stress: '+3',
     };
   }
   if (tier === 2) {
@@ -39,14 +39,14 @@ function getTierMeta(tier: 1 | 2 | 3, isEn: boolean) {
       label: isEn ? 'Tier 2 · DeFi / AI Hype' : 'Тир 2 · Хайп',
       tone: 'text-amber-300',
       range: isEn ? '0.42x – 3.5x' : '0.42x – 3.5x',
-      stress: '+5%',
+      stress: '+5',
     };
   }
   return {
     label: isEn ? 'Tier 3 · Meme Degen' : 'Тир 3 · Деген-риск',
     tone: 'text-rose-400',
     range: isEn ? '0.16x – 6.0x' : '0.16x – 6.0x',
-    stress: '+8%',
+    stress: '+8',
   };
 }
 
@@ -280,29 +280,37 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
 
         {/* Live Price / Launch Metrics */}
         {round.phase === 'subscription' ? (
-          <div className="grid grid-cols-3 gap-2 font-mono-num">
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-              <div className="text-[10px] text-slate-400 truncate">
-                {isEn ? 'Launch Price' : 'Старт. цена'}
+          <div className="grid grid-cols-2 gap-2 font-mono-num">
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 min-w-0">
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Launch price' : 'Стартовая цена'}
               </div>
-              <div className="text-xs sm:text-sm font-bold text-slate-100 mt-0.5 truncate">
+              <div className="text-sm font-bold text-slate-100 mt-0.5 truncate">
                 {formatUsdUnit(round.entryPrice)}
               </div>
             </div>
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-              <div className="text-[10px] text-slate-400 truncate">
-                {isEn ? 'Round Cap' : 'Лимит входа'}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 min-w-0">
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Max allocation' : 'Лимит входа'}
               </div>
-              <div className="text-xs sm:text-sm font-bold text-sky-300 mt-0.5 truncate">
+              <div className="text-sm font-bold text-sky-300 mt-0.5 truncate">
                 ${netWorthCap}
               </div>
             </div>
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-              <div className="text-[10px] text-slate-400 truncate">
-                {isEn ? 'Fee · Stress' : 'Ком. · Стресс'}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 min-w-0">
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Entry fee' : 'Комиссия входа'}
               </div>
-              <div className="text-xs sm:text-sm font-bold text-amber-300 mt-0.5 truncate">
-                {(effFeeRate * 100).toFixed(1)}% · +{effStress}%
+              <div className="text-sm font-bold text-indigo-300 mt-0.5">
+                {(effFeeRate * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 min-w-0">
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Entry stress' : 'Стресс за вход'}
+              </div>
+              <div className="text-sm font-bold text-amber-300 mt-0.5">
+                🧠 +{effStress}
               </div>
             </div>
           </div>
@@ -464,8 +472,8 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
                 <span>
                   {canAffordMin
                     ? isEn
-                      ? `Subscribe ${formatUsd(effectiveStake)} · ⚡ -${focusCost}%`
-                      : `Войти в листинг · ${formatUsd(effectiveStake)} · ⚡ -${focusCost}%`
+                      ? `Subscribe ${formatUsd(effectiveStake)} · ⚡ -${focusCost}`
+                      : `Войти в листинг · ${formatUsd(effectiveStake)} · ⚡ -${focusCost}`
                     : isEn
                       ? `Need at least $${BALANCE.listing.minStake}`
                       : `Нужно минимум $${BALANCE.listing.minStake}`}

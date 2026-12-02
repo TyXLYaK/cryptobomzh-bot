@@ -830,7 +830,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <span className="text-indigo-300">({futPct}%)</span>
                 </span>
                 <span>
-                  ⚡ -{futFocusCost}% · 🧠 +{m.getFuturesOpenStress(state.leverage)}% ·{' '}
+                  ⚡ -{futFocusCost} · 🧠 +{m.getFuturesOpenStress(state.leverage)} ·{' '}
                   {state.lang === 'en' ? 'Max' : 'Макс'}: {formatUsd(maxFutMargin)}
                 </span>
               </div>
@@ -1254,7 +1254,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                           <span className="text-emerald-400">(+{formatUsd(estProfit)})</span>
                         </span>
                         <span>
-                          {state.lang === 'en' ? 'Cap:' : 'Лимит:'} ${optHardCap} · ⚡ -{optFocusCost}% · 🧠 +{optStressGain}%
+                          {state.lang === 'en' ? 'Cap:' : 'Лимит:'} ${optHardCap} · ⚡ -{optFocusCost} · 🧠 +{optStressGain}
                         </span>
                       </div>
                     </div>
@@ -1503,7 +1503,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     : effectiveSpotMode === 'limit'
                       ? ` · ${state.spotLimitOrders.length}/${maxLimitOrders}`
                       : ''}
-                  {spotFocusCost > 0 ? ` · ⚡ -${spotFocusCost}%` : ''}
+                  {spotFocusCost > 0 ? ` · ⚡ -${spotFocusCost}` : ''}
                 </div>
               </div>
               <button

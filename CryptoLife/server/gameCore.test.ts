@@ -1106,7 +1106,7 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
   test('supports unlocking and equipping Stars chat message frames and preserves citySubtab=jobs', () => {
     const coins = createInitialCoins();
     const base = createInitialState();
-    expect(MESSAGE_FRAMES.length).toBe(7);
+    expect(MESSAGE_FRAMES.length).toBe(13);
     expect(base.equippedMessageFrameId).toBe('msg_default');
 
     // Cannot equip locked frame

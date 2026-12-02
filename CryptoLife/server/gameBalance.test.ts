@@ -24,11 +24,14 @@ import {
   BALANCE,
   calcDiceMultiplier,
   calcMinesMultiplier,
+  SIDE_JOB_IDS,
   stepPassiveFocusStress,
   wheelExpectedReturn,
   WHEEL_SEGMENTS,
 } from '../src/core/balance';
+import { evaluateAchievements } from '../src/core/achievements';
 import { applyCommand } from '../src/core/commands';
+import { DONATE_CATALOG } from '../src/core/donate';
 import { COPY_STYLE_PARAMS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 import {
@@ -776,6 +779,109 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const offRec = applyOfflinePassiveRecovery(145, 20, 1200, undefined, 150, 150);
     expect(offRec.focus).toBe(150);
     expect(offRec.stress).toBe(14);
+  });
+
+  test('all 6 side jobs use integer energy/stress costs and stay balanced', () => {
+    expect(SIDE_JOB_IDS.length).toBe(6);
+    const coins = createInitialCoins();
+    for (const jobId of SIDE_JOB_IDS) {
+      const cfg = BALANCE.sideJob[jobId];
+      expect(Number.isInteger(cfg.focusCost)).toBe(true);
+      expect(Number.isInteger(cfg.stressGain)).toBe(true);
+      expect(cfg.focusCost).toBeGreaterThan(0);
+      expect(cfg.stressGain).toBeGreaterThan(0);
+      expect(cfg.payout).toBeGreaterThan(0);
+
+      const st = { ...createInitialState(), focus: 100, stress: 0 };
+      const res = applyCommand(st, { type: 'sideJob', job: jobId, nowMs: 1_000_000 }, { coins });
+      expect(res.ok).toBe(true);
+      expect(res.state.focus).toBe(100 - cfg.focusCost);
+      expect(res.state.activeSideJob?.job).toBe(jobId);
+      expect(res.state.activeSideJob?.stressGain).toBe(cfg.stressGain);
+    }
+  });
+
+  test('donate boosts add clean integer energy/stress limits without fractional stressMult', () => {
+    const nowMs = Date.now();
+    const futureExp = nowMs + 86_400_000;
+    const base = createInitialState();
+
+    const withFocusBoost = {
+      ...base,
+      donate: { ...base.donate, activeBoosts: { boost_focus_24h: futureExp } },
+    };
+    const sbFocus = getShopBonuses(withFocusBoost, nowMs);
+    expect(sbFocus.maxStressBonus).toBe(10);
+    expect(sbFocus.stressMult).toBe(1);
+    expect(getMaxStress(withFocusBoost, nowMs)).toBe(110);
+
+    const withEnergyBoost = {
+      ...base,
+      donate: { ...base.donate, activeBoosts: { boost_energy_24h: futureExp } },
+    };
+    const sbEnergy = getShopBonuses(withEnergyBoost, nowMs);
+    expect(sbEnergy.maxFocusBonus).toBe(10);
+    expect(getMaxFocus(withEnergyBoost, nowMs)).toBe(110);
+
+    const withVipAndTrader = {
+      ...base,
+      donate: {
+        ...base.donate,
+        activeBoosts: {
+          boost_focus_24h: futureExp,
+          boost_energy_24h: futureExp,
+          boost_trader_24h: futureExp,
+          boost_vip_7d: futureExp,
+        },
+      },
+    };
+    const sbAll = getShopBonuses(withVipAndTrader, nowMs);
+    expect(sbAll.stressMult).toBe(1);
+    expect(Number.isInteger(sbAll.maxFocusBonus)).toBe(true);
+    expect(Number.isInteger(sbAll.maxStressBonus)).toBe(true);
+    expect(getMaxFocus(withVipAndTrader, nowMs)).toBeLessThanOrEqual(150);
+    expect(getMaxStress(withVipAndTrader, nowMs)).toBeLessThanOrEqual(150);
+    expect(DONATE_CATALOG.filter((s) => s.category === 'boosts').length).toBe(5);
+  });
+
+  test('season rollover awards exclusive Top-10 personal and clan frames, medals, cash, and clan XP', () => {
+    const coins = createInitialCoins();
+    const base = {
+      ...createInitialState(),
+      activeSeasonNumber: 1,
+      balance: 200,
+      seasonStartNetWorth: 100,
+      syndicateId: 'custom_MOON',
+      customSyndicate: {
+        tag: 'MOON',
+        name: 'Moon Wolves',
+        icon: '⚔️',
+        motto: 'To the moon',
+        founderUserId: '1',
+        founderName: 'Hero',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      clanXp: 100,
+      unlockedCosmetics: ['cos_default', 'cos_bronze'],
+      unlockedMessageFrames: ['msg_default'],
+      seasonMedals: [],
+    };
+    // Far future timestamp guarantees activeSeasonNumber rollover
+    const rolloverMs = Date.UTC(2027, 2, 1, 0, 0, 0);
+    const next = evaluateAchievements(base, coins, 'Hero', rolloverMs, {
+      personalRank: 1,
+      clanRank: 1,
+    });
+
+    expect(next.activeSeasonNumber).toBeGreaterThan(1);
+    expect(next.unlockedCosmetics).toContain('cos_season_champ');
+    expect(next.unlockedCosmetics).toContain('cos_clan_champ');
+    expect(next.unlockedMessageFrames).toContain('msg_season_champ');
+    expect(next.unlockedMessageFrames).toContain('msg_clan_champ');
+    expect(next.seasonMedals.some((m) => m.id === 'medal_s1')).toBe(true);
+    expect(next.seasonMedals.some((m) => m.id === 'medal_clan_s1')).toBe(true);
+    expect(next.clanXp).toBeGreaterThan(100);
+    expect(next.balance).toBeGreaterThan(base.balance);
   });
 });
 

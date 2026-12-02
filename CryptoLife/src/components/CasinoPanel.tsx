@@ -444,7 +444,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeSlots} · RTP 87%</span>
               <span>
-                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
+                ⚡ -{casinoFocusCost} · 🧠 +{lossStress} / {state.lang === 'en' ? 'loss' : 'проигр.'}
               </span>
             </div>
           </div>
@@ -913,7 +913,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeMines} · RTP 87%</span>
               <span>
-                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'mine' : 'мина'}
+                ⚡ -{casinoFocusCost} · 🧠 +{lossStress} / {state.lang === 'en' ? 'mine' : 'мина'}
               </span>
             </div>
           </div>
@@ -1147,7 +1147,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeDice} · RTP 87%</span>
               <span>
-                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'loss' : 'проигр.'}
+                ⚡ -{casinoFocusCost} · 🧠 +{lossStress} / {state.lang === 'en' ? 'loss' : 'проигр.'}
               </span>
             </div>
           </div>
@@ -1274,7 +1274,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400 font-mono-num">
               <span>{t.modeWheel} · RTP 87%</span>
               <span>
-                ⚡ -{casinoFocusCost}% · 🧠 +{lossStress}% / {state.lang === 'en' ? 'miss' : 'мимо'}
+                ⚡ -{casinoFocusCost} · 🧠 +{lossStress} / {state.lang === 'en' ? 'miss' : 'мимо'}
               </span>
             </div>
           </div>

@@ -10,7 +10,13 @@ export const ADMIN_ALL_UPGRADE_IDS = UPGRADES.map((u) => u.id);
 export const ADMIN_ALL_HOUSING_IDS = HOUSING.map((h) => h.id);
 export const ADMIN_ALL_CAR_IDS = CARS.map((c) => c.id);
 export const ADMIN_ALL_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
-export const ADMIN_ALL_BOOST_IDS = ['boost_focus_24h', 'boost_job_24h', 'boost_vip_7d'] as const;
+export const ADMIN_ALL_BOOST_IDS = [
+  'boost_focus_24h',
+  'boost_energy_24h',
+  'boost_job_24h',
+  'boost_trader_24h',
+  'boost_vip_7d',
+] as const;
 
 export interface AdminGrantPayload {
   targetUserId: number;

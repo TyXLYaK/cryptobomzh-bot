@@ -650,8 +650,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                 <span>
                   {canAffordMin
                     ? isEn
-                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}%`
-                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}%`
+                      ? `Copy #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}`
+                      : `Копировать #${selectedTrader.rank} ${selectedTrader.nick} · ${formatUsd(effectiveStake)} · ⚡ -${copyFocusCost}`
                     : isEn
                       ? `Need at least $${BALANCE.copy.minStake}`
                       : `Нужно минимум $${BALANCE.copy.minStake}`}

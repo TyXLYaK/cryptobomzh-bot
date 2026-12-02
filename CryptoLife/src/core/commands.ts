@@ -59,6 +59,7 @@ import type {
   GameState,
   OptionDirection,
   OptionDurationSec,
+  SideJobId,
   SpotSide,
   WheelSectorId,
 } from '../types/game';
@@ -108,7 +109,7 @@ export type GameCommand =
   | { type: 'buyCar'; id: string }
   | { type: 'borrow'; amount: number }
   | { type: 'repay'; amount: number }
-  | { type: 'sideJob'; job: 'courier' | 'promo'; nowMs: number }
+  | { type: 'sideJob'; job: SideJobId; nowMs: number }
   | { type: 'sleep' }
   | { type: 'claimTask'; taskId: string }
   | { type: 'slotsStart'; bet: number }

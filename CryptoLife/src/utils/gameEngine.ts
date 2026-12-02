@@ -417,19 +417,32 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     }
   }
 
-  // Soft Telegram Stars boosts (bounded by caps below to avoid pay-to-win)
+  // Soft Telegram Stars boosts (clean integer energy/stress bonuses, capped at 150 total)
   if (isBoostActive(state.donate, 'boost_focus_24h', nowMs)) {
+    b.maxStressBonus += DONATE_CONFIG.focusBoost.maxStressBonus;
     b.foodFocusBonus += DONATE_CONFIG.focusBoost.foodFocusBonus;
     b.sleepFocusBonus += DONATE_CONFIG.focusBoost.sleepFocusBonus;
-    b.stressMult *= DONATE_CONFIG.focusBoost.stressMult;
+  }
+  if (isBoostActive(state.donate, 'boost_energy_24h', nowMs)) {
+    b.maxFocusBonus += DONATE_CONFIG.energyBoost.maxFocusBonus;
+    b.dayFocusBonus += DONATE_CONFIG.energyBoost.dayFocusBonus;
+    b.dayStressRelief += DONATE_CONFIG.energyBoost.dayStressRelief;
   }
   if (isBoostActive(state.donate, 'boost_job_24h', nowMs)) {
     b.jobMult *= DONATE_CONFIG.jobBoost.jobMult;
   }
+  if (isBoostActive(state.donate, 'boost_trader_24h', nowMs)) {
+    b.maxFocusBonus += DONATE_CONFIG.traderBoost.maxFocusBonus;
+    b.maxStressBonus += DONATE_CONFIG.traderBoost.maxStressBonus;
+    b.slipCut = Math.max(b.slipCut, DONATE_CONFIG.traderBoost.slipCut);
+    b.tradeEdge += DONATE_CONFIG.traderBoost.tradeEdge;
+  }
   if (isBoostActive(state.donate, 'boost_vip_7d', nowMs)) {
+    b.maxFocusBonus += DONATE_CONFIG.vipBoost.maxFocusBonus;
+    b.maxStressBonus += DONATE_CONFIG.vipBoost.maxStressBonus;
     b.dayFocusBonus += DONATE_CONFIG.vipBoost.dayFocusBonus;
+    b.dayStressRelief += DONATE_CONFIG.vipBoost.dayStressRelief;
     b.jobMult *= DONATE_CONFIG.vipBoost.jobMult;
-    b.stressMult *= DONATE_CONFIG.vipBoost.stressMult;
   }
 
   b.maxFocusBonus = Math.max(0, Math.min(50, Math.round(b.maxFocusBonus)));
@@ -1155,7 +1168,11 @@ export function getSeasonLeaderboard(
   ];
 }
 
-export function getSyndicateLeaderboard(state: GameState, _nowMs = Date.now()) {
+export function getSyndicateLeaderboard(
+  state: GameState,
+  _nowMs = Date.now(),
+  playerSeasonPoints = 0
+) {
   if (!hasClan(state) || !state.customSyndicate) {
     return [];
   }
@@ -1169,6 +1186,7 @@ export function getSyndicateLeaderboard(state: GameState, _nowMs = Date.now()) {
       enName: state.customSyndicate.name,
       members: 1,
       teamPnl: Number(state.dailyTournamentPnl.toFixed(2)),
+      totalPoints: Math.max(0, Math.round(playerSeasonPoints)),
       isPlayerSyndicate: true,
     },
   ];

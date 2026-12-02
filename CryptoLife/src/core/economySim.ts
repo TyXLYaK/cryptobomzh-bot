@@ -1,7 +1,7 @@
 import { CARS, HOUSING, UPGRADES } from '../data/gameData';
 import { createInitialState, getShopBonuses, getStatusModifiers, pickSlotOutcome } from '../utils/gameEngine';
-import type { GameState } from '../types/game';
-import { BALANCE, slotExpectedReturn } from './balance';
+import type { GameState, SideJobId } from '../types/game';
+import { BALANCE, SIDE_JOB_IDS, slotExpectedReturn } from './balance';
 import { createSeededRng } from './rng';
 
 export interface SlotSimResult {
@@ -43,7 +43,7 @@ export function simulateSlots(spins: number, bet: number, seed = 1): SlotSimResu
 }
 
 export interface SideJobRow {
-  job: 'courier' | 'promo';
+  job: SideJobId;
   payout: number;
   focusCost: number;
   timeCostSec: number;
@@ -57,14 +57,14 @@ export interface SideJobRow {
 export function sideJobTable(state: GameState = createInitialState()): SideJobRow[] {
   const m = getStatusModifiers(state);
   const sb = getShopBonuses(state);
-  return (['courier', 'promo'] as const).map((job) => {
+  return SIDE_JOB_IDS.map((job) => {
     const cfg = BALANCE.sideJob[job];
     const focusCost = Math.max(
       BALANCE.sideJob.minFocusCost,
       Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
     );
     const payout = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
-    const stressGain = Number((cfg.stressGain * sb.stressMult * m.stressGainMult).toFixed(1));
+    const stressGain = Math.max(1, Math.round(cfg.stressGain * sb.stressMult * m.stressGainMult));
     const jobsFromFullFocus = Math.floor(100 / focusCost);
     return {
       job,

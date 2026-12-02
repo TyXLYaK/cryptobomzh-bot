@@ -549,8 +549,14 @@ export function hydrateState(
               ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_focus_24h)
                 ? { boost_focus_24h: Number(parsed.state.donate.activeBoosts.boost_focus_24h) }
                 : {}),
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_energy_24h)
+                ? { boost_energy_24h: Number(parsed.state.donate.activeBoosts.boost_energy_24h) }
+                : {}),
               ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_job_24h)
                 ? { boost_job_24h: Number(parsed.state.donate.activeBoosts.boost_job_24h) }
+                : {}),
+              ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_trader_24h)
+                ? { boost_trader_24h: Number(parsed.state.donate.activeBoosts.boost_trader_24h) }
                 : {}),
               ...(Number.isFinite(parsed.state.donate.activeBoosts.boost_vip_7d)
                 ? { boost_vip_7d: Number(parsed.state.donate.activeBoosts.boost_vip_7d) }
@@ -592,7 +598,9 @@ export function hydrateState(
       : [],
     activeSideJob:
       parsed.state.activeSideJob &&
-      (parsed.state.activeSideJob.job === 'courier' || parsed.state.activeSideJob.job === 'promo') &&
+      (['dogwalk', 'courier', 'barista', 'promo', 'loader', 'qa_test'] as const).includes(
+        parsed.state.activeSideJob.job
+      ) &&
       Number.isFinite(parsed.state.activeSideJob.endsAtMs) &&
       Number.isFinite(parsed.state.activeSideJob.startedAtMs)
         ? parsed.state.activeSideJob
