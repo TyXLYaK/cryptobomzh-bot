@@ -104,7 +104,10 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+        <div
+          data-tour="bank-repay"
+          className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5"
+        >
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-slate-300 font-semibold">{t.loanRepayLabel}</span>
             <span className="text-emerald-300 font-bold font-mono-num">

@@ -837,7 +837,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             </div>
 
             {/* Compact Leverage Strip + Inline TP/SL Toggle */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1" data-tour="market-futures-lev">
               <div className="grid grid-cols-5 gap-1 flex-1 min-w-0">
                 {[2, 5, 10, 25, 50].map((lv) => {
                   const unlocked = allowedLeverages.includes(lv);
@@ -916,7 +916,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             )}
 
             {activePos ? (
-              <div className="rounded-xl bg-[#070a12] border border-indigo-500/40 px-2.5 py-2 flex items-center justify-between gap-2">
+              <div
+                data-tour="market-futures-cta"
+                className="rounded-xl bg-[#070a12] border border-indigo-500/40 px-2.5 py-2 flex items-center justify-between gap-2"
+              >
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-white truncate">
                     {activePos.side === 'long' ? '🟢 LONG' : '🔴 SHORT'} {activePos.coinId} x{activePos.leverage}
@@ -950,7 +953,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5" data-tour="market-futures-cta">
                 <button
                   type="button"
                   onClick={() =>
@@ -1050,6 +1053,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <div className="space-y-2">
                 {activeOpt ? (
                   <div
+                    data-tour="market-options-dur"
                     className={`rounded-xl bg-[#070a12] border p-2.5 space-y-2 ${
                       optIsTie
                         ? 'border-amber-400/50'
@@ -1151,7 +1155,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 ) : (
                   <>
                     {/* Duration selector */}
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5" data-tour="market-options-dur">
                       <button
                         type="button"
                         onClick={() => onSetOptionDuration(30)}
@@ -1260,7 +1264,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     </div>
 
                     {/* Dual Higher / Lower CTAs */}
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5" data-tour="market-options-cta">
                       <button
                         type="button"
                         disabled={optMaxAllowed < BALANCE.options.minStake}

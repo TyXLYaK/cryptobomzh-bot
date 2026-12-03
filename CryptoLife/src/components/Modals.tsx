@@ -41,16 +41,17 @@ import {
   ACHIEVEMENTS,
   AVATARS,
   CARS,
+  CONTEXT_TOURS,
   DAILY_TASKS,
   GLOSSARY,
   HOUSING,
   I18N,
   MESSAGE_FRAMES,
   STREAK_REWARDS,
-  TAB_TOURS,
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
   UPGRADES,
+  type TourContextId,
 } from '../data/gameData';
 import { RoadmapPanel } from './NextStepCard';
 import { AvatarDisplay } from './AvatarDisplay';
@@ -81,97 +82,6 @@ import {
   hasClan,
 } from '../utils/gameEngine';
 
-interface SpotlightRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
-function findVisibleTourElement(tourKey: string): HTMLElement | null {
-  const els = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${tourKey}"]`));
-  return (
-    els.find((candidate) => {
-      const r = candidate.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    }) || null
-  );
-}
-
-function isFixedPositioned(el: HTMLElement): boolean {
-  let cur: HTMLElement | null = el;
-  while (cur && cur !== document.body) {
-    if (window.getComputedStyle(cur).position === 'fixed') return true;
-    cur = cur.parentElement;
-  }
-  return false;
-}
-
-function useTourSpotlight(active: boolean, tourKey?: string, deps: unknown[] = []): SpotlightRect | null {
-  const [rect, setRect] = useState<SpotlightRect | null>(null);
-  const scrolledForRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!active) {
-      scrolledForRef.current = null;
-      setRect(null);
-      return;
-    }
-
-    if (!tourKey) {
-      scrolledForRef.current = null;
-      setRect(null);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-
-    const measureAndScroll = () => {
-      const el = findVisibleTourElement(tourKey);
-      if (!el) {
-        setRect(null);
-        return;
-      }
-      if (scrolledForRef.current !== tourKey) {
-        scrolledForRef.current = tourKey;
-        if (!isFixedPositioned(el)) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-        }
-      }
-      const r = el.getBoundingClientRect();
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-    };
-
-    const raf = window.requestAnimationFrame(measureAndScroll);
-    const timers = [50, 140, 260, 420, 650, 950].map((delay) =>
-      window.setTimeout(measureAndScroll, delay)
-    );
-    window.addEventListener('resize', measureAndScroll);
-    window.addEventListener('scroll', measureAndScroll, true);
-
-    return () => {
-      window.cancelAnimationFrame(raf);
-      timers.forEach((id) => window.clearTimeout(id));
-      window.removeEventListener('resize', measureAndScroll);
-      window.removeEventListener('scroll', measureAndScroll, true);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, tourKey, ...deps]);
-
-  return rect;
-}
-
-function getSpotlightStyles(rect: SpotlightRect) {
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
-  const left = Math.max(4, rect.left - 5);
-  const width = Math.min(vw - left - 4, rect.width + 10);
-  const top = Math.max(4, rect.top - 5);
-  const height = rect.height + 10;
-  const centerY = rect.top + rect.height / 2;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const placeTop = centerY > vh * 0.5;
-  return { box: { top, left, width, height }, placeTop };
-}
-
 interface TutorialModalProps {
   state: GameState;
   onAdvance: () => void;
@@ -186,113 +96,49 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
   onSkip,
 }) => {
   const active = !state.tutorialDone;
+  if (!active) return null;
+
   const t = I18N[state.lang];
   const step = Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep));
   const item = TUTORIAL_CONTENT[step] || TUTORIAL_CONTENT[0];
-  const rect = useTourSpotlight(active, item.tour, [step, state.activeTab, state.citySubtab]);
-
-  if (!active) return null;
-
-  const tabLabelKey: Record<TabId, string> = {
-    market: t.navMarket,
-    casino: t.navCasino,
-    p2p: t.navP2P,
-    city: t.navCity,
-    social: t.navTop,
-    clans: t.navClan,
-    donate: t.navDonate,
-    referral: t.navReferral,
-  };
-  const tabLabel = item.tab ? tabLabelKey[item.tab] : null;
-  const spotlight = rect ? getSpotlightStyles(rect) : null;
+  const placeTop = step < TUTORIAL_STEPS - 1;
+  const titleText = state.lang === 'en' ? item.enTitle : item.ruTitle;
+  const bodyText = state.lang === 'en' ? item.enBody : item.ruBody;
+  const actionText = state.lang === 'en' ? item.enAction : item.ruAction;
 
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
-      {spotlight ? (
-        <div
-          className="absolute rounded-2xl border-2 border-emerald-400/85 pointer-events-none tour-pulse transition-all duration-200"
-          style={{
-            top: spotlight.box.top,
-            left: spotlight.box.left,
-            width: spotlight.box.width,
-            height: spotlight.box.height,
-            boxShadow: '0 0 0 9999px rgba(4,7,14,0.86)',
-          }}
-        />
-      ) : (
-        <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
-      )}
-
+    <div
+      className="fixed inset-0 z-[45] pointer-events-none"
+      aria-live="polite"
+      aria-label={titleText}
+    >
       <div
-        className={`absolute inset-x-0 px-3 flex justify-center transition-all duration-200 ${
-          spotlight
-            ? spotlight.placeTop
-              ? 'top-4 sm:top-6'
-              : 'bottom-4 sm:bottom-6'
-            : 'top-1/2 -translate-y-1/2'
+        className={`absolute inset-x-0 px-2.5 sm:px-4 flex justify-center transition-all duration-200 ${
+          placeTop ? 'top-2.5 sm:top-4' : 'bottom-[74px] sm:bottom-5'
         }`}
       >
-        <div className="w-full sm:max-w-md rounded-2xl bg-[#0c101b] border border-emerald-500/35 flex flex-col overflow-hidden shadow-2xl unlock-enter">
-          <div className="px-4 py-3 bg-emerald-950/35 border-b border-emerald-500/25 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-                <GraduationCap className="w-4 h-4" />
+        <div className="pointer-events-auto w-full sm:max-w-md rounded-2xl bg-[#0c101b]/95 backdrop-blur-md border border-emerald-500/45 shadow-[0_12px_32px_rgba(0,0,0,0.65)] overflow-hidden unlock-enter">
+          <div className="px-3 py-2 bg-emerald-950/40 border-b border-emerald-500/25 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                <Sparkles className="w-3.5 h-3.5" />
               </span>
-              <div className="min-w-0">
-                <div className="font-bold text-sm text-white truncate">
-                  {state.lang === 'en' ? item.enTitle : item.ruTitle}
-                </div>
-                <div className="text-[11px] text-emerald-300/90 font-mono-num flex items-center gap-1.5">
-                  <span>
-                    {step + 1} / {TUTORIAL_STEPS}
-                  </span>
-                  {tabLabel && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-slate-300 font-sans font-semibold">{tabLabel}</span>
-                    </>
-                  )}
-                </div>
-              </div>
+              <div className="font-bold text-xs sm:text-[13px] text-white truncate">{titleText}</div>
             </div>
             <button
               type="button"
               onClick={onSkip}
-              className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold shrink-0"
+              className="h-7 px-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 text-[11px] font-bold shrink-0 transition"
             >
               {t.skipBtn}
             </button>
           </div>
 
-          <div className="p-4 space-y-3 overflow-y-auto max-h-[72vh] custom-scroll">
-            <p className="text-xs sm:text-[13px] text-slate-200 leading-relaxed">
-              {state.lang === 'en' ? item.enBody : item.ruBody}
-            </p>
+          <div className="px-3 py-2.5 space-y-2">
+            <p className="text-[11px] sm:text-xs text-slate-200 leading-snug">{bodyText}</p>
+            <p className="text-[11px] font-semibold text-emerald-300 leading-snug">{actionText}</p>
 
-            {(state.lang === 'en' ? item.enBullets : item.ruBullets)?.length ? (
-              <ul className="space-y-1.5">
-                {(state.lang === 'en' ? item.enBullets : item.ruBullets)!.map((bullet, bIdx) => (
-                  <li
-                    key={bIdx}
-                    className="rounded-lg bg-[#070a12]/80 border border-slate-800/80 px-2.5 py-1.5 text-[11px] sm:text-xs text-slate-300 leading-snug flex items-start gap-2"
-                  >
-                    <span className="text-emerald-400 font-bold shrink-0">•</span>
-                    <span>{bullet}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            <div className="rounded-xl bg-[#070a12] border border-emerald-500/25 px-3 py-2.5 space-y-0.5">
-              <div className="text-[11px] font-bold text-emerald-300">
-                {state.lang === 'en' ? 'Your move' : 'Твой ход'}
-              </div>
-              <p className="text-xs text-slate-300 leading-snug">
-                {state.lang === 'en' ? item.enAction : item.ruAction}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
+            <div className="flex items-center gap-2 pt-0.5">
               <div className="flex items-center gap-1.5 flex-1">
                 {TUTORIAL_CONTENT.map((_, i) => (
                   <span
@@ -307,7 +153,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 <button
                   type="button"
                   onClick={onBack}
-                  className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition shrink-0"
+                  className="h-8 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold transition shrink-0"
                 >
                   {t.tourBack}
                 </button>
@@ -315,7 +161,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               <button
                 type="button"
                 onClick={onAdvance}
-                className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-[0.98] shrink-0"
+                className="h-8 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition active:scale-[0.98] shrink-0"
               >
                 {step >= TUTORIAL_STEPS - 1 ? t.tutorialFinishBtn : t.nextBtn}
               </button>
@@ -427,133 +273,119 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
   );
 };
 
+const CHEAT_SHEET_META: Record<
+  TourContextId,
+  { icon: string; ruTitle: string; enTitle: string }
+> = {
+  'market:spot': { icon: '📈', ruTitle: 'Рынок · Спот и Лимитки', enTitle: 'Market · Spot & Limits' },
+  'market:futures': { icon: '⚡', ruTitle: 'Рынок · Фьючерсы', enTitle: 'Market · Futures' },
+  'market:options': { icon: '⏱️', ruTitle: 'Рынок · Опционы', enTitle: 'Market · Options' },
+  'market:listing': { icon: '🚀', ruTitle: 'Рынок · Листинг', enTitle: 'Market · Launchpad' },
+  'market:copy': { icon: '🪞', ruTitle: 'Рынок · Копитрейд', enTitle: 'Market · Copy Trade' },
+  'market:p2p': { icon: '🤝', ruTitle: 'Рынок · P2P-обмен', enTitle: 'Market · P2P Desk' },
+  'casino:slots': { icon: '🎰', ruTitle: 'Казино · Слоты', enTitle: 'Casino · Slots' },
+  'casino:crash': { icon: '🚀', ruTitle: 'Казино · Краш', enTitle: 'Casino · Crash' },
+  'casino:mines': { icon: '💎', ruTitle: 'Казино · Мины', enTitle: 'Casino · Mines' },
+  'casino:dice': { icon: '🎲', ruTitle: 'Казино · Кости', enTitle: 'Casino · Dice' },
+  'casino:wheel': { icon: '🎡', ruTitle: 'Казино · Колесо', enTitle: 'Casino · Wheel' },
+  'city:shop': { icon: '🛍️', ruTitle: 'Город · Магазин', enTitle: 'City · Shop' },
+  'city:bank': { icon: '🏦', ruTitle: 'Город · Банк', enTitle: 'City · Bank' },
+  'city:jobs': { icon: '🛵', ruTitle: 'Город · Подработки', enTitle: 'City · Side Jobs' },
+  'social:top': { icon: '🏆', ruTitle: 'Топ · Рейтинг', enTitle: 'Top · Rankings' },
+  'social:season': { icon: '⏳', ruTitle: 'Топ · Сезон', enTitle: 'Top · Season' },
+  'social:medals': { icon: '🎖️', ruTitle: 'Топ · Медали', enTitle: 'Top · Medals' },
+  clans: { icon: '🛡️', ruTitle: 'Кланы и турнир', enTitle: 'Clans & Tournament' },
+  donate: { icon: '⭐', ruTitle: 'Магазин Stars', enTitle: 'Stars Store' },
+  referral: { icon: '🎁', ruTitle: 'Рефералы', enTitle: 'Referrals' },
+};
+
 interface TabTourProps {
   state: GameState;
-  tab: TabId | null;
+  contextId: TourContextId | null;
   onClose: () => void;
-  onPrepare?: (tab: TabId, tour: string) => void;
+  onOpenFullHelp?: () => void;
 }
 
-export const TabTour: React.FC<TabTourProps> = ({ state, tab, onClose, onPrepare }) => {
+export const TabTour: React.FC<TabTourProps> = ({ state, contextId, onClose, onOpenFullHelp }) => {
+  if (!contextId) return null;
+  const steps = CONTEXT_TOURS[contextId];
+  if (!steps || steps.length === 0) return null;
+
   const t = I18N[state.lang];
-  const [step, setStep] = useState(0);
-
-  useEffect(() => {
-    setStep(0);
-  }, [tab]);
-
-  const steps = tab ? TAB_TOURS[tab] : null;
-  const current = steps ? steps[Math.min(step, steps.length - 1)] : null;
-  const tourKey = current?.tour;
-
-  const onPrepareRef = useRef(onPrepare);
-  useEffect(() => {
-    onPrepareRef.current = onPrepare;
-  });
-
-  useEffect(() => {
-    if (tab && tourKey) onPrepareRef.current?.(tab, tourKey);
-  }, [tab, tourKey]);
-
-  const rect = useTourSpotlight(Boolean(tab && tourKey), tourKey, [
-    tab,
-    step,
-    state.marketTradeTab,
-    state.casinoMode,
-    state.citySubtab,
-    state.socialSubtab,
-  ]);
-
-  if (!tab || !steps || !current) return null;
-
-  const isLast = step >= steps.length - 1;
-  const spotlight = rect ? getSpotlightStyles(rect) : null;
-
-  const card = (
-    <div className="w-full rounded-2xl bg-[#0c101b] border border-emerald-500/35 flex flex-col overflow-hidden shadow-2xl">
-      <div className="px-4 py-3 bg-emerald-950/35 border-b border-emerald-500/25 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-            <GraduationCap className="w-4 h-4" />
-          </span>
-          <div className="min-w-0">
-            <div className="font-bold text-sm text-white truncate">
-              {state.lang === 'en' ? current.enTitle : current.ruTitle}
-            </div>
-            <div className="text-[11px] text-emerald-300/90 font-mono-num">
-              {t.tourTitle} · {step + 1} / {steps.length}
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold shrink-0"
-        >
-          {t.skipBtn}
-        </button>
-      </div>
-
-      <div className="p-4 space-y-4">
-        <p className="text-xs text-slate-200 leading-relaxed min-h-[3.5rem]">
-          {state.lang === 'en' ? current.enBody : current.ruBody}
-        </p>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 flex-1">
-            {steps.map((_, i) => (
-              <span
-                key={i}
-                className={`w-2 h-2 rounded-full ${i === step ? 'bg-emerald-400' : 'bg-slate-700'}`}
-              />
-            ))}
-          </div>
-          {step > 0 && (
-            <button
-              type="button"
-              onClick={() => setStep((s) => Math.max(0, s - 1))}
-              className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition shrink-0"
-            >
-              {t.tourBack}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => (isLast ? onClose() : setStep((s) => s + 1))}
-            className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shrink-0"
-          >
-            {isLast ? t.tourDone : t.nextBtn}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  const en = state.lang === 'en';
+  const meta = CHEAT_SHEET_META[contextId];
 
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
-      {spotlight ? (
-        <div
-          className="absolute rounded-2xl border-2 border-emerald-400/85 pointer-events-none tour-pulse transition-all duration-200"
-          style={{
-            top: spotlight.box.top,
-            left: spotlight.box.left,
-            width: spotlight.box.width,
-            height: spotlight.box.height,
-            boxShadow: '0 0 0 9999px rgba(4,7,14,0.86)',
-          }}
-        />
-      ) : (
-        <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
-      )}
-      <div
-        className={`absolute inset-x-0 px-3 flex justify-center transition-all duration-200 ${
-          spotlight
-            ? spotlight.placeTop
-              ? 'top-4 sm:top-6'
-              : 'bottom-4 sm:bottom-6'
-            : 'top-1/2 -translate-y-1/2'
-        }`}
-      >
-        <div className="w-full sm:max-w-md">{card}</div>
+    <div
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-sky-500/40 flex flex-col overflow-hidden shadow-2xl unlock-enter">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-lg shrink-0">
+              {meta.icon}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-sky-300 leading-tight">{t.tourTitle}</div>
+              <div className="font-extrabold text-sm text-white truncate">
+                {en ? meta.enTitle : meta.ruTitle}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.tourDone}
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3.5 sm:p-4 space-y-2.5 overflow-y-auto custom-scroll">
+          {steps.map((item, idx) => {
+            const rawTitle = en ? item.enTitle : item.ruTitle;
+            const cleanTitle = rawTitle.replace(/^\d+\.\s*/, '');
+            const body = en ? item.enBody : item.ruBody;
+            return (
+              <div
+                key={idx}
+                className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2.5 flex items-start gap-2.5"
+              >
+                <span className="w-5 h-5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[11px] font-extrabold font-mono-num flex items-center justify-center shrink-0 mt-0.5">
+                  {idx + 1}
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-slate-100 leading-snug">{cleanTitle}</div>
+                  <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">{body}</p>
+                </div>
+              </div>
+            );
+          })}
+
+          <div className={`grid gap-2 pt-1 ${onOpenFullHelp ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {onOpenFullHelp && (
+              <button
+                type="button"
+                onClick={onOpenFullHelp}
+                className="min-h-[42px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200 text-xs font-bold transition flex items-center justify-center gap-1.5"
+              >
+                <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{en ? 'All Rules' : 'Все правила'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[42px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition active:scale-[0.98]"
+            >
+              {en ? 'Got it' : 'Понятно'}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -226,7 +226,7 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
   return (
     <div className="screen-enter space-y-2.5 sm:space-y-3">
       {/* Header & Project Card */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
+      <div data-tour="listing-card" className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -355,7 +355,7 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
       </div>
 
       {/* Action / Allocation Panel */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
+      <div data-tour="listing-action" className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
         {round.phase === 'subscription' ? (
           isEnteredCurrent && activePos ? (
             <div className="space-y-2.5">

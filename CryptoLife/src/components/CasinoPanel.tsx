@@ -536,7 +536,10 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             </div>
 
             {/* Crash Graph Canvas */}
-            <div className="relative w-full h-[156px] sm:h-44 rounded-xl bg-[#050811] border border-slate-800/90 overflow-hidden">
+            <div
+              data-tour="casino-crash-graph"
+              className="relative w-full h-[156px] sm:h-44 rounded-xl bg-[#050811] border border-slate-800/90 overflow-hidden"
+            >
               <canvas ref={crashCanvasRef} className="w-full h-full block" />
               {isBettingPhase && (
                 <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center p-2 text-center">
@@ -807,7 +810,10 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             </div>
 
             {/* 5x5 Mines Grid */}
-            <div className="grid grid-cols-5 gap-1.5 p-1.5 rounded-xl bg-[#050811] border border-slate-800/90">
+            <div
+              data-tour="casino-mines-grid"
+              className="grid grid-cols-5 gap-1.5 p-1.5 rounded-xl bg-[#050811] border border-slate-800/90"
+            >
               {Array.from({ length: BALANCE.mines.gridSize }, (_, idx) => {
                 const isSafePicked = Boolean(activeMines?.revealedSafe.includes(idx));
                 const isExploded = !activeMines && lastMinesReveal?.explodedIdx === idx;
@@ -877,6 +883,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             {activeMines ? (
               <button
                 type="button"
+                data-tour="casino-mines-cta"
                 disabled={safeCount < 1}
                 onClick={onCashoutMines}
                 className="w-full min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-900 disabled:border disabled:border-slate-800 disabled:text-slate-400 text-slate-950 font-extrabold text-sm font-mono-num transition active:scale-[0.99]"
@@ -892,6 +899,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             ) : (
               <button
                 type="button"
+                data-tour="casino-mines-cta"
                 disabled={state.spinning}
                 onClick={() => {
                   if (state.bet >= BIG_BET) {
@@ -1029,7 +1037,10 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             </div>
 
             {/* 6-Side Face Picker (1..5 selectable) */}
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
+            <div
+              data-tour="casino-dice-faces"
+              className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2"
+            >
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
                 <span className="text-slate-300 font-semibold">
                   {state.lang === 'en'
@@ -1121,6 +1132,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
 
             <button
               type="button"
+              data-tour="casino-dice-cta"
               disabled={state.spinning}
               onClick={() => {
                 if (state.bet >= BIG_BET) {
@@ -1218,7 +1230,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
             </div>
 
             {/* 4 Sector Bet Selector */}
-            <div className="grid grid-cols-4 gap-1.5 font-mono-num">
+            <div className="grid grid-cols-4 gap-1.5 font-mono-num" data-tour="casino-wheel-sectors">
               {BALANCE.wheel.sectors.map((sec) => {
                 const selected = wheelSelectedSector === sec.id;
                 const pct = Math.round((sec.count / WHEEL_SEGMENTS.length) * 100);
@@ -1252,6 +1264,7 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
 
             <button
               type="button"
+              data-tour="casino-wheel-cta"
               disabled={state.spinning}
               onClick={() => {
                 if (state.bet >= BIG_BET) {

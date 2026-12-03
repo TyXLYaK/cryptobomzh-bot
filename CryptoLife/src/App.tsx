@@ -31,9 +31,9 @@ import {
   STORAGE_KEY,
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
+  type TourContextId,
 } from './data/gameData';
 import type {
-  CasinoMode,
   ChartStyle,
   CitySubtab,
   Coin,
@@ -182,6 +182,38 @@ const TabSkeleton: React.FC = () => (
   </div>
 );
 
+function resolveTourContext(s: GameState): TourContextId {
+  if (s.activeTab === 'market') {
+    if (s.marketTradeTab === 'futures') return 'market:futures';
+    if (s.marketTradeTab === 'options') return 'market:options';
+    if (s.marketTradeTab === 'listing') return 'market:listing';
+    if (s.marketTradeTab === 'copy') return 'market:copy';
+    if (s.marketTradeTab === 'p2p') return 'market:p2p';
+    return 'market:spot';
+  }
+  if (s.activeTab === 'casino') {
+    if (s.casinoMode === 'crash') return 'casino:crash';
+    if (s.casinoMode === 'mines') return 'casino:mines';
+    if (s.casinoMode === 'dice') return 'casino:dice';
+    if (s.casinoMode === 'wheel') return 'casino:wheel';
+    return 'casino:slots';
+  }
+  if (s.activeTab === 'city') {
+    if (s.citySubtab === 'money') return 'city:bank';
+    if (s.citySubtab === 'jobs') return 'city:jobs';
+    return 'city:shop';
+  }
+  if (s.activeTab === 'social') {
+    if (s.socialSubtab === 'season') return 'social:season';
+    if (s.socialSubtab === 'medals') return 'social:medals';
+    return 'social:top';
+  }
+  if (s.activeTab === 'clans') return 'clans';
+  if (s.activeTab === 'donate') return 'donate';
+  if (s.activeTab === 'referral') return 'referral';
+  return 'market:spot';
+}
+
 export default function App() {
   const initialData = useRef<LoadedGame | null>(null);
   if (!initialData.current) {
@@ -205,7 +237,7 @@ export default function App() {
   const [openNavMenu, setOpenNavMenu] = useState<NavMenuKey | null>(null);
   const [p2pSubtab, setP2PSubtab] = useState<P2PSubtab>('deals');
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
-  const [tourTab, setTourTab] = useState<TabId | null>(null);
+  const [tourContext, setTourContext] = useState<TourContextId | null>(null);
   const [floaters, setFloaters] = useState<
     Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
   >([]);
@@ -338,7 +370,19 @@ export default function App() {
       } else if (res.msg) {
         notify(before.lang === 'en' ? res.msg.en : res.msg.ru);
       }
-      if (res.ok) updateAndSave(() => res.state);
+      if (res.ok) {
+        let nextState = res.state;
+        if (!nextState.tutorialDone && cmd.type === 'spotTrade') {
+          if (nextState.tutorialStep === 0 && cmd.side === 'buy') {
+            nextState = { ...nextState, tutorialStep: 1 };
+            playSfx('win');
+          } else if (nextState.tutorialStep === 1 && cmd.side === 'sell') {
+            nextState = { ...nextState, tutorialStep: 2 };
+            playSfx('win');
+          }
+        }
+        updateAndSave(() => nextState);
+      }
       return res;
     },
     [notify, playSfx, spawnFloater, triggerMaxStressEffect, updateAndSave]
@@ -355,6 +399,7 @@ export default function App() {
     dailyOpen,
     roadmapOpen,
     helpOpen,
+    tourOpen: Boolean(tourContext),
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
@@ -378,6 +423,7 @@ export default function App() {
       else if (m.navMenuOpen) setOpenNavMenu(null);
       else if (m.moreMenuOpen) setMoreMenuOpen(false);
       else if (m.streetEventOpen) setStreetEventOpen(false);
+      else if (m.tourOpen) setTourContext(null);
       else if (m.dailyOpen) setDailyOpen(false);
       else if (m.roadmapOpen) setRoadmapOpen(false);
       else if (m.settingsOpen) setSettingsOpen(false);
@@ -406,6 +452,7 @@ export default function App() {
     dailyOpen,
     roadmapOpen,
     helpOpen,
+    tourOpen: Boolean(tourContext),
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
@@ -462,7 +509,7 @@ export default function App() {
 
   useEffect(() => {
     const anyModal =
-      !state.tutorialDone ||
+      Boolean(tourContext) ||
       helpOpen ||
       profileOpen ||
       Boolean(social.actionSheetTarget) ||
@@ -476,7 +523,7 @@ export default function App() {
       moreMenuOpen;
     telegram.syncBackButton(anyModal || state.activeTab !== 'market');
   }, [
-    state.tutorialDone,
+    tourContext,
     state.activeTab,
     helpOpen,
     profileOpen,
@@ -897,41 +944,6 @@ export default function App() {
     }));
   };
 
-  const handleTourPrepare = (tab: TabId, tour: string) => {
-    if (tab === 'market') {
-      if (state.marketTradeTab !== 'spot') {
-        updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
-      }
-    } else if (tab === 'p2p') {
-      if (state.activeTab !== 'market' || state.marketTradeTab !== 'p2p') {
-        updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'p2p' }));
-      }
-      if (tour === 'p2p-deals' || tour === 'p2p-risky') {
-        setP2PSubtab('deals');
-      }
-    } else if (tab === 'casino') {
-      const want: CasinoMode = tour === 'casino-crash' ? 'crash' : 'slots';
-      if (state.casinoMode !== want) {
-        updateAndSave((s) => ({ ...s, casinoMode: want }));
-      }
-    } else if (tab === 'city') {
-      const want: CitySubtab =
-        tour === 'bank-job'
-          ? 'jobs'
-          : tour === 'bank-loan' && unlockedFeatures.bank
-            ? 'money'
-            : 'shop';
-      if (state.citySubtab !== want) {
-        updateAndSave((s) => ({ ...s, citySubtab: want }));
-      }
-    } else if (tab === 'social') {
-      const want: SocialSubtab = 'top';
-      if (state.socialSubtab !== want) {
-        updateAndSave((s) => ({ ...s, socialSubtab: want }));
-      }
-    }
-  };
-
   const handleRestartGame = () => {
     const freshState: GameState = {
       ...createInitialState(),
@@ -1059,7 +1071,7 @@ export default function App() {
           coins={coins}
           playerName={playerName}
           tgActive={telegram.isActive()}
-          forceExpanded={Boolean(tourTab)}
+          forceExpanded={false}
           unreadDmCount={social.dmUnreadCount}
           focusRegenSecLeft={focusRegenSecLeft}
           stressReliefSecLeft={stressReliefSecLeft}
@@ -1072,11 +1084,7 @@ export default function App() {
             playSfx('click');
             setMoreMenuOpen(false);
             setOpenNavMenu(null);
-            setTourTab(
-              state.activeTab === 'market' && state.marketTradeTab === 'p2p'
-                ? 'p2p'
-                : state.activeTab
-            );
+            setTourContext(resolveTourContext(stateRef.current));
           }}
           onOpenChat={openChatRouting}
           onSleep={handleSleep}
@@ -1397,7 +1405,12 @@ export default function App() {
                 updateAndSave((s) => ({
                   ...s,
                   tutorialStep: nextStep,
-                  ...(nextCfg?.tab ? { activeTab: nextCfg.tab } : {}),
+                  ...(nextCfg?.tab
+                    ? {
+                        activeTab: nextCfg.tab,
+                        ...(nextCfg.tab === 'market' ? { marketTradeTab: 'spot' as const } : {}),
+                      }
+                    : {}),
                   ...(nextCfg?.citySubtab ? { citySubtab: nextCfg.citySubtab } : {}),
                 }));
               }
@@ -1409,7 +1422,12 @@ export default function App() {
               updateAndSave((s) => ({
                 ...s,
                 tutorialStep: prevStep,
-                ...(prevCfg?.tab ? { activeTab: prevCfg.tab } : {}),
+                ...(prevCfg?.tab
+                  ? {
+                      activeTab: prevCfg.tab,
+                      ...(prevCfg.tab === 'market' ? { marketTradeTab: 'spot' as const } : {}),
+                    }
+                  : {}),
                 ...(prevCfg?.citySubtab ? { citySubtab: prevCfg.citySubtab } : {}),
               }));
             }}
@@ -1428,14 +1446,18 @@ export default function App() {
           />
         )}
 
-        {tourTab && (
+        {tourContext && (
           <TabTour
             state={state}
-            tab={tourTab}
-            onPrepare={handleTourPrepare}
+            contextId={tourContext}
+            onOpenFullHelp={() => {
+              playSfx('click');
+              setTourContext(null);
+              setHelpOpen(true);
+            }}
             onClose={() => {
               playSfx('click');
-              setTourTab(null);
+              setTourContext(null);
             }}
           />
         )}

@@ -3,7 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   Compass,
-  GraduationCap,
+  HelpCircle,
   MessageSquare,
   Moon,
 } from 'lucide-react';
@@ -231,9 +231,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={onOpenTour}
             title={t.tourBtn}
             aria-label={t.tourBtn}
-            className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+            className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
           >
-            <GraduationCap className="w-4 h-4 shrink-0" />
+            <HelpCircle className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">{t.tourBtn}</span>
           </button>
 

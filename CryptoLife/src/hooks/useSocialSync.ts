@@ -147,9 +147,22 @@ export function useSocialSync({
         try {
           const localRaw = localStorage.getItem(STORAGE_KEY);
           if (!localRaw) {
-            const hydrated = hydrateFromRaw(cloudRaw);
+            const stayedOnStartScreen =
+              stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
+            const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
             if (hydrated) {
-              setState(hydrated.state);
+              setState(
+                stayedOnStartScreen
+                  ? hydrated.state
+                  : {
+                      ...hydrated.state,
+                      activeTab: stateRef.current.activeTab,
+                      marketTradeTab: stateRef.current.marketTradeTab,
+                      citySubtab: stateRef.current.citySubtab,
+                      casinoMode: stateRef.current.casinoMode,
+                      socialSubtab: stateRef.current.socialSubtab,
+                    }
+              );
               setCoins(hydrated.coins);
             }
           }
@@ -204,11 +217,25 @@ export function useSocialSync({
           })
         );
         if (!remoteParsed.bundle) return;
-        const hydrated = hydrateState(remoteParsed.bundle);
+        const stayedOnStartScreen =
+          stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
+        const hydrated = hydrateState(remoteParsed.bundle, undefined, {
+          resetToStartScreen: stayedOnStartScreen,
+        });
+        const baseRemoteState = stayedOnStartScreen
+          ? hydrated.state
+          : {
+              ...hydrated.state,
+              activeTab: stateRef.current.activeTab,
+              marketTradeTab: stateRef.current.marketTradeTab,
+              citySubtab: stateRef.current.citySubtab,
+              casinoMode: stateRef.current.casinoMode,
+              socialSubtab: stateRef.current.socialSubtab,
+            };
         const syncedState =
-          serverRefCode && hydrated.state.referral.myCode !== serverRefCode
-            ? { ...hydrated.state, referral: { ...hydrated.state.referral, myCode: serverRefCode } }
-            : hydrated.state;
+          serverRefCode && baseRemoteState.referral.myCode !== serverRefCode
+            ? { ...baseRemoteState, referral: { ...baseRemoteState.referral, myCode: serverRefCode } }
+            : baseRemoteState;
         setState(syncedState);
         setCoins(hydrated.coins);
         persist(syncedState, hydrated.coins);

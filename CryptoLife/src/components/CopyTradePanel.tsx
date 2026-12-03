@@ -131,7 +131,10 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
   return (
     <div className="screen-enter space-y-2.5 sm:space-y-3">
       {activePos && activeComputed ? (
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
+        <div
+          data-tour="copy-controls"
+          className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3"
+        >
           {/* Active Session Header */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -387,7 +390,7 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-tour="copy-leaders">
                 {topTraders.slice(0, 8).map((trader) => {
                   const isSelected = selectedTrader?.id === trader.id;
                   const style = normalizeCopyStyle(trader.style);
@@ -541,7 +544,7 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
               </div>
 
               {/* Stop-Loss Segmented Selector */}
-              <div className="space-y-1.5">
+              <div className="space-y-1.5" data-tour="copy-controls">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span className="flex items-center gap-1 font-semibold text-slate-300">
                     <ShieldAlert className="w-3.5 h-3.5 text-rose-300 shrink-0" />

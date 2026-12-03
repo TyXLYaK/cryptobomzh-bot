@@ -496,7 +496,10 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
 
       {/* SUBTAB 1: UNIFIED SEASONAL RANKINGS (PLAYERS & CLANS) */}
       {state.socialSubtab === 'top' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3.5">
+        <div
+          data-tour="social-content"
+          className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3.5"
+        >
           {/* Header + Season Context */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -770,7 +773,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
 
       {/* SUBTAB 2: SEASON PROGRESS, LEAGUES & TOP-10 EXCLUSIVE REWARDS */}
       {state.socialSubtab === 'season' && (
-        <div className="space-y-3">
+        <div className="space-y-3" data-tour="social-content">
           {/* Season Progress & League Card */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
             <div className="flex items-start justify-between gap-3">
@@ -1073,7 +1076,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
 
       {/* SUBTAB 3: MEDALS & COSMETICS */}
       {state.socialSubtab === 'medals' && (
-        <div className="space-y-3">
+        <div className="space-y-3" data-tour="social-content">
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-white">{t.eternalMedalsTitle}</div>

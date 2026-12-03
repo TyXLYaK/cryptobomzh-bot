@@ -29,6 +29,7 @@ import {
   CLAN_LEVELS,
   CLAN_ROLES,
   CLAN_UPGRADES,
+  CONTEXT_TOURS,
   LEAGUES,
   MESSAGE_FRAMES,
   SYNDICATES,
@@ -1271,14 +1272,26 @@ describe('10-stage progressive newbie unlocks & 9-step beginner tutorial', () =>
     }
   });
 
-  test('provides 9 bilingual beginner tutorial steps matching TUTORIAL_STEPS', () => {
-    expect(TUTORIAL_STEPS).toBe(9);
+  test('provides 3 live beginner tutorial steps and context tours for all screens', () => {
+    expect(TUTORIAL_STEPS).toBe(3);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
       expect(item.ruTitle.length).toBeGreaterThan(5);
       expect(item.enTitle.length).toBeGreaterThan(5);
       expect(item.ruBody.length).toBeGreaterThan(20);
       expect(item.enBody.length).toBeGreaterThan(20);
+    }
+    const contexts = Object.values(CONTEXT_TOURS);
+    expect(contexts.length).toBe(20);
+    for (const steps of contexts) {
+      expect(steps.length).toBeGreaterThan(0);
+      for (const s of steps) {
+        expect(s.ruTitle.length).toBeGreaterThan(2);
+        expect(s.enTitle.length).toBeGreaterThan(2);
+        expect(s.ruBody.length).toBeGreaterThan(15);
+        expect(s.enBody.length).toBeGreaterThan(15);
+        expect(s.tour.length).toBeGreaterThan(2);
+      }
     }
   });
 });

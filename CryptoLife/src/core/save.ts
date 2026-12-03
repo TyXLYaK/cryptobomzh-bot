@@ -119,7 +119,8 @@ const VALID_TABS = new Set(['market', 'p2p', 'casino', 'city', 'social', 'clans'
 
 export function hydrateState(
   parsed: SavedBundle | null,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  opts?: { resetToStartScreen?: boolean }
 ): { state: GameState; coins: Coin[] } {
   const baseState = createInitialState();
   const baseCoins = createInitialCoins();
@@ -682,6 +683,11 @@ export function hydrateState(
     merged.citySubtab = 'shop';
   }
 
+  if (opts?.resetToStartScreen) {
+    merged.activeTab = 'market';
+    merged.marketTradeTab = 'spot';
+  }
+
   return { state: merged, coins: mergedCoins };
 }
 
@@ -909,7 +915,7 @@ export function loadGame(): LoadedGame {
         const bRaw = localStorage.getItem(backup.key);
         const bRes = parseSave(bRaw);
         if ((bRes.status === 'ok' || bRes.status === 'migrated') && bRes.bundle) {
-          const recovered = hydrateState(bRes.bundle);
+          const recovered = hydrateState(bRes.bundle, undefined, { resetToStartScreen: true });
           return { ...recovered, status: 'tampered', fromVersion: result.fromVersion };
         }
       } catch {
@@ -917,15 +923,18 @@ export function loadGame(): LoadedGame {
       }
     }
   }
-  const hydrated = hydrateState(result.bundle);
+  const hydrated = hydrateState(result.bundle, undefined, { resetToStartScreen: true });
   return { ...hydrated, status: result.status, fromVersion: result.fromVersion };
 }
 
 /** Для облачных/серверных снимков: тот же конвейер миграций, но без работы с localStorage. */
-export function hydrateFromRaw(raw: string): { state: GameState; coins: Coin[] } | null {
+export function hydrateFromRaw(
+  raw: string,
+  opts?: { resetToStartScreen?: boolean }
+): { state: GameState; coins: Coin[] } | null {
   const result = parseSave(raw);
   if (!result.bundle) return null;
-  return hydrateState(result.bundle);
+  return hydrateState(result.bundle, undefined, opts);
 }
 
 let savingFrozen = false;

@@ -692,7 +692,10 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         )}
 
         {/* Subtabs */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+        <div
+          data-tour="p2p-tabs"
+          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80"
+        >
           <button
             type="button"
             onClick={() => onSetSubtab('deals')}
@@ -753,7 +756,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
 
       {/* SUBTAB 1: MARKET ORDER BOOK + FILTERS */}
       {subtab === 'deals' && (
-        <div className="space-y-2.5">
+        <div className="space-y-2.5" data-tour="p2p-deals">
           {/* Quick Action + Search + Filters Toggle */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-2">
             <div className="flex items-center gap-1.5">
