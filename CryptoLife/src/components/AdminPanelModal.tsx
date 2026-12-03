@@ -63,6 +63,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const [tickets, setTickets] = useState<SupportTicketRow[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
+  const [ticketsError, setTicketsError] = useState(false);
   const [ticketFolder, setTicketFolder] = useState<SupportCategory | 'all'>('all');
   const [ticketStatusFilter, setTicketStatusFilter] = useState<SupportTicketStatus | 'all'>('all');
   const [countsByCat, setCountsByCat] = useState<Record<SupportCategory | 'all', number>>({
@@ -104,12 +105,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const loadTickets = useCallback(
     async (cat: SupportCategory | 'all' = ticketFolder, st: SupportTicketStatus | 'all' = ticketStatusFilter) => {
       setLoadingTickets(true);
+      setTicketsError(false);
       try {
         const res = await fetchAdminSupportTickets(cat, st);
         if (res) {
           setTickets(res.tickets);
           setCountsByCat(res.countsByCategory);
           setNewCountsByCat(res.newCountsByCategory);
+        } else {
+          setTicketsError(true);
         }
       } finally {
         setLoadingTickets(false);
@@ -342,7 +346,22 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
 
               {/* Ticket Cards */}
-              {tickets.length === 0 ? (
+              {ticketsError ? (
+                <div className="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-4 text-center space-y-2">
+                  <div className="text-xs text-rose-200 font-semibold">
+                    {isEn
+                      ? 'Could not load support tickets from server.'
+                      : 'Не удалось загрузить обращения с сервера.'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadTickets(ticketFolder, ticketStatusFilter)}
+                    className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-bold text-rose-100"
+                  >
+                    {isEn ? 'Retry' : 'Повторить'}
+                  </button>
+                </div>
+              ) : tickets.length === 0 ? (
                 <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-6 text-center text-xs text-slate-400">
                   {loadingTickets
                     ? isEn
@@ -447,16 +466,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           {tk.message}
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 font-mono-num">
-                          <span className="flex items-center gap-1 truncate">
-                            <Mail className="w-3 h-3 shrink-0" />
-                            <span className="truncate">
-                              {tk.emailSent
-                                ? `✉️ ${tk.emailTarget}`
-                                : `📥 DB only (${tk.emailTarget || 'no-mail'})`}
+                        <div className="space-y-1 text-[10px] text-slate-500 font-mono-num">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1 truncate">
+                              <Mail className="w-3 h-3 shrink-0" />
+                              <span className="truncate">
+                                {tk.emailSent
+                                  ? `✉️ ${tk.emailTarget}`
+                                  : `📥 DB only (${tk.emailTarget || 'no-mail'})`}
+                              </span>
                             </span>
-                          </span>
-                          <span className="shrink-0">{dateLabel}</span>
+                            <span className="shrink-0">{dateLabel}</span>
+                          </div>
+                          {!tk.emailSent && tk.emailError && (
+                            <div className="text-[10px] text-amber-300/90 break-all">
+                              ⚠️ {tk.emailError}
+                            </div>
+                          )}
                         </div>
 
                         <div className="space-y-1.5 pt-1 border-t border-slate-800/70">

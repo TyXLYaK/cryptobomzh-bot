@@ -4872,7 +4872,11 @@ Deno.serve(async (request) => {
         : Math.max(playerBalance, Number(body.netWorth) || 0);
 
       const meta = SUPPORT_META_MAP[category];
-      const emailTarget = buildSupportPlusEmail(supportEmailBase, meta.plusTag);
+      const useResendSandbox =
+        Boolean(resendApiKey) && !supportWebhookUrl && /@resend\.dev\b/i.test(supportEmailFrom);
+      const emailTarget = useResendSandbox
+        ? supportEmailBase
+        : buildSupportPlusEmail(supportEmailBase, meta.plusTag);
       const username = String(playerRow.username || '').trim();
       const displayName = String(playerRow.display_name || 'CryptoBum').trim() || 'CryptoBum';
 

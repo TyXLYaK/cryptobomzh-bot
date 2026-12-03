@@ -64,6 +64,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
   const [tickets, setTickets] = useState<SupportTicketRow[]>([]);
   const [cooldownSec, setCooldownSec] = useState(0);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -71,28 +72,33 @@ export const SupportModal: React.FC<SupportModalProps> = ({
 
   const netWorth = getNetWorth(state, coins);
 
+  const loadHistory = async () => {
+    if (!sessionReady) {
+      setTickets([]);
+      setHistoryError(false);
+      return;
+    }
+    setLoadingHistory(true);
+    setHistoryError(false);
+    try {
+      const res = await fetchMySupportTickets();
+      if (!res) {
+        setHistoryError(true);
+        return;
+      }
+      setTickets(res.tickets);
+      setCooldownSec(res.cooldownSecLeft);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
     setDropdownOpen(false);
-    if (!sessionReady) {
-      setTickets([]);
-      return;
-    }
-    let cancelled = false;
-    setLoadingHistory(true);
-    void fetchMySupportTickets()
-      .then((res) => {
-        if (cancelled || !res) return;
-        setTickets(res.tickets);
-        setCooldownSec(res.cooldownSecLeft);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingHistory(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    void loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sessionReady]);
 
   useEffect(() => {
@@ -405,12 +411,26 @@ export const SupportModal: React.FC<SupportModalProps> = ({
           </form>
 
           {/* Recent tickets history */}
-          {(loadingHistory || tickets.length > 0) && (
+          {(loadingHistory || historyError || tickets.length > 0) && (
             <div className="pt-2 border-t border-slate-800/80 space-y-2">
               <div className="text-xs font-bold text-slate-300 flex items-center justify-between">
                 <span>{isEn ? 'Your recent tickets' : 'Твои обращения'}</span>
                 {loadingHistory && <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin" />}
               </div>
+              {historyError && tickets.length === 0 && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs text-rose-200">
+                  <span>
+                    {isEn ? 'Failed to load ticket history.' : 'Не удалось загрузить историю обращений.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void loadHistory()}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 font-bold shrink-0"
+                  >
+                    {isEn ? 'Retry' : 'Повторить'}
+                  </button>
+                </div>
+              )}
               <div className="space-y-1.5">
                 {tickets.map((tk) => {
                   const cat = getSupportCategoryDef(tk.category);

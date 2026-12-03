@@ -2362,7 +2362,11 @@ const server = Bun.serve({
         const username = String(playerRow.username || '').trim();
         const displayName = String(playerRow.display_name || 'CryptoBum').trim() || 'CryptoBum';
         const meta = DEV_SUPPORT_META[category];
-        const emailTarget = buildDevSupportEmail(SUPPORT_EMAIL_TO, meta.plusTag);
+        const useResendSandbox =
+          Boolean(RESEND_API_KEY) && !SUPPORT_WEBHOOK_URL && /@resend\.dev\b/i.test(SUPPORT_EMAIL_FROM);
+        const emailTarget = useResendSandbox
+          ? SUPPORT_EMAIL_TO
+          : buildDevSupportEmail(SUPPORT_EMAIL_TO, meta.plusTag);
 
         const ins = await db.query<Record<string, unknown>>(
           `insert into support_tickets
