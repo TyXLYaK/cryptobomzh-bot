@@ -4,6 +4,7 @@ export interface PlayerIdentity {
   id: number;
   username: string;
   displayName: string;
+  startParam?: string;
 }
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -80,7 +81,13 @@ export function validateInitData(
     const u = JSON.parse(rawUser) as { id: number; username?: string; first_name?: string; last_name?: string };
     if (!u?.id) return null;
     const full = [u.first_name, u.last_name].filter(Boolean).join(' ').trim();
-    return { id: u.id, username: u.username || '', displayName: full || u.username || 'CryptoBum' };
+    const startParam = (params.get('start_param') || '').trim().slice(0, 80);
+    return {
+      id: u.id,
+      username: u.username || '',
+      displayName: full || u.username || 'CryptoBum',
+      ...(startParam ? { startParam } : {}),
+    };
   } catch {
     return null;
   }

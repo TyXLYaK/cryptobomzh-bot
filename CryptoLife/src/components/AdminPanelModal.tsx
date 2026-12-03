@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Coins,
+  Copy,
   Crown,
   Inbox,
+  Link2,
   Loader2,
   Mail,
   RefreshCw,
@@ -18,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
+import { buildTrafficCampaignLink, type AdminTrafficSourceRow } from '../core/attribution';
 import {
   getSupportCategoryDef,
   SUPPORT_CATEGORIES,
@@ -31,6 +35,7 @@ import type { CoinId, Lang } from '../types/game';
 import {
   fetchAdminPlayers,
   fetchAdminSupportTickets,
+  fetchAdminTrafficSources,
   grantAdminRewards,
   updateAdminSupportTicket,
 } from '../utils/api';
@@ -52,7 +57,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onSelfGranted,
 }) => {
   const isEn = lang === 'en';
-  const [adminTab, setAdminTab] = useState<'players' | 'support'>('players');
+  const [adminTab, setAdminTab] = useState<'players' | 'support' | 'traffic'>('players');
   const [searchQuery, setSearchQuery] = useState('');
   const [players, setPlayers] = useState<AdminPlayerRow[]>([]);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
@@ -92,6 +97,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [selectedHousing, setSelectedHousing] = useState('home_penthouse');
   const [selectedCar, setSelectedCar] = useState('car_hyper');
 
+  const [sources, setSources] = useState<AdminTrafficSourceRow[]>([]);
+  const [totalTrackedUsers, setTotalTrackedUsers] = useState(0);
+  const [loadingSources, setLoadingSources] = useState(false);
+  const [sourcesError, setSourcesError] = useState(false);
+  const [campaignSlugInput, setCampaignSlugInput] = useState('adsgram_1');
+  const [copiedCampaignLink, setCopiedCampaignLink] = useState(false);
+
   const loadPlayers = useCallback(async (q: string) => {
     setLoadingPlayers(true);
     try {
@@ -122,6 +134,22 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     [ticketFolder, ticketStatusFilter]
   );
 
+  const loadSources = useCallback(async () => {
+    setLoadingSources(true);
+    setSourcesError(false);
+    try {
+      const res = await fetchAdminTrafficSources();
+      if (res) {
+        setSources(res.sources);
+        setTotalTrackedUsers(res.totalUsers);
+      } else {
+        setSourcesError(true);
+      }
+    } finally {
+      setLoadingSources(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
@@ -129,6 +157,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     if (selfUserId && !selectedId) setSelectedId(selfUserId);
     void loadPlayers(searchQuery);
     void loadTickets(ticketFolder, ticketStatusFilter);
+    void loadSources();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -197,18 +226,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </button>
         </div>
 
-        <div className="px-3.5 pt-2.5 bg-[#070a12] border-b border-slate-800/90 flex gap-1.5 pb-2.5">
+        <div className="px-3.5 pt-2.5 bg-[#070a12] border-b border-slate-800/90 grid grid-cols-3 gap-1.5 pb-2.5">
           <button
             type="button"
             onClick={() => setAdminTab('players')}
-            className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+            className={`min-h-[38px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 border whitespace-nowrap transition ${
               adminTab === 'players'
                 ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
                 : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
-            <span>{isEn ? 'Players' : 'Игроки'}</span>
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{isEn ? 'Players' : 'Игроки'}</span>
           </button>
           <button
             type="button"
@@ -216,21 +245,36 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               setAdminTab('support');
               void loadTickets(ticketFolder, ticketStatusFilter);
             }}
-            className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+            className={`min-h-[38px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 border whitespace-nowrap transition ${
               adminTab === 'support'
                 ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
                 : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Inbox className="w-3.5 h-3.5" />
-            <span>
-              {isEn ? 'Support' : 'Техподдержка'} ({countsByCat.all})
+            <Inbox className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isEn ? 'Support' : 'Тикеты'} ({countsByCat.all})
             </span>
             {newCountsByCat.all > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[10px] font-mono-num text-rose-200 leading-none">
-                {newCountsByCat.all}
+              <span className="text-[10px] font-mono-num text-rose-300 font-extrabold shrink-0">
+                +{newCountsByCat.all}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminTab('traffic');
+              void loadSources();
+            }}
+            className={`min-h-[38px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 border whitespace-nowrap transition ${
+              adminTab === 'traffic'
+                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{isEn ? 'Traffic' : 'Трафик'}</span>
           </button>
         </div>
 
@@ -546,6 +590,150 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </div>
               )}
             </div>
+          ) : adminTab === 'traffic' ? (
+            (() => {
+              const built = buildTrafficCampaignLink(campaignSlugInput);
+              const handleCopyLink = async () => {
+                try {
+                  await navigator.clipboard.writeText(built.url);
+                } catch {
+                  // Fallback ignored if clipboard blocked
+                }
+                setCopiedCampaignLink(true);
+                window.setTimeout(() => setCopiedCampaignLink(false), 1800);
+              };
+
+              return (
+                <div className="space-y-3">
+                  {/* Link Builder */}
+                  <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Link2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>{isEn ? 'Campaign Link Builder' : 'Генератор рекламной ссылки'}</span>
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                        {isEn ? `Total: ${totalTrackedUsers}` : `Всего: ${totalTrackedUsers}`}
+                      </span>
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={campaignSlugInput}
+                        onChange={(e) => setCampaignSlugInput(e.target.value)}
+                        placeholder={isEn ? 'Source slug (e.g. channel_1)' : 'Метка (напр. cryptomem, adsgram)'}
+                        className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400/70"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyLink()}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>
+                          {copiedCampaignLink
+                            ? isEn
+                              ? 'Copied!'
+                              : 'Скопировано!'
+                            : isEn
+                              ? 'Copy'
+                              : 'Копировать'}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-3 py-2 text-[11px] font-mono text-slate-300 break-all">
+                      {built.url}
+                    </div>
+                  </div>
+
+                  {/* Funnel Analytics */}
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-xs font-bold text-slate-300">
+                      {isEn ? 'Sources & First-Trade Funnel' : 'Источники и вовлечённость'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={loadingSources}
+                      onClick={() => void loadSources()}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0"
+                    >
+                      {loadingSources ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  {sourcesError ? (
+                    <div className="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-4 text-center space-y-2">
+                      <div className="text-xs text-rose-200 font-semibold">
+                        {isEn ? 'Failed to load traffic sources.' : 'Не удалось загрузить статистику трафика.'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void loadSources()}
+                        className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-bold text-rose-100"
+                      >
+                        {isEn ? 'Retry' : 'Повторить'}
+                      </button>
+                    </div>
+                  ) : sources.length === 0 ? (
+                    <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-5 text-center text-xs text-slate-400">
+                      {loadingSources
+                        ? isEn
+                          ? 'Loading traffic stats...'
+                          : 'Загрузка источников...'
+                        : isEn
+                          ? 'No attributed players yet'
+                          : 'Пока нет данных по источникам'}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 overflow-hidden divide-y divide-slate-800/80">
+                      {sources.map((row) => {
+                        const clickPct = row.users > 0 ? Math.round((row.clickedUsers / row.users) * 100) : 0;
+                        const retPct = row.users > 0 ? Math.round((row.retainedUsers / row.users) * 100) : 0;
+                        return (
+                          <div key={row.source} className="px-3 py-2.5 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate">
+                                {row.source === 'organic'
+                                  ? isEn
+                                    ? 'Organic / Direct'
+                                    : 'Органика / Прямой заход'
+                                  : row.source === 'referral'
+                                    ? isEn
+                                      ? 'Player Referrals'
+                                      : 'Рефералы игроков'
+                                    : row.source}
+                              </div>
+                              <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+                                {isEn ? '1+ trade:' : '1+ сделка:'}{' '}
+                                <span className="text-emerald-300 font-semibold">
+                                  {row.clickedUsers} ({clickPct}%)
+                                </span>{' '}
+                                · {isEn ? 'Engaged:' : 'Вовлечено:'}{' '}
+                                <span className="text-sky-300 font-semibold">
+                                  {row.retainedUsers} ({retPct}%)
+                                </span>
+                              </div>
+                            </div>
+                            <div className="text-right font-mono tabular-nums shrink-0">
+                              <div className="text-sm font-extrabold text-white">{row.users}</div>
+                              <div className="text-[10px] text-slate-400">
+                                ≈ ${row.avgNetWorth.toLocaleString('en-US')}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           ) : (
             <>
               {/* 1. Target Player Picker */}

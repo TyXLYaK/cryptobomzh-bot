@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildSyncPayload, mergeRemoteChatList, formatRemoteChatMessage } from '../core/achievements';
 import type { CommandResult, GameCommand } from '../core/commands';
+import { extractIncomingTrafficSource } from '../core/attribution';
 import { buildBundle, hydrateFromRaw, hydrateState, parseSave } from '../core/save';
 import { CLAN_ICONS, CLOUD_KEY, STORAGE_KEY } from '../data/gameData';
 import type {
@@ -181,7 +182,11 @@ export function useSocialSync({
           await new Promise((r) => window.setTimeout(r, retryDelays[i]));
           if (authCancelled) return;
         }
-        authenticated = await auth(telegram.getInitData(), telegram.getUserInfo()?.displayName);
+        authenticated = await auth(
+          telegram.getInitData(),
+          telegram.getUserInfo()?.displayName,
+          extractIncomingTrafficSource(telegram.getStartParam())
+        );
       }
       if (authCancelled || (!authenticated && !hasSession())) return;
       setSessionReady(true);

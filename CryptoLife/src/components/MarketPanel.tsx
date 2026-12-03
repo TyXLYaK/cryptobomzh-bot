@@ -202,7 +202,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         : clampedSpotQty * execPrices.sellPrice;
 
   useEffect(() => {
-    setSpotQty(0);
+    if (state.stats.tradesCount === 0 && spotSide === 'buy' && maxSpotQty > 0) {
+      setSpotQty(Number((maxSpotQty * 0.25).toFixed(6)));
+    } else if (state.stats.tradesCount <= 1 && spotSide === 'sell' && heldQty > 0) {
+      setSpotQty(Number(heldQty.toFixed(6)));
+    } else {
+      setSpotQty(0);
+    }
     const mult = spotSide === 'buy' ? 0.97 : 1.03;
     const suggested = Number((activeCoin.price * mult).toFixed(activeCoin.price < 1 ? 6 : 2));
     setLimitPriceInput(String(suggested));

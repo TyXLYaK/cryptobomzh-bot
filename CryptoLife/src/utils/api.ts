@@ -94,12 +94,15 @@ async function request(path: string, init: RequestInit = {}): Promise<any | null
 }
 
 /** Обмен initData на сессию. Без initData (обычный браузер) сервер выдаёт dev-сессию. */
-export async function auth(initData: string, displayName?: string): Promise<boolean> {
+export async function auth(initData: string, displayName?: string, startParam?: string): Promise<boolean> {
   const body: Record<string, unknown> = {};
   if (initData) {
     body.initData = initData;
   } else {
     body.devUser = { id: 1, username: 'dev_player', displayName: displayName || 'Тестовый Бомж' };
+  }
+  if (startParam && startParam.trim()) {
+    body.startParam = startParam.trim().slice(0, 80);
   }
   try {
     const rawRes = await fetch(endpoint('/auth'), {
@@ -1079,3 +1082,13 @@ export async function updateAdminSupportTicket(payload: {
     return { ok: false, error: 'network_error' };
   }
 }
+
+import type { AdminTrafficSourcesResponse } from '../core/attribution';
+
+export async function fetchAdminTrafficSources(): Promise<AdminTrafficSourcesResponse | null> {
+  if (!token || !authIsAdmin) return null;
+  const res = await request('/admin/sources');
+  if (!res || !res.ok || !Array.isArray(res.sources)) return null;
+  return res as AdminTrafficSourcesResponse;
+}
+

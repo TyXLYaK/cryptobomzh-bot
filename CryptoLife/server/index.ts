@@ -10,6 +10,7 @@ import {
 import { applyCommand } from '../src/core/commands';
 import { hydrateState, type SavedCoin } from '../src/core/save';
 import { ADMIN_ALL_MESSAGE_FRAME_IDS, applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
+import { normalizeTrafficSourceTag } from '../src/core/attribution';
 import { ANTI_CHEAT_BAN_THRESHOLD, sanitizeAndVerifySync } from '../src/core/antiCheat';
 import type { ClanRoleId, ClanRoleLabels } from '../src/types/game';
 
@@ -278,15 +279,20 @@ const server = Bun.serve({
 
         if (!identity) return sendJson({ error: 'invalid_init_data' }, 401);
 
+        const incomingSource = normalizeTrafficSourceTag(
+          identity.startParam || (typeof body.startParam === 'string' ? body.startParam : '')
+        );
+
         const upsertPlayerRes = await db.query<{ is_banned: boolean; cheat_reason: string | null }>(
-          `insert into players (user_id, username, display_name)
-           values ($1, $2, $3)
+          `insert into players (user_id, username, display_name, traffic_source)
+           values ($1, $2, $3, $4)
            on conflict (user_id) do update set
              username = excluded.username,
              display_name = excluded.display_name,
+             traffic_source = coalesce(nullif(players.traffic_source, ''), excluded.traffic_source),
              updated_at = now()
            returning is_banned, cheat_reason`,
-          [identity.id, identity.username, identity.displayName]
+          [identity.id, identity.username, identity.displayName, incomingSource]
         );
         if (upsertPlayerRes.rows[0]?.is_banned) {
           return sendJson(
@@ -451,6 +457,7 @@ const server = Bun.serve({
                avatar = coalesce($9, avatar),
                display_name = coalesce(nullif($10, ''), display_name),
                score_verified = true,
+               first_trades_count = greatest(first_trades_count, $11),
                last_verified_at = now(),
                updated_at = now()
            where user_id = $1`,
@@ -465,6 +472,7 @@ const server = Bun.serve({
             verified.syndicateTag || null,
             verified.avatar,
             verified.nick,
+            Math.max(0, Math.trunc(Number(verified.tradesCount) || 0)),
           ]
         );
 
@@ -2543,6 +2551,73 @@ const server = Bun.serve({
         if (upd.rows.length === 0) return sendJson({ ok: false, error: 'ticket_not_found' }, 404);
 
         return sendJson({ ok: true, ticket: mapDevSupportRow(upd.rows[0]) });
+      }
+
+      if (path === '/api/admin/sources' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+
+        const rowsRes = await db.query<{
+          traffic_source: string | null;
+          first_trades_count: number;
+          net_worth: number;
+          created_at: string;
+        }>(
+          `select traffic_source, first_trades_count, net_worth, created_at
+           from players order by created_at desc limit 5000`
+        );
+
+        const buckets = new Map<
+          string,
+          {
+            source: string;
+            users: number;
+            clickedUsers: number;
+            retainedUsers: number;
+            netWorthSum: number;
+            lastJoinedAt: string;
+          }
+        >();
+
+        let totalUsers = 0;
+        for (const r of rowsRes.rows) {
+          totalUsers += 1;
+          const src = String(r.traffic_source || '').trim() || 'organic';
+          const trades = Math.max(0, Math.trunc(Number(r.first_trades_count) || 0));
+          const nw = Math.max(0, Number(r.net_worth) || 0);
+          const createdAt = String(r.created_at || '');
+          const existing = buckets.get(src) || {
+            source: src,
+            users: 0,
+            clickedUsers: 0,
+            retainedUsers: 0,
+            netWorthSum: 0,
+            lastJoinedAt: createdAt,
+          };
+          existing.users += 1;
+          if (trades >= 1) existing.clickedUsers += 1;
+          if (trades >= 3 || nw >= 150) existing.retainedUsers += 1;
+          existing.netWorthSum += nw;
+          if (createdAt && (!existing.lastJoinedAt || createdAt > existing.lastJoinedAt)) {
+            existing.lastJoinedAt = createdAt;
+          }
+          buckets.set(src, existing);
+        }
+
+        const sources = Array.from(buckets.values())
+          .sort((a, b) => b.users - a.users || b.clickedUsers - a.clickedUsers)
+          .slice(0, 50)
+          .map((b) => ({
+            source: b.source,
+            users: b.users,
+            clickedUsers: b.clickedUsers,
+            retainedUsers: b.retainedUsers,
+            avgNetWorth: b.users > 0 ? Math.round(b.netWorthSum / b.users) : 0,
+            lastJoinedAt: b.lastJoinedAt,
+          }));
+
+        return sendJson({ ok: true, totalUsers, sources });
       }
 
       return sendJson({ error: 'not_found' }, 404);

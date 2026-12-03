@@ -507,7 +507,23 @@ function applyStarPurchaseToSnapshot(
   return { ok: true, state: base };
 }
 
-type Identity = { id: number; username: string; displayName: string };
+type Identity = { id: number; username: string; displayName: string; startParam?: string };
+
+function normalizeTrafficSourceTag(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let trimmed = raw.trim();
+  if (!trimmed) return '';
+  const upper = trimmed.toUpperCase();
+  if (/^(REF[_-]?)?CB-[A-Z0-9]{6}$/.test(upper) || /^CB[A-Z0-9]{6}$/.test(upper)) {
+    return 'referral';
+  }
+  trimmed = trimmed.toLowerCase().replace(/^src[_-]?/, '');
+  return trimmed
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '')
+    .slice(0, 36);
+}
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
 const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -1746,10 +1762,12 @@ async function validateInitData(initData: string): Promise<Identity | null> {
     };
     if (!Number.isSafeInteger(user.id) || !user.id || user.id <= 0) return null;
     const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+    const startParam = (params.get('start_param') || '').trim().slice(0, 80);
     return {
       id: user.id,
       username: (user.username || '').slice(0, 64),
       displayName: (name || user.username || 'CryptoBum').slice(0, 128),
+      ...(startParam ? { startParam } : {}),
     };
   } catch {
     return null;
@@ -2605,7 +2623,7 @@ Deno.serve(async (request) => {
 
       const { data: existingPlayer } = await db
         .from('players')
-        .select('referral_code, is_banned, cheat_reason')
+        .select('referral_code, is_banned, cheat_reason, traffic_source')
         .eq('user_id', identity.id)
         .maybeSingle();
 
@@ -2616,6 +2634,14 @@ Deno.serve(async (request) => {
           origin
         );
       }
+
+      const incomingSource = normalizeTrafficSourceTag(
+        identity.startParam || (typeof body?.startParam === 'string' ? body.startParam : '')
+      );
+      const trafficSource =
+        typeof existingPlayer?.traffic_source === 'string' && existingPlayer.traffic_source
+          ? existingPlayer.traffic_source
+          : incomingSource;
 
       let referralCode =
         typeof existingPlayer?.referral_code === 'string' && existingPlayer.referral_code
@@ -2631,6 +2657,7 @@ Deno.serve(async (request) => {
             username: identity.username || null,
             display_name: identity.displayName,
             referral_code: referralCode,
+            traffic_source: trafficSource,
             updated_at: new Date().toISOString(),
           },
           { onConflict: 'user_id' }
@@ -2672,7 +2699,7 @@ Deno.serve(async (request) => {
       const [{ data: playerRow }, { data: existingSave }] = await Promise.all([
         db
           .from('players')
-          .select('is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code')
+          .select('is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code, first_trades_count')
           .eq('user_id', userId)
           .maybeSingle(),
         db.from('saves').select('state, coins, updated_at').eq('user_id', userId).maybeSingle(),
@@ -2788,6 +2815,10 @@ Deno.serve(async (request) => {
         league_id: verified.leagueId,
         syndicate_tag: verified.syndicateTag || null,
         score_verified: true,
+        first_trades_count: Math.max(
+          Math.max(0, Math.trunc(Number(playerRow?.first_trades_count) || 0)),
+          Math.max(0, Math.trunc(Number(verified.tradesCount) || 0))
+        ),
         last_verified_at: nowIso,
         updated_at: nowIso,
       };
@@ -5035,6 +5066,68 @@ Deno.serve(async (request) => {
         200,
         origin
       );
+    }
+
+    if (action === 'admin/sources' && request.method === 'GET') {
+      if (!isAdminUser(userId)) return json({ error: 'forbidden' }, 403, origin);
+
+      const { data: playerRows, error: srcErr } = await db
+        .from('players')
+        .select('traffic_source, first_trades_count, net_worth, created_at')
+        .order('created_at', { ascending: false })
+        .limit(5000);
+      if (srcErr) throw srcErr;
+
+      const buckets = new Map<
+        string,
+        {
+          source: string;
+          users: number;
+          clickedUsers: number;
+          retainedUsers: number;
+          netWorthSum: number;
+          lastJoinedAt: string;
+        }
+      >();
+
+      let totalUsers = 0;
+      for (const r of playerRows || []) {
+        totalUsers += 1;
+        const src = String(r.traffic_source || '').trim() || 'organic';
+        const trades = Math.max(0, Math.trunc(Number(r.first_trades_count) || 0));
+        const nw = Math.max(0, Number(r.net_worth) || 0);
+        const createdAt = String(r.created_at || '');
+        const existing = buckets.get(src) || {
+          source: src,
+          users: 0,
+          clickedUsers: 0,
+          retainedUsers: 0,
+          netWorthSum: 0,
+          lastJoinedAt: createdAt,
+        };
+        existing.users += 1;
+        if (trades >= 1) existing.clickedUsers += 1;
+        if (trades >= 3 || nw >= 150) existing.retainedUsers += 1;
+        existing.netWorthSum += nw;
+        if (createdAt && (!existing.lastJoinedAt || createdAt > existing.lastJoinedAt)) {
+          existing.lastJoinedAt = createdAt;
+        }
+        buckets.set(src, existing);
+      }
+
+      const sources = Array.from(buckets.values())
+        .sort((a, b) => b.users - a.users || b.clickedUsers - a.clickedUsers)
+        .slice(0, 50)
+        .map((b) => ({
+          source: b.source,
+          users: b.users,
+          clickedUsers: b.clickedUsers,
+          retainedUsers: b.retainedUsers,
+          avgNetWorth: b.users > 0 ? Math.round(b.netWorthSum / b.users) : 0,
+          lastJoinedAt: b.lastJoinedAt,
+        }));
+
+      return json({ ok: true, totalUsers, sources }, 200, origin);
     }
 
     // --- Real Player-to-Player (P2P) Exchange Routes ------------------------

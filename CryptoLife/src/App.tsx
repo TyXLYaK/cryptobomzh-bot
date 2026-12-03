@@ -684,6 +684,16 @@ export default function App() {
   const handleAnalyzeNews = () => dispatch({ type: 'analyzeNews' });
   const handleSpotTrade = (side: SpotSide, qty: number) =>
     dispatch({ type: 'spotTrade', side, qty, nowMs: Date.now() });
+  const handleQuickFirstBuy = () => {
+    const curCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
+    if (!curCoin || curCoin.price <= 0 || state.balance < 5) return;
+    const spend = Math.max(5, Math.floor(state.balance * 0.25 * 100) / 100);
+    const estBuyUnit = curCoin.price * 1.005;
+    const qty = Number((spend / estBuyUnit).toFixed(6));
+    if (qty > 0) {
+      dispatch({ type: 'spotTrade', side: 'buy', qty, nowMs: Date.now() });
+    }
+  };
   const handleCreateLimitOrder = (side: SpotSide, qty: number, targetPrice: number) =>
     dispatch({ type: 'createLimitOrder', side, qty, targetPrice, nowMs: Date.now() });
   const handleCancelLimitOrder = (orderId: string) =>
@@ -1407,6 +1417,7 @@ export default function App() {
         {!state.tutorialDone && (
           <TutorialModal
             state={state}
+            onQuickFirstBuy={handleQuickFirstBuy}
             onAdvance={() => {
               playSfx('click');
               if (state.tutorialStep >= TUTORIAL_STEPS - 1) {

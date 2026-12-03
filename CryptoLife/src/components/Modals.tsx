@@ -87,6 +87,7 @@ interface TutorialModalProps {
   onAdvance: () => void;
   onBack: () => void;
   onSkip: () => void;
+  onQuickFirstBuy?: () => void;
 }
 
 export const TutorialModal: React.FC<TutorialModalProps> = ({
@@ -94,6 +95,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
   onAdvance,
   onBack,
   onSkip,
+  onQuickFirstBuy,
 }) => {
   const active = !state.tutorialDone;
   if (!active) return null;
@@ -134,9 +136,21 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
             </button>
           </div>
 
-          <div className="px-3 py-2.5 space-y-2">
+          <div className="px-3 py-2.5 space-y-2.5">
             <p className="text-[11px] sm:text-xs text-slate-200 leading-snug">{bodyText}</p>
             <p className="text-[11px] font-semibold text-emerald-300 leading-snug">{actionText}</p>
+
+            {step === 0 && state.stats.tradesCount === 0 && onQuickFirstBuy && state.balance >= 5 && (
+              <button
+                type="button"
+                onClick={onQuickFirstBuy}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-[13px] flex items-center justify-center transition active:scale-[0.98] shadow-lg shadow-emerald-950/40"
+              >
+                {state.lang === 'en'
+                  ? `Quick Start: Buy ${state.selectedCoin} (25%)`
+                  : `Быстрый старт: Купить ${state.selectedCoin} на 25%`}
+              </button>
+            )}
 
             <div className="flex items-center gap-2 pt-0.5">
               <div className="flex items-center gap-1.5 flex-1">
