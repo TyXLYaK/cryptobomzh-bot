@@ -78,6 +78,13 @@ const PORT = Number(process.env.PORT || 8787);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+const SUPPORT_EMAIL_TO = (process.env.SUPPORT_EMAIL_TO || 'novellvisual@gmail.com').trim();
+const SUPPORT_EMAIL_FROM = (
+  process.env.SUPPORT_EMAIL_FROM || 'CryptoBomzh Support <onboarding@resend.dev>'
+).trim();
+const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
+const SUPPORT_WEBHOOK_URL = (process.env.SUPPORT_WEBHOOK_URL || '').trim();
+const SUPPORT_WEBHOOK_SECRET = (process.env.SUPPORT_WEBHOOK_SECRET || '').trim();
 const ADMIN_USER_IDS = parseAdminUserIds(process.env.ADMIN_USER_IDS);
 const isAdminUser = (uid: number | null): boolean => {
   if (!uid) return false;
@@ -88,6 +95,91 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+const DEV_SUPPORT_COOLDOWN_MS = 180_000;
+const DEV_SUPPORT_CATEGORIES = new Set(['bug', 'idea', 'partner', 'report']);
+const DEV_SUPPORT_STATUSES = new Set(['new', 'in_progress', 'resolved', 'closed']);
+const DEV_SUPPORT_META: Record<string, { icon: string; label: string; subjectTag: string; plusTag: string }> = {
+  bug: { icon: '🐞', label: 'Баг / Абуз', subjectTag: 'Баг/Абуз', plusTag: 'bug' },
+  idea: { icon: '💡', label: 'Предложения по улучшению игры', subjectTag: 'Улучшение', plusTag: 'idea' },
+  partner: { icon: '🤝', label: 'Предложения по сотрудничеству', subjectTag: 'Сотрудничество', plusTag: 'partner' },
+  report: { icon: '🚨', label: 'Жалоба на игрока', subjectTag: 'Жалоба', plusTag: 'report' },
+};
+
+function buildDevSupportEmail(base: string, plusTag: string): string {
+  const atIdx = base.lastIndexOf('@');
+  if (atIdx <= 0 || atIdx >= base.length - 1) return `novellvisual+${plusTag}@gmail.com`;
+  const local = base.slice(0, atIdx).split('+')[0] || 'novellvisual';
+  const domain = base.slice(atIdx + 1) || 'gmail.com';
+  return `${local}+${plusTag}@${domain}`;
+}
+
+function escapeDevHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeDevSupportText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function isSafeDevHttpsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === '[::1]' ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^0\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function mapDevSupportRow(r: Record<string, unknown>) {
+  return {
+    id: Number(r.id),
+    userId: String(r.user_id || ''),
+    username: String(r.username || ''),
+    displayName: String(r.display_name || 'CryptoBum'),
+    category: String(r.category || 'bug'),
+    message: String(r.message || ''),
+    playerDay: Number(r.player_day || 1),
+    playerBalance: Number(r.player_balance || 0),
+    playerNetWorth: Number(r.player_net_worth || 0),
+    status: String(r.status || 'new'),
+    adminNote: String(r.admin_note || ''),
+    emailSent: Boolean(r.email_sent),
+    emailTarget: String(r.email_target || ''),
+    emailError: String(r.email_error || ''),
+    createdAt: String(r.created_at || ''),
+    updatedAt: String(r.updated_at || ''),
+  };
+}
 
 function secretMatches(provided: string, expected: string): boolean {
   if (!provided || !expected) return false;
@@ -2182,6 +2274,271 @@ const server = Bun.serve({
         );
 
         return sendJson({ ok: true, targetUserId, state: applied.state });
+      }
+
+      if (path === '/api/support/my' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const res = await db.query<Record<string, unknown>>(
+          `select id, user_id, username, display_name, category, message, player_day, player_balance,
+                  player_net_worth, status, admin_note, email_sent, email_target, email_error, created_at, updated_at
+           from support_tickets where user_id = $1 order by created_at desc limit 12`,
+          [uid]
+        );
+        let cooldownSecLeft = 0;
+        const latest = res.rows[0];
+        if (latest?.created_at) {
+          const elapsed = Date.now() - Date.parse(String(latest.created_at));
+          if (elapsed >= 0 && elapsed < DEV_SUPPORT_COOLDOWN_MS) {
+            cooldownSecLeft = Math.ceil((DEV_SUPPORT_COOLDOWN_MS - elapsed) / 1000);
+          }
+        }
+        return sendJson({
+          ok: true,
+          cooldownSecLeft,
+          tickets: res.rows.map(mapDevSupportRow),
+        });
+      }
+
+      if (path === '/api/support/submit' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const body = await readJson(req, 8_000);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const category = typeof body.category === 'string' ? body.category.trim() : '';
+        if (!DEV_SUPPORT_CATEGORIES.has(category)) {
+          return sendJson({ ok: false, error: 'invalid_category' }, 400);
+        }
+        const message = sanitizeDevSupportText(body.message, 1500);
+        if (message.length < 10) {
+          return sendJson({ ok: false, error: 'message_too_short' }, 400);
+        }
+
+        const [pRes, sRes, lastRes] = await Promise.all([
+          db.query<{
+            user_id: string;
+            username: string | null;
+            display_name: string;
+            balance: number;
+            net_worth: number;
+            is_banned: boolean;
+          }>(`select user_id, username, display_name, balance, net_worth, is_banned from players where user_id = $1`, [
+            uid,
+          ]),
+          db.query<{ state: Record<string, unknown> | null }>(`select state from saves where user_id = $1`, [uid]),
+          db.query<{ created_at: string }>(
+            `select created_at from support_tickets where user_id = $1 order by created_at desc limit 1`,
+            [uid]
+          ),
+        ]);
+
+        const playerRow = pRes.rows[0];
+        if (!playerRow) return sendJson({ ok: false, error: 'player_not_found' }, 404);
+        if (playerRow.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+
+        const lastCreated = lastRes.rows[0]?.created_at ? Date.parse(String(lastRes.rows[0].created_at)) : 0;
+        if (lastCreated > 0) {
+          const elapsed = Date.now() - lastCreated;
+          if (elapsed >= 0 && elapsed < DEV_SUPPORT_COOLDOWN_MS) {
+            return sendJson(
+              { ok: false, error: 'cooldown', retryAfterSec: Math.ceil((DEV_SUPPORT_COOLDOWN_MS - elapsed) / 1000) },
+              429
+            );
+          }
+        }
+
+        const saveState = sRes.rows[0]?.state || {};
+        const playerDay = Math.max(1, Math.trunc(Number(saveState.day) || Number(body.day) || 1));
+        const playerBalance = Number.isFinite(Number(playerRow.balance))
+          ? Number(playerRow.balance)
+          : Math.max(0, Number(body.balance) || 0);
+        const playerNetWorth =
+          Number.isFinite(Number(playerRow.net_worth)) && Number(playerRow.net_worth) > 0
+            ? Number(playerRow.net_worth)
+            : Math.max(playerBalance, Number(body.netWorth) || 0);
+        const username = String(playerRow.username || '').trim();
+        const displayName = String(playerRow.display_name || 'CryptoBum').trim() || 'CryptoBum';
+        const meta = DEV_SUPPORT_META[category];
+        const emailTarget = buildDevSupportEmail(SUPPORT_EMAIL_TO, meta.plusTag);
+
+        const ins = await db.query<Record<string, unknown>>(
+          `insert into support_tickets
+             (user_id, username, display_name, category, message, player_day, player_balance, player_net_worth, status, email_target)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, 'new', $9)
+           returning *`,
+          [
+            uid,
+            username,
+            displayName,
+            category,
+            message,
+            playerDay,
+            Number(playerBalance.toFixed(2)),
+            Number(playerNetWorth.toFixed(2)),
+            emailTarget,
+          ]
+        );
+        const inserted = ins.rows[0];
+        const ticketId = Number(inserted?.id || 0);
+
+        let emailSent = false;
+        let emailError = '';
+        const authorLabel = username ? `@${username}` : displayName;
+        const subject = `[КриптоБомж · ${meta.subjectTag}] от ${authorLabel} (ID ${uid})`;
+        const netWorthFmt = `$${Math.round(playerNetWorth).toLocaleString('en-US')}`;
+        const balFmt = `$${Math.round(playerBalance).toLocaleString('en-US')}`;
+        const plainBody = `Тикет #${ticketId} · ${meta.icon} ${meta.label}\nИгрок: ${displayName}${username ? ` (@${username})` : ''} (ID ${uid})\nДень ${playerDay} · Капитал ${netWorthFmt} · Баланс ${balFmt}\n\n${message}`;
+        const htmlBody = `<div style="font-family:Arial,sans-serif;padding:16px;background:#0b101b;color:#e2e8f0;border-radius:10px;"><h3>${escapeDevHtml(subject)}</h3><p>День ${playerDay} · Капитал ${escapeDevHtml(netWorthFmt)}</p><pre style="white-space:pre-wrap;">${escapeDevHtml(message)}</pre></div>`;
+
+        if (RESEND_API_KEY) {
+          try {
+            const r = await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              signal: AbortSignal.timeout(6500),
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RESEND_API_KEY}` },
+              body: JSON.stringify({
+                from: SUPPORT_EMAIL_FROM,
+                to: [emailTarget],
+                subject,
+                text: plainBody,
+                html: htmlBody,
+              }),
+            });
+            emailSent = r.ok;
+            if (!r.ok) emailError = `resend_${r.status}`;
+          } catch (e) {
+            emailError = `resend_err:${String(e).slice(0, 100)}`;
+          }
+        } else if (SUPPORT_WEBHOOK_URL && isSafeDevHttpsUrl(SUPPORT_WEBHOOK_URL)) {
+          try {
+            const r = await fetch(SUPPORT_WEBHOOK_URL, {
+              method: 'POST',
+              signal: AbortSignal.timeout(6500),
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                secret: SUPPORT_WEBHOOK_SECRET,
+                to: emailTarget,
+                plusTag: meta.plusTag,
+                subjectTag: meta.subjectTag,
+                subject,
+                text: plainBody,
+                html: htmlBody,
+                ticketId,
+                category,
+                userId: uid,
+                username,
+                displayName,
+                playerDay,
+                playerNetWorth,
+                playerBalance,
+              }),
+            });
+            emailSent = r.ok;
+            if (!r.ok) emailError = `webhook_${r.status}`;
+          } catch (e) {
+            emailError = `webhook_err:${String(e).slice(0, 100)}`;
+          }
+        } else {
+          emailError = 'mail_provider_not_configured';
+        }
+
+        if (BOT_TOKEN && ADMIN_USER_IDS.size > 0) {
+          const tgText = `${meta.icon} Тикет #${ticketId} [${meta.subjectTag}]\nОт: ${authorLabel} (ID ${uid})\nДень ${playerDay} · Капитал ${netWorthFmt}\n\n${message.slice(0, 500)}`;
+          await Promise.all(
+            Array.from(ADMIN_USER_IDS).map((aid) =>
+              fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: aid, text: tgText }),
+              }).catch(() => null)
+            )
+          );
+        }
+
+        const upd = await db.query<Record<string, unknown>>(
+          `update support_tickets set email_sent = $2, email_error = $3, updated_at = now() where id = $1 returning *`,
+          [ticketId, emailSent, emailError.slice(0, 240)]
+        );
+
+        return sendJson({
+          ok: true,
+          emailSent,
+          cooldownSec: Math.round(DEV_SUPPORT_COOLDOWN_MS / 1000),
+          ticket: mapDevSupportRow(upd.rows[0] || inserted),
+        });
+      }
+
+      if (path === '/api/admin/support' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+
+        const categoryFilter = (url.searchParams.get('category') || 'all').trim();
+        const statusFilter = (url.searchParams.get('status') || 'all').trim();
+
+        const summaryRes = await db.query<{ category: string; status: string }>(
+          `select category, status from support_tickets order by id desc limit 1000`
+        );
+        const countsByCategory: Record<string, number> = { all: 0, bug: 0, idea: 0, partner: 0, report: 0 };
+        const newCountsByCategory: Record<string, number> = { all: 0, bug: 0, idea: 0, partner: 0, report: 0 };
+        for (const r of summaryRes.rows) {
+          if (!DEV_SUPPORT_CATEGORIES.has(r.category)) continue;
+          countsByCategory.all += 1;
+          countsByCategory[r.category] += 1;
+          if (r.status === 'new') {
+            newCountsByCategory.all += 1;
+            newCountsByCategory[r.category] += 1;
+          }
+        }
+
+        const clauses: string[] = [];
+        const params: unknown[] = [];
+        if (DEV_SUPPORT_CATEGORIES.has(categoryFilter)) {
+          params.push(categoryFilter);
+          clauses.push(`category = $${params.length}`);
+        }
+        if (DEV_SUPPORT_STATUSES.has(statusFilter)) {
+          params.push(statusFilter);
+          clauses.push(`status = $${params.length}`);
+        }
+        const whereSql = clauses.length ? `where ${clauses.join(' and ')}` : '';
+        const rowsRes = await db.query<Record<string, unknown>>(
+          `select * from support_tickets ${whereSql} order by created_at desc limit 80`,
+          params
+        );
+
+        return sendJson({
+          ok: true,
+          tickets: rowsRes.rows.map(mapDevSupportRow),
+          countsByCategory,
+          newCountsByCategory,
+        });
+      }
+
+      if (path === '/api/admin/support/update' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+
+        const body = await readJson(req, 4_000);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const ticketId = Number(body.ticketId);
+        const status = typeof body.status === 'string' ? body.status.trim() : '';
+        if (!Number.isSafeInteger(ticketId) || ticketId <= 0 || !DEV_SUPPORT_STATUSES.has(status)) {
+          return sendJson({ ok: false, error: 'invalid_ticket_update' }, 400);
+        }
+        const adminNote = sanitizeDevSupportText(body.adminNote, 500);
+        const upd = await db.query<Record<string, unknown>>(
+          `update support_tickets set status = $2, admin_note = $3, updated_at = now() where id = $1 returning *`,
+          [ticketId, status, adminNote]
+        );
+        if (upd.rows.length === 0) return sendJson({ ok: false, error: 'ticket_not_found' }, 404);
+
+        return sendJson({ ok: true, ticket: mapDevSupportRow(upd.rows[0]) });
       }
 
       return sendJson({ error: 'not_found' }, 404);

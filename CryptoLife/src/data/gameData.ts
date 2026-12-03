@@ -2487,6 +2487,7 @@ export const I18N: Record<Lang, Record<string, string>> = {
     clanSubBrowse: 'Сменить',
     clanContribLabel: 'Твой вклад',
     replayTutorialBtn: 'Пройти обучение заново',
+    supportTab: 'Техподдержка',
   },
   en: {
     appTitle: 'CryptoBum',
@@ -2719,5 +2720,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     clanSubBrowse: 'Switch',
     clanContribLabel: 'Your contrib',
     replayTutorialBtn: 'Replay Tutorial',
+    supportTab: 'Support',
   },
 };

@@ -25,6 +25,7 @@ import {
   Users,
   Lock,
   X,
+  LifeBuoy,
 } from 'lucide-react';
 import { REFERRAL_CONFIG } from '../core/referral';
 import { DAILY_TASKS, I18N } from '../data/gameData';
@@ -54,6 +55,7 @@ interface NavMenusSharedProps {
   openNavMenu: NavMenuKey | null;
   moreMenuOpen: boolean;
   settingsOpen: boolean;
+  supportOpen?: boolean;
   claimableReferralCount: number;
   pendingClanInvitesCount?: number;
   setOpenNavMenu: React.Dispatch<React.SetStateAction<NavMenuKey | null>>;
@@ -62,6 +64,7 @@ interface NavMenusSharedProps {
   onOpenDaily: () => void;
   onOpenRoadmap: () => void;
   onOpenSettings: () => void;
+  onOpenSupport: () => void;
   onSwitchTab: (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => void;
   onLockedFeature: (id: FeatureUnlockId) => void;
   updateAndSave: (updater: (prev: GameState) => GameState) => void;
@@ -75,6 +78,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     unlockedFeatures,
     moreMenuOpen,
     settingsOpen,
+    supportOpen = false,
     claimableReferralCount,
     setOpenNavMenu,
     setMoreMenuOpen,
@@ -82,6 +86,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     onOpenDaily,
     onOpenRoadmap,
     onOpenSettings,
+    onOpenSupport,
     onSwitchTab,
     onLockedFeature,
     updateAndSave,
@@ -104,6 +109,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   const isMoreActive =
     moreMenuOpen ||
     settingsOpen ||
+    supportOpen ||
     state.activeTab === 'social' ||
     state.activeTab === 'referral' ||
     state.activeTab === 'donate';
@@ -230,7 +236,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         </span>
       </button>
 
-      {/* Row 4: Settings */}
+      {/* Row 4: Settings & Support */}
       <button
         type="button"
         onClick={() => {
@@ -238,12 +244,35 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenSettings();
         }}
-        className="col-span-2 relative min-h-[56px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex items-center justify-center gap-2 transition active:scale-95"
+        className="min-h-[60px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
       >
         <Settings className="w-5 h-5 text-slate-300" />
-        <span className="text-xs font-bold truncate">{t.settingsTitle}</span>
-        <span className="text-[11px] text-slate-400 leading-none truncate">
-          · {state.lang.toUpperCase()} · {state.soundEnabled ? '🔊' : '🔇'}
+        <span className="text-[11px] font-bold truncate max-w-full">
+          {state.lang === 'en' ? 'Settings' : 'Настройки'}
+        </span>
+        <span className="text-[10px] text-slate-400 leading-none truncate">
+          {state.lang.toUpperCase()} · {state.soundEnabled ? '🔊' : '🔇'}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        data-tour="nav-support"
+        onClick={() => {
+          playSfx('click');
+          setMoreMenuOpen(false);
+          onOpenSupport();
+        }}
+        className={`min-h-[60px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+          supportOpen
+            ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-slate-200'
+        }`}
+      >
+        <LifeBuoy className="w-5 h-5 text-sky-300" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.supportTab}</span>
+        <span className="text-[10px] text-sky-300/85 leading-none truncate max-w-full">
+          {state.lang === 'en' ? 'Bugs · Ideas' : 'Баги · Идеи'}
         </span>
       </button>
     </div>

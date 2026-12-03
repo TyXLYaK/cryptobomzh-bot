@@ -125,6 +125,9 @@ const ClanPanel = lazyRetry(() =>
 const AdminPanelModal = lazyRetry(() =>
   import('./components/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal }))
 );
+const SupportModal = lazyRetry(() =>
+  import('./components/SupportModal').then((m) => ({ default: m.SupportModal }))
+);
 const PlayerProfileModal = lazyRetry(() =>
   import('./components/PlayerProfileModal').then((m) => ({ default: m.PlayerProfileModal }))
 );
@@ -229,6 +232,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
@@ -396,6 +400,7 @@ export default function App() {
     chatOpen,
     profileOpen,
     settingsOpen,
+    supportOpen,
     dailyOpen,
     roadmapOpen,
     helpOpen,
@@ -426,6 +431,7 @@ export default function App() {
       else if (m.tourOpen) setTourContext(null);
       else if (m.dailyOpen) setDailyOpen(false);
       else if (m.roadmapOpen) setRoadmapOpen(false);
+      else if (m.supportOpen) setSupportOpen(false);
       else if (m.settingsOpen) setSettingsOpen(false);
       else if (m.profileOpen) setProfileOpen(false);
       else if (m.portfolioOpen) setPortfolioOpen(false);
@@ -449,6 +455,7 @@ export default function App() {
     chatOpen,
     profileOpen,
     settingsOpen,
+    supportOpen,
     dailyOpen,
     roadmapOpen,
     helpOpen,
@@ -515,6 +522,7 @@ export default function App() {
       Boolean(social.actionSheetTarget) ||
       Boolean(social.inspectedTarget) ||
       settingsOpen ||
+      supportOpen ||
       dailyOpen ||
       roadmapOpen ||
       chatOpen ||
@@ -530,6 +538,7 @@ export default function App() {
     social.actionSheetTarget,
     social.inspectedTarget,
     settingsOpen,
+    supportOpen,
     dailyOpen,
     roadmapOpen,
     chatOpen,
@@ -551,6 +560,7 @@ export default function App() {
     setMoreMenuOpen(false);
     setProfileOpen(false);
     setSettingsOpen(false);
+    setSupportOpen(false);
     setDailyOpen(false);
     setRoadmapOpen(false);
     setPortfolioOpen(false);
@@ -1004,6 +1014,7 @@ export default function App() {
     openNavMenu,
     moreMenuOpen,
     settingsOpen,
+    supportOpen,
     claimableReferralCount,
     pendingClanInvitesCount: social.clanInvites.length,
     setOpenNavMenu,
@@ -1012,6 +1023,7 @@ export default function App() {
     onOpenDaily: () => setDailyOpen(true),
     onOpenRoadmap: () => setRoadmapOpen(true),
     onOpenSettings: () => setSettingsOpen(true),
+    onOpenSupport: () => setSupportOpen(true),
     onSwitchTab: handleSwitchTab,
     onLockedFeature: handleLockedFeature,
     updateAndSave,
@@ -1535,6 +1547,17 @@ export default function App() {
               setSettingsOpen(false);
               setAdminOpen(true);
             }}
+          />
+        )}
+
+        {supportOpen && (
+          <SupportModal
+            open={supportOpen}
+            state={state}
+            coins={coins}
+            sessionReady={social.sessionReady}
+            onClose={() => setSupportOpen(false)}
+            onSubmitted={() => playSfx('win')}
           />
         )}
 

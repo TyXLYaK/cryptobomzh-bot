@@ -99,6 +99,27 @@ const SCHEMA_CLAN_INVITES = `
   );
 `;
 
+const SCHEMA_SUPPORT_TICKETS = `
+  create table if not exists support_tickets (
+    id               serial primary key,
+    user_id          bigint not null references players(user_id) on delete cascade,
+    username         text not null default '',
+    display_name     text not null default 'CryptoBum',
+    category         text not null check (category in ('bug', 'idea', 'partner', 'report')),
+    message          text not null check (char_length(message) >= 10 and char_length(message) <= 1500),
+    player_day       integer not null default 1,
+    player_balance   double precision not null default 0,
+    player_net_worth double precision not null default 0,
+    status           text not null default 'new' check (status in ('new', 'in_progress', 'resolved', 'closed')),
+    admin_note       text not null default '',
+    email_sent       boolean not null default false,
+    email_target     text not null default '',
+    email_error      text not null default '',
+    created_at       timestamptz not null default now(),
+    updated_at       timestamptz not null default now()
+  );
+`;
+
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
@@ -119,6 +140,10 @@ const SCHEMA_INDEX = `
     where status = 'pending';
   create index if not exists clan_invites_invitee_idx
     on clan_invites (invitee_user_id, status, id desc);
+  create index if not exists support_tickets_user_idx
+    on support_tickets (user_id, created_at desc);
+  create index if not exists support_tickets_cat_status_idx
+    on support_tickets (category, status, created_at desc);
 `;
 
 export async function initSchema(): Promise<void> {
@@ -139,5 +164,6 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_DIRECT_MESSAGES);
   await db.exec(`alter table direct_messages add column if not exists message_frame_id text not null default 'msg_default';`);
   await db.exec(SCHEMA_CLAN_INVITES);
+  await db.exec(SCHEMA_SUPPORT_TICKETS);
   await db.exec(SCHEMA_INDEX);
 }

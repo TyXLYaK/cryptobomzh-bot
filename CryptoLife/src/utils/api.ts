@@ -987,6 +987,95 @@ export async function claimP2PSettlementsRemote(): Promise<P2PMutationResponse> 
   return p2pPost('/p2p/settlements/claim', {});
 }
 
+import type {
+  AdminSupportResponse,
+  SupportCategory,
+  SupportSubmitResult,
+  SupportTicketRow,
+  SupportTicketStatus,
+} from '../core/support';
 
+export async function fetchMySupportTickets(): Promise<{
+  tickets: SupportTicketRow[];
+  cooldownSecLeft: number;
+} | null> {
+  if (!token) return null;
+  const res = await request('/support/my');
+  if (!res || !res.ok || !Array.isArray(res.tickets)) return null;
+  return {
+    tickets: res.tickets as SupportTicketRow[],
+    cooldownSecLeft: Math.max(0, Math.floor(Number(res.cooldownSecLeft) || 0)),
+  };
+}
 
+export async function submitSupportTicket(payload: {
+  category: SupportCategory;
+  message: string;
+  day: number;
+  balance: number;
+  netWorth: number;
+}): Promise<SupportSubmitResult> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/support/submit'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as SupportSubmitResult | null;
+    if (res.ok && data?.ok) return data;
+    return {
+      ok: false,
+      error: data?.error || 'submit_failed',
+      retryAfterSec: typeof data?.retryAfterSec === 'number' ? data.retryAfterSec : undefined,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
 
+export async function fetchAdminSupportTickets(
+  category: SupportCategory | 'all' = 'all',
+  status: SupportTicketStatus | 'all' = 'all'
+): Promise<AdminSupportResponse | null> {
+  if (!token || !authIsAdmin) return null;
+  const qs = new URLSearchParams({ category, status }).toString();
+  const res = await request(`/admin/support?${qs}`);
+  if (!res || !res.ok || !Array.isArray(res.tickets)) return null;
+  return res as AdminSupportResponse;
+}
+
+export async function updateAdminSupportTicket(payload: {
+  ticketId: number;
+  status: SupportTicketStatus;
+  adminNote: string;
+  notifyPlayer?: boolean;
+}): Promise<{ ok: boolean; ticket?: SupportTicketRow; error?: string }> {
+  if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await fetch(endpoint('/admin/support/update'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      ticket?: SupportTicketRow;
+      error?: string;
+    } | null;
+    if (res.ok && data?.ok && data.ticket) {
+      return { ok: true, ticket: data.ticket };
+    }
+    return { ok: false, error: data?.error || 'update_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}

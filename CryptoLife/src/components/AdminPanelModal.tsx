@@ -4,21 +4,36 @@ import {
   CheckCircle2,
   Coins,
   Crown,
+  Inbox,
   Loader2,
+  Mail,
   RefreshCw,
   RotateCcw,
   Search,
   Shield,
   Sparkles,
   UserCheck,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
 import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
+import {
+  getSupportCategoryDef,
+  SUPPORT_CATEGORIES,
+  type SupportCategory,
+  type SupportTicketRow,
+  type SupportTicketStatus,
+} from '../core/support';
 import { PREMIUM_AVATARS } from '../core/donate';
 import { CARS, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES } from '../data/gameData';
 import type { CoinId, Lang } from '../types/game';
-import { fetchAdminPlayers, grantAdminRewards } from '../utils/api';
+import {
+  fetchAdminPlayers,
+  fetchAdminSupportTickets,
+  grantAdminRewards,
+  updateAdminSupportTicket,
+} from '../utils/api';
 import { AvatarDisplay } from './AvatarDisplay';
 
 interface AdminPanelModalProps {
@@ -37,6 +52,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onSelfGranted,
 }) => {
   const isEn = lang === 'en';
+  const [adminTab, setAdminTab] = useState<'players' | 'support'>('players');
   const [searchQuery, setSearchQuery] = useState('');
   const [players, setPlayers] = useState<AdminPlayerRow[]>([]);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
@@ -44,6 +60,28 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmResetId, setConfirmResetId] = useState<number | null>(null);
+
+  const [tickets, setTickets] = useState<SupportTicketRow[]>([]);
+  const [loadingTickets, setLoadingTickets] = useState(false);
+  const [ticketFolder, setTicketFolder] = useState<SupportCategory | 'all'>('all');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<SupportTicketStatus | 'all'>('all');
+  const [countsByCat, setCountsByCat] = useState<Record<SupportCategory | 'all', number>>({
+    all: 0,
+    bug: 0,
+    idea: 0,
+    partner: 0,
+    report: 0,
+  });
+  const [newCountsByCat, setNewCountsByCat] = useState<Record<SupportCategory | 'all', number>>({
+    all: 0,
+    bug: 0,
+    idea: 0,
+    partner: 0,
+    report: 0,
+  });
+  const [noteDrafts, setNoteDrafts] = useState<Record<number, string>>({});
+  const [notifyDrafts, setNotifyDrafts] = useState<Record<number, boolean>>({});
+  const [busyTicketId, setBusyTicketId] = useState<number | null>(null);
 
   const [cashInput, setCashInput] = useState('5000');
   const [coinId, setCoinId] = useState<CoinId>('BTC');
@@ -63,12 +101,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   }, []);
 
+  const loadTickets = useCallback(
+    async (cat: SupportCategory | 'all' = ticketFolder, st: SupportTicketStatus | 'all' = ticketStatusFilter) => {
+      setLoadingTickets(true);
+      try {
+        const res = await fetchAdminSupportTickets(cat, st);
+        if (res) {
+          setTickets(res.tickets);
+          setCountsByCat(res.countsByCategory);
+          setNewCountsByCat(res.newCountsByCategory);
+        }
+      } finally {
+        setLoadingTickets(false);
+      }
+    },
+    [ticketFolder, ticketStatusFilter]
+  );
+
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
     setConfirmResetId(null);
     if (selfUserId && !selectedId) setSelectedId(selfUserId);
     void loadPlayers(searchQuery);
+    void loadTickets(ticketFolder, ticketStatusFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -137,6 +193,43 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </button>
         </div>
 
+        <div className="px-3.5 pt-2.5 bg-[#070a12] border-b border-slate-800/90 flex gap-1.5 pb-2.5">
+          <button
+            type="button"
+            onClick={() => setAdminTab('players')}
+            className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+              adminTab === 'players'
+                ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>{isEn ? 'Players' : 'Игроки'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminTab('support');
+              void loadTickets(ticketFolder, ticketStatusFilter);
+            }}
+            className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+              adminTab === 'support'
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5" />
+            <span>
+              {isEn ? 'Support' : 'Техподдержка'} ({countsByCat.all})
+            </span>
+            {newCountsByCat.all > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[10px] font-mono-num text-rose-200 leading-none">
+                {newCountsByCat.all}
+              </span>
+            )}
+          </button>
+        </div>
+
         <div className="p-3.5 space-y-3.5 overflow-y-auto custom-scroll">
           {/* Status Toast */}
           {feedback && (
@@ -152,7 +245,284 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             </div>
           )}
 
-          {/* 1. Target Player Picker */}
+          {adminTab === 'support' ? (
+            <div className="space-y-3">
+              {/* 4 Folders + All */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTicketFolder('all');
+                    void loadTickets('all', ticketStatusFilter);
+                  }}
+                  className={`min-h-[40px] px-2.5 rounded-xl border text-left text-xs font-bold flex items-center justify-between gap-1.5 transition ${
+                    ticketFolder === 'all'
+                      ? 'bg-sky-500/20 border-sky-400/55 text-white'
+                      : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  <span className="truncate">📁 {isEn ? 'All' : 'Все'}</span>
+                  <span className="font-mono-num text-[11px] text-slate-400">{countsByCat.all}</span>
+                </button>
+                {SUPPORT_CATEGORIES.map((cat) => {
+                  const active = ticketFolder === cat.id;
+                  const newCnt = newCountsByCat[cat.id] || 0;
+                  const totalCnt = countsByCat[cat.id] || 0;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        setTicketFolder(cat.id);
+                        void loadTickets(cat.id, ticketStatusFilter);
+                      }}
+                      className={`min-h-[40px] px-2.5 rounded-xl border text-left text-[11px] font-bold flex items-center justify-between gap-1.5 transition ${
+                        active
+                          ? 'bg-sky-500/20 border-sky-400/55 text-white'
+                          : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {cat.icon} {isEn ? cat.enLabel.split(' ')[0] : cat.subjectTag}
+                      </span>
+                      <span className="font-mono-num text-[10px] shrink-0">
+                        {newCnt > 0 ? (
+                          <span className="text-rose-300">
+                            +{newCnt}/{totalCnt}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">{totalCnt}</span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Status Filter + Refresh */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 overflow-x-auto">
+                  {(
+                    [
+                      { id: 'all', ru: 'Все', en: 'All' },
+                      { id: 'new', ru: 'Новые', en: 'New' },
+                      { id: 'in_progress', ru: 'В работе', en: 'Active' },
+                      { id: 'resolved', ru: 'Решено', en: 'Done' },
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setTicketStatusFilter(st.id);
+                        void loadTickets(ticketFolder, st.id);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border whitespace-nowrap transition ${
+                        ticketStatusFilter === st.id
+                          ? 'bg-slate-800 border-slate-600 text-white'
+                          : 'bg-[#070a12] border-slate-800/80 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {isEn ? st.en : st.ru}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={loadingTickets}
+                  onClick={() => void loadTickets(ticketFolder, ticketStatusFilter)}
+                  className="min-h-[34px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0"
+                >
+                  {loadingTickets ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {/* Ticket Cards */}
+              {tickets.length === 0 ? (
+                <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-6 text-center text-xs text-slate-400">
+                  {loadingTickets
+                    ? isEn
+                      ? 'Loading tickets...'
+                      : 'Загрузка тикетов...'
+                    : isEn
+                      ? 'No tickets in this folder yet'
+                      : 'В этой папке пока нет обращений'}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {tickets.map((tk) => {
+                    const cat = getSupportCategoryDef(tk.category);
+                    const draftNote =
+                      noteDrafts[tk.id] !== undefined ? noteDrafts[tk.id] : tk.adminNote || '';
+                    const notifyTg = notifyDrafts[tk.id] ?? true;
+                    const isTicketBusy = busyTicketId === tk.id;
+                    const dateLabel = tk.createdAt
+                      ? new Date(tk.createdAt).toLocaleString(isEn ? 'en-US' : 'ru-RU', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '';
+                    const updateTicketStatus = async (nextStatus: SupportTicketStatus) => {
+                      setBusyTicketId(tk.id);
+                      try {
+                        const res = await updateAdminSupportTicket({
+                          ticketId: tk.id,
+                          status: nextStatus,
+                          adminNote: draftNote,
+                          notifyPlayer: notifyTg,
+                        });
+                        if (res.ok && res.ticket) {
+                          setFeedback({
+                            ok: true,
+                            text: `#${tk.id} → ${nextStatus}`,
+                          });
+                          await loadTickets(ticketFolder, ticketStatusFilter);
+                        } else {
+                          setFeedback({
+                            ok: false,
+                            text: `${isEn ? 'Error' : 'Ошибка'}: ${res.error || 'failed'}`,
+                          });
+                        }
+                      } finally {
+                        setBusyTicketId(null);
+                      }
+                    };
+
+                    return (
+                      <div
+                        key={tk.id}
+                        className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {cat.icon} #{tk.id} · {isEn ? cat.enLabel : cat.ruLabel}
+                              </span>
+                              <span
+                                className={`text-[10px] font-mono-num ${
+                                  tk.status === 'new'
+                                    ? 'text-rose-300'
+                                    : tk.status === 'in_progress'
+                                      ? 'text-sky-300'
+                                      : tk.status === 'resolved'
+                                        ? 'text-emerald-300'
+                                        : 'text-slate-400'
+                                }`}
+                              >
+                                [{tk.status}]
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
+                              {tk.displayName}
+                              {tk.username ? ` (@${tk.username})` : ''} · ID {tk.userId} ·{' '}
+                              {isEn ? `Day ${tk.playerDay}` : `День ${tk.playerDay}`} · $
+                              {Math.round(tk.playerNetWorth).toLocaleString('en-US')}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const numUid = Number(tk.userId);
+                              if (Number.isSafeInteger(numUid) && numUid > 0) {
+                                setSelectedId(numUid);
+                                setSearchQuery(String(numUid));
+                                setAdminTab('players');
+                                void loadPlayers(String(numUid));
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-bold whitespace-nowrap shrink-0"
+                          >
+                            {isEn ? 'Open Player' : 'К игроку'}
+                          </button>
+                        </div>
+
+                        <div className="rounded-xl bg-slate-900/75 border border-slate-800/80 p-2.5 text-xs text-slate-200 whitespace-pre-wrap break-words">
+                          {tk.message}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 font-mono-num">
+                          <span className="flex items-center gap-1 truncate">
+                            <Mail className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              {tk.emailSent
+                                ? `✉️ ${tk.emailTarget}`
+                                : `📥 DB only (${tk.emailTarget || 'no-mail'})`}
+                            </span>
+                          </span>
+                          <span className="shrink-0">{dateLabel}</span>
+                        </div>
+
+                        <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
+                          <input
+                            type="text"
+                            value={draftNote}
+                            onChange={(e) =>
+                              setNoteDrafts((prev) => ({ ...prev, [tk.id]: e.target.value }))
+                            }
+                            placeholder={
+                              isEn ? 'Admin note / reply to player...' : 'Ответ / заметка по тикету...'
+                            }
+                            className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/60"
+                          />
+                          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                            <label className="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={notifyTg}
+                                onChange={(e) =>
+                                  setNotifyDrafts((prev) => ({
+                                    ...prev,
+                                    [tk.id]: e.target.checked,
+                                  }))
+                                }
+                                className="accent-sky-400"
+                              />
+                              <span>{isEn ? 'Notify TG' : 'Ответ в TG'}</span>
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isTicketBusy}
+                                onClick={() => void updateTicketStatus('in_progress')}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {isEn ? 'In Work' : 'В работе'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isTicketBusy}
+                                onClick={() => void updateTicketStatus('resolved')}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {isEn ? 'Resolve' : 'Решено'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isTicketBusy}
+                                onClick={() => void updateTicketStatus('closed')}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {isEn ? 'Close' : 'Закрыть'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* 1. Target Player Picker */}
           <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
@@ -715,6 +1085,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </button>
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>
