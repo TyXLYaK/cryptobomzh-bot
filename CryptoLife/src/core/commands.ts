@@ -2,6 +2,7 @@ import {
   AVATARS,
   CARS,
   CLAN_UPGRADES,
+  CLOTHES,
   CONSUMABLES,
   COSMETICS,
   DAILY_TASKS,
@@ -107,6 +108,9 @@ export type GameCommand =
   | { type: 'buyUpgrade'; id: string }
   | { type: 'buyHousing'; id: string }
   | { type: 'buyCar'; id: string }
+  | { type: 'buyClothing'; id: string }
+  | { type: 'equipClothing'; id: string }
+  | { type: 'markStorySeen'; storyId: string }
   | { type: 'borrow'; amount: number }
   | { type: 'repay'; amount: number }
   | { type: 'sideJob'; job: SideJobId; nowMs: number }
@@ -289,6 +293,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     cmd.type === 'equipCosmetic' ||
     cmd.type === 'equipMessageFrame' ||
     cmd.type === 'equipAvatar' ||
+    cmd.type === 'equipClothing' ||
+    cmd.type === 'markStorySeen' ||
     cmd.type === 'applyVerifiedStarPurchase' ||
     cmd.type === 'settleExpiredListing' ||
     cmd.type === 'settleOption' ||
@@ -372,9 +378,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'buyHousing': {
-      const home = HOUSING.find((h) => h.id === cmd.id);
-      if (!home) return fail(state, 'invalid');
-      if (state.housingId === cmd.id) return fail(state, 'already', undefined, 'click');
+      const targetIdx = HOUSING.findIndex((h) => h.id === cmd.id);
+      if (targetIdx < 0) return fail(state, 'invalid');
+      const home = HOUSING[targetIdx];
+      const currentIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
+      if (targetIdx <= currentIdx) return fail(state, 'already', undefined, 'click');
+      if (targetIdx > currentIdx + 1) {
+        const reqHome = HOUSING[currentIdx + 1];
+        return fail(state, 'locked', {
+          ru: `Сначала открой предыдущую ступень: «${reqHome.ruName}»`,
+          en: `Unlock the previous tier first: "${reqHome.enName}"`,
+        });
+      }
       if (home.price > 0 && state.balance < home.price) return fail(state, 'noMoney', noMoneyMsg);
       const nextState: GameState = { ...state, balance: round2(state.balance - home.price), housingId: home.id };
       nextState.focus = clampFocus(nextState, nextState.focus);
@@ -388,9 +403,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     }
 
     case 'buyCar': {
-      const car = CARS.find((c) => c.id === cmd.id);
-      if (!car) return fail(state, 'invalid');
-      if (state.carId === cmd.id) return fail(state, 'already', undefined, 'click');
+      const targetIdx = CARS.findIndex((c) => c.id === cmd.id);
+      if (targetIdx < 0) return fail(state, 'invalid');
+      const car = CARS[targetIdx];
+      const currentIdx = Math.max(0, CARS.findIndex((c) => c.id === state.carId));
+      if (targetIdx <= currentIdx) return fail(state, 'already', undefined, 'click');
+      if (targetIdx > currentIdx + 1) {
+        const reqCar = CARS[currentIdx + 1];
+        return fail(state, 'locked', {
+          ru: `Сначала купи предыдущую машину: «${reqCar.ruName}»`,
+          en: `Buy the previous vehicle first: "${reqCar.enName}"`,
+        });
+      }
       if (car.price > 0 && state.balance < car.price) return fail(state, 'noMoney', noMoneyMsg);
       const nextState: GameState = { ...state, balance: round2(state.balance - car.price), carId: car.id };
       nextState.focus = clampFocus(nextState, nextState.focus);
@@ -400,6 +424,87 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         sfx: 'win',
         msg: { ru: `${car.icon} ${car.ruName}`, en: `${car.icon} ${car.enName}` },
         state: nextState,
+      };
+    }
+
+    case 'buyClothing': {
+      const targetIdx = CLOTHES.findIndex((c) => c.id === cmd.id);
+      if (targetIdx < 0) return fail(state, 'invalid');
+      const item = CLOTHES[targetIdx];
+      const ownedList = Array.isArray(state.ownedClothingIds) && state.ownedClothingIds.length
+        ? state.ownedClothingIds
+        : ['cloth_rags'];
+      if (ownedList.includes(item.id)) return fail(state, 'already', undefined, 'click');
+      let maxOwnedIdx = 0;
+      for (let i = 0; i < CLOTHES.length; i++) {
+        if (ownedList.includes(CLOTHES[i].id) || state.clothingId === CLOTHES[i].id) {
+          maxOwnedIdx = i;
+        }
+      }
+      if (targetIdx <= maxOwnedIdx) return fail(state, 'already', undefined, 'click');
+      if (targetIdx > maxOwnedIdx + 1) {
+        const reqCloth = CLOTHES[maxOwnedIdx + 1];
+        return fail(state, 'locked', {
+          ru: `Сначала купи предыдущий образ: «${reqCloth.ruName}»`,
+          en: `Unlock the previous outfit first: "${reqCloth.enName}"`,
+        });
+      }
+      if (item.price > 0 && state.balance < item.price) return fail(state, 'noMoney', noMoneyMsg);
+      const nextOwned = Array.from(new Set([...ownedList, item.id]));
+      const nextState: GameState = {
+        ...state,
+        balance: round2(state.balance - item.price),
+        clothingId: item.id,
+        ownedClothingIds: nextOwned,
+      };
+      nextState.focus = clampFocus(nextState, nextState.focus);
+      nextState.stress = clampStress(nextState, nextState.stress);
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: { ru: `${item.icon} ${item.ruName}`, en: `${item.icon} ${item.enName}` },
+        state: nextState,
+      };
+    }
+
+    case 'equipClothing': {
+      const item = CLOTHES.find((c) => c.id === cmd.id);
+      if (!item) return fail(state, 'invalid');
+      const ownedList = Array.isArray(state.ownedClothingIds) && state.ownedClothingIds.length
+        ? state.ownedClothingIds
+        : ['cloth_rags'];
+      if (!ownedList.includes(item.id) && item.id !== 'cloth_rags') {
+        return fail(state, 'locked', {
+          ru: 'Сначала купи эту одежду в Магазине',
+          en: 'Buy this outfit in the Shop first',
+        });
+      }
+      if (state.clothingId === item.id) return fail(state, 'already', undefined, 'click');
+      return {
+        ok: true,
+        sfx: 'click',
+        msg: { ru: `Надето: ${item.ruName}`, en: `Equipped: ${item.enName}` },
+        state: {
+          ...state,
+          clothingId: item.id,
+        },
+      };
+    }
+
+    case 'markStorySeen': {
+      const sid = String(cmd.storyId || '').trim();
+      if (!sid) return fail(state, 'invalid');
+      const seen = Array.isArray(state.storySeenIds) ? state.storySeenIds : [];
+      if (seen.includes(sid)) {
+        return { ok: true, state };
+      }
+      return {
+        ok: true,
+        sfx: 'click',
+        state: {
+          ...state,
+          storySeenIds: [...seen, sid],
+        },
       };
     }
 

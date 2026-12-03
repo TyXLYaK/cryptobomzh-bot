@@ -677,8 +677,38 @@ const ADMIN_ALL_UPGRADE_IDS = [
   'upg_mentor_notes',
   'upg_pro_desk',
 ];
-const ADMIN_ALL_HOUSING_IDS = ['home_box', 'home_dorm', 'home_studio', 'home_loft', 'home_penthouse'];
-const ADMIN_ALL_CAR_IDS = ['car_none', 'car_beater', 'car_sedan', 'car_coupe', 'car_hyper'];
+const ADMIN_ALL_HOUSING_IDS = [
+  'home_box',
+  'home_basement',
+  'home_dorm',
+  'home_pod',
+  'home_studio',
+  'home_loft',
+  'home_villa',
+  'home_penthouse',
+];
+const ADMIN_ALL_CAR_IDS = [
+  'car_none',
+  'car_moped',
+  'car_beater',
+  'car_sedan_old',
+  'car_sedan',
+  'car_crossover',
+  'car_coupe',
+  'car_hyper',
+];
+const ADMIN_ALL_CLOTHING_IDS = [
+  'cloth_rags',
+  'cloth_beanie',
+  'cloth_hoodie',
+  'cloth_jacket',
+  'cloth_street',
+  'cloth_casual',
+  'cloth_founder',
+  'cloth_suit',
+  'cloth_italian',
+  'cloth_tux',
+];
 const ADMIN_ALL_COIN_IDS = [
   'BTC', 'ETH', 'SOL', 'TON', 'PEPE', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX',
   'LINK', 'DOT', 'TRX', 'LTC', 'NEAR', 'APT', 'SUI', 'ARB', 'SHIB', 'WIF',
@@ -720,11 +750,13 @@ function applyAdminGrantToSnapshot(
         lang: keepLang,
         soundEnabled: keepSound,
         hapticsEnabled: keepHaptics,
-        avatar: '👤',
+        avatar: '🥷',
         housingId: 'home_box',
         carId: 'car_none',
-        activeTab: 'market',
-        citySubtab: 'money',
+        clothingId: 'cloth_rags',
+        ownedClothingIds: ['cloth_rags'],
+        activeTab: 'home',
+        citySubtab: 'shop',
         socialSubtab: 'top',
         marketTradeTab: 'spot',
         clanSubtab: 'hq',
@@ -797,6 +829,7 @@ function applyAdminGrantToSnapshot(
         tutorialDone: false,
         tutorialStep: 0,
         seenFeatureTutorials: [],
+        storySeenIds: [],
         lastPassiveAtMs: nowMs,
         adminRevision: prevRev + 1,
       },
@@ -887,6 +920,23 @@ function applyAdminGrantToSnapshot(
     const cleanCar = payload.carId.trim();
     if (!ADMIN_ALL_CAR_IDS.includes(cleanCar)) return { ok: false, error: 'invalid_car' };
     base.carId = cleanCar;
+    changed = true;
+  }
+
+  if (typeof payload.clothingId === 'string' && payload.clothingId.trim()) {
+    const cleanCloth = payload.clothingId.trim();
+    const targetIdx = ADMIN_ALL_CLOTHING_IDS.indexOf(cleanCloth);
+    if (targetIdx < 0) return { ok: false, error: 'invalid_clothing' };
+    const ownedSet = new Set<string>(
+      Array.isArray(base.ownedClothingIds)
+        ? base.ownedClothingIds.filter((x): x is string => typeof x === 'string')
+        : ['cloth_rags']
+    );
+    for (let i = 0; i <= targetIdx; i++) {
+      ownedSet.add(ADMIN_ALL_CLOTHING_IDS[i]);
+    }
+    base.clothingId = cleanCloth;
+    base.ownedClothingIds = Array.from(ownedSet);
     changed = true;
   }
 
@@ -990,10 +1040,36 @@ const AC_UPGRADE_COSTS: Record<string, number> = {
   upg_mentor_notes: 3550, upg_pro_desk: 4200,
 };
 const AC_HOUSING_COSTS: Record<string, number> = {
-  home_box: 0, home_dorm: 500, home_studio: 1500, home_loft: 3600, home_penthouse: 7500,
+  home_box: 0,
+  home_basement: 220,
+  home_dorm: 520,
+  home_pod: 980,
+  home_studio: 1750,
+  home_loft: 3200,
+  home_villa: 5400,
+  home_penthouse: 8600,
 };
 const AC_CAR_COSTS: Record<string, number> = {
-  car_none: 0, car_beater: 360, car_sedan: 1250, car_coupe: 3100, car_hyper: 6800,
+  car_none: 0,
+  car_moped: 160,
+  car_beater: 380,
+  car_sedan_old: 760,
+  car_sedan: 1400,
+  car_crossover: 2500,
+  car_coupe: 4100,
+  car_hyper: 7000,
+};
+const AC_CLOTHING_COSTS: Record<string, number> = {
+  cloth_rags: 0,
+  cloth_beanie: 75,
+  cloth_hoodie: 170,
+  cloth_jacket: 310,
+  cloth_street: 520,
+  cloth_casual: 820,
+  cloth_founder: 1250,
+  cloth_suit: 1950,
+  cloth_italian: 3100,
+  cloth_tux: 4800,
 };
 const AC_FREE_AVATAR_SET = new Set(ADMIN_FREE_AVATARS);
 const AC_STARS_AVATAR_SET = new Set(ADMIN_PREMIUM_AVATAR_IDS);
@@ -1332,6 +1408,21 @@ function sanitizeAndVerifySync(input: {
   nextState.stress = acClamp(Math.round(Number(nextState.stress) || 0), 0, 150);
   if (!(String(nextState.housingId || '') in AC_HOUSING_COSTS)) nextState.housingId = 'home_box';
   if (!(String(nextState.carId || '') in AC_CAR_COSTS)) nextState.carId = 'car_none';
+  if (!(String(nextState.clothingId || '') in AC_CLOTHING_COSTS)) nextState.clothingId = 'cloth_rags';
+  const rawOwnedClothes = Array.isArray(nextState.ownedClothingIds) ? nextState.ownedClothingIds : [];
+  const cleanOwnedClothes = new Set<string>(['cloth_rags']);
+  for (const cid of rawOwnedClothes) {
+    if (typeof cid === 'string' && cid in AC_CLOTHING_COSTS) cleanOwnedClothes.add(cid);
+  }
+  cleanOwnedClothes.add(String(nextState.clothingId));
+  nextState.ownedClothingIds = Array.from(cleanOwnedClothes);
+  if (Array.isArray(nextState.storySeenIds)) {
+    nextState.storySeenIds = nextState.storySeenIds
+      .filter((x): x is string => typeof x === 'string')
+      .slice(0, 64);
+  } else {
+    nextState.storySeenIds = [];
+  }
 
   // Validate open positions & pending orders against negative/NaN/forged bounds
   const rawFutures = acObj(nextState.futuresPos);
@@ -1523,6 +1614,19 @@ function sanitizeAndVerifySync(input: {
     const prevC = String(existing.carId || 'car_none');
     const nextC = String(nextState.carId || 'car_none');
     if (nextC !== prevC) addedAssetCost += AC_CAR_COSTS[nextC] || 0;
+    const prevClothesSet = new Set<string>(
+      [
+        'cloth_rags',
+        ...(Array.isArray(existing.ownedClothingIds) ? existing.ownedClothingIds : []),
+        ...(typeof existing.clothingId === 'string' ? [existing.clothingId] : []),
+      ].filter((x): x is string => typeof x === 'string')
+    );
+    const nextClothesArr = Array.isArray(nextState.ownedClothingIds) ? nextState.ownedClothingIds : [];
+    for (const cid of nextClothesArr) {
+      if (typeof cid === 'string' && !prevClothesSet.has(cid)) {
+        addedAssetCost += AC_CLOTHING_COSTS[cid] || 0;
+      }
+    }
 
     if (addedAssetCost > 0) {
       const cashSpent =

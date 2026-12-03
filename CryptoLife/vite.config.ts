@@ -27,22 +27,6 @@ export default defineConfig(() => {
           }
         },
       },
-      {
-        name: 'downloads-utf8-headers',
-        configureServer(server) {
-          server.middlewares.use('/downloads', (req, res, next) => {
-            const urlPath = (req.url || '').split('?')[0];
-            if (urlPath.endsWith('.txt')) {
-              res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-            } else if (urlPath.endsWith('.xml')) {
-              const filename = path.basename(urlPath).replace(/[^a-zA-Z0-9._-]/g, '') || 'download.xml';
-              res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-              res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-            }
-            next();
-          });
-        },
-      },
     ],
     resolve: {
       alias: {

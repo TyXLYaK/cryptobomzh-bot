@@ -43,6 +43,7 @@ import {
   createInitialState,
   getGrossAssets,
   getNetWorth,
+  getShopBonuses,
   getSpotFeeRate,
   hasClan,
   stepCrashRound,
@@ -1282,7 +1283,7 @@ describe('10-stage progressive newbie unlocks & 9-step beginner tutorial', () =>
       expect(item.enBody.length).toBeGreaterThan(20);
     }
     const contexts = Object.values(CONTEXT_TOURS);
-    expect(contexts.length).toBe(20);
+    expect(contexts.length).toBe(21);
     for (const steps of contexts) {
       expect(steps.length).toBeGreaterThan(0);
       for (const s of steps) {
@@ -1293,6 +1294,49 @@ describe('10-stage progressive newbie unlocks & 9-step beginner tutorial', () =>
         expect(s.tour.length).toBeGreaterThan(2);
       }
     }
+  });
+
+  test('enforces strict sequential purchases for housing, cars, and clothes while keeping story economy-free', () => {
+    const coins = createInitialCoins();
+    const s0 = { ...createInitialState(), balance: 1_000_000 };
+    expect(s0.activeTab).toBe('home');
+
+    // Cannot skip from home_box directly to home_dorm or home_penthouse
+    expect(applyCommand(s0, { type: 'buyHousing', id: 'home_dorm' }, { coins }).ok).toBe(false);
+    expect(applyCommand(s0, { type: 'buyHousing', id: 'home_penthouse' }, { coins }).ok).toBe(false);
+    const h1 = applyCommand(s0, { type: 'buyHousing', id: 'home_basement' }, { coins });
+    expect(h1.ok).toBe(true);
+    expect(h1.state.housingId).toBe('home_basement');
+
+    // Cannot skip from car_none directly to car_beater or car_hyper
+    expect(applyCommand(h1.state, { type: 'buyCar', id: 'car_beater' }, { coins }).ok).toBe(false);
+    const c1 = applyCommand(h1.state, { type: 'buyCar', id: 'car_moped' }, { coins });
+    expect(c1.ok).toBe(true);
+    expect(c1.state.carId).toBe('car_moped');
+
+    // Cannot skip from cloth_rags directly to cloth_street
+    expect(applyCommand(c1.state, { type: 'buyClothing', id: 'cloth_street' }, { coins }).ok).toBe(false);
+    const cl1 = applyCommand(c1.state, { type: 'buyClothing', id: 'cloth_beanie' }, { coins });
+    expect(cl1.ok).toBe(true);
+    expect(cl1.state.clothingId).toBe('cloth_beanie');
+    expect(cl1.state.ownedClothingIds).toContain('cloth_beanie');
+
+    // Can re-equip previously owned clothing without losing highest tier bonus
+    const eq0 = applyCommand(cl1.state, { type: 'equipClothing', id: 'cloth_rags' }, { coins });
+    expect(eq0.ok).toBe(true);
+    expect(eq0.state.clothingId).toBe('cloth_rags');
+    expect(getShopBonuses(eq0.state).maxFocusBonus).toBe(getShopBonuses(cl1.state).maxFocusBonus);
+
+    // Story chapters have zero economy impact
+    const beforeBal = eq0.state.balance;
+    const beforeFocus = eq0.state.focus;
+    const beforeStress = eq0.state.stress;
+    const st1 = applyCommand(eq0.state, { type: 'markStorySeen', storyId: 'story_intro' }, { coins });
+    expect(st1.ok).toBe(true);
+    expect(st1.state.storySeenIds).toContain('story_intro');
+    expect(st1.state.balance).toBe(beforeBal);
+    expect(st1.state.focus).toBe(beforeFocus);
+    expect(st1.state.stress).toBe(beforeStress);
   });
 });
 

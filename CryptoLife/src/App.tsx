@@ -84,6 +84,9 @@ import { MarketPanel } from './components/MarketPanel';
 import { PortfolioSidebar } from './components/PortfolioSidebar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
+import { HomePanel } from './components/HomePanel';
+import { getNextUnseenStoryChapter, type StoryChapter } from './data/storyData';
+import type { ShopCategory } from './components/ShopPanel';
 import type { P2PSubtab } from './components/P2PPanel';
 
 // Non-initial tab panels — loaded on demand with automatic retry on transient fetch errors
@@ -173,6 +176,9 @@ const SleepOverlay = lazyRetry(() =>
 const GameOverModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.GameOverModal }))
 );
+const StoryModal = lazyRetry(() =>
+  import('./components/StoryModal').then((m) => ({ default: m.StoryModal }))
+);
 
 const TabSkeleton: React.FC = () => (
   <div className="min-h-[320px] rounded-2xl bg-[#0c101b] border border-slate-800/80 p-4 space-y-3 animate-pulse">
@@ -186,6 +192,7 @@ const TabSkeleton: React.FC = () => (
 );
 
 function resolveTourContext(s: GameState): TourContextId {
+  if (s.activeTab === 'home') return 'home';
   if (s.activeTab === 'market') {
     if (s.marketTradeTab === 'futures') return 'market:futures';
     if (s.marketTradeTab === 'options') return 'market:options';
@@ -240,6 +247,12 @@ export default function App() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openNavMenu, setOpenNavMenu] = useState<NavMenuKey | null>(null);
   const [p2pSubtab, setP2PSubtab] = useState<P2PSubtab>('deals');
+  const [shopJumpRequest, setShopJumpRequest] = useState<{
+    category: ShopCategory;
+    seq: number;
+  } | null>(null);
+  const [storyModalOpen, setStoryModalOpen] = useState(false);
+  const [manualStoryChapter, setManualStoryChapter] = useState<StoryChapter | null>(null);
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [tourContext, setTourContext] = useState<TourContextId | null>(null);
   const [floaters, setFloaters] = useState<
@@ -252,6 +265,7 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const floaterSeqRef = useRef(1);
   const lastAnnouncedUnlockRef = useRef<FeatureUnlockId | null>(null);
+  const lastAutoStoryIdRef = useRef<string | null>(null);
 
   stateRef.current = state;
   coinsRef.current = coins;
@@ -404,6 +418,7 @@ export default function App() {
     dailyOpen,
     roadmapOpen,
     helpOpen,
+    storyModalOpen,
     tourOpen: Boolean(tourContext),
     streetEventOpen,
     moreMenuOpen,
@@ -425,7 +440,10 @@ export default function App() {
       const m = backButtonStateRef.current;
       if (m.inspectedOpen) social.setInspectedTarget(null);
       else if (m.actionSheetOpen) social.setActionSheetTarget(null);
-      else if (m.navMenuOpen) setOpenNavMenu(null);
+      else if (m.storyModalOpen) {
+        setStoryModalOpen(false);
+        setManualStoryChapter(null);
+      } else if (m.navMenuOpen) setOpenNavMenu(null);
       else if (m.moreMenuOpen) setMoreMenuOpen(false);
       else if (m.streetEventOpen) setStreetEventOpen(false);
       else if (m.tourOpen) setTourContext(null);
@@ -437,8 +455,8 @@ export default function App() {
       else if (m.portfolioOpen) setPortfolioOpen(false);
       else if (m.chatOpen) setChatOpen(false);
       else if (m.helpOpen) setHelpOpen(false);
-      else if (stateRef.current.activeTab !== 'market') {
-        setState((prev) => ({ ...prev, activeTab: 'market' }));
+      else if (stateRef.current.activeTab !== 'home') {
+        setState((prev) => ({ ...prev, activeTab: 'home' }));
       }
     },
     setState,
@@ -459,6 +477,7 @@ export default function App() {
     dailyOpen,
     roadmapOpen,
     helpOpen,
+    storyModalOpen,
     tourOpen: Boolean(tourContext),
     streetEventOpen,
     moreMenuOpen,
@@ -517,6 +536,7 @@ export default function App() {
   useEffect(() => {
     const anyModal =
       Boolean(tourContext) ||
+      storyModalOpen ||
       helpOpen ||
       profileOpen ||
       Boolean(social.actionSheetTarget) ||
@@ -529,9 +549,10 @@ export default function App() {
       portfolioOpen ||
       streetEventOpen ||
       moreMenuOpen;
-    telegram.syncBackButton(anyModal || state.activeTab !== 'market');
+    telegram.syncBackButton(anyModal || state.activeTab !== 'home');
   }, [
     tourContext,
+    storyModalOpen,
     state.activeTab,
     helpOpen,
     profileOpen,
@@ -566,6 +587,7 @@ export default function App() {
     setPortfolioOpen(false);
     setStreetEventOpen(false);
     setHelpOpen(false);
+    setStoryModalOpen(false);
   }, [state.activeSideJob]);
 
   const unlockedFeatures = getUnlockedFeatures(state, coins);
@@ -576,6 +598,25 @@ export default function App() {
           (id) => unlockedFeatures[id] && !state.seenFeatureTutorials.includes(id)
         ) ?? null
       : null;
+
+  const pendingStoryChapter: StoryChapter | null =
+    state.sleepSecLeft === 0 && !state.activeSideJob && !state.gameOverReason && !pendingUnlockId
+      ? getNextUnseenStoryChapter(state)
+      : null;
+
+  useEffect(() => {
+    if (
+      pendingStoryChapter &&
+      !storyModalOpen &&
+      lastAutoStoryIdRef.current !== pendingStoryChapter.id
+    ) {
+      lastAutoStoryIdRef.current = pendingStoryChapter.id;
+      setManualStoryChapter(pendingStoryChapter);
+      setStoryModalOpen(true);
+    } else if (!pendingStoryChapter) {
+      lastAutoStoryIdRef.current = null;
+    }
+  }, [pendingStoryChapter, storyModalOpen]);
 
   useEffect(() => {
     if (pendingUnlockId && lastAnnouncedUnlockRef.current !== pendingUnlockId) {
@@ -787,6 +828,9 @@ export default function App() {
   const handleBuyUpgrade = (id: string) => dispatch({ type: 'buyUpgrade', id });
   const handleBuyHousing = (id: string) => dispatch({ type: 'buyHousing', id });
   const handleBuyCar = (id: string) => dispatch({ type: 'buyCar', id });
+  const handleBuyClothing = (id: string) => dispatch({ type: 'buyClothing', id });
+  const handleEquipClothing = (id: string) => dispatch({ type: 'equipClothing', id });
+  const handleMarkStorySeen = (storyId: string) => dispatch({ type: 'markStorySeen', storyId });
   const handleBorrow = (amt: number) => dispatch({ type: 'borrow', amount: amt });
   const handleRepay = (amt: number) => dispatch({ type: 'repay', amount: amt });
   const handleSideJob = (type: SideJobId) =>
@@ -1087,7 +1131,7 @@ export default function App() {
         ))}
       </div>
 
-      <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-2 sm:pt-3 safe-pb space-y-2 sm:space-y-3">
+      <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-1.5 sm:pt-3 safe-pb space-y-1.5 sm:space-y-3">
         <HeaderBar
           state={state}
           coins={coins}
@@ -1114,11 +1158,19 @@ export default function App() {
             playSfx('click');
             setRoadmapOpen(true);
           }}
+          onOpenHousingShop={() => {
+            playSfx('click');
+            setShopJumpRequest((prev) => ({
+              category: 'housing',
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            handleSwitchTab('city', 'shop');
+          }}
         />
 
         {/* Desktop 2-column cockpit / Mobile single column */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-start">
-          <main className="lg:col-span-8 space-y-2 sm:space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-3 items-start">
+          <main className="lg:col-span-8 space-y-1.5 sm:space-y-3">
             <DesktopNavStrip {...navSharedProps} />
 
             <StreetEventBadge
@@ -1134,8 +1186,118 @@ export default function App() {
               resetKey={`${state.activeTab}:${state.marketTradeTab}:${state.citySubtab}`}
             >
               <Suspense fallback={<TabSkeleton />}>
+              {state.activeTab === 'home' && (
+                <HomePanel
+                  state={state}
+                  coins={coins}
+                  onGoToExchange={() => handleSwitchTab('market')}
+                  onOpenShopCategory={(category: ShopCategory) => {
+                    playSfx('click');
+                    setShopJumpRequest((prev) => ({
+                      category,
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
+                    handleSwitchTab('city', 'shop');
+                  }}
+                  onOpenStoryDiary={() => {
+                    playSfx('click');
+                    setManualStoryChapter(getNextUnseenStoryChapter(state));
+                    setStoryModalOpen(true);
+                  }}
+                  onOpenDaily={() => {
+                    playSfx('click');
+                    setDailyOpen(true);
+                  }}
+                  onOpenRoadmap={() => {
+                    playSfx('click');
+                    setRoadmapOpen(true);
+                  }}
+                />
+              )}
+
               {state.activeTab === 'market' && (
-                <div className="space-y-2 sm:space-y-2.5">
+                <div className="space-y-1.5 sm:space-y-2.5">
+                  {/* 1-tap Market Mode Switcher */}
+                  <div className="grid grid-cols-4 gap-1 rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1 sm:p-1.5">
+                    {([
+                      {
+                        key: 'trading' as const,
+                        active: !['p2p', 'listing', 'copy'].includes(state.marketTradeTab),
+                        unlocked: true,
+                        icon: '📈',
+                        label: state.lang === 'en' ? 'Trading' : 'Торги',
+                        onClick: () => {
+                          if (['p2p', 'listing', 'copy'].includes(state.marketTradeTab)) {
+                            playSfx('click');
+                            updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+                          }
+                        },
+                      },
+                      {
+                        key: 'p2p' as const,
+                        active: state.marketTradeTab === 'p2p',
+                        unlocked: unlockedFeatures.p2p,
+                        icon: '🤝',
+                        label: state.lang === 'en' ? 'P2P Desk' : 'Обмен',
+                        onClick: () => {
+                          if (!unlockedFeatures.p2p) {
+                            handleLockedFeature('p2p');
+                            return;
+                          }
+                          if (state.marketTradeTab !== 'p2p') playSfx('click');
+                          updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
+                        },
+                      },
+                      {
+                        key: 'listing' as const,
+                        active: state.marketTradeTab === 'listing',
+                        unlocked: unlockedFeatures.listing,
+                        icon: '🚀',
+                        label: state.lang === 'en' ? 'Listing' : 'Листинг',
+                        onClick: () => {
+                          if (!unlockedFeatures.listing) {
+                            handleLockedFeature('listing');
+                            return;
+                          }
+                          if (state.marketTradeTab !== 'listing') playSfx('click');
+                          updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
+                        },
+                      },
+                      {
+                        key: 'copy' as const,
+                        active: state.marketTradeTab === 'copy',
+                        unlocked: unlockedFeatures.copy,
+                        icon: '🤖',
+                        label: state.lang === 'en' ? 'CopyTrade' : 'Копитрейд',
+                        onClick: () => {
+                          if (!unlockedFeatures.copy) {
+                            handleLockedFeature('copy');
+                            return;
+                          }
+                          if (state.marketTradeTab !== 'copy') playSfx('click');
+                          updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
+                        },
+                      },
+                    ]).map((m) => (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={m.onClick}
+                        className={`flex items-center justify-center gap-1 py-1.5 sm:py-2 px-1.5 sm:px-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-extrabold transition ${
+                          !m.unlocked
+                            ? 'text-slate-500 bg-slate-900/50 border border-slate-800/70'
+                            : m.active
+                              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                              : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
+                        }`}
+                      >
+                        <span>{m.icon}</span>
+                        <span className="truncate">{m.label}</span>
+                        {!m.unlocked && <span className="text-[10px]">🔒</span>}
+                      </button>
+                    ))}
+                  </div>
+
                   {state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
                     <P2PPanel
                       state={state}
@@ -1272,29 +1434,82 @@ export default function App() {
                 />
               )}
 
-              {state.activeTab === 'city' &&
-                (state.citySubtab === 'shop' ? (
-                  <ShopPanel
-                    state={state}
-                    onBuyConsumable={handleBuyConsumable}
-                    onBuyUpgrade={handleBuyUpgrade}
-                    onBuyHousing={handleBuyHousing}
-                    onBuyCar={handleBuyCar}
-                  />
-                ) : state.citySubtab === 'jobs' ? (
-                  <JobsPanel
-                    state={state}
-                    coins={coins}
-                    nowMs={nowMs}
-                    onSideJob={handleSideJob}
-                  />
-                ) : (
-                  <MoneyPanel
-                    state={state}
-                    onBorrow={handleBorrow}
-                    onRepay={handleRepay}
-                  />
-                ))}
+              {state.activeTab === 'city' && (
+                <div className="space-y-2 sm:space-y-2.5">
+                  {/* 1-tap City Mode Switcher */}
+                  <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1.5">
+                    {([
+                      {
+                        key: 'shop' as const,
+                        active: state.citySubtab === 'shop',
+                        unlocked: true,
+                        icon: '🛒',
+                        label: state.lang === 'en' ? 'Shop' : 'Магазин',
+                        onClick: () => handleSwitchTab('city', 'shop'),
+                      },
+                      {
+                        key: 'money' as const,
+                        active: state.citySubtab === 'money',
+                        unlocked: unlockedFeatures.bank,
+                        icon: '🏦',
+                        label: state.lang === 'en' ? 'Bank' : 'Банк',
+                        onClick: () => handleSwitchTab('city', 'money'),
+                      },
+                      {
+                        key: 'jobs' as const,
+                        active: state.citySubtab === 'jobs',
+                        unlocked: true,
+                        icon: '🧹',
+                        label: state.lang === 'en' ? 'Side Jobs' : 'Подработки',
+                        onClick: () => handleSwitchTab('city', 'jobs'),
+                      },
+                    ]).map((m) => (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={m.onClick}
+                        className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-extrabold transition ${
+                          !m.unlocked
+                            ? 'text-slate-500 bg-slate-900/50 border border-slate-800/70'
+                            : m.active
+                              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                              : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
+                        }`}
+                      >
+                        <span>{m.icon}</span>
+                        <span className="truncate">{m.label}</span>
+                        {!m.unlocked && <span className="text-[10px]">🔒</span>}
+                      </button>
+                    ))}
+                  </div>
+
+                  {state.citySubtab === 'shop' ? (
+                    <ShopPanel
+                      state={state}
+                      requestedCategory={shopJumpRequest}
+                      onBuyConsumable={handleBuyConsumable}
+                      onBuyUpgrade={handleBuyUpgrade}
+                      onBuyHousing={handleBuyHousing}
+                      onBuyCar={handleBuyCar}
+                      onBuyClothing={handleBuyClothing}
+                      onEquipClothing={handleEquipClothing}
+                    />
+                  ) : state.citySubtab === 'jobs' ? (
+                    <JobsPanel
+                      state={state}
+                      coins={coins}
+                      nowMs={nowMs}
+                      onSideJob={handleSideJob}
+                    />
+                  ) : (
+                    <MoneyPanel
+                      state={state}
+                      onBorrow={handleBorrow}
+                      onRepay={handleRepay}
+                    />
+                  )}
+                </div>
+              )}
 
               {state.activeTab === 'donate' && (
                 <DonatePanel
@@ -1414,7 +1629,7 @@ export default function App() {
       {/* Lazy on-demand modals & overlays */}
       <LazyErrorBoundary lang={state.lang} compact>
         <Suspense fallback={null}>
-        {!state.tutorialDone && (
+        {!state.tutorialDone && state.activeTab === 'market' && !storyModalOpen && (
           <TutorialModal
             state={state}
             onQuickFirstBuy={handleQuickFirstBuy}
@@ -1457,6 +1672,33 @@ export default function App() {
             onSkip={() => {
               playSfx('click');
               updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
+            }}
+          />
+        )}
+
+        {storyModalOpen && (
+          <StoryModal
+            open={storyModalOpen}
+            state={state}
+            initialChapter={manualStoryChapter}
+            onMarkSeen={handleMarkStorySeen}
+            onFinishToMarket={(storyId) => {
+              handleMarkStorySeen(storyId);
+              playSfx('click');
+              setStoryModalOpen(false);
+              setManualStoryChapter(null);
+              updateAndSave((s) => ({
+                ...s,
+                storySeenIds: s.storySeenIds.includes(storyId)
+                  ? s.storySeenIds
+                  : [...s.storySeenIds, storyId],
+                activeTab: 'market',
+                marketTradeTab: 'spot',
+              }));
+            }}
+            onClose={() => {
+              setStoryModalOpen(false);
+              setManualStoryChapter(null);
             }}
           />
         )}
@@ -1558,6 +1800,22 @@ export default function App() {
               setSettingsOpen(false);
               setAdminOpen(true);
             }}
+            onResetLocalTest={() => {
+              const fresh = { ...createInitialState(), lang: state.lang };
+              const freshCoins = createInitialCoins();
+              stateRef.current = fresh;
+              coinsRef.current = freshCoins;
+              setState(fresh);
+              setCoins(freshCoins);
+              persist(fresh, freshCoins);
+              setSettingsOpen(false);
+              playSfx('win');
+              notify(
+                state.lang === 'en'
+                  ? 'Local save reset to Day 1'
+                  : 'Локальный прогресс сброшен до Дня 1'
+              );
+            }}
           />
         )}
 
@@ -1628,7 +1886,50 @@ export default function App() {
             state={state}
             coins={coins}
             onClose={() => setRoadmapOpen(false)}
-            onNavigate={handleSwitchTab}
+            onNavigate={(tab, citySubtab, socialSubtab, extra) => {
+              if (extra?.shopCategory) {
+                setShopJumpRequest((prev) => ({
+                  category: extra.shopCategory!,
+                  seq: (prev?.seq ?? 0) + 1,
+                }));
+              }
+              if (tab === 'market' && extra?.marketTab && extra.marketTab !== 'spot') {
+                const sub = extra.marketTab;
+                if (sub === 'p2p' && !unlockedFeatures.p2p) {
+                  handleLockedFeature('p2p');
+                  return;
+                }
+                if (sub === 'futures' && !unlockedFeatures.futures) {
+                  handleLockedFeature('futures');
+                  return;
+                }
+                if (sub === 'options' && !unlockedFeatures.options) {
+                  handleLockedFeature('options');
+                  return;
+                }
+                if (sub === 'listing' && !unlockedFeatures.listing) {
+                  handleLockedFeature('listing');
+                  return;
+                }
+                if (sub === 'copy' && !unlockedFeatures.copy) {
+                  handleLockedFeature('copy');
+                  return;
+                }
+                playSfx('click');
+                setMoreMenuOpen(false);
+                setOpenNavMenu(null);
+                updateAndSave((s) => ({
+                  ...s,
+                  activeTab: 'market',
+                  marketTradeTab: sub,
+                }));
+                return;
+              }
+              handleSwitchTab(tab, citySubtab, socialSubtab);
+              if (tab === 'market' && extra?.marketTab === 'spot') {
+                updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+              }
+            }}
           />
         )}
 

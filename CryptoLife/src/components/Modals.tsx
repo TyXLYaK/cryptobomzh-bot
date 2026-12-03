@@ -58,7 +58,8 @@ import { AvatarDisplay } from './AvatarDisplay';
 import { PREMIUM_AVATARS } from '../core/donate';
 import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
-import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, SocialSubtab, TabId } from '../types/game';
+import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, MarketTradeTab, SocialSubtab, TabId } from '../types/game';
+import type { ShopCategory } from './ShopPanel';
 import type { DmPeer, DmThread, RemoteDirectMessage } from '../utils/api';
 import {
   canClaimStreakToday,
@@ -102,8 +103,8 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
 
   const t = I18N[state.lang];
   const step = Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep));
+
   const item = TUTORIAL_CONTENT[step] || TUTORIAL_CONTENT[0];
-  const placeTop = step < TUTORIAL_STEPS - 1;
   const titleText = state.lang === 'en' ? item.enTitle : item.ruTitle;
   const bodyText = state.lang === 'en' ? item.enBody : item.ruBody;
   const actionText = state.lang === 'en' ? item.enAction : item.ruAction;
@@ -114,11 +115,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
       aria-live="polite"
       aria-label={titleText}
     >
-      <div
-        className={`absolute inset-x-0 px-2.5 sm:px-4 flex justify-center transition-all duration-200 ${
-          placeTop ? 'top-2.5 sm:top-4' : 'bottom-[74px] sm:bottom-5'
-        }`}
-      >
+      <div className="absolute inset-x-0 px-2.5 sm:px-4 flex justify-center transition-all duration-200 bottom-[72px] sm:bottom-5">
         <div className="pointer-events-auto w-full sm:max-w-md rounded-2xl bg-[#0c101b]/95 backdrop-blur-md border border-emerald-500/45 shadow-[0_12px_32px_rgba(0,0,0,0.65)] overflow-hidden unlock-enter">
           <div className="px-3 py-2 bg-emerald-950/40 border-b border-emerald-500/25 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -291,6 +288,7 @@ const CHEAT_SHEET_META: Record<
   TourContextId,
   { icon: string; ruTitle: string; enTitle: string }
 > = {
+  home: { icon: '🏠', ruTitle: 'Дом и социальная лестница', enTitle: 'Home & Social Ladder' },
   'market:spot': { icon: '📈', ruTitle: 'Рынок · Спот и Лимитки', enTitle: 'Market · Spot & Limits' },
   'market:futures': { icon: '⚡', ruTitle: 'Рынок · Фьючерсы', enTitle: 'Market · Futures' },
   'market:options': { icon: '⏱️', ruTitle: 'Рынок · Опционы', enTitle: 'Market · Options' },
@@ -945,6 +943,7 @@ interface SettingsModalProps {
   onOpenHelp: () => void;
   onReplayTutorial?: () => void;
   onOpenAdmin?: () => void;
+  onResetLocalTest?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -959,7 +958,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenHelp,
   onReplayTutorial,
   onOpenAdmin,
+  onResetLocalTest,
 }) => {
+  const [confirmLocalReset, setConfirmLocalReset] = useState(false);
+
+  useEffect(() => {
+    if (!open) setConfirmLocalReset(false);
+  }, [open]);
+
   if (!open) return null;
   const t = I18N[state.lang];
 
@@ -1079,6 +1085,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </span>
                   <ChevronRight className="w-4 h-4 text-amber-300" />
                 </button>
+              )}
+
+              {!tgActive && onResetLocalTest && (
+                confirmLocalReset ? (
+                  <div className="rounded-xl bg-rose-950/35 border border-rose-500/45 p-2.5 space-y-2">
+                    <div className="text-[11px] text-rose-100 leading-snug">
+                      {state.lang === 'en'
+                        ? 'Reset local browser save to Day 1 ($100, 0 trades, starter guide)?'
+                        : 'Сбросить локальный прогресс до Дня 1 ($100, 0 сделок и стартовый экран)?'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmLocalReset(false)}
+                        className="min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
+                      >
+                        {state.lang === 'en' ? 'Cancel' : 'Отмена'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmLocalReset(false);
+                          onResetLocalTest();
+                        }}
+                        className="min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold"
+                      >
+                        {state.lang === 'en' ? 'Reset' : 'Сбросить'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmLocalReset(true)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 flex items-center gap-2 text-xs text-rose-200 font-semibold transition"
+                  >
+                    <RotateCcw className="w-4 h-4 text-rose-300" />
+                    <span>
+                      {state.lang === 'en'
+                        ? 'Reset to Day 1 (Browser Test)'
+                        : 'Сбросить до Дня 1 (тест с нуля)'}
+                    </span>
+                  </button>
+                )
               )}
             </div>
           </div>
@@ -1253,7 +1303,12 @@ interface RoadmapModalProps {
   state: GameState;
   coins: Coin[];
   onClose: () => void;
-  onNavigate: (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => void;
+  onNavigate: (
+    tab: TabId,
+    citySubtab?: CitySubtab,
+    socialSubtab?: SocialSubtab,
+    extra?: { marketTab?: MarketTradeTab; shopCategory?: ShopCategory }
+  ) => void;
 }
 
 export const RoadmapModal: React.FC<RoadmapModalProps> = ({
@@ -1271,7 +1326,7 @@ export const RoadmapModal: React.FC<RoadmapModalProps> = ({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-lg max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Compass className="w-4 h-4 text-emerald-400" />
@@ -1290,9 +1345,9 @@ export const RoadmapModal: React.FC<RoadmapModalProps> = ({
           <RoadmapPanel
             state={state}
             coins={coins}
-            onNavigate={(tab, citySubtab, socialSubtab) => {
+            onNavigate={(tab, citySubtab, socialSubtab, extra) => {
               onClose();
-              onNavigate(tab, citySubtab, socialSubtab);
+              onNavigate(tab, citySubtab, socialSubtab, extra);
             }}
           />
         </div>

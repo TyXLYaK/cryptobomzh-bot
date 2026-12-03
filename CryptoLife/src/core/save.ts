@@ -1,4 +1,4 @@
-import { CARS, HOUSING, STORAGE_KEY } from '../data/gameData';
+import { CARS, CLOTHES, HOUSING, STORAGE_KEY } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
 import { createInitialCoins, createInitialState, getMaxFocus, getMaxStress } from '../utils/gameEngine';
 import { applyOfflinePassiveRecovery } from './balance';
@@ -96,6 +96,8 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
     `day=${Math.floor(Number(s.day) || 1)}`,
     `h=${String(s.housingId || 'home_box')}`,
     `c=${String(s.carId || 'car_none')}`,
+    `cl=${String(s.clothingId || 'cloth_rags')}`,
+    `ocl=${sortStrList(s.ownedClothingIds)}`,
     `hold=${holdingsPairs}`,
     `upg=${upgradesList}`,
     `av=${sortStrList(s.unlockedAvatars)}`,
@@ -115,7 +117,7 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
   return `${h1}.${h2}`;
 }
 
-const VALID_TABS = new Set(['market', 'p2p', 'casino', 'city', 'social', 'clans', 'donate', 'referral']);
+const VALID_TABS = new Set(['home', 'market', 'p2p', 'casino', 'city', 'social', 'clans', 'donate', 'referral']);
 
 export function hydrateState(
   parsed: SavedBundle | null,
@@ -594,6 +596,9 @@ export function hydrateState(
     seenFeatureTutorials: Array.isArray(parsed.state.seenFeatureTutorials)
       ? parsed.state.seenFeatureTutorials
       : [],
+    storySeenIds: Array.isArray(parsed.state.storySeenIds)
+      ? parsed.state.storySeenIds.filter((x): x is string => typeof x === 'string')
+      : [],
     activeSideJob:
       parsed.state.activeSideJob &&
       (['dogwalk', 'courier', 'barista', 'promo', 'loader', 'qa_test'] as const).includes(
@@ -610,6 +615,12 @@ export function hydrateState(
 
   if (!HOUSING.some((h) => h.id === merged.housingId)) merged.housingId = 'home_box';
   if (!CARS.some((c) => c.id === merged.carId)) merged.carId = 'car_none';
+  if (!CLOTHES.some((c) => c.id === merged.clothingId)) merged.clothingId = 'cloth_rags';
+  const validClothingIds = new Set(CLOTHES.map((c) => c.id));
+  const rawOwnedClothes = Array.isArray(parsed.state.ownedClothingIds)
+    ? parsed.state.ownedClothingIds.filter((x): x is string => typeof x === 'string' && validClothingIds.has(x))
+    : [];
+  merged.ownedClothingIds = Array.from(new Set(['cloth_rags', ...rawOwnedClothes, merged.clothingId]));
   if (!baseCoins.some((c) => c.id === merged.selectedCoin)) merged.selectedCoin = 'BTC';
 
   const maxFocus = getMaxFocus(merged, nowMs);
@@ -677,14 +688,14 @@ export function hydrateState(
     (merged.activeTab === 'social' && !isFeatureUnlocked('social', merged, mergedCoins)) ||
     (merged.activeTab === 'clans' && !isFeatureUnlocked('clans', merged, mergedCoins))
   ) {
-    merged.activeTab = 'market';
+    merged.activeTab = 'home';
   }
   if (merged.activeTab === 'city' && merged.citySubtab === 'money' && !isFeatureUnlocked('bank', merged, mergedCoins)) {
     merged.citySubtab = 'shop';
   }
 
   if (opts?.resetToStartScreen) {
-    merged.activeTab = 'market';
+    merged.activeTab = 'home';
     merged.marketTradeTab = 'spot';
   }
 

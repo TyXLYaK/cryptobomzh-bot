@@ -4,6 +4,7 @@ import {
   CARS,
   CLAN_LEVELS,
   CLAN_ROLES,
+  CLOTHES,
   COSMETICS,
   DAILY_EVENTS,
   DAY_SECONDS,
@@ -100,7 +101,7 @@ export function createInitialState(): GameState {
     lang: 'ru',
     soundEnabled: true,
     avatar: '🥷',
-    activeTab: 'market',
+    activeTab: 'home',
     citySubtab: 'shop',
     socialSubtab: 'top',
     marketTradeTab: 'spot',
@@ -113,6 +114,8 @@ export function createInitialState(): GameState {
     shopCarsOpen: true,
     housingId: 'home_box',
     carId: 'car_none',
+    clothingId: 'cloth_rags',
+    ownedClothingIds: ['cloth_rags'],
     casinoMode: 'slots',
     activeMines: null,
     crashBetAmount: 25,
@@ -206,6 +209,7 @@ export function createInitialState(): GameState {
     tutorialDone: false,
     tutorialStep: 0,
     seenFeatureTutorials: [],
+    storySeenIds: [],
     lastPassiveAtMs: Date.now(),
     p2pTrust: { ...DEFAULT_P2P_TRUST },
   };
@@ -387,6 +391,16 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
   });
   apply(HOUSING.find((h) => h.id === state.housingId)?.bonus);
   apply(CARS.find((c) => c.id === state.carId)?.bonus);
+  const ownedClothesSet = new Set<string>([
+    'cloth_rags',
+    ...(Array.isArray(state.ownedClothingIds) ? state.ownedClothingIds : []),
+    ...(state.clothingId ? [state.clothingId] : []),
+  ]);
+  let bestClothBonus: ShopBonus | undefined;
+  for (const cl of CLOTHES) {
+    if (ownedClothesSet.has(cl.id)) bestClothBonus = cl.bonus;
+  }
+  apply(bestClothBonus);
 
   if (hasClan(state)) {
     if (state.clanUpgrades?.clan_stress_lounge) {

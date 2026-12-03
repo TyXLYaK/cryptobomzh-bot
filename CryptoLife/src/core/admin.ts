@@ -1,4 +1,4 @@
-import { AVATARS, CARS, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES, STARTING_BALANCE, UPGRADES } from '../data/gameData';
+import { AVATARS, CARS, CLOTHES, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES, STARTING_BALANCE, UPGRADES } from '../data/gameData';
 import type { CoinId } from '../types/game';
 import { PREMIUM_AVATARS } from './donate';
 
@@ -9,6 +9,7 @@ export const ADMIN_ALL_MESSAGE_FRAME_IDS = MESSAGE_FRAMES.map((m) => m.id);
 export const ADMIN_ALL_UPGRADE_IDS = UPGRADES.map((u) => u.id);
 export const ADMIN_ALL_HOUSING_IDS = HOUSING.map((h) => h.id);
 export const ADMIN_ALL_CAR_IDS = CARS.map((c) => c.id);
+export const ADMIN_ALL_CLOTHING_IDS = CLOTHES.map((c) => c.id);
 export const ADMIN_ALL_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
 export const ADMIN_ALL_BOOST_IDS = [
   'boost_focus_24h',
@@ -32,6 +33,7 @@ export interface AdminGrantPayload {
   setBalance?: number;
   housingId?: string;
   carId?: string;
+  clothingId?: string;
   coinId?: CoinId;
   addCoinQty?: number;
   resetDebtAndStress?: boolean;
@@ -101,11 +103,13 @@ export function applyAdminGrantToSnapshot(
         lang: keepLang,
         soundEnabled: keepSound,
         hapticsEnabled: keepHaptics,
-        avatar: '👤',
+        avatar: '🥷',
         housingId: 'home_box',
         carId: 'car_none',
-        activeTab: 'market',
-        citySubtab: 'money',
+        clothingId: 'cloth_rags',
+        ownedClothingIds: ['cloth_rags'],
+        activeTab: 'home',
+        citySubtab: 'shop',
         socialSubtab: 'top',
         marketTradeTab: 'spot',
         clanSubtab: 'hq',
@@ -178,6 +182,7 @@ export function applyAdminGrantToSnapshot(
         tutorialDone: false,
         tutorialStep: 0,
         seenFeatureTutorials: [],
+        storySeenIds: [],
         lastPassiveAtMs: nowMs,
         adminRevision: prevRev + 1,
       },
@@ -278,6 +283,25 @@ export function applyAdminGrantToSnapshot(
       return { ok: false, error: 'invalid_car' };
     }
     base.carId = cleanCar;
+    changed = true;
+  }
+
+  if (typeof payload.clothingId === 'string' && payload.clothingId.trim()) {
+    const cleanCloth = payload.clothingId.trim();
+    const targetIdx = ADMIN_ALL_CLOTHING_IDS.indexOf(cleanCloth);
+    if (targetIdx < 0) {
+      return { ok: false, error: 'invalid_clothing' };
+    }
+    const ownedSet = new Set<string>(
+      Array.isArray(base.ownedClothingIds)
+        ? base.ownedClothingIds.filter((x): x is string => typeof x === 'string')
+        : ['cloth_rags']
+    );
+    for (let i = 0; i <= targetIdx; i++) {
+      ownedSet.add(ADMIN_ALL_CLOTHING_IDS[i]);
+    }
+    base.clothingId = cleanCloth;
+    base.ownedClothingIds = Array.from(ownedSet);
     changed = true;
   }
 

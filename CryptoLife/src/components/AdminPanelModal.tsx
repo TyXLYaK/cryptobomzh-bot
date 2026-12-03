@@ -30,7 +30,7 @@ import {
   type SupportTicketStatus,
 } from '../core/support';
 import { PREMIUM_AVATARS } from '../core/donate';
-import { CARS, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES } from '../data/gameData';
+import { CARS, CLOTHES, COSMETICS, HOUSING, INITIAL_COINS, MESSAGE_FRAMES } from '../data/gameData';
 import type { CoinId, Lang } from '../types/game';
 import {
   fetchAdminPlayers,
@@ -96,6 +96,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [selectedMessageFrame, setSelectedMessageFrame] = useState('msg_star_satoshi');
   const [selectedHousing, setSelectedHousing] = useState('home_penthouse');
   const [selectedCar, setSelectedCar] = useState('car_hyper');
+  const [selectedClothing, setSelectedClothing] = useState('cloth_tux');
 
   const [sources, setSources] = useState<AdminTrafficSourceRow[]>([]);
   const [totalTrackedUsers, setTotalTrackedUsers] = useState(0);
@@ -1045,6 +1046,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       grantAllBoostsDays: 30,
                       housingId: 'home_penthouse',
                       carId: 'car_hyper',
+                      clothingId: 'cloth_tux',
                       addBalance: 50_000,
                       resetDebtAndStress: true,
                     },
@@ -1291,6 +1293,33 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   void runGrant(
                     { carId: selectedCar },
                     isEn ? 'Car set' : 'Авто выдано'
+                  )
+                }
+                className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold shrink-0 disabled:opacity-50"
+              >
+                {isEn ? 'Set' : 'Выдать'}
+              </button>
+            </div>
+
+            <div className="flex gap-1.5">
+              <select
+                value={selectedClothing}
+                onChange={(e) => setSelectedClothing(e.target.value)}
+                className="flex-1 min-h-[40px] px-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-white"
+              >
+                {CLOTHES.map((cl) => (
+                  <option key={cl.id} value={cl.id}>
+                    {cl.icon} {isEn ? cl.enName : cl.ruName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { clothingId: selectedClothing },
+                    isEn ? 'Outfit set' : 'Одежда выдана'
                   )
                 }
                 className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold shrink-0 disabled:opacity-50"

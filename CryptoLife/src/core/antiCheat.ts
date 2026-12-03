@@ -1,6 +1,7 @@
 import {
   AVATARS,
   CARS,
+  CLOTHES,
   COSMETICS,
   HOUSING,
   INITIAL_COINS,
@@ -25,6 +26,9 @@ const HOUSING_COST_MAP = new Map<string, number>(HOUSING.map((h) => [h.id, h.pri
 
 export const VALID_CAR_IDS = CARS.map((c) => c.id);
 const CAR_COST_MAP = new Map<string, number>(CARS.map((c) => [c.id, c.price]));
+
+export const VALID_CLOTHING_IDS = CLOTHES.map((c) => c.id);
+const CLOTHING_COST_MAP = new Map<string, number>(CLOTHES.map((c) => [c.id, c.price]));
 
 export const FREE_AVATAR_IDS = [...AVATARS];
 const FREE_AVATAR_SET = new Set<string>(FREE_AVATAR_IDS);
@@ -491,6 +495,25 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   if (!CAR_COST_MAP.has(String(nextState.carId || ''))) {
     nextState.carId = 'car_none';
   }
+  if (!CLOTHING_COST_MAP.has(String(nextState.clothingId || ''))) {
+    nextState.clothingId = 'cloth_rags';
+  }
+  const rawOwnedClothes = Array.isArray(nextState.ownedClothingIds) ? nextState.ownedClothingIds : [];
+  const cleanOwnedClothes = new Set<string>(['cloth_rags']);
+  for (const cid of rawOwnedClothes) {
+    if (typeof cid === 'string' && CLOTHING_COST_MAP.has(cid)) {
+      cleanOwnedClothes.add(cid);
+    }
+  }
+  cleanOwnedClothes.add(String(nextState.clothingId));
+  nextState.ownedClothingIds = Array.from(cleanOwnedClothes);
+  if (Array.isArray(nextState.storySeenIds)) {
+    nextState.storySeenIds = nextState.storySeenIds
+      .filter((x): x is string => typeof x === 'string')
+      .slice(0, 64);
+  } else {
+    nextState.storySeenIds = [];
+  }
 
   // Validate open positions & pending orders against negative/NaN/forged bounds
   const coinBoundsById = new Map(verifiedCoins.map((c) => [c.id, getCoinPriceBounds(c.id)]));
@@ -697,6 +720,19 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     const nextCar = String(nextState.carId || 'car_none');
     if (nextCar !== prevCar) {
       addedAssetCost += CAR_COST_MAP.get(nextCar) || 0;
+    }
+    const prevOwnedClothes = new Set<string>(
+      [
+        'cloth_rags',
+        ...(Array.isArray(existing.ownedClothingIds) ? existing.ownedClothingIds : []),
+        ...(typeof existing.clothingId === 'string' ? [existing.clothingId] : []),
+      ].filter((x): x is string => typeof x === 'string')
+    );
+    const nextOwnedClothes = Array.isArray(nextState.ownedClothingIds) ? nextState.ownedClothingIds : [];
+    for (const cid of nextOwnedClothes) {
+      if (typeof cid === 'string' && !prevOwnedClothes.has(cid)) {
+        addedAssetCost += CLOTHING_COST_MAP.get(cid) || 0;
+      }
     }
 
     if (addedAssetCost > 0) {

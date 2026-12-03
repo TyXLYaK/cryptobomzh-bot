@@ -20,7 +20,7 @@ export type CoinId =
   | 'ARB'
   | 'SHIB'
   | 'WIF';
-export type TabId = 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
+export type TabId = 'home' | 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
 export type CitySubtab = 'shop' | 'money' | 'jobs';
 export type ClanSubtab = 'hq' | 'roster' | 'war' | 'browse';
 export type SocialSubtab = 'top' | 'season' | 'medals';
@@ -448,6 +448,17 @@ export interface CarItem {
   bonus: ShopBonus;
 }
 
+export interface ClothingItem {
+  id: string;
+  icon: string;
+  ruName: string;
+  enName: string;
+  price: number;
+  ruDesc: string;
+  enDesc: string;
+  bonus: ShopBonus;
+}
+
 export interface FuturesPosition {
   coinId: CoinId;
   side: 'long' | 'short';
@@ -684,6 +695,8 @@ export interface GameState {
   shopCarsOpen: boolean;
   housingId: string;
   carId: string;
+  clothingId: string;
+  ownedClothingIds: string[];
   casinoMode: CasinoMode;
   activeMines: ActiveMinesGame | null;
   crashBetAmount: number;
@@ -787,6 +800,7 @@ export interface GameState {
   tutorialDone: boolean;
   tutorialStep: number;
   seenFeatureTutorials: FeatureUnlockId[];
+  storySeenIds: string[];
   adminRevision?: number;
   lastPassiveAtMs?: number;
   p2pTrust?: {

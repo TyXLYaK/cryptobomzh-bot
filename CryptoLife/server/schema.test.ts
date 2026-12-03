@@ -46,6 +46,14 @@ const playerP2pMigrationUrl = new URL(
   '../supabase/migrations/202612020009_player_p2p_exchange.sql',
   import.meta.url
 );
+const supportMigrationUrl = new URL(
+  '../supabase/migrations/202612030010_support_tickets.sql',
+  import.meta.url
+);
+const attributionMigrationUrl = new URL(
+  '../supabase/migrations/202612030011_traffic_attribution.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -61,18 +69,26 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(anticheatMigrationUrl, 'utf8'));
       await db.exec(await readFile(hotIndexesMigrationUrl, 'utf8'));
       await db.exec(await readFile(playerP2pMigrationUrl, 'utf8'));
+      await db.exec(await readFile(supportMigrationUrl, 'utf8'));
+      await db.exec(await readFile(attributionMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('support_tickets.category')).toBe(true);
+      expect(names.has('support_tickets.status')).toBe(true);
+      expect(names.has('support_tickets.email_target')).toBe(true);
+      expect(names.has('support_tickets.email_sent')).toBe(true);
       expect(names.has('players.score_verified')).toBe(true);
       expect(names.has('players.cheat_strikes')).toBe(true);
       expect(names.has('players.cheat_reason')).toBe(true);
       expect(names.has('players.is_banned')).toBe(true);
       expect(names.has('players.last_verified_at')).toBe(true);
       expect(names.has('players.referral_code')).toBe(true);
+      expect(names.has('players.traffic_source')).toBe(true);
+      expect(names.has('players.first_trades_count')).toBe(true);
       expect(names.has('saves.state')).toBe(true);
       expect(names.has('saves.coins')).toBe(true);
       expect(names.has('star_purchases.charge_id')).toBe(true);
@@ -112,12 +128,14 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         anon_clans: boolean;
         anon_invites: boolean;
         anon_dm: boolean;
+        anon_support: boolean;
         service_saves: boolean;
         service_stars: boolean;
         service_refs: boolean;
         service_clans: boolean;
         service_invites: boolean;
         service_dm: boolean;
+        service_support: boolean;
       }>(
         `select has_table_privilege('anon', 'public.saves', 'SELECT') as anon_saves,
                 has_table_privilege('anon', 'public.star_purchases', 'SELECT') as anon_stars,
@@ -125,12 +143,14 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
                 has_table_privilege('anon', 'public.clans', 'SELECT') as anon_clans,
                 has_table_privilege('anon', 'public.clan_invites', 'SELECT') as anon_invites,
                 has_table_privilege('anon', 'public.direct_messages', 'SELECT') as anon_dm,
+                has_table_privilege('anon', 'public.support_tickets', 'SELECT') as anon_support,
                 has_table_privilege('service_role', 'public.saves', 'SELECT') as service_saves,
                 has_table_privilege('service_role', 'public.star_purchases', 'INSERT') as service_stars,
                 has_table_privilege('service_role', 'public.referrals', 'INSERT') as service_refs,
                 has_table_privilege('service_role', 'public.clans', 'INSERT') as service_clans,
                 has_table_privilege('service_role', 'public.clan_invites', 'INSERT') as service_invites,
-                has_table_privilege('service_role', 'public.direct_messages', 'INSERT') as service_dm`
+                has_table_privilege('service_role', 'public.direct_messages', 'INSERT') as service_dm,
+                has_table_privilege('service_role', 'public.support_tickets', 'INSERT') as service_support`
       );
       expect(grants.rows[0]?.anon_saves).toBe(false);
       expect(grants.rows[0]?.anon_stars).toBe(false);
@@ -138,12 +158,14 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(grants.rows[0]?.anon_clans).toBe(false);
       expect(grants.rows[0]?.anon_invites).toBe(false);
       expect(grants.rows[0]?.anon_dm).toBe(false);
+      expect(grants.rows[0]?.anon_support).toBe(false);
       expect(grants.rows[0]?.service_saves).toBe(true);
       expect(grants.rows[0]?.service_stars).toBe(true);
       expect(grants.rows[0]?.service_refs).toBe(true);
       expect(grants.rows[0]?.service_clans).toBe(true);
       expect(grants.rows[0]?.service_invites).toBe(true);
       expect(grants.rows[0]?.service_dm).toBe(true);
+      expect(grants.rows[0]?.service_support).toBe(true);
 
       // Constraint check: self-referral must be rejected by Postgres
       await db.query(`insert into public.players (user_id, referral_code) values (1001, 'CB-AAA111')`);
@@ -241,6 +263,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes("'p2p/orders/take'")).toBe(true);
     expect(indexSource.includes("'p2p/deals/dispute'")).toBe(true);
     expect(indexSource.includes("'p2p/reviews/submit'")).toBe(true);
+    expect(indexSource.includes("'support/submit'")).toBe(true);
+    expect(indexSource.includes("'support/my'")).toBe(true);
+    expect(indexSource.includes("'admin/support'")).toBe(true);
+    expect(indexSource.includes("'admin/support/update'")).toBe(true);
+    expect(indexSource.includes("'admin/sources'")).toBe(true);
     expect(indexSource.includes('notifyPlayerViaTelegramBot')).toBe(true);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
@@ -314,6 +341,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     );
     const {
       ADMIN_ALL_CAR_IDS,
+      ADMIN_ALL_CLOTHING_IDS,
       ADMIN_ALL_COSMETIC_IDS,
       ADMIN_ALL_HOUSING_IDS,
       ADMIN_ALL_MESSAGE_FRAME_IDS,
@@ -328,6 +356,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       ...ADMIN_ALL_UPGRADE_IDS,
       ...ADMIN_ALL_HOUSING_IDS,
       ...ADMIN_ALL_CAR_IDS,
+      ...ADMIN_ALL_CLOTHING_IDS,
     ]) {
       expect(indexSource.includes(`'${id}'`)).toBe(true);
     }

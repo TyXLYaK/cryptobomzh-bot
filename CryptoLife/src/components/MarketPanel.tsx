@@ -140,6 +140,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         : 'spot';
   const effectiveSpotMode: SpotOrderMode =
     limitOrdersUnlocked && spotOrderMode === 'limit' ? 'limit' : 'market';
+  const isRookieMarket = state.stats.tradesCount === 0 && !state.tutorialDone;
   const nextMarketUnlock = getNextLockedFeature(state, coins, ['limit_orders', 'options', 'futures']);
 
   const currentNews = NEWS_ITEMS[state.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
@@ -331,7 +332,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     const span = Math.max(viewMax - viewMin, minFloorSpan);
 
     const padX = 10;
-    const padY = 18;
+    const padY = h < 175 ? 14 : 18;
     const plotW = Math.max(10, w - padX * 2);
     const plotH = Math.max(10, h - padY * 2);
     const toY = (val: number) => padY + (1 - (val - viewMin) / span) * plotH;
@@ -486,9 +487,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const activePosRoe = activePos ? (activePosPnl / activePos.margin) * 100 : 0;
 
   return (
-    <div className="screen-enter space-y-2">
-      {/* Ultra-Compact Collapsible News + Whale Strip */}
-      <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-2.5 py-1.5 space-y-1">
+    <div className="screen-enter space-y-1.5 sm:space-y-2">
+      {/* Ultra-Compact Collapsible News + Whale Strip (shown after 1st trade or during whale waves) */}
+      {(state.stats.tradesCount > 0 || state.tutorialDone || whale.isActive) && (
+      <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-2 py-1 space-y-1">
         <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
@@ -590,11 +592,12 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Price Chart + Clickable Coin Selector + Compact Terminal */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 sm:p-3 space-y-2">
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2 sm:p-3 space-y-1.5 sm:space-y-2">
         {/* Compact 2-zone Header: Coin + Live Price on Left, Portfolio + Chart Toggle on Right */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2">
           <div className="min-w-0 flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5 min-w-0">
               <button
@@ -604,9 +607,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   setCoinPickerOpen(true);
                 }}
                 aria-label={t.selectCoinTitle}
-                className="group inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 hover:border-emerald-400/50 transition text-left h-8 shrink-0"
+                className="group inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 hover:border-emerald-400/50 transition text-left h-7 sm:h-8 shrink-0"
               >
-                <span className="text-base leading-none shrink-0">{activeCoin.icon}</span>
+                <span className="text-sm sm:text-base leading-none shrink-0">{activeCoin.icon}</span>
                 <span className="font-extrabold text-xs sm:text-sm text-white">{activeCoin.name}</span>
                 {whale.isActive && whale.coinId === activeCoin.id && (
                   <span className="text-[11px] shrink-0" aria-hidden="true">
@@ -616,7 +619,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <ChevronDown className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-y-0.5 transition-transform shrink-0" />
               </button>
               <div className="flex items-baseline gap-1.5 font-mono-num min-w-0">
-                <span className="text-lg sm:text-2xl font-extrabold text-white tracking-tight truncate">
+                <span className="text-base sm:text-2xl font-extrabold text-white tracking-tight truncate">
                   {formatUsdUnit(activeCoin.price)}
                 </span>
                 <span
@@ -685,15 +688,16 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         </div>
 
-        {/* Chart Canvas — kept generously tall */}
+        {/* Chart Canvas — tuned so coin + chart + controls fit on one mobile screen */}
         <div
           data-tour="market-chart"
-          className="relative w-full h-[204px] sm:h-64 lg:h-72 rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden"
+          className="relative w-full h-[154px] sm:h-64 lg:h-72 rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden"
         >
           <canvas ref={canvasRef} className="w-full h-full block" />
         </div>
 
-        {/* Full-Width Stable Mode Tabs: Spot / Futures / Options */}
+        {/* Full-Width Stable Mode Tabs: Spot / Futures / Options (shown after 1st trade) */}
+        {!isRookieMarket && (
         <div
           data-tour="market-trade-tabs"
           className="w-full grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[#070a12] border border-slate-800/80"
@@ -701,13 +705,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           <button
             type="button"
             onClick={() => onSetMarketTab('spot')}
-            className={`h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`h-7 sm:h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
               effectiveMarketTab === 'spot'
                 ? 'bg-emerald-600/25 border border-emerald-400/50 text-emerald-100'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Briefcase className="w-3.5 h-3.5 shrink-0" />
+            <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span className="truncate" title={getGlossaryBody('spot', state.lang)}>
               {t.marketTabSpot}
             </span>
@@ -721,7 +725,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               }
               onSetMarketTab('futures');
             }}
-            className={`h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`h-7 sm:h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
               effectiveMarketTab === 'futures'
                 ? 'bg-indigo-600/30 border border-indigo-400/50 text-indigo-100'
                 : futuresUnlocked
@@ -729,7 +733,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   : 'text-slate-500 hover:text-slate-300'
             }`}
           >
-            {futuresUnlocked ? <Zap className="w-3.5 h-3.5 shrink-0" /> : <Lock className="w-3.5 h-3.5 shrink-0" />}
+            {futuresUnlocked ? <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" /> : <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
             <span className="truncate" title={getGlossaryBody('futures', state.lang)}>
               {t.marketTabFutures}
             </span>
@@ -743,7 +747,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               }
               onSetMarketTab('options');
             }}
-            className={`relative h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`relative h-7 sm:h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
               effectiveMarketTab === 'options'
                 ? 'bg-amber-500/25 border border-amber-400/50 text-amber-100'
                 : optionsUnlocked
@@ -751,7 +755,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   : 'text-slate-500 hover:text-slate-300'
             }`}
           >
-            {optionsUnlocked ? <Timer className="w-3.5 h-3.5 shrink-0" /> : <Lock className="w-3.5 h-3.5 shrink-0" />}
+            {optionsUnlocked ? <Timer className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" /> : <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
             <span className="truncate" title={getGlossaryBody('options', state.lang)}>
               {t.marketTabOptions}
             </span>
@@ -760,6 +764,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             )}
           </button>
         </div>
+        )}
 
         {effectiveMarketTab === 'futures' ? (
           <div className="space-y-1.5">
@@ -777,7 +782,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   value={effectiveFutMargin}
                   onChange={(e) => setFutMargin(Math.max(0, Number(e.target.value) || 0))}
                   aria-label={t.marginLabel}
-                  className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-indigo-400 font-mono-num"
+                  className="w-full h-7 sm:h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-indigo-400 font-mono-num"
                 />
               </div>
               <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
@@ -787,7 +792,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     type="button"
                     disabled={maxFutMargin < preset}
                     onClick={() => setFutMargin(Math.min(maxFutMargin, preset))}
-                    className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
+                    className={`h-7 sm:h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
                       effectiveFutMargin === Math.min(maxFutMargin, preset) && maxFutMargin >= preset
                         ? 'bg-indigo-600/25 border-indigo-400/50 text-indigo-100'
                         : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
@@ -806,7 +811,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       action: () => setFutMargin(maxFutMargin),
                     })
                   }
-                  className="h-8 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap disabled:opacity-40"
+                  className="h-7 sm:h-8 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap disabled:opacity-40"
                 >
                   ALL
                 </button>
@@ -862,7 +867,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                             : `Ограничено до x${m.maxLeverage} из-за стресса/усталости`
                           : undefined
                       }
-                      className={`h-8 rounded-lg text-[11px] font-bold border font-mono-num flex items-center justify-center gap-0.5 transition ${
+                      className={`h-7 sm:h-8 rounded-lg text-[11px] font-bold border font-mono-num flex items-center justify-center gap-0.5 transition ${
                         active
                           ? levAvailable
                             ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100'
@@ -881,7 +886,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowTpSl((v) => !v)}
-                className={`h-8 px-2 rounded-lg border text-[10px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
+                className={`h-7 sm:h-8 px-2 rounded-lg border text-[10px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
                   showTpSl || tpInput || slInput
                     ? 'bg-indigo-600/20 border-indigo-400/45 text-indigo-200'
                     : 'bg-[#070a12] border-slate-800/90 text-slate-400 hover:text-slate-200'
@@ -1056,7 +1061,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 : 0;
 
             return (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {activeOpt ? (
                   <div
                     data-tour="market-options-dur"
@@ -1165,7 +1170,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onSetOptionDuration(30)}
-                        className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
+                        className={`h-7 sm:h-8 rounded-lg border text-[11px] font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
                           dur === 30
                             ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
                             : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
@@ -1177,7 +1182,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onSetOptionDuration(60)}
-                        className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
+                        className={`h-7 sm:h-8 rounded-lg border text-[11px] font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
                           dur === 60
                             ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
                             : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
@@ -1216,7 +1221,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                           value={effectiveOptStake}
                           onChange={(e) => onSetOptionStake(Math.max(0, Number(e.target.value) || 0))}
                           aria-label={t.stakeAmountLabel}
-                          className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400 font-mono-num"
+                          className="w-full h-7 sm:h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400 font-mono-num"
                         />
                       </div>
                       <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
@@ -1226,7 +1231,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                             type="button"
                             disabled={optMaxAllowed < preset}
                             onClick={() => onSetOptionStake(Math.min(optMaxAllowed, preset))}
-                            className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
+                            className={`h-7 sm:h-8 rounded-lg border text-[11px] font-bold font-mono-num transition disabled:opacity-40 ${
                               effectiveOptStake === preset
                                 ? 'bg-amber-500/25 border-amber-400/50 text-amber-100'
                                 : 'bg-[#070a12] hover:bg-slate-800 border-slate-800 text-slate-300'
@@ -1239,7 +1244,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                           type="button"
                           disabled={optMaxAllowed < BALANCE.options.minStake}
                           onClick={() => onSetOptionStake(optMaxAllowed)}
-                          className="h-8 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] font-bold text-amber-200 font-mono-num whitespace-nowrap disabled:opacity-40"
+                          className="h-7 sm:h-8 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] font-bold text-amber-200 font-mono-num whitespace-nowrap disabled:opacity-40"
                         >
                           MAX
                         </button>
@@ -1275,7 +1280,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         type="button"
                         disabled={optMaxAllowed < BALANCE.options.minStake}
                         onClick={() => onOpenOption(activeCoin.id, 'up', dur, effectiveOptStake)}
-                        className="min-h-[44px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 transition flex items-center justify-center gap-1.5 font-mono-num px-2 active:scale-[0.98] disabled:opacity-45"
+                        className="min-h-[40px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 transition flex items-center justify-center gap-1.5 font-mono-num px-2 active:scale-[0.98] disabled:opacity-45"
                       >
                         <ArrowUp className="w-4 h-4 text-emerald-300 shrink-0" />
                         <span className="text-xs font-extrabold">
@@ -1287,7 +1292,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         type="button"
                         disabled={optMaxAllowed < BALANCE.options.minStake}
                         onClick={() => onOpenOption(activeCoin.id, 'down', dur, effectiveOptStake)}
-                        className="min-h-[44px] rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-100 transition flex items-center justify-center gap-1.5 font-mono-num px-2 active:scale-[0.98] disabled:opacity-45"
+                        className="min-h-[40px] rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-100 transition flex items-center justify-center gap-1.5 font-mono-num px-2 active:scale-[0.98] disabled:opacity-45"
                       >
                         <ArrowDown className="w-4 h-4 text-rose-300 shrink-0" />
                         <span className="text-xs font-extrabold">
@@ -1527,7 +1532,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   }
                   setSpotQty(0);
                 }}
-                className={`min-h-[42px] px-4 rounded-xl border text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] px-4 rounded-xl border text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap shrink-0 ${
                   effectiveSpotMode === 'limit'
                     ? 'bg-sky-600/30 hover:bg-sky-600/40 border-sky-400/50 text-sky-100'
                     : spotSide === 'buy'
@@ -1543,7 +1548,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </button>
             </div>
 
-            {nextMarketUnlock && (
+            {!isRookieMarket && nextMarketUnlock && (
               <button
                 type="button"
                 onClick={() => onLockedFeature(nextMarketUnlock.id)}
@@ -1604,7 +1609,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         )}
       </div>
 
-      {/* Trade History with Realized PnL */}
+      {/* Trade History with Realized PnL (shown once player makes a trade or exits onboarding) */}
+      {(!isRookieMarket || state.tradeHistory.length > 0) && (
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
         <button
           type="button"
@@ -1675,6 +1681,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         )}
       </div>
+      )}
 
       <ConfirmDialog
         open={Boolean(confirm)}

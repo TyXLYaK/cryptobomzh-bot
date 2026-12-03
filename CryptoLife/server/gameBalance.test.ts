@@ -18,7 +18,7 @@ import {
   getWhaleWaveState,
 } from '../src/utils/gameEngine';
 import { sanitizeAndVerifySync } from '../src/core/antiCheat';
-import { CARS, CONSUMABLES, HOUSING, UPGRADES } from '../src/data/gameData';
+import { CARS, CLOTHES, CONSUMABLES, HOUSING, UPGRADES } from '../src/data/gameData';
 import {
   applyOfflinePassiveRecovery,
   BALANCE,
@@ -721,8 +721,9 @@ describe('3-tier focus & stress mechanics across all markets', () => {
   test('rebalanced shop uses integer max energy/stress caps (100..150) with challenging bounds', () => {
     expect(CONSUMABLES.length).toBe(6);
     expect(UPGRADES.length).toBe(18);
-    expect(HOUSING.length).toBe(5);
-    expect(CARS.length).toBe(5);
+    expect(HOUSING.length).toBe(8);
+    expect(CARS.length).toBe(8);
+    expect(CLOTHES.length).toBe(10);
 
     // No dead bot-P2P bonus or fractional stressMult left on any shop item; all cap bonuses are clean integers
     for (const u of UPGRADES) {
@@ -743,12 +744,18 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       expect(Number.isInteger(c.bonus.maxFocusBonus ?? 0)).toBe(true);
       expect(Number.isInteger(c.bonus.maxStressBonus ?? 0)).toBe(true);
     }
+    for (const cl of CLOTHES) {
+      expect(cl.bonus.p2pEdge ?? 0).toBe(0);
+      expect(cl.bonus.stressMult).toBeUndefined();
+      expect(Number.isInteger(cl.bonus.maxFocusBonus ?? 0)).toBe(true);
+      expect(Number.isInteger(cl.bonus.maxStressBonus ?? 0)).toBe(true);
+    }
 
     const starter = createInitialState();
     expect(getMaxFocus(starter)).toBe(100);
     expect(getMaxStress(starter)).toBe(100);
 
-    // Full maxed shop (all upgrades + penthouse + hypercar) hits exact 150/150 ceiling, never OP
+    // Full maxed shop (all upgrades + penthouse + hypercar + tuxedo) hits exact 150/150 ceiling, never OP
     const allUpgrades = Object.fromEntries(UPGRADES.map((u) => [u.id, true]));
     const maxedState = {
       ...starter,
@@ -756,6 +763,8 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       upgrades: allUpgrades,
       housingId: 'home_penthouse',
       carId: 'car_hyper',
+      clothingId: 'cloth_tux',
+      ownedClothingIds: CLOTHES.map((cl) => cl.id),
     };
     const sb = getShopBonuses(maxedState);
     expect(sb.maxFocusBonus).toBe(50);
@@ -763,7 +772,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(getMaxFocus(maxedState)).toBe(150);
     expect(getMaxStress(maxedState)).toBe(150);
     expect(sb.tradeEdge).toBeGreaterThanOrEqual(0.08);
-    expect(sb.tradeEdge).toBeLessThanOrEqual(0.1);
+    expect(sb.tradeEdge).toBeLessThanOrEqual(0.11);
     expect(getSpotFeeRate(maxedState)).toBeGreaterThanOrEqual(BALANCE.spot.minFeeRate);
 
     // Higher maxStress unlocks actions at stress=100 (below 150) and locks at stress=150
