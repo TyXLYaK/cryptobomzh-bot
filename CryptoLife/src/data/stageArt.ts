@@ -1,9 +1,9 @@
-import cartoonHomeAlley from '../assets/images/cartoon_home_alley_1796318600663.jpg';
-import cartoonHomeDorm from '../assets/images/cartoon_home_dorm_1796318604046.jpg';
-import cartoonHomeStudio from '../assets/images/cartoon_home_studio_1796318602560.jpg';
-import cartoonHomeLoft from '../assets/images/cartoon_home_loft_1796318604209.jpg';
-import cartoonHomeEstate from '../assets/images/cartoon_home_estate_1796318605063.jpg';
-import cartoonHomePenthouse from '../assets/images/cartoon_home_penthouse_1796318604623.jpg';
+import cartoonHomeAlley from '../assets/images/cartoon_home_alley_1796318600663.webp';
+import cartoonHomeDorm from '../assets/images/cartoon_home_dorm_1796318604046.webp';
+import cartoonHomeStudio from '../assets/images/cartoon_home_studio_1796318602560.webp';
+import cartoonHomeLoft from '../assets/images/cartoon_home_loft_1796318604209.webp';
+import cartoonHomeEstate from '../assets/images/cartoon_home_estate_1796318605063.webp';
+import cartoonHomePenthouse from '../assets/images/cartoon_home_penthouse_1796318604623.webp';
 
 export interface StageArtDef {
   src: string;

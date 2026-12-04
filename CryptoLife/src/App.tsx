@@ -1396,42 +1396,105 @@ export default function App() {
               )}
 
               {state.activeTab === 'casino' && (
-                <CasinoPanel
-                  state={state}
-                  reels={casino.reels}
-                  reelWin={casino.reelWin}
-                  crashRound={casino.crashRound}
-                  lastMinesReveal={casino.lastMinesReveal}
-                  lastDiceRoll={casino.lastDiceRoll}
-                  diceHistory={casino.diceHistory}
-                  diceFace={casino.diceFace}
-                  diceRolling={casino.diceRolling}
-                  wheelRotationDeg={casino.wheelRotationDeg}
-                  wheelSelectedSector={casino.wheelSelectedSector}
-                  wheelResult={casino.wheelResult}
-                  onSetBet={(amt) => {
-                    playSfx('click');
-                    updateAndSave((s) => ({ ...s, bet: amt, crashBetAmount: Math.min(100, amt) }));
-                  }}
-                  onSpinSlots={casino.handleSpinSlots}
-                  onSetCrashBetAmount={(amt) => {
-                    if (
-                      casino.crashRound.phase !== 'betting' ||
-                      state.crashBet?.roundId === casino.crashRound.roundId
-                    ) {
-                      return;
-                    }
-                    updateAndSave((s) => ({ ...s, crashBetAmount: Math.max(1, Math.min(100, amt)) }));
-                  }}
-                  onCrashAction={casino.handleCrashAction}
-                  onShareCrashBet={handleShareCrashBet}
-                  onStartMines={casino.handleStartMines}
-                  onPickMine={casino.handlePickMine}
-                  onCashoutMines={casino.handleCashoutMines}
-                  onRollDice={casino.handleRollDice}
-                  onSelectWheelSector={casino.handleSelectWheelSector}
-                  onSpinWheel={casino.handleSpinWheel}
-                />
+                <div className="space-y-1.5 sm:space-y-2.5">
+                  {/* 1-tap Casino Game Switcher (5 Games) */}
+                  <div className="grid grid-cols-5 gap-1 rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1 sm:p-1.5">
+                    {([
+                      {
+                        key: 'slots' as const,
+                        icon: '🎰',
+                        label: state.lang === 'en' ? 'Slots' : 'Слоты',
+                        dot: null as string | null,
+                      },
+                      {
+                        key: 'crash' as const,
+                        icon: '🚀',
+                        label: state.lang === 'en' ? 'Crash' : 'Краш',
+                        dot: state.crashBet ? 'bg-emerald-400' : null,
+                      },
+                      {
+                        key: 'mines' as const,
+                        icon: '💣',
+                        label: state.lang === 'en' ? 'Mines' : 'Мины',
+                        dot: state.activeMines ? 'bg-amber-400' : null,
+                      },
+                      {
+                        key: 'dice' as const,
+                        icon: '🎲',
+                        label: state.lang === 'en' ? 'Dice' : 'Кубик',
+                        dot: null as string | null,
+                      },
+                      {
+                        key: 'wheel' as const,
+                        icon: '🎡',
+                        label: state.lang === 'en' ? 'Wheel' : 'Колесо',
+                        dot: null as string | null,
+                      },
+                    ]).map((g) => {
+                      const active = state.casinoMode === g.key;
+                      return (
+                        <button
+                          key={g.key}
+                          type="button"
+                          onClick={() => {
+                            if (state.casinoMode !== g.key) {
+                              playSfx('click');
+                              updateAndSave((s) => ({ ...s, casinoMode: g.key }));
+                            }
+                          }}
+                          className={`relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-extrabold transition ${
+                            active
+                              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                              : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
+                          }`}
+                        >
+                          <span className="text-sm sm:text-base leading-none">{g.icon}</span>
+                          <span className="truncate max-w-full">{g.label}</span>
+                          {g.dot && !active && (
+                            <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${g.dot}`} />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <CasinoPanel
+                    state={state}
+                    reels={casino.reels}
+                    reelWin={casino.reelWin}
+                    crashRound={casino.crashRound}
+                    lastMinesReveal={casino.lastMinesReveal}
+                    lastDiceRoll={casino.lastDiceRoll}
+                    diceHistory={casino.diceHistory}
+                    diceFace={casino.diceFace}
+                    diceRolling={casino.diceRolling}
+                    wheelRotationDeg={casino.wheelRotationDeg}
+                    wheelSelectedSector={casino.wheelSelectedSector}
+                    wheelResult={casino.wheelResult}
+                    onSetBet={(amt) => {
+                      playSfx('click');
+                      updateAndSave((s) => ({ ...s, bet: amt, crashBetAmount: Math.min(100, amt) }));
+                    }}
+                    onSpinSlots={casino.handleSpinSlots}
+                    onSetCrashBetAmount={(amt) => {
+                      if (
+                        casino.crashRound.phase !== 'betting' ||
+                        state.crashBet?.roundId === casino.crashRound.roundId
+                      ) {
+                        return;
+                      }
+                      updateAndSave((s) => ({ ...s, crashBetAmount: Math.max(1, Math.min(100, amt)) }));
+                    }}
+                    onCrashAction={casino.handleCrashAction}
+                    onShareCrashBet={handleShareCrashBet}
+                    onStartMines={casino.handleStartMines}
+                    onPickMine={casino.handlePickMine}
+                    onCashoutMines={casino.handleCashoutMines}
+                    onRollDice={casino.handleRollDice}
+                    onSelectWheelSector={casino.handleSelectWheelSector}
+                    onSpinWheel={casino.handleSpinWheel}
+                  />
+                </div>
               )}
 
               {state.activeTab === 'city' && (
