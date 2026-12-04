@@ -62,6 +62,10 @@ const battleshipMigrationUrl = new URL(
   '../supabase/migrations/202612040013_battleship_rooms.sql',
   import.meta.url
 );
+const minigamesNotifMigrationUrl = new URL(
+  '../supabase/migrations/202612040014_minigames_stats_and_notifications.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -81,6 +85,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(attributionMigrationUrl, 'utf8'));
       await db.exec(await readFile(mafiaMigrationUrl, 'utf8'));
       await db.exec(await readFile(battleshipMigrationUrl, 'utf8'));
+      await db.exec(await readFile(minigamesNotifMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
@@ -111,6 +116,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('players.referral_code')).toBe(true);
       expect(names.has('players.traffic_source')).toBe(true);
       expect(names.has('players.first_trades_count')).toBe(true);
+      expect(names.has('players.tg_notifications_enabled')).toBe(true);
+      expect(names.has('players.mafia_wins')).toBe(true);
+      expect(names.has('players.mafia_games')).toBe(true);
+      expect(names.has('players.battleship_wins')).toBe(true);
+      expect(names.has('players.battleship_games')).toBe(true);
       expect(names.has('saves.state')).toBe(true);
       expect(names.has('saves.coins')).toBe(true);
       expect(names.has('star_purchases.charge_id')).toBe(true);
@@ -351,7 +361,14 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes("'battleship/rooms/place'")).toBe(true);
     expect(indexSource.includes("'battleship/rooms/fire'")).toBe(true);
     expect(indexSource.includes("'battleship/rooms/rematch'")).toBe(true);
+    expect(indexSource.includes('verifySession(')).toBe(false);
+    expect(indexSource.includes('readJson(')).toBe(false);
+    expect(indexSource.includes('req.method')).toBe(false);
+    expect(indexSource.includes("select('nick")).toBe(false);
     expect(indexSource.includes('notifyPlayerViaTelegramBot')).toBe(true);
+    expect(indexSource.includes('tg_notifications_enabled')).toBe(true);
+    expect(indexSource.includes("'minigames/summary'")).toBe(true);
+    expect(indexSource.includes("'settings/notifications'")).toBe(true);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
 

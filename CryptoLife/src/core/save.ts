@@ -270,7 +270,16 @@ export function hydrateState(
     spotLimitOrders: Array.isArray(parsed.state.spotLimitOrders) ? parsed.state.spotLimitOrders : [],
     tradeHistory: Array.isArray(parsed.state.tradeHistory) ? parsed.state.tradeHistory : [],
     upgrades: { ...baseState.upgrades, ...(parsed.state.upgrades || {}) },
-    stats: { ...baseState.stats, ...(parsed.state.stats || {}) },
+    tgNotificationsEnabled: parsed.state.tgNotificationsEnabled !== false,
+    stats: {
+      ...baseState.stats,
+      ...(parsed.state.stats || {}),
+      mafiaWins: Math.max(0, Math.floor(Number(parsed.state.stats?.mafiaWins) || 0)),
+      mafiaGames: Math.max(0, Math.floor(Number(parsed.state.stats?.mafiaGames) || 0)),
+      battleshipWins: Math.max(0, Math.floor(Number(parsed.state.stats?.battleshipWins) || 0)),
+      battleshipGames: Math.max(0, Math.floor(Number(parsed.state.stats?.battleshipGames) || 0)),
+      battleshipBotWins: Math.max(0, Math.floor(Number(parsed.state.stats?.battleshipBotWins) || 0)),
+    },
     dailyStats: {
       ...baseState.dailyStats,
       ...(parsed.state.dailyStats || {}),

@@ -390,6 +390,10 @@ export interface PublicPlayerProfile {
   achievementsCount: number;
   loginStreak: number;
   dailyTournamentWins: number;
+  mafiaWins?: number;
+  mafiaGames?: number;
+  battleshipWins?: number;
+  battleshipGames?: number;
   seasonMedals: PublicPlayerMedal[];
   joinedAt: string | null;
 }
@@ -1363,5 +1367,34 @@ export async function sendBattleshipChatRemote(
 ): Promise<BattleshipMutationResponse> {
   return battleshipPost('/battleship/rooms/chat', { code, text });
 }
+
+export interface MinigamesSummaryResponse {
+  waitingMafia: number;
+  waitingBattleship: number;
+  totalWaiting: number;
+}
+
+export async function fetchMinigamesSummary(): Promise<MinigamesSummaryResponse | null> {
+  if (!token) return null;
+  const res = await request('/minigames/summary');
+  if (!res || !res.ok) return null;
+  const waitingMafia = Math.max(0, Math.floor(Number(res.waitingMafia) || 0));
+  const waitingBattleship = Math.max(0, Math.floor(Number(res.waitingBattleship) || 0));
+  return {
+    waitingMafia,
+    waitingBattleship,
+    totalWaiting: waitingMafia + waitingBattleship,
+  };
+}
+
+export async function updateTgNotificationsRemote(enabled: boolean): Promise<boolean> {
+  if (!token) return false;
+  const res = await request('/settings/notifications', {
+    method: 'POST',
+    body: JSON.stringify({ enabled: Boolean(enabled) }),
+  });
+  return Boolean(res?.ok);
+}
+
 
 

@@ -650,6 +650,7 @@ export interface AchievementDef {
 export interface GameState {
   lang: Lang;
   soundEnabled: boolean;
+  tgNotificationsEnabled?: boolean;
   avatar: string;
   activeTab: TabId;
   citySubtab: CitySubtab;
@@ -725,6 +726,11 @@ export interface GameState {
     futuresOpened: number;
     p2pDealsCount: number;
     streetEventsResolved: number;
+    mafiaWins?: number;
+    mafiaGames?: number;
+    battleshipWins?: number;
+    battleshipGames?: number;
+    battleshipBotWins?: number;
   };
   peakNetWorth: number;
   activeSeasonNumber: number;

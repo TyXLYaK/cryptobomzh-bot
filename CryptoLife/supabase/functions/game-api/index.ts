@@ -2105,8 +2105,22 @@ async function bumpPlayerP2PDealsToday(targetUserId: number, todayKey: string): 
   return nextCount;
 }
 
-async function notifyPlayerViaTelegramBot(targetUserId: number, text: string): Promise<void> {
+async function notifyPlayerViaTelegramBot(
+  targetUserId: number,
+  text: string,
+  buttonLabel = '🤝 Открыть игру'
+): Promise<void> {
   if (!botToken || !Number.isSafeInteger(targetUserId) || targetUserId <= 0) return;
+  try {
+    const { data: pref } = await db
+      .from('players')
+      .select('tg_notifications_enabled')
+      .eq('user_id', targetUserId)
+      .maybeSingle();
+    if (pref && pref.tg_notifications_enabled === false) return;
+  } catch {
+    // Column may not exist prior to migration 0014; proceed gracefully
+  }
   const launchUrl = miniAppUrl || allowedOrigins[0] || '';
   const payload: Record<string, unknown> = {
     chat_id: targetUserId,
@@ -2114,10 +2128,37 @@ async function notifyPlayerViaTelegramBot(targetUserId: number, text: string): P
   };
   if (launchUrl && launchUrl.startsWith('https://')) {
     payload.reply_markup = {
-      inline_keyboard: [[{ text: '🤝 Открыть P2P в игре', web_app: { url: launchUrl } }]],
+      inline_keyboard: [[{ text: buttonLabel, web_app: { url: launchUrl } }]],
     };
   }
   await callTelegramApi('sendMessage', payload).catch(() => null);
+}
+
+async function efIncrementPlayerMinigameStat(
+  targetUserId: number,
+  game: 'mafia' | 'battleship',
+  won: boolean
+): Promise<void> {
+  if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) return;
+  const gamesCol = game === 'mafia' ? 'mafia_games' : 'battleship_games';
+  const winsCol = game === 'mafia' ? 'mafia_wins' : 'battleship_wins';
+  try {
+    const { data } = await db
+      .from('players')
+      .select(`${gamesCol}, ${winsCol}`)
+      .eq('user_id', targetUserId)
+      .maybeSingle();
+    if (!data) return;
+    const rec = data as Record<string, unknown>;
+    const nextGames = Math.max(0, Math.trunc(Number(rec[gamesCol]) || 0)) + 1;
+    const nextWins = Math.max(0, Math.trunc(Number(rec[winsCol]) || 0)) + (won ? 1 : 0);
+    await db
+      .from('players')
+      .update({ [gamesCol]: nextGames, [winsCol]: nextWins })
+      .eq('user_id', targetUserId);
+  } catch {
+    // Graceful no-op before migration 0014
+  }
 }
 
 const SUPPORT_COOLDOWN_MS = 180_000;
@@ -2506,7 +2547,7 @@ async function applyP2PSaveMutation(
   }
   let p2pNetWorthDelta = appliedBalanceDelta;
   for (const [cid, qtyDelta] of Object.entries(appliedCoinDeltas)) {
-    const px = coinPriceMap.get(cid) ?? AC_BASE_PRICES[cid] ?? 0;
+    const px = coinPriceMap.get(cid) ?? AC_COIN_BASES[cid] ?? 0;
     p2pNetWorthDelta += qtyDelta * px;
   }
   const prevSeasonP2p = Number.isFinite(Number(stateObj.seasonP2pProfit))
@@ -3013,6 +3054,9 @@ Deno.serve(async (request) => {
       };
       if (verified.nick) profileUpdate.display_name = verified.nick;
       if (verified.avatar) profileUpdate.avatar = verified.avatar;
+      if (typeof snapshotState.tgNotificationsEnabled === 'boolean') {
+        profileUpdate.tg_notifications_enabled = snapshotState.tgNotificationsEnabled;
+      }
       await db.from('players').update(profileUpdate).eq('user_id', userId);
 
       // Mark referral qualified if invitee crossed day >= 2, trades >= 3, grossAssets >= 150
@@ -3025,6 +3069,52 @@ Deno.serve(async (request) => {
       }
 
       return json({ ok: true, authoritative: true }, 200, origin);
+    }
+
+    // --- Telegram Bot Notification Preference Toggle ------------------------
+    if (action === 'settings/notifications' && request.method === 'POST') {
+      const body = await readBody(request, 1_000);
+      const enabled = body?.enabled !== false;
+      try {
+        await db
+          .from('players')
+          .update({ tg_notifications_enabled: enabled, updated_at: new Date().toISOString() })
+          .eq('user_id', userId);
+      } catch {
+        // Ignore if column not yet migrated
+      }
+      return json({ ok: true, enabled }, 200, origin);
+    }
+
+    // --- Lightweight Mini-Games Waiting Rooms Counter -----------------------
+    if (action === 'minigames/summary' && request.method === 'GET') {
+      const cutoff = new Date(Date.now() - 3 * 3600_000).toISOString();
+      const [mRes, bRes] = await Promise.all([
+        db
+          .from('mafia_rooms')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_public', true)
+          .eq('status', 'lobby')
+          .gte('updated_at', cutoff),
+        db
+          .from('battleship_rooms')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_public', true)
+          .eq('status', 'waiting')
+          .gte('updated_at', cutoff),
+      ]);
+      const waitingMafia = Math.max(0, Number(mRes.count) || 0);
+      const waitingBattleship = Math.max(0, Number(bRes.count) || 0);
+      return json(
+        {
+          ok: true,
+          waitingMafia,
+          waitingBattleship,
+          totalWaiting: waitingMafia + waitingBattleship,
+        },
+        200,
+        origin
+      );
     }
 
     // --- Cloud save fetch ---------------------------------------------------
@@ -3538,7 +3628,7 @@ Deno.serve(async (request) => {
 
       const { data: player, error: pErr } = await db
         .from('players')
-        .select('user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, created_at, updated_at')
+        .select('user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, mafia_wins, mafia_games, battleship_wins, battleship_games, created_at, updated_at')
         .eq('user_id', targetId)
         .maybeSingle();
       if (pErr) throw pErr;
@@ -3661,6 +3751,22 @@ Deno.serve(async (request) => {
             achievementsCount,
             loginStreak: Math.max(0, Math.trunc(Number(snap?.loginStreak) || 0)),
             dailyTournamentWins: Math.max(0, Math.trunc(Number(snap?.dailyTournamentWins) || 0)),
+            mafiaWins: Math.max(
+              Math.max(0, Math.trunc(Number(player.mafia_wins) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.mafiaWins) || 0))
+            ),
+            mafiaGames: Math.max(
+              Math.max(0, Math.trunc(Number(player.mafia_games) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.mafiaGames) || 0))
+            ),
+            battleshipWins: Math.max(
+              Math.max(0, Math.trunc(Number(player.battleship_wins) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.battleshipWins) || 0))
+            ),
+            battleshipGames: Math.max(
+              Math.max(0, Math.trunc(Number(player.battleship_games) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.battleshipGames) || 0))
+            ),
             seasonMedals,
             joinedAt: player.created_at || null,
           },
@@ -7163,6 +7269,15 @@ Deno.serve(async (request) => {
             await efPushSystemMsg(roomId, summaryRu);
             if (winner === 'town') await efPushSystemMsg(roomId, '🏆 Победа Мирных! Все скамеры разоблачены и выгнаны с биржи.');
             else if (winner === 'mafia') await efPushSystemMsg(roomId, '🎭 Победа Скамеров! Мафия захватила контроль над рынком.');
+            if (winner === 'town' || winner === 'mafia') {
+              await Promise.all(
+                nextPlayers.map((p) => {
+                  const isMaf = efIsMafiaRole(p.role);
+                  const won = (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                  return efIncrementPlayerMinigameStat(p.userId, 'mafia', won);
+                })
+              );
+            }
             room = upd;
           }
           return room;
@@ -7263,6 +7378,15 @@ Deno.serve(async (request) => {
             await efPushSystemMsg(roomId, summaryRu);
             if (winner === 'town') await efPushSystemMsg(roomId, '🏆 Победа Мирных! Все скамеры разоблачены.');
             else if (winner === 'mafia') await efPushSystemMsg(roomId, '🎭 Победа Скамеров! Город пал под их контролем.');
+            if (winner === 'town' || winner === 'mafia') {
+              await Promise.all(
+                nextPlayers.map((p) => {
+                  const isMaf = efIsMafiaRole(p.role);
+                  const won = (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                  return efIncrementPlayerMinigameStat(p.userId, 'mafia', won);
+                })
+              );
+            }
             room = upd;
           }
           return room;
@@ -7581,6 +7705,13 @@ Deno.serve(async (request) => {
         );
         await db.from('mafia_rooms').update({ updated_at: new Date().toISOString() }).eq('id', roomId);
         await efPushSystemMsg(roomId, `➕ ${ident.nick} зашёл(а) в комнату.`);
+        if (existingPlayers.length + 1 === EF_MAFIA_MIN && Number(room.host_user_id) !== userId) {
+          void notifyPlayerViaTelegramBot(
+            Number(room.host_user_id),
+            `🎭 В комнате Крипто-Мафии «${String(room.title || '')}» собралось ${EF_MAFIA_MIN} игроков — можно начинать партию!`,
+            '🎭 Открыть Мафию'
+          );
+        }
         const view = await efBuildRoomView(roomId, userId);
         return json({ ok: true, room: view }, 200, origin);
       }
@@ -7804,9 +7935,6 @@ Deno.serve(async (request) => {
     // CRYPTO BATTLESHIP ("Морской бой") 1v1 MULTIPLAYER ROOMS (Self-Contained)
     // =========================================================================
     if (action.startsWith('battleship/')) {
-      const userId = await verifySession(req);
-      if (!userId) return json({ error: 'unauthorized' }, 401, origin);
-
       const BS_GRID = 10;
       const BS_FLEET = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];
       const BS_PLACE_SEC = 90;
@@ -8222,33 +8350,43 @@ Deno.serve(async (request) => {
         };
       };
 
-      if (action === 'battleship/rooms' && req.method === 'GET') {
+      const efBsLoadIdentity = async (uid: number) => {
+        const { data } = await db
+          .from('players')
+          .select('display_name, avatar')
+          .eq('user_id', uid)
+          .maybeSingle();
+        return {
+          nick: String(data?.display_name || 'Игрок').slice(0, 24),
+          avatar: String(data?.avatar || '⚓').slice(0, 32),
+        };
+      };
+
+      if (action === 'battleship/rooms' && request.method === 'GET') {
         const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
         await db.from('battleship_rooms').delete().lt('updated_at', cutoff);
 
-        const { data: myRows } = await db
-          .from('battleship_rooms')
-          .select('code')
-          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
-          .order('updated_at', { ascending: false })
-          .limit(1);
-        const myRoomCode = myRows?.[0]?.code ? String(myRows[0].code) : null;
-
-        const { data: list } = await db
+        const { data: rawRooms } = await db
           .from('battleship_rooms')
           .select('*')
-          .or(`and(is_public.eq.true,status.in.(waiting,placing,playing)),host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
           .order('updated_at', { ascending: false })
-          .limit(30);
+          .limit(40);
 
-        const rooms = (list || [])
+        let myRoomCode: string | null = null;
+        const visible = (rawRooms || []).filter((r) => {
+          const isMine = Number(r.host_user_id) === userId || Number(r.guest_user_id) === userId;
+          if (isMine && !myRoomCode) myRoomCode = String(r.code);
+          return isMine || (Boolean(r.is_public) && ['waiting', 'placing', 'playing'].includes(String(r.status)));
+        });
+
+        const rooms = visible
           .map((r) => ({
             id: Number(r.id),
             code: String(r.code),
             title: String(r.title),
             hostUserId: Number(r.host_user_id),
-            hostNick: String(r.host_nick),
-            hostAvatar: String(r.host_avatar),
+            hostNick: String(r.host_nick || 'Игрок'),
+            hostAvatar: String(r.host_avatar || '⚓'),
             guestUserId: r.guest_user_id ? Number(r.guest_user_id) : null,
             guestNick: String(r.guest_nick || ''),
             isPublic: Boolean(r.is_public),
@@ -8261,7 +8399,7 @@ Deno.serve(async (request) => {
         return json({ ok: true, myRoomCode, rooms }, 200, origin);
       }
 
-      if (action === 'battleship/room' && req.method === 'GET') {
+      if (action === 'battleship/room' && request.method === 'GET') {
         const code = efBsSanitizeCode(url.searchParams.get('code') || '');
         let q = db
           .from('battleship_rooms')
@@ -8282,10 +8420,9 @@ Deno.serve(async (request) => {
         return json({ ok: true, room: view }, 200, origin);
       }
 
-      if (action === 'battleship/rooms/create' && req.method === 'POST') {
-        const body = await readJson(req, 4_000);
-        const { data: me } = await db.from('players').select('nick, avatar').eq('user_id', userId).maybeSingle();
-        if (!me) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      if (action === 'battleship/rooms/create' && request.method === 'POST') {
+        const body = await readBody(request, 4_000);
+        const me = await efBsLoadIdentity(userId);
 
         await db.from('battleship_rooms').delete().eq('host_user_id', userId).eq('status', 'waiting');
         const title = efBsSanitizeTitle(body?.title) || 'Морской бой';
@@ -8295,32 +8432,44 @@ Deno.serve(async (request) => {
         const pwHash = typeof body?.password === 'string' && body.password.trim()
           ? await efBsHashPw(body.password)
           : '';
-        const code = efBsGenCode();
-        const { data: ins, error: insErr } = await db
-          .from('battleship_rooms')
-          .insert({
-            code,
-            title,
-            host_user_id: userId,
-            host_nick: String(me.nick || 'Игрок'),
-            host_avatar: String(me.avatar || '⚓'),
-            is_public: isPublic,
-            password_hash: pwHash,
-            status: 'waiting',
-            turn_sec: turnSec,
-            game_state: efBsEmptyState(),
-          })
-          .select('id')
-          .single();
-        if (insErr || !ins) return json({ ok: false, error: 'create_failed' }, 500, origin);
-        const roomId = Number(ins.id);
+
+        let roomId: number | null = null;
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const code = efBsGenCode();
+          const { data: ins, error: insErr } = await db
+            .from('battleship_rooms')
+            .insert({
+              code,
+              title,
+              host_user_id: userId,
+              host_nick: me.nick,
+              host_avatar: me.avatar,
+              is_public: isPublic,
+              password_hash: pwHash,
+              status: 'waiting',
+              turn_sec: turnSec,
+              game_state: efBsEmptyState(),
+            })
+            .select('id')
+            .single();
+          if (!insErr && ins?.id) {
+            roomId = Number(ins.id);
+            break;
+          }
+          lastErr = insErr;
+        }
+        if (!roomId) {
+          console.error('[battleship/rooms/create]', lastErr);
+          return json({ ok: false, error: 'create_failed' }, 500, origin);
+        }
         await efBsAddSysMsg(roomId, `⚓ ${me.nick} создал стол «${title}». Ждём соперника!`);
         const view = await efBsBuildView(roomId, userId);
         return json({ ok: true, room: view }, 200, origin);
       }
 
-      if (action === 'battleship/rooms/join' && req.method === 'POST') {
-        const body = await readJson(req, 2_000);
+      if (action === 'battleship/rooms/join' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
         const code = efBsSanitizeCode(body?.code);
         const password = typeof body?.password === 'string' ? body.password : '';
         if (!code) return json({ ok: false, error: 'room_not_found' }, 404, origin);
@@ -8338,8 +8487,7 @@ Deno.serve(async (request) => {
           const okPw = await efBsVerifyPw(password, String(room.password_hash));
           if (!okPw) return json({ ok: false, error: 'wrong_password' }, 403, origin);
         }
-        const { data: me } = await db.from('players').select('nick, avatar').eq('user_id', userId).maybeSingle();
-        if (!me) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+        const me = await efBsLoadIdentity(userId);
 
         const nowIso = new Date().toISOString();
         const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
@@ -8351,8 +8499,8 @@ Deno.serve(async (request) => {
           .from('battleship_rooms')
           .update({
             guest_user_id: userId,
-            guest_nick: String(me.nick || 'Игрок'),
-            guest_avatar: String(me.avatar || '⚓'),
+            guest_nick: me.nick,
+            guest_avatar: me.avatar,
             guest_last_seen: nowIso,
             status: 'placing',
             host_ready: false,
@@ -8369,12 +8517,17 @@ Deno.serve(async (request) => {
         if (!upd) return json({ ok: false, error: 'room_full' }, 400, origin);
 
         await efBsAddSysMsg(Number(room.id), gs.lastEventRu);
+        void notifyPlayerViaTelegramBot(
+          Number(room.host_user_id),
+          `⚓ ${me.nick} принял вызов в Морской бой («${String(room.title || '')}»)! Пора расставить флот.`,
+          '⚓ Открыть Морской бой'
+        );
         const view = await efBsBuildView(Number(room.id), userId);
         return json({ ok: true, room: view }, 200, origin);
       }
 
-      if (action === 'battleship/rooms/leave' && req.method === 'POST') {
-        const body = await readJson(req, 1_000);
+      if (action === 'battleship/rooms/leave' && request.method === 'POST') {
+        const body = await readBody(request, 1_000);
         const code = efBsSanitizeCode(body?.code);
         const { data: room } = await db
           .from('battleship_rooms')
@@ -8405,6 +8558,12 @@ Deno.serve(async (request) => {
             })
             .eq('id', roomId);
           await efBsAddSysMsg(roomId, gs.lastEventRu);
+          if (String(room.status) === 'playing') {
+            await Promise.all([
+              efIncrementPlayerMinigameStat(oppUid, 'battleship', true),
+              efIncrementPlayerMinigameStat(userId, 'battleship', false),
+            ]);
+          }
         } else if (isHost) {
           await db.from('battleship_rooms').delete().eq('id', roomId);
         } else {
@@ -8420,8 +8579,8 @@ Deno.serve(async (request) => {
         return json({ ok: true }, 200, origin);
       }
 
-      if (action === 'battleship/rooms/place' && req.method === 'POST') {
-        const body = await readJson(req, 6_000);
+      if (action === 'battleship/rooms/place' && request.method === 'POST') {
+        const body = await readBody(request, 6_000);
         const code = efBsSanitizeCode(body?.code);
         const { data: room } = await db
           .from('battleship_rooms')
@@ -8474,8 +8633,8 @@ Deno.serve(async (request) => {
         return json({ ok: true, room: view }, 200, origin);
       }
 
-      if (action === 'battleship/rooms/fire' && req.method === 'POST') {
-        const body = await readJson(req, 1_500);
+      if (action === 'battleship/rooms/fire' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
         const code = efBsSanitizeCode(body?.code);
         const x = Number(body?.x);
         const y = Number(body?.y);
@@ -8539,6 +8698,10 @@ Deno.serve(async (request) => {
           .eq('turn_user_id', userId);
         if (shotRes.allSunk) {
           await efBsAddSysMsg(roomId, `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          await Promise.all([
+            efIncrementPlayerMinigameStat(userId, 'battleship', true),
+            efIncrementPlayerMinigameStat(oppUid, 'battleship', false),
+          ]);
         } else if (shotRes.outcome === 'sunk') {
           await efBsAddSysMsg(roomId, nextGs.lastEventRu);
         }
@@ -8547,8 +8710,8 @@ Deno.serve(async (request) => {
         return json({ ok: true, outcome: shotRes.outcome, room: view }, 200, origin);
       }
 
-      if (action === 'battleship/rooms/rematch' && req.method === 'POST') {
-        const body = await readJson(req, 1_000);
+      if (action === 'battleship/rooms/rematch' && request.method === 'POST') {
+        const body = await readBody(request, 1_000);
         const code = efBsSanitizeCode(body?.code);
         const { data: room } = await db
           .from('battleship_rooms')
@@ -8588,13 +8751,20 @@ Deno.serve(async (request) => {
             .from('battleship_rooms')
             .update({ game_state: gs, updated_at: new Date().toISOString() })
             .eq('id', roomId);
+          const oppUid = Number(room.host_user_id) === userId ? Number(room.guest_user_id) : Number(room.host_user_id);
+          const voterNick = Number(room.host_user_id) === userId ? String(room.host_nick) : String(room.guest_nick);
+          void notifyPlayerViaTelegramBot(
+            oppUid,
+            `🔄 ${voterNick} предлагает реванш в Морском бое («${String(room.title || '')}»)!`,
+            '⚓ Принять реванш'
+          );
         }
         const view = await efBsBuildView(roomId, userId);
         return json({ ok: true, room: view }, 200, origin);
       }
 
-      if (action === 'battleship/rooms/chat' && req.method === 'POST') {
-        const body = await readJson(req, 1_500);
+      if (action === 'battleship/rooms/chat' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
         const code = efBsSanitizeCode(body?.code);
         const text = efBsSanitizeText(body?.text);
         if (!text) return json({ ok: false, error: 'empty_message' }, 400, origin);

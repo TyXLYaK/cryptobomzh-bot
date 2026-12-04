@@ -497,6 +497,83 @@ export function pickRandomUnshotCell(existingShots: BattleshipShot[]): { x: numb
 }
 
 /**
+ * Smart hunt-and-target AI for solo 1v1 Battleship against the bot.
+ * 1. If any unsunk 'hit' cells exist: extends aligned hit lines first, then orthogonal neighbors.
+ * 2. Otherwise hunts with checkerboard parity ((x + y) % 2 === 0) before remaining single cells.
+ */
+export function pickBotBattleshipShot(existingShots: BattleshipShot[]): { x: number; y: number } | null {
+  const taken = new Set(existingShots.map((s) => `${s.x},${s.y}`));
+  const inBoundsFree = (x: number, y: number): boolean =>
+    x >= 0 && x < BS_GRID_SIZE && y >= 0 && y < BS_GRID_SIZE && !taken.has(`${x},${y}`);
+
+  const activeHits = existingShots.filter((s) => s.kind === 'hit');
+  if (activeHits.length > 0) {
+    const lineTargets: Array<{ x: number; y: number }> = [];
+    const seenLine = new Set<string>();
+    const addLineTarget = (x: number, y: number) => {
+      const k = `${x},${y}`;
+      if (inBoundsFree(x, y) && !seenLine.has(k)) {
+        seenLine.add(k);
+        lineTargets.push({ x, y });
+      }
+    };
+
+    if (activeHits.length >= 2) {
+      const hitSet = new Set(activeHits.map((h) => `${h.x},${h.y}`));
+      for (const h of activeHits) {
+        if (hitSet.has(`${h.x + 1},${h.y}`) || hitSet.has(`${h.x - 1},${h.y}`)) {
+          addLineTarget(h.x - 1, h.y);
+          addLineTarget(h.x + 1, h.y);
+        }
+        if (hitSet.has(`${h.x},${h.y + 1}`) || hitSet.has(`${h.x},${h.y - 1}`)) {
+          addLineTarget(h.x, h.y - 1);
+          addLineTarget(h.x, h.y + 1);
+        }
+      }
+    }
+    if (lineTargets.length > 0) {
+      return lineTargets[Math.floor(Math.random() * lineTargets.length)] ?? lineTargets[0];
+    }
+
+    const adjTargets: Array<{ x: number; y: number }> = [];
+    const seenAdj = new Set<string>();
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const h of activeHits) {
+      for (const [dx, dy] of dirs) {
+        const nx = h.x + dx;
+        const ny = h.y + dy;
+        const k = `${nx},${ny}`;
+        if (inBoundsFree(nx, ny) && !seenAdj.has(k)) {
+          seenAdj.add(k);
+          adjTargets.push({ x: nx, y: ny });
+        }
+      }
+    }
+    if (adjTargets.length > 0) {
+      return adjTargets[Math.floor(Math.random() * adjTargets.length)] ?? adjTargets[0];
+    }
+  }
+
+  const parityCells: Array<{ x: number; y: number }> = [];
+  const otherCells: Array<{ x: number; y: number }> = [];
+  for (let y = 0; y < BS_GRID_SIZE; y++) {
+    for (let x = 0; x < BS_GRID_SIZE; x++) {
+      if (taken.has(`${x},${y}`)) continue;
+      if ((x + y) % 2 === 0) parityCells.push({ x, y });
+      else otherCells.push({ x, y });
+    }
+  }
+  const pool = parityCells.length > 0 ? parityCells : otherCells;
+  if (pool.length === 0) return null;
+  return pool[Math.floor(Math.random() * pool.length)] ?? pool[0];
+}
+
+/**
  * Strictly fog-of-war sanitized room view for a specific authenticated participant.
  * Guarantees opponent's un-sunk ships NEVER leak over the wire before the match ends.
  */

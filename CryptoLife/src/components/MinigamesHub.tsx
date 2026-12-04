@@ -1,5 +1,4 @@
 import React from 'react';
-import { Gamepad2 } from 'lucide-react';
 import type { GameState, MinigameId } from '../types/game';
 import type { SoundKind } from '../utils/soundFx';
 import { BattleshipPanel } from './BattleshipPanel';
@@ -10,11 +9,14 @@ export interface MinigamesHubProps {
   activeGame: MinigameId;
   hasOnlineSession: boolean;
   hasClan: boolean;
+  waitingMafiaCount?: number;
+  waitingBattleshipCount?: number;
   pendingMafiaCode?: string | null;
   pendingBattleshipCode?: string | null;
   onSelectGame: (game: MinigameId) => void;
   onClearPendingMafiaCode?: () => void;
   onClearPendingBattleshipCode?: () => void;
+  onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot', won: boolean) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -26,11 +28,14 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   activeGame,
   hasOnlineSession,
   hasClan,
+  waitingMafiaCount = 0,
+  waitingBattleshipCount = 0,
   pendingMafiaCode,
   pendingBattleshipCode,
   onSelectGame,
   onClearPendingMafiaCode,
   onClearPendingBattleshipCode,
+  onRecordMinigameResult,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -39,72 +44,54 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   const isEn = state.lang === 'en';
 
   return (
-    <div className="space-y-3">
-      {/* Mini-Games Hub Header & Game Switcher */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <div className="flex items-center gap-2">
-            <Gamepad2 className="w-4 h-4 text-indigo-400" />
-            <span className="text-xs font-extrabold text-white tracking-tight">
-              {isEn ? 'Mini-Games Lounge' : 'Зал мини-игр'}
-            </span>
-          </div>
-          <span className="text-[10px] text-slate-400 font-medium">
-            {isEn ? 'Play with real players' : 'Онлайн-комнаты · Без ставок'}
+    <div className="space-y-2.5">
+      {/* Compact 2-game segmented switcher */}
+      <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
+        <button
+          type="button"
+          onClick={() => {
+            if (activeGame !== 'mafia') playSfx('click');
+            onSelectGame('mafia');
+          }}
+          className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-center gap-2 transition active:scale-[0.98] ${
+            activeGame === 'mafia'
+              ? 'bg-gradient-to-r from-rose-500/20 to-purple-500/20 border-rose-400/55 text-white'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
+          }`}
+        >
+          <span className="text-base leading-none shrink-0">🎭</span>
+          <span className="text-xs font-extrabold truncate">
+            {isEn ? 'Mafia' : 'Мафия'}
           </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (activeGame !== 'mafia') playSfx('click');
-              onSelectGame('mafia');
-            }}
-            className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition active:scale-[0.98] ${
-              activeGame === 'mafia'
-                ? 'bg-gradient-to-r from-rose-500/20 to-purple-500/20 border-rose-400/60 text-white'
-                : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-slate-300'
-            }`}
-          >
-            <span className="w-9 h-9 rounded-lg bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-lg shrink-0">
-              🎭
+          {waitingMafiaCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
+              {waitingMafiaCount}
             </span>
-            <div className="min-w-0">
-              <div className="text-xs font-extrabold truncate">
-                {isEn ? 'Crypto Mafia' : 'Крипто-Мафия'}
-              </div>
-              <div className="text-[10px] text-slate-400 leading-tight truncate">
-                {isEn ? '5–10 players · Roles' : '5–10 игроков · Роли'}
-              </div>
-            </div>
-          </button>
+          )}
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (activeGame !== 'battleship') playSfx('click');
-              onSelectGame('battleship');
-            }}
-            className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition active:scale-[0.98] ${
-              activeGame === 'battleship'
-                ? 'bg-gradient-to-r from-sky-500/20 to-indigo-500/20 border-sky-400/60 text-white'
-                : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-slate-300'
-            }`}
-          >
-            <span className="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-lg shrink-0">
-              ⚓
+        <button
+          type="button"
+          onClick={() => {
+            if (activeGame !== 'battleship') playSfx('click');
+            onSelectGame('battleship');
+          }}
+          className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-center gap-2 transition active:scale-[0.98] ${
+            activeGame === 'battleship'
+              ? 'bg-gradient-to-r from-sky-500/20 to-indigo-500/20 border-sky-400/55 text-white'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
+          }`}
+        >
+          <span className="text-base leading-none shrink-0">⚓</span>
+          <span className="text-xs font-extrabold truncate">
+            {isEn ? 'Battleship' : 'Морской бой'}
+          </span>
+          {waitingBattleshipCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
+              {waitingBattleshipCount}
             </span>
-            <div className="min-w-0">
-              <div className="text-xs font-extrabold truncate">
-                {isEn ? 'Battleship' : 'Морской бой'}
-              </div>
-              <div className="text-[10px] text-slate-400 leading-tight truncate">
-                {isEn ? '1v1 · 10×10 Fleet' : '1 на 1 · Поле 10×10'}
-              </div>
-            </div>
-          </button>
-        </div>
+          )}
+        </button>
       </div>
 
       {/* Active Mini-Game Panel */}
@@ -115,6 +102,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           hasClan={hasClan}
           pendingRoomCode={pendingMafiaCode}
           onClearPendingCode={onClearPendingMafiaCode}
+          onMatchFinished={(won) => onRecordMinigameResult?.('mafia', won)}
           onPostChatInvite={onPostChatInvite}
           onShareInvite={onShareInvite}
           notify={notify}
@@ -127,6 +115,9 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           hasClan={hasClan}
           pendingRoomCode={pendingBattleshipCode}
           onClearPendingCode={onClearPendingBattleshipCode}
+          onMatchFinished={(mode, won) =>
+            onRecordMinigameResult?.(mode === 'bot' ? 'battleship_bot' : 'battleship', won)
+          }
           onPostChatInvite={onPostChatInvite}
           onShareInvite={onShareInvite}
           notify={notify}

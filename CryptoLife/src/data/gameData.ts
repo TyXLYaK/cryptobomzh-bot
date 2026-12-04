@@ -883,6 +883,34 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     },
   },
   { id: 'a6', icon: '📅', ruTitle: 'Неделя в деле', enTitle: 'One Week In', check: (s) => s.day >= 7 },
+  {
+    id: 'a7',
+    icon: '⚓',
+    ruTitle: 'Морской волк',
+    enTitle: 'Sea Wolf',
+    check: (s) => (s.stats.battleshipWins || 0) >= 1 || (s.stats.battleshipBotWins || 0) >= 1,
+  },
+  {
+    id: 'a8',
+    icon: '🎖️',
+    ruTitle: 'Адмирал флота',
+    enTitle: 'Fleet Admiral',
+    check: (s) => (s.stats.battleshipWins || 0) >= 5,
+  },
+  {
+    id: 'a9',
+    icon: '🎭',
+    ruTitle: 'Тень биржи',
+    enTitle: 'Shadow Player',
+    check: (s) => (s.stats.mafiaWins || 0) >= 1,
+  },
+  {
+    id: 'a10',
+    icon: '👑',
+    ruTitle: 'Мастер Мафии',
+    enTitle: 'Mafia Master',
+    check: (s) => (s.stats.mafiaWins || 0) >= 5,
+  },
 ];
 
 export const BOT_LEADERS = [

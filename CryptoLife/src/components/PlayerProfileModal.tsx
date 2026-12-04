@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, User, Shield, Home, Car, Trophy, EyeOff, Calendar, MessageSquare, UserPlus } from 'lucide-react';
+import { X, User, Shield, Home, Car, Trophy, EyeOff, Calendar, MessageSquare, UserPlus, Gamepad2 } from 'lucide-react';
 import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
 import type { Lang } from '../types/game';
 import type { PublicPlayerProfile } from '../utils/api';
@@ -319,6 +319,16 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                   </span>
                   <span className="font-bold font-mono-num text-amber-300">
                     {profile.dailyTournamentWins}
+                  </span>
+                </div>
+
+                <div className="py-2 flex items-center justify-between gap-2">
+                  <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
+                    <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{isEn ? 'Mini-game wins' : 'Победы в мини-играх'}</span>
+                  </span>
+                  <span className="font-bold font-mono-num text-indigo-200">
+                    🎭 {profile.mafiaWins || 0} · ⚓ {profile.battleshipWins || 0}
                   </span>
                 </div>
 

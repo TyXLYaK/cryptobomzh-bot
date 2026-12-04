@@ -9,11 +9,13 @@ import {
   getShipCells,
   hashBattleshipPassword,
   parseBattleshipInviteChatText,
+  pickBotBattleshipShot,
   pickRandomUnshotCell,
   validateFleet,
   verifyBattleshipPassword,
   type BattleshipServerState,
   type BattleshipShip,
+  type BattleshipShot,
 } from '../src/core/battleship';
 
 describe('Battleship 1v1 engine (fleet rules, combat, fog of war, security)', () => {
@@ -219,5 +221,45 @@ describe('Battleship 1v1 engine (fleet rules, combat, fog of war, security)', ()
     });
     expect(parseBattleshipInviteChatText('Обычное сообщение в чате')).toBeNull();
     expect(parseBattleshipInviteChatText('[MAFIA_INVITE:ABC123] Мафия')).toBeNull();
+  });
+
+  test('pickBotBattleshipShot follows aligned hit lines, targets orthogonal neighbors, and sinks a full 10-ship fleet cleanly', () => {
+    // 1. Two aligned horizontal hits at (4,4) and (5,4) -> bot MUST shoot (3,4) or (6,4)
+    const alignedShots: BattleshipShot[] = [
+      { x: 4, y: 4, kind: 'hit' },
+      { x: 5, y: 4, kind: 'hit' },
+    ];
+    for (let i = 0; i < 15; i++) {
+      const next = pickBotBattleshipShot(alignedShots);
+      expect(next).not.toBeNull();
+      expect((next!.x === 3 && next!.y === 4) || (next!.x === 6 && next!.y === 4)).toBe(true);
+    }
+
+    // 2. Single hit at (5,5) -> bot MUST pick one of its 4 orthogonal neighbors
+    const singleHit: BattleshipShot[] = [{ x: 5, y: 5, kind: 'hit' }];
+    for (let i = 0; i < 15; i++) {
+      const next = pickBotBattleshipShot(singleHit);
+      expect(next).not.toBeNull();
+      const dist = Math.abs(next!.x - 5) + Math.abs(next!.y - 5);
+      expect(dist).toBe(1);
+    }
+
+    // 3. Full automated simulation against a random valid 10-ship fleet finishes in <= 100 shots without duplicates
+    const fleet = generateRandomFleet();
+    let shots: BattleshipShot[] = [];
+    let allSunk = false;
+    let steps = 0;
+    while (!allSunk && steps < 100) {
+      const pick = pickBotBattleshipShot(shots);
+      expect(pick).not.toBeNull();
+      const res = applyBattleshipShot(fleet, shots, pick!.x, pick!.y);
+      expect(res.ok).toBe(true);
+      if (!res.ok) break;
+      shots = res.nextShots;
+      allSunk = res.allSunk;
+      steps += 1;
+    }
+    expect(allSunk).toBe(true);
+    expect(countRemainingShips(fleet, shots)).toBe(0);
   });
 });

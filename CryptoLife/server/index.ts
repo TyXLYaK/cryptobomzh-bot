@@ -549,6 +549,10 @@ const server = Bun.serve({
           [uid, JSON.stringify(verified.verifiedState), JSON.stringify(verified.verifiedCoins)]
         );
 
+        const tgNotifParam =
+          typeof snapshotState.tgNotificationsEnabled === 'boolean'
+            ? snapshotState.tgNotificationsEnabled
+            : null;
         await db.query(
           `update players
            set lang = $2,
@@ -562,6 +566,7 @@ const server = Bun.serve({
                display_name = coalesce(nullif($10, ''), display_name),
                score_verified = true,
                first_trades_count = greatest(first_trades_count, $11),
+               tg_notifications_enabled = coalesce($12, tg_notifications_enabled),
                last_verified_at = now(),
                updated_at = now()
            where user_id = $1`,
@@ -577,10 +582,46 @@ const server = Bun.serve({
             verified.avatar,
             verified.nick,
             Math.max(0, Math.trunc(Number(verified.tradesCount) || 0)),
+            tgNotifParam,
           ]
         );
 
         return sendJson({ ok: true, authoritative: true });
+      }
+
+      if (path === '/api/settings/notifications' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_000);
+        const enabled = body?.enabled !== false;
+        await db.query(
+          `update players set tg_notifications_enabled = $2, updated_at = now() where user_id = $1`,
+          [uid, enabled]
+        );
+        return sendJson({ ok: true, enabled });
+      }
+
+      if (path === '/api/minigames/summary' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const [mRes, bRes] = await Promise.all([
+          db.query<{ cnt: string }>(
+            `select count(*)::text as cnt from mafia_rooms
+             where is_public = true and status = 'lobby' and updated_at >= now() - interval '3 hours'`
+          ),
+          db.query<{ cnt: string }>(
+            `select count(*)::text as cnt from battleship_rooms
+             where is_public = true and status = 'waiting' and updated_at >= now() - interval '3 hours'`
+          ),
+        ]);
+        const waitingMafia = Math.max(0, Number(mRes.rows[0]?.cnt) || 0);
+        const waitingBattleship = Math.max(0, Number(bRes.rows[0]?.cnt) || 0);
+        return sendJson({
+          ok: true,
+          waitingMafia,
+          waitingBattleship,
+          totalWaiting: waitingMafia + waitingBattleship,
+        });
       }
 
       if (path === '/api/state' && req.method === 'GET') {
@@ -1145,10 +1186,15 @@ const server = Bun.serve({
           season_points: number;
           season_number: number;
           syndicate_tag: string | null;
+          mafia_wins: number;
+          mafia_games: number;
+          battleship_wins: number;
+          battleship_games: number;
           created_at: string;
           updated_at: string;
         }>(
-          `select user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, created_at, updated_at
+          `select user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag,
+                  mafia_wins, mafia_games, battleship_wins, battleship_games, created_at, updated_at
            from players where user_id = $1`,
           [targetId]
         );
@@ -1234,6 +1280,22 @@ const server = Bun.serve({
             achievementsCount,
             loginStreak: Math.max(0, Math.trunc(Number(snap?.loginStreak) || 0)),
             dailyTournamentWins: Math.max(0, Math.trunc(Number(snap?.dailyTournamentWins) || 0)),
+            mafiaWins: Math.max(
+              Math.max(0, Math.trunc(Number(player.mafia_wins) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.mafiaWins) || 0))
+            ),
+            mafiaGames: Math.max(
+              Math.max(0, Math.trunc(Number(player.mafia_games) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.mafiaGames) || 0))
+            ),
+            battleshipWins: Math.max(
+              Math.max(0, Math.trunc(Number(player.battleship_wins) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.battleshipWins) || 0))
+            ),
+            battleshipGames: Math.max(
+              Math.max(0, Math.trunc(Number(player.battleship_games) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.battleshipGames) || 0))
+            ),
             seasonMedals: [],
             joinedAt: player.created_at || null,
           },
@@ -3135,6 +3197,16 @@ const server = Bun.serve({
             } else if (winner === 'mafia') {
               await pushMafiaSystemMsg(roomId, '🎭 Победа Скамеров! Мафия захватила контроль над рынком.');
             }
+            if (winner === 'town' || winner === 'mafia') {
+              for (const p of nextPlayers) {
+                const isMaf = isMafiaTeamRole(p.role);
+                const won = (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                await db.query(
+                  `update players set mafia_games = mafia_games + 1, mafia_wins = mafia_wins + $2 where user_id = $1`,
+                  [p.userId, won ? 1 : 0]
+                );
+              }
+            }
             room = upd.rows[0];
           }
           return room;
@@ -3206,6 +3278,16 @@ const server = Bun.serve({
               await pushMafiaSystemMsg(roomId, '🏆 Победа Мирных! Все скамеры разоблачены.');
             } else if (winner === 'mafia') {
               await pushMafiaSystemMsg(roomId, '🎭 Победа Скамеров! Город пал под их контролем.');
+            }
+            if (winner === 'town' || winner === 'mafia') {
+              for (const p of nextPlayers) {
+                const isMaf = isMafiaTeamRole(p.role);
+                const won = (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                await db.query(
+                  `update players set mafia_games = mafia_games + 1, mafia_wins = mafia_wins + $2 where user_id = $1`,
+                  [p.userId, won ? 1 : 0]
+                );
+              }
             }
             room = upd.rows[0];
           }
@@ -4060,12 +4142,7 @@ const server = Bun.serve({
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
         const body = await readJson(req, 4_000);
-        const pRes = await db.query<{ nick: string; avatar: string }>(
-          `select nick, avatar from players where user_id = $1`,
-          [uid]
-        );
-        const me = pRes.rows[0];
-        if (!me) return sendJson({ ok: false, error: 'player_not_found' }, 404);
+        const me = await loadPlayerIdentity(uid);
 
         // Leave any previous waiting room hosted by this user
         await db.query(
@@ -4079,17 +4156,26 @@ const server = Bun.serve({
         const pwHash = typeof body?.password === 'string' && body.password.trim()
           ? await hashBattleshipPassword(body.password)
           : '';
-        const code = generateBattleshipRoomCode();
         const gs = createEmptyBattleshipState();
 
-        const ins = await db.query<{ id: number }>(
-          `insert into battleship_rooms
-           (code, title, host_user_id, host_nick, host_avatar, is_public, password_hash, status, turn_sec, game_state)
-           values ($1, $2, $3, $4, $5, $6, $7, 'waiting', $8, $9::jsonb)
-           returning id`,
-          [code, title, uid, me.nick, me.avatar, isPublic, pwHash, turnSec, JSON.stringify(gs)]
-        );
-        const roomId = Number(ins.rows[0].id);
+        let roomId: number | null = null;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const code = generateBattleshipRoomCode();
+          try {
+            const ins = await db.query<{ id: number }>(
+              `insert into battleship_rooms
+               (code, title, host_user_id, host_nick, host_avatar, is_public, password_hash, status, turn_sec, game_state)
+               values ($1, $2, $3, $4, $5, $6, $7, 'waiting', $8, $9::jsonb)
+               returning id`,
+              [code, title, uid, me.nick, me.avatar, isPublic, pwHash, turnSec, JSON.stringify(gs)]
+            );
+            roomId = Number(ins.rows[0].id);
+            break;
+          } catch {
+            // retry on rare code collision
+          }
+        }
+        if (!roomId) return sendJson({ ok: false, error: 'create_failed' }, 500);
         await addBsSystemMsg(roomId, `⚓ ${me.nick} создал стол «${title}». Ждём соперника!`);
         const view = await buildDevBattleshipView(roomId, uid);
         return sendJson({ ok: true, room: view });
@@ -4121,12 +4207,7 @@ const server = Bun.serve({
           if (!okPw) return sendJson({ ok: false, error: 'wrong_password' }, 403);
         }
 
-        const pRes = await db.query<{ nick: string; avatar: string }>(
-          `select nick, avatar from players where user_id = $1`,
-          [uid]
-        );
-        const me = pRes.rows[0];
-        if (!me) return sendJson({ ok: false, error: 'player_not_found' }, 404);
+        const me = await loadPlayerIdentity(uid);
 
         const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
         const gs = normalizeBattleshipState(room.game_state);
@@ -4182,6 +4263,16 @@ const server = Bun.serve({
             [Number(room.id), oppUid, JSON.stringify(gs)]
           );
           await addBsSystemMsg(Number(room.id), gs.lastEventRu);
+          if (room.status === 'playing') {
+            await db.query(
+              `update players set battleship_games = battleship_games + 1, battleship_wins = battleship_wins + 1 where user_id = $1`,
+              [oppUid]
+            );
+            await db.query(
+              `update players set battleship_games = battleship_games + 1 where user_id = $1`,
+              [uid]
+            );
+          }
         } else {
           // If finished or waiting, remove room if host leaves or clear guest
           if (isHost) {
@@ -4319,6 +4410,14 @@ const server = Bun.serve({
         );
         if (shotRes.allSunk) {
           await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          await db.query(
+            `update players set battleship_games = battleship_games + 1, battleship_wins = battleship_wins + 1 where user_id = $1`,
+            [uid]
+          );
+          await db.query(
+            `update players set battleship_games = battleship_games + 1 where user_id = $1`,
+            [oppUid]
+          );
         } else if (shotRes.outcome === 'sunk') {
           await addBsSystemMsg(Number(room.id), nextGs.lastEventRu);
         }

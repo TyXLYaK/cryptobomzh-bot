@@ -36,6 +36,9 @@ import {
   CheckCheck,
   UserPlus,
   Sparkles,
+  Bell,
+  BellOff,
+  Gamepad2,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -833,6 +836,17 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
               </span>
               <span className="font-bold font-mono-num text-amber-300">{state.dailyTournamentWins}</span>
             </div>
+
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" />
+                <span>{isEn ? 'Mini-game wins' : 'Победы в мини-играх'}</span>
+              </span>
+              <span className="font-bold font-mono-num text-indigo-200">
+                🎭 {state.stats.mafiaWins || 0} · ⚓ {state.stats.battleshipWins || 0}
+                {(state.stats.battleshipBotWins || 0) > 0 ? ` · 🤖 ${state.stats.battleshipBotWins}` : ''}
+              </span>
+            </div>
           </div>
 
           {/* Medals Showcase (if earned) */}
@@ -929,6 +943,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onToggleSound: () => void;
   onToggleLang: () => void;
+  onToggleTgNotifications?: () => void;
   onOpenHelp: () => void;
   onReplayTutorial?: () => void;
   onOpenAdmin?: () => void;
@@ -944,6 +959,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onToggleSound,
   onToggleLang,
+  onToggleTgNotifications,
   onOpenHelp,
   onReplayTutorial,
   onOpenAdmin,
@@ -1041,6 +1057,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {state.lang.toUpperCase()}
                 </span>
               </button>
+
+              {onToggleTgNotifications && (
+                <button
+                  type="button"
+                  onClick={onToggleTgNotifications}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
+                >
+                  <span className="flex items-center gap-2 text-slate-200 font-semibold">
+                    {state.tgNotificationsEnabled !== false ? (
+                      <Bell className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <BellOff className="w-4 h-4 text-slate-500" />
+                    )}
+                    <span>
+                      {state.lang === 'en' ? 'Telegram Bot Alerts' : 'Уведомления в Telegram'}
+                    </span>
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold font-mono-num ${
+                      state.tgNotificationsEnabled !== false ? 'text-emerald-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {state.tgNotificationsEnabled !== false ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="space-y-2 pt-2 border-t border-slate-800/80">

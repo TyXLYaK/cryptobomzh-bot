@@ -15,6 +15,7 @@ import {
   Lock,
   X,
   LifeBuoy,
+  Gamepad2,
 } from 'lucide-react';
 import { REFERRAL_CONFIG } from '../core/referral';
 import { DAILY_TASKS, I18N } from '../data/gameData';
@@ -48,6 +49,7 @@ interface NavMenusSharedProps {
   supportOpen?: boolean;
   claimableReferralCount: number;
   pendingClanInvitesCount?: number;
+  waitingMinigamesCount?: number;
   setOpenNavMenu: React.Dispatch<React.SetStateAction<NavMenuKey | null>>;
   setMoreMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onOpenPortfolio: () => void;
@@ -71,6 +73,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     supportOpen = false,
     claimableReferralCount,
     pendingClanInvitesCount = 0,
+    waitingMinigamesCount = 0,
     setMoreMenuOpen,
     onOpenPortfolio,
     onOpenDaily,
@@ -118,34 +121,28 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     state.activeTab === 'donate';
 
   const moreMenuGrid = (
-    <div className="grid grid-cols-2 gap-2">
-      {/* Featured: Mini-Games Hub (Crypto Mafia + Battleship) */}
+    <div className="grid grid-cols-3 gap-2">
+      {/* Mini-Games square tile matching all other More menu tiles */}
       <button
         type="button"
         data-tour="nav-minigames"
         onClick={() => onSwitchTab('minigames')}
-        className={`col-span-2 relative min-h-[58px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 transition active:scale-[0.98] ${
+        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
           state.activeTab === 'minigames'
-            ? 'bg-gradient-to-r from-indigo-500/25 via-purple-500/20 to-sky-500/25 border-indigo-400/60 text-indigo-50'
-            : 'bg-gradient-to-r from-indigo-950/45 via-[#070a12] to-sky-950/40 hover:from-indigo-950/60 hover:to-sky-950/55 border-indigo-500/40 text-slate-100'
+            ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/30 text-slate-200'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-9 h-9 rounded-lg bg-indigo-500/15 border border-indigo-400/35 flex items-center justify-center text-lg shrink-0">
-            🎮
-          </span>
-          <div className="text-left min-w-0">
-            <div className="text-xs font-extrabold tracking-tight truncate">{t.navMinigames}</div>
-            <div className="text-[10px] text-indigo-200/80 leading-tight truncate">
-              {state.lang === 'en'
-                ? '🎭 Mafia 5–10 · ⚓ Battleship 1v1'
-                : '🎭 Мафия 5–10 · ⚓ Морской бой 1×1'}
-            </div>
-          </div>
-        </div>
-        <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/40 text-[10px] font-extrabold text-indigo-200 uppercase shrink-0">
-          {state.lang === 'en' ? '2 GAMES' : '2 ИГРЫ'}
+        <Gamepad2 className="w-5 h-5 text-indigo-300" />
+        <span className="text-[11px] font-bold truncate max-w-full">{t.navMinigames}</span>
+        <span className="text-[10px] text-indigo-300/85 leading-none truncate max-w-full">
+          {state.lang === 'en' ? 'Mafia · Ships' : 'Мафия · Бой'}
         </span>
+        {waitingMinigamesCount > 0 && (
+          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none">
+            {waitingMinigamesCount}
+          </span>
+        )}
       </button>
 
       {/* Row 1: Social & Portfolio */}
@@ -399,7 +396,7 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
       </button>
 
       {moreMenuOpen && (
-        <div className="hidden lg:block absolute right-0 top-[calc(100%+8px)] w-80 z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-3 shadow-2xl space-y-2.5">
+        <div className="hidden lg:block absolute right-0 top-[calc(100%+8px)] w-[336px] z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-3 shadow-2xl space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-white">{t.moreMenuTitle}</span>
             <button

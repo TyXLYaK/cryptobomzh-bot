@@ -1280,4 +1280,47 @@ describe('busy-state settlements & rollover balance invariants', () => {
     expect(Object.keys(resetRes.state.clanUpgrades).length).toBe(0);
     expect(resetRes.state.clanTreasury).toBeGreaterThan(treasuryBeforeReset);
   });
+
+  test('mini-game prestige achievements unlock at exact thresholds and tgNotificationsEnabled hydrates cleanly', () => {
+    const coins = createInitialCoins();
+    const base = createInitialState();
+    expect(base.tgNotificationsEnabled).toBe(true);
+
+    const hydratedOff = hydrateState({
+      state: {
+        tgNotificationsEnabled: false,
+        stats: {
+          ...base.stats,
+          mafiaWins: 3,
+          mafiaGames: 5,
+          battleshipWins: 5,
+          battleshipGames: 6,
+          battleshipBotWins: 2,
+        },
+      },
+      coins,
+    });
+    expect(hydratedOff.state.tgNotificationsEnabled).toBe(false);
+    expect(hydratedOff.state.stats.mafiaWins).toBe(3);
+    expect(hydratedOff.state.stats.battleshipWins).toBe(5);
+    expect(hydratedOff.state.stats.battleshipBotWins).toBe(2);
+
+    // Evaluate achievements at 5 battleship wins + 3 mafia wins -> unlocks a7, a8, a9 (a10 needs 5 mafia wins)
+    const evalRes = evaluateAchievements(hydratedOff.state, coins, 'Tester', Date.now());
+    expect(evalRes.upgrades['ach_a7']).toBe(true);
+    expect(evalRes.upgrades['ach_a8']).toBe(true);
+    expect(evalRes.upgrades['ach_a9']).toBe(true);
+    expect(evalRes.upgrades['ach_a10']).toBeUndefined();
+    expect(evalRes.balance).toBe(hydratedOff.state.balance);
+
+    // Reaching 5 Mafia wins unlocks a10 with zero cash inflation
+    const at5Mafia = evaluateAchievements(
+      { ...evalRes, stats: { ...evalRes.stats, mafiaWins: 5 } },
+      coins,
+      'Tester',
+      Date.now()
+    );
+    expect(at5Mafia.upgrades['ach_a10']).toBe(true);
+    expect(at5Mafia.balance).toBe(hydratedOff.state.balance);
+  });
 });

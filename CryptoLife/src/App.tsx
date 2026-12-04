@@ -67,11 +67,14 @@ import { telegram } from './utils/telegram';
 import {
   bindReferralRemote,
   createStarsInvoice,
+  fetchMinigamesSummary,
   fetchSavedState,
   getAuthUserId,
   getIsAdmin,
   hasSession,
   queueSync,
+  updateTgNotificationsRemote,
+  type MinigamesSummaryResponse,
   type P2PMutationResponse,
 } from './utils/api';
 import type { P2PTrustSummary } from './core/p2pTrust';
@@ -236,6 +239,11 @@ export default function App() {
   const [activeMinigame, setActiveMinigame] = useState<MinigameId>('mafia');
   const [pendingMafiaCode, setPendingMafiaCode] = useState<string | null>(null);
   const [pendingBattleshipCode, setPendingBattleshipCode] = useState<string | null>(null);
+  const [minigamesSummary, setMinigamesSummary] = useState<MinigamesSummaryResponse>({
+    waitingMafia: 0,
+    waitingBattleship: 0,
+    totalWaiting: 0,
+  });
   const [adminOpen, setAdminOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
@@ -553,6 +561,24 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = state.lang;
   }, [state.lang]);
+
+  // Poll live waiting Mafia & Battleship rooms for More menu & Hub badges
+  useEffect(() => {
+    if (!social.sessionReady) return;
+    let alive = true;
+    const load = async () => {
+      const res = await fetchMinigamesSummary();
+      if (alive && res) setMinigamesSummary(res);
+    };
+    void load();
+    const id = window.setInterval(() => {
+      void load();
+    }, 30_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [social.sessionReady, moreMenuOpen, state.activeTab]);
 
   useEffect(() => {
     if (!state.activeStreetEvent && streetEventOpen) setStreetEventOpen(false);
@@ -1013,6 +1039,7 @@ export default function App() {
       customSyndicate: state.customSyndicate,
       clanCooldownUntilMs: state.clanCooldownUntilMs,
       profileHidden: state.profileHidden,
+      tgNotificationsEnabled: state.tgNotificationsEnabled,
       dailyTournamentWins: state.dailyTournamentWins,
       loginStreak: state.loginStreak,
       lastStreakClaimDate: state.lastStreakClaimDate,
@@ -1058,6 +1085,7 @@ export default function App() {
     supportOpen,
     claimableReferralCount,
     pendingClanInvitesCount: social.clanInvites.length,
+    waitingMinigamesCount: minigamesSummary.totalWaiting,
     setOpenNavMenu,
     setMoreMenuOpen,
     onOpenPortfolio: () => setPortfolioOpen(true),
@@ -1546,11 +1574,30 @@ export default function App() {
                   activeGame={activeMinigame}
                   hasOnlineSession={social.sessionReady}
                   hasClan={hasClan(state)}
+                  waitingMafiaCount={minigamesSummary.waitingMafia}
+                  waitingBattleshipCount={minigamesSummary.waitingBattleship}
                   pendingMafiaCode={pendingMafiaCode}
                   pendingBattleshipCode={pendingBattleshipCode}
                   onSelectGame={setActiveMinigame}
                   onClearPendingMafiaCode={() => setPendingMafiaCode(null)}
                   onClearPendingBattleshipCode={() => setPendingBattleshipCode(null)}
+                  onRecordMinigameResult={(game, won) => {
+                    updateAndSave((s) => ({
+                      ...s,
+                      stats: {
+                        ...s.stats,
+                        mafiaGames: (s.stats.mafiaGames || 0) + (game === 'mafia' ? 1 : 0),
+                        mafiaWins: (s.stats.mafiaWins || 0) + (game === 'mafia' && won ? 1 : 0),
+                        battleshipGames:
+                          (s.stats.battleshipGames || 0) + (game === 'battleship' ? 1 : 0),
+                        battleshipWins:
+                          (s.stats.battleshipWins || 0) + (game === 'battleship' && won ? 1 : 0),
+                        battleshipBotWins:
+                          (s.stats.battleshipBotWins || 0) +
+                          (game === 'battleship_bot' && won ? 1 : 0),
+                      },
+                    }));
+                  }}
                   onPostChatInvite={(channel, text) => {
                     social.handleSendChat(text, channel);
                   }}
@@ -1754,6 +1801,23 @@ export default function App() {
             onToggleLang={() => {
               playSfx('click');
               updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
+            }}
+            onToggleTgNotifications={() => {
+              const next = state.tgNotificationsEnabled === false;
+              playSfx('click');
+              updateAndSave((s) => ({ ...s, tgNotificationsEnabled: next }));
+              if (hasSession()) {
+                void updateTgNotificationsRemote(next);
+              }
+              notify(
+                next
+                  ? state.lang === 'en'
+                    ? 'Telegram bot alerts enabled'
+                    : 'Уведомления в Telegram включены'
+                  : state.lang === 'en'
+                    ? 'Telegram bot alerts muted'
+                    : 'Уведомления в Telegram отключены'
+              );
             }}
             onOpenHelp={() => {
               playSfx('click');
