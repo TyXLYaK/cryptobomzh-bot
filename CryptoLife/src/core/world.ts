@@ -13,14 +13,14 @@ export function getCoinPriceBounds(coinId: CoinId): { base: number; floor: numbe
   return { base, floor, ceiling, isHighBeta };
 }
 
-export const PRICE_TICK_MS = 1000;
-/** Calmer 1s step scale (~32% softer per-tick swings) so charts move organically without erratic jumps. */
-export const PRICE_STEP_SCALE = 0.34;
-/** 72 ticks at 1s = 72 seconds of live chart history. */
-export const PRICE_HISTORY_LIMIT = 72;
+export const PRICE_TICK_MS = 800;
+/** Balanced 0.8s step scale (~0.24/s volatility) so charts feel lively and organic without erratic spikes. */
+export const PRICE_STEP_SCALE = 0.215;
+/** 90 ticks at 800ms = 72 seconds of live chart history (18 four-second candles). */
+export const PRICE_HISTORY_LIMIT = 90;
 
 export interface PriceStepOptions {
-  /** Apply a random walk step this tick (every 1s). */
+  /** Apply a random walk step this tick (every 800ms). */
   walk: boolean;
   /** News headline effect per coin; applied once on rotation with mild follow-through otherwise. */
   newsEffects?: Partial<Record<CoinId, number>>;
@@ -28,13 +28,13 @@ export interface PriceStepOptions {
   whale: { isActive: boolean; coinId: CoinId; direction: 'pump' | 'dump' };
 }
 
-/** One market tick (1s). Consumes exactly one rng draw per coin when `walk` is set. */
+/** One market tick (800ms). Consumes exactly one rng draw per coin when `walk` is set. */
 export function stepPrices(coins: Coin[], opts: PriceStepOptions, rng: Rng): Coin[] {
   const scale = PRICE_STEP_SCALE;
   return coins.map((c) => {
     const { base, floor, ceiling, isHighBeta } = getCoinPriceBounds(c.id);
     const newsEffect = opts.newsEffects?.[c.id] || 0;
-    const impulse = opts.newsChanged ? newsEffect * 0.22 : newsEffect * 0.022 * scale;
+    const impulse = opts.newsChanged ? newsEffect * 0.14 : newsEffect * 0.022 * scale;
     const isWhaleCoin = opts.whale.isActive && opts.whale.coinId === c.id;
     const volMult = isWhaleCoin ? 1.12 : 1;
     const whaleDrift = isWhaleCoin ? (opts.whale.direction === 'pump' ? 0.0012 : -0.0012) * scale : 0;
@@ -51,7 +51,7 @@ export function stepPrices(coins: Coin[], opts: PriceStepOptions, rng: Rng): Coi
     const reversion = -reversionBase * logRatio - excessPull;
 
     const randomStep = opts.walk ? (rng.next() - 0.5) * c.vol * volMult * scale : 0;
-    const maxStep = opts.newsChanged ? 0.032 : 0.045 * scale;
+    const maxStep = opts.newsChanged ? 0.02 : 0.045 * scale;
     const netReturn = Math.max(-maxStep, Math.min(maxStep, randomStep + impulse + whaleDrift + reversion));
     const rawPrice = safeCur * Math.exp(netReturn);
     const clamped = Math.max(floor, Math.min(ceiling, rawPrice));

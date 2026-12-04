@@ -82,7 +82,7 @@ export function createInitialCoins(rng: Rng = defaultRng): Coin[] {
     const arr: number[] = [];
     let p = c.price * 0.96;
     const decimals = c.price < 0.001 ? 7 : c.price < 0.01 ? 6 : c.price < 1 ? 4 : 2;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 80; i++) {
       const delta = (rng.next() - 0.48) * c.vol * 0.7 * PRICE_STEP_SCALE;
       p = Math.max(c.price * 0.4, Number((p * (1 + delta)).toFixed(decimals)));
       arr.push(p);
@@ -354,6 +354,10 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
   const b: Required<ShopBonus> = {
     maxFocusBonus: 0,
     maxStressBonus: 0,
+    focusRegenSecCut: 0,
+    focusRegenAmountBonus: 0,
+    stressReliefSecCut: 0,
+    stressReliefAmountBonus: 0,
     foodFocusBonus: 0,
     foodStressRelief: 0,
     sleepFocusBonus: 0,
@@ -372,6 +376,10 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     if (!obj) return;
     if (obj.maxFocusBonus) b.maxFocusBonus += obj.maxFocusBonus;
     if (obj.maxStressBonus) b.maxStressBonus += obj.maxStressBonus;
+    if (obj.focusRegenSecCut) b.focusRegenSecCut += obj.focusRegenSecCut;
+    if (obj.focusRegenAmountBonus) b.focusRegenAmountBonus += obj.focusRegenAmountBonus;
+    if (obj.stressReliefSecCut) b.stressReliefSecCut += obj.stressReliefSecCut;
+    if (obj.stressReliefAmountBonus) b.stressReliefAmountBonus += obj.stressReliefAmountBonus;
     if (obj.foodFocusBonus) b.foodFocusBonus += obj.foodFocusBonus;
     if (obj.foodStressRelief) b.foodStressRelief += obj.foodStressRelief;
     if (obj.sleepFocusBonus) b.sleepFocusBonus += obj.sleepFocusBonus;
@@ -383,7 +391,6 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     if (obj.slipCut) b.slipCut = Math.max(b.slipCut, obj.slipCut);
     if (obj.tradeEdge) b.tradeEdge += obj.tradeEdge;
     if (obj.p2pEdge) b.p2pEdge += obj.p2pEdge;
-    if (obj.stressMult) b.stressMult *= obj.stressMult;
   };
 
   UPGRADES.forEach((u) => {
@@ -420,27 +427,41 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
       b.p2pEdge += 0.01;
     }
 
-    // Branch 2: Mind & Lounge (Психология)
+    // Branch 2: Mind & Lounge (Психология) — integer caps & passive recovery acceleration (+70/+70 caps -> 220/220 max)
     if (cu.clan_stress_lounge) {
+      b.maxFocusBonus += 10;
+      b.maxStressBonus += 10;
       b.dayFocusBonus += 3;
-      b.stressMult *= 0.92;
+      b.focusRegenSecCut += 10;
     }
     if (cu.clan_mind_2) {
+      b.maxFocusBonus += 12;
+      b.maxStressBonus += 12;
       b.foodFocusBonus += 3;
       b.dayStressRelief += 3;
+      b.stressReliefSecCut += 15;
     }
     if (cu.clan_sleep_suite) {
+      b.maxFocusBonus += 14;
+      b.maxStressBonus += 14;
       b.sleepFocusBonus += 6;
       b.sleepStressRelief += 5;
+      b.focusRegenAmountBonus += 1;
     }
     if (cu.clan_vip_lounge) {
+      b.maxFocusBonus += 16;
+      b.maxStressBonus += 16;
       b.dayFocusBonus += 5;
-      b.stressMult *= 0.92;
+      b.stressReliefSecCut += 15;
     }
     if (cu.clan_mind_5) {
+      b.maxFocusBonus += 18;
+      b.maxStressBonus += 18;
       b.sleepFocusBonus += 6;
       b.sleepStressRelief += 5;
-      b.stressMult *= 0.94;
+      b.focusRegenSecCut += 10;
+      b.stressReliefSecCut += 15;
+      b.stressReliefAmountBonus += 1;
     }
 
     // Branch 3: P2P Network (P2P-Сеть)
@@ -452,7 +473,7 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     }
     if (cu.clan_p2p_3) {
       b.p2pEdge += 0.01;
-      b.stressMult *= 0.96;
+      b.sleepStressRelief += 3;
     }
     if (cu.clan_p2p_4) {
       b.p2pEdge += 0.012;
@@ -483,14 +504,31 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     }
   }
 
-  // Soft Telegram Stars boosts (clean integer energy/stress bonuses, capped at 150 total)
+  // Clamp non-donate caps (100 starter + 50 shop + 70 clan = 220 max without donate)
+  const nonDonateFocusCapBonus = Math.max(0, Math.min(120, Math.round(b.maxFocusBonus)));
+  const nonDonateStressCapBonus = Math.max(0, Math.min(120, Math.round(b.maxStressBonus)));
+  const nonDonateFocusSecCut = Math.max(0, Math.min(30, Math.round(b.focusRegenSecCut)));
+  const nonDonateFocusAmtBonus = Math.max(0, Math.min(2, Math.round(b.focusRegenAmountBonus)));
+  const nonDonateStressSecCut = Math.max(0, Math.min(90, Math.round(b.stressReliefSecCut)));
+  const nonDonateStressAmtBonus = Math.max(0, Math.min(1, Math.round(b.stressReliefAmountBonus)));
+
+  // Soft Telegram Stars boosts (+80/+80 caps -> 300/300 max, passive 90s/+4⚡ & 75s/-3🧠)
+  let donateFocusCapBonus = 0;
+  let donateStressCapBonus = 0;
+  let donateFocusSecCut = 0;
+  let donateFocusAmtBonus = 0;
+  let donateStressSecCut = 0;
+  let donateStressAmtBonus = 0;
+
   if (isBoostActive(state.donate, 'boost_focus_24h', nowMs)) {
-    b.maxStressBonus += DONATE_CONFIG.focusBoost.maxStressBonus;
+    donateStressCapBonus += DONATE_CONFIG.focusBoost.maxStressBonus;
+    donateStressSecCut += DONATE_CONFIG.focusBoost.stressReliefSecCut;
     b.foodFocusBonus += DONATE_CONFIG.focusBoost.foodFocusBonus;
     b.sleepFocusBonus += DONATE_CONFIG.focusBoost.sleepFocusBonus;
   }
   if (isBoostActive(state.donate, 'boost_energy_24h', nowMs)) {
-    b.maxFocusBonus += DONATE_CONFIG.energyBoost.maxFocusBonus;
+    donateFocusCapBonus += DONATE_CONFIG.energyBoost.maxFocusBonus;
+    donateFocusSecCut += DONATE_CONFIG.energyBoost.focusRegenSecCut;
     b.dayFocusBonus += DONATE_CONFIG.energyBoost.dayFocusBonus;
     b.dayStressRelief += DONATE_CONFIG.energyBoost.dayStressRelief;
   }
@@ -498,26 +536,34 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     b.jobMult *= DONATE_CONFIG.jobBoost.jobMult;
   }
   if (isBoostActive(state.donate, 'boost_trader_24h', nowMs)) {
-    b.maxFocusBonus += DONATE_CONFIG.traderBoost.maxFocusBonus;
-    b.maxStressBonus += DONATE_CONFIG.traderBoost.maxStressBonus;
+    donateFocusCapBonus += DONATE_CONFIG.traderBoost.maxFocusBonus;
+    donateStressCapBonus += DONATE_CONFIG.traderBoost.maxStressBonus;
     b.slipCut = Math.max(b.slipCut, DONATE_CONFIG.traderBoost.slipCut);
     b.tradeEdge += DONATE_CONFIG.traderBoost.tradeEdge;
   }
   if (isBoostActive(state.donate, 'boost_vip_7d', nowMs)) {
-    b.maxFocusBonus += DONATE_CONFIG.vipBoost.maxFocusBonus;
-    b.maxStressBonus += DONATE_CONFIG.vipBoost.maxStressBonus;
+    donateFocusCapBonus += DONATE_CONFIG.vipBoost.maxFocusBonus;
+    donateStressCapBonus += DONATE_CONFIG.vipBoost.maxStressBonus;
     b.dayFocusBonus += DONATE_CONFIG.vipBoost.dayFocusBonus;
     b.dayStressRelief += DONATE_CONFIG.vipBoost.dayStressRelief;
     b.jobMult *= DONATE_CONFIG.vipBoost.jobMult;
+    donateFocusSecCut += DONATE_CONFIG.vipBoost.focusRegenSecCut;
+    donateFocusAmtBonus += DONATE_CONFIG.vipBoost.focusRegenAmountBonus;
+    donateStressSecCut += DONATE_CONFIG.vipBoost.stressReliefSecCut;
+    donateStressAmtBonus += DONATE_CONFIG.vipBoost.stressReliefAmountBonus;
   }
 
-  b.maxFocusBonus = Math.max(0, Math.min(50, Math.round(b.maxFocusBonus)));
-  b.maxStressBonus = Math.max(0, Math.min(50, Math.round(b.maxStressBonus)));
+  b.maxFocusBonus = nonDonateFocusCapBonus + Math.max(0, Math.min(80, Math.round(donateFocusCapBonus)));
+  b.maxStressBonus = nonDonateStressCapBonus + Math.max(0, Math.min(80, Math.round(donateStressCapBonus)));
+  b.focusRegenSecCut = nonDonateFocusSecCut + Math.max(0, Math.min(30, Math.round(donateFocusSecCut)));
+  b.focusRegenAmountBonus = nonDonateFocusAmtBonus + Math.max(0, Math.min(1, Math.round(donateFocusAmtBonus)));
+  b.stressReliefSecCut = nonDonateStressSecCut + Math.max(0, Math.min(15, Math.round(donateStressSecCut)));
+  b.stressReliefAmountBonus = nonDonateStressAmtBonus + Math.max(0, Math.min(1, Math.round(donateStressAmtBonus)));
   b.jobMult = Math.min(1.3, Number(b.jobMult.toFixed(4)));
   b.jobFocusMult = Math.max(0.75, Math.min(1, Number(b.jobFocusMult.toFixed(4))));
   b.tradeEdge = Math.min(0.1, Number(b.tradeEdge.toFixed(4)));
   b.p2pEdge = Math.min(0.04, Number(b.p2pEdge.toFixed(4)));
-  b.stressMult = Math.max(0.55, Math.min(1.15, Number(b.stressMult.toFixed(4))));
+  b.stressMult = 1;
   return b;
 }
 
@@ -527,6 +573,23 @@ export function getMaxFocus(state: GameState, nowMs = Date.now()): number {
 
 export function getMaxStress(state: GameState, nowMs = Date.now()): number {
   return 100 + getShopBonuses(state, nowMs).maxStressBonus;
+}
+
+export interface PassiveRecoveryConfig {
+  focusRegenSec: number;
+  focusRegenAmount: number;
+  stressReliefSec: number;
+  stressReliefAmount: number;
+}
+
+export function getPassiveRecoveryConfig(state: GameState, nowMs = Date.now()): PassiveRecoveryConfig {
+  const sb = getShopBonuses(state, nowMs);
+  return {
+    focusRegenSec: Math.max(90, BALANCE.passive.focusRegenSec - sb.focusRegenSecCut),
+    focusRegenAmount: BALANCE.passive.focusRegenAmount + sb.focusRegenAmountBonus,
+    stressReliefSec: Math.max(75, BALANCE.passive.stressReliefSec - sb.stressReliefSecCut),
+    stressReliefAmount: BALANCE.passive.stressReliefAmount + sb.stressReliefAmountBonus,
+  };
 }
 
 export function getActiveDailyEvent(day: number): DailyEvent {
@@ -1159,8 +1222,14 @@ export interface ClanResearchTotalSummary {
   spotFeeDiscountPct: number;
   slipCutPct: number;
   tradeEdgePct: number;
-  stressCutPct: number;
+  maxFocusBonus: number;
+  maxStressBonus: number;
+  focusRegenSecCut: number;
+  focusRegenAmountBonus: number;
+  stressReliefSecCut: number;
+  stressReliefAmountBonus: number;
   morningFocusBonus: number;
+  morningStressRelief: number;
   sleepFocusBonus: number;
   sleepStressRelief: number;
   foodFocusBonus: number;
@@ -1207,24 +1276,37 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
     ).toFixed(1)
   );
 
-  let stressMult = 1;
-  if (cu.clan_stress_lounge) stressMult *= 0.92;
-  if (cu.clan_vip_lounge) stressMult *= 0.92;
-  if (cu.clan_mind_5) stressMult *= 0.94;
-  if (cu.clan_p2p_3) stressMult *= 0.96;
-  const stressCutPct = Math.round((1 - stressMult) * 100);
+  const mindCapBonus =
+    (cu.clan_stress_lounge ? 10 : 0) +
+    (cu.clan_mind_2 ? 12 : 0) +
+    (cu.clan_sleep_suite ? 14 : 0) +
+    (cu.clan_vip_lounge ? 16 : 0) +
+    (cu.clan_mind_5 ? 18 : 0);
+  const maxFocusBonus = mindCapBonus;
+  const maxStressBonus = mindCapBonus;
+
+  const focusRegenSecCut =
+    (cu.clan_stress_lounge ? 10 : 0) +
+    (cu.clan_mind_5 ? 10 : 0);
+  const focusRegenAmountBonus = cu.clan_sleep_suite ? 1 : 0;
+  const stressReliefSecCut =
+    (cu.clan_mind_2 ? 15 : 0) +
+    (cu.clan_vip_lounge ? 15 : 0) +
+    (cu.clan_mind_5 ? 15 : 0);
+  const stressReliefAmountBonus = cu.clan_mind_5 ? 1 : 0;
 
   const morningFocusBonus =
     (cu.clan_stress_lounge ? 3 : 0) +
     (cu.clan_vip_lounge ? 5 : 0) +
     (cu.clan_job_4 ? 3 : 0);
+  const morningStressRelief = cu.clan_mind_2 ? 3 : 0;
   const sleepFocusBonus =
     (cu.clan_sleep_suite ? 6 : 0) +
     (cu.clan_mind_5 ? 6 : 0);
   const sleepStressRelief =
-    (cu.clan_mind_2 ? 3 : 0) +
     (cu.clan_sleep_suite ? 5 : 0) +
-    (cu.clan_mind_5 ? 5 : 0);
+    (cu.clan_mind_5 ? 5 : 0) +
+    (cu.clan_p2p_3 ? 3 : 0);
   const foodFocusBonus = cu.clan_mind_2 ? 3 : 0;
 
   const p2pEdgePct = Number(
@@ -1261,8 +1343,14 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
     spotFeeDiscountPct,
     slipCutPct,
     tradeEdgePct,
-    stressCutPct,
+    maxFocusBonus,
+    maxStressBonus,
+    focusRegenSecCut,
+    focusRegenAmountBonus,
+    stressReliefSecCut,
+    stressReliefAmountBonus,
     morningFocusBonus,
+    morningStressRelief,
     sleepFocusBonus,
     sleepStressRelief,
     foodFocusBonus,

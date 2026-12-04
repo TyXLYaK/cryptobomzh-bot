@@ -16,6 +16,7 @@ import {
   getCareerProgress,
   getCosmeticDef,
   getNetWorth,
+  getPassiveRecoveryConfig,
   getPlayerSyndicateInfo,
   getSpotFeeRate,
   getStatusModifiers,
@@ -112,9 +113,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const stressVal = Math.max(0, Math.min(m.maxStress, Math.round(state.stress)));
   const focusBarPct = m.maxFocus > 0 ? Math.min(100, Math.round((focusVal / m.maxFocus) * 100)) : 0;
   const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressVal / m.maxStress) * 100)) : 0;
+  const passiveRates = getPassiveRecoveryConfig(state);
   const secSuffix = en ? 's' : 'с';
-  const displayFocusRegenSec = focusVal < m.maxFocus ? (focusRegenSecLeft > 0 ? focusRegenSecLeft : 120) : 0;
-  const displayStressReliefSec = stressVal > 0 ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : 180) : 0;
+  const displayFocusRegenSec =
+    focusVal < m.maxFocus ? (focusRegenSecLeft > 0 ? focusRegenSecLeft : passiveRates.focusRegenSec) : 0;
+  const displayStressReliefSec =
+    stressVal > 0 ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : passiveRates.stressReliefSec) : 0;
   const displayFuturesDrainSec = state.futuresPos ? (futuresDrainSecLeft > 0 ? futuresDrainSecLeft : 20) : 0;
 
   const focusBarClass =
@@ -381,7 +385,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </span>
               ) : displayFocusRegenSec > 0 ? (
                 <span className="text-[9px] text-emerald-400/80 shrink-0">
-                  +{formatCompactClock(displayFocusRegenSec)}
+                  +{passiveRates.focusRegenAmount > 1 ? `${passiveRates.focusRegenAmount}·` : ''}
+                  {formatCompactClock(displayFocusRegenSec)}
                 </span>
               ) : (
                 <span className="text-[9px] text-slate-500 shrink-0">{en ? 'MAX' : 'МАКС'}</span>
@@ -417,7 +422,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </span>
               ) : displayStressReliefSec > 0 ? (
                 <span className="text-[9px] text-sky-400/80 shrink-0">
-                  -{formatCompactClock(displayStressReliefSec)}
+                  -{passiveRates.stressReliefAmount > 1 ? `${passiveRates.stressReliefAmount}·` : ''}
+                  {formatCompactClock(displayStressReliefSec)}
                 </span>
               ) : (
                 <span className="text-[9px] text-slate-500 shrink-0">{en ? 'OK' : 'ОК'}</span>

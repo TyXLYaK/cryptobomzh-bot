@@ -1,6 +1,12 @@
 import { CARS, CLOTHES, HOUSING, STORAGE_KEY } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
-import { createInitialCoins, createInitialState, getMaxFocus, getMaxStress } from '../utils/gameEngine';
+import {
+  createInitialCoins,
+  createInitialState,
+  getMaxFocus,
+  getMaxStress,
+  getPassiveRecoveryConfig,
+} from '../utils/gameEngine';
 import { applyOfflinePassiveRecovery } from './balance';
 import { normalizeCopyStyle, normalizeFavCoins } from './copytrade';
 import { sanitizeP2PTrust } from './p2pTrust';
@@ -220,8 +226,8 @@ export function hydrateState(
     citySubtab: migratedCitySubtab,
     balance: Math.max(0, Number.isFinite(Number(parsed.state.balance)) ? Number(parsed.state.balance) : baseState.balance),
     debt: Math.max(0, Number.isFinite(Number(parsed.state.debt)) ? Number(parsed.state.debt) : baseState.debt),
-    focus: Math.max(0, Math.min(150, Math.round(Number.isFinite(rawFocus) ? rawFocus : baseState.focus))),
-    stress: Math.max(0, Math.min(150, Math.round(Number.isFinite(rawStress) ? rawStress : baseState.stress))),
+    focus: Math.max(0, Math.min(300, Math.round(Number.isFinite(rawFocus) ? rawFocus : baseState.focus))),
+    stress: Math.max(0, Math.min(300, Math.round(Number.isFinite(rawStress) ? rawStress : baseState.stress))),
     day: Math.max(1, Number.isFinite(rawDay) ? Math.floor(rawDay) : baseState.day),
     daySecLeft: Math.max(1, Math.min(baseState.daySecLeft, Number.isFinite(rawDaySec) ? Math.floor(rawDaySec) : baseState.daySecLeft)),
     rentDaysLeft: Math.max(1, Math.min(7, Number.isFinite(rawRentDays) ? Math.floor(rawRentDays) : baseState.rentDaysLeft)),
@@ -626,10 +632,11 @@ export function hydrateState(
 
   const maxFocus = getMaxFocus(merged, nowMs);
   const maxStress = getMaxStress(merged, nowMs);
+  const passiveRates = getPassiveRecoveryConfig(merged, nowMs);
   merged.focus = Math.max(0, Math.min(maxFocus, Math.round(merged.focus)));
   merged.stress = Math.max(0, Math.min(maxStress, Math.round(merged.stress)));
 
-  // Offline passive energy (+1/2m) and stress relief (-1/3m) while player was away
+  // Offline passive energy and stress relief while player was away
   const refPassiveMs =
     Number.isFinite(Number(parsed.state.lastPassiveAtMs)) && Number(parsed.state.lastPassiveAtMs) > 0
       ? Number(parsed.state.lastPassiveAtMs)
@@ -645,7 +652,8 @@ export function hydrateState(
         offlineSec,
         undefined,
         maxFocus,
-        maxStress
+        maxStress,
+        passiveRates
       );
       merged.focus = recovered.focus;
       merged.stress = recovered.stress;

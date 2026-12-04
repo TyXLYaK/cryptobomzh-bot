@@ -4,9 +4,11 @@ import {
   createInitialCoins,
   createInitialState,
   getBankLoanLimit,
+  getClanResearchTotalSummary,
   getCrashPointForRound,
   getMaxFocus,
   getMaxStress,
+  getPassiveRecoveryConfig,
   getSeasonPoints,
   getSeasonRoiPct,
   getShopBonuses,
@@ -386,7 +388,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     ).toBe('locked');
   });
 
-  test('passive focus (+1/120s), stress (-1/180s), and open futures (-5/+3 every 20s) timers work accurately', () => {
+  test('passive focus (+1/150s), stress (-1/180s), and open futures (-5/+3 every 20s) timers work accurately', () => {
     // 1. Open futures drains -5 focus and +3 stress every 20s regardless of leverage
     let focus = 80;
     let stress = 10;
@@ -409,11 +411,11 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       }
     }
 
-    // 2. Without futures, focus recovers +1 every 120s and stress recovers -1 every 180s
+    // 2. Without futures, starter focus recovers +1 every 150s and stress recovers -1 every 180s
     let res = stepPassiveFocusStress(75, 13, false, { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 5 });
     expect(res.futuresDrainSecLeft).toBe(0);
     expect(res.timers.futuresDrainSec).toBe(0);
-    expect(res.focusRegenSecLeft).toBe(119);
+    expect(res.focusRegenSecLeft).toBe(149);
     expect(res.stressReliefSecLeft).toBe(179);
 
     timers = { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 0 };
@@ -424,15 +426,15 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       focus = res.focus;
       stress = res.stress;
       timers = res.timers;
-      if (sec === 120) {
+      if (sec === 150) {
         expect(focus).toBe(99);
         expect(res.changed).toBe(true);
       }
     }
-    // At t=180: stress dropped -1 to 1, focus gained +1 again only at t=240
+    // At t=180: stress dropped -1 to 1, focus gained +1 again only at t=300
     expect(focus).toBe(99);
     expect(stress).toBe(1);
-    expect(res.focusRegenSecLeft).toBe(60);
+    expect(res.focusRegenSecLeft).toBe(120);
     expect(res.stressReliefSecLeft).toBe(180);
 
     // Next 180 ticks hit 100 focus (clamped, timer 0) and 0 stress (clamped, timer 0)
@@ -584,19 +586,19 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(sliderOpen.state.futuresPos?.margin).toBe(37.5);
   });
 
-  test('offline passive recovery restores energy (+1/2m) and reduces stress (-1/3m) while player is away', () => {
-    // 600s (10 minutes) offline -> +5 focus (600/120), -3 stress (600/180 = 3 rem 60)
+  test('offline passive recovery restores energy (+1/150s starter) and reduces stress (-1/180s) while player is away', () => {
+    // 600s (10 minutes) offline -> +4 focus (600/150), -3 stress (600/180 = 3 rem 60)
     const r = applyOfflinePassiveRecovery(40, 50, 600);
-    expect(r.focus).toBe(45);
-    expect(r.focusGained).toBe(5);
+    expect(r.focus).toBe(44);
+    expect(r.focusGained).toBe(4);
     expect(r.stress).toBe(47);
     expect(r.stressRelieved).toBe(3);
     expect(r.timers.focusRegenSec).toBe(0);
     expect(r.timers.stressReliefSec).toBe(60);
 
-    // Hydrating a saved bundle from 12 minutes ago applies offline recovery automatically
+    // Hydrating a saved bundle from 12.5 minutes ago applies offline recovery automatically
     const savedAt = 1_700_000_000_000;
-    const nowAt = savedAt + 720 * 1000; // 12 min -> +6 focus, -4 stress
+    const nowAt = savedAt + 750 * 1000; // 12.5 min -> +5 focus (750/150), -4 stress (750/180)
     const hydrated = hydrateState(
       {
         version: 4,
@@ -605,7 +607,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       },
       nowAt
     );
-    expect(hydrated.state.focus).toBe(26);
+    expect(hydrated.state.focus).toBe(25);
     expect(hydrated.state.stress).toBe(26);
     expect(hydrated.state.lastPassiveAtMs).toBe(nowAt);
   });
@@ -820,20 +822,64 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       donate: { ...base.donate, activeBoosts: { boost_focus_24h: futureExp } },
     };
     const sbFocus = getShopBonuses(withFocusBoost, nowMs);
-    expect(sbFocus.maxStressBonus).toBe(10);
+    expect(sbFocus.maxStressBonus).toBe(25);
     expect(sbFocus.stressMult).toBe(1);
-    expect(getMaxStress(withFocusBoost, nowMs)).toBe(110);
+    expect(getMaxStress(withFocusBoost, nowMs)).toBe(125);
 
     const withEnergyBoost = {
       ...base,
       donate: { ...base.donate, activeBoosts: { boost_energy_24h: futureExp } },
     };
     const sbEnergy = getShopBonuses(withEnergyBoost, nowMs);
-    expect(sbEnergy.maxFocusBonus).toBe(10);
-    expect(getMaxFocus(withEnergyBoost, nowMs)).toBe(110);
+    expect(sbEnergy.maxFocusBonus).toBe(25);
+    expect(getMaxFocus(withEnergyBoost, nowMs)).toBe(125);
 
-    const withVipAndTrader = {
+    // Shop + Max Clan Mind without donate reaches exact 220/220 caps, 120s/+3⚡ and 90s/-2🧠 recovery
+    const allUpgrades = Object.fromEntries(UPGRADES.map((u) => [u.id, true]));
+    const shopAndClanState = {
       ...base,
+      upgrades: allUpgrades,
+      housingId: 'home_penthouse',
+      carId: 'car_hyper',
+      clothingId: 'cloth_tux',
+      ownedClothingIds: CLOTHES.map((cl) => cl.id),
+      syndicateId: 'syn_custom',
+      customSyndicate: {
+        name: 'Zen',
+        tag: 'ZEN',
+        icon: '🧘',
+        motto: '',
+        role: 'leader' as const,
+        isFounder: true,
+        roleLabels: {},
+        createdAtMs: 1,
+      },
+      clanUpgrades: {
+        clan_stress_lounge: true,
+        clan_mind_2: true,
+        clan_sleep_suite: true,
+        clan_vip_lounge: true,
+        clan_mind_5: true,
+        clan_p2p_3: true,
+      },
+    };
+    const sbNoDonate = getShopBonuses(shopAndClanState, nowMs);
+    expect(sbNoDonate.stressMult).toBe(1);
+    expect(getMaxFocus(shopAndClanState, nowMs)).toBe(220);
+    expect(getMaxStress(shopAndClanState, nowMs)).toBe(220);
+    expect(getPassiveRecoveryConfig(shopAndClanState, nowMs)).toEqual({
+      focusRegenSec: 120,
+      focusRegenAmount: 3,
+      stressReliefSec: 90,
+      stressReliefAmount: 2,
+    });
+    const researchSum = getClanResearchTotalSummary(shopAndClanState);
+    expect(researchSum.maxFocusBonus).toBe(70);
+    expect(researchSum.maxStressBonus).toBe(70);
+
+    // Shop + Max Clan Mind + ALL Donate boosts reaches exact 300/300 caps, 90s/+4⚡ and 75s/-3🧠 recovery
+    const maxedWithDonate = {
+      ...shopAndClanState,
       donate: {
         ...base.donate,
         activeBoosts: {
@@ -844,12 +890,18 @@ describe('3-tier focus & stress mechanics across all markets', () => {
         },
       },
     };
-    const sbAll = getShopBonuses(withVipAndTrader, nowMs);
+    const sbAll = getShopBonuses(maxedWithDonate, nowMs);
     expect(sbAll.stressMult).toBe(1);
     expect(Number.isInteger(sbAll.maxFocusBonus)).toBe(true);
     expect(Number.isInteger(sbAll.maxStressBonus)).toBe(true);
-    expect(getMaxFocus(withVipAndTrader, nowMs)).toBeLessThanOrEqual(150);
-    expect(getMaxStress(withVipAndTrader, nowMs)).toBeLessThanOrEqual(150);
+    expect(getMaxFocus(maxedWithDonate, nowMs)).toBe(300);
+    expect(getMaxStress(maxedWithDonate, nowMs)).toBe(300);
+    expect(getPassiveRecoveryConfig(maxedWithDonate, nowMs)).toEqual({
+      focusRegenSec: 90,
+      focusRegenAmount: 4,
+      stressReliefSec: 75,
+      stressReliefAmount: 3,
+    });
     expect(DONATE_CATALOG.filter((s) => s.category === 'boosts').length).toBe(5);
   });
 

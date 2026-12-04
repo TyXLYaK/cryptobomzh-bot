@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Coffee, Wrench, Home, Car, Shirt, Check, Lock } from 'lucide-react';
 import { CARS, CLOTHES, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
-import type { GameState, ShopBonus } from '../types/game';
+import type { GameState } from '../types/game';
 import { getShopBonuses, getStatusModifiers } from '../utils/gameEngine';
+import { formatShopBonusChips, STAT_TEXT_CLASS, type StatChip } from '../utils/statChips';
+import { VehicleCardIcon } from './VehicleArt';
 
 export type ShopCategory = 'consumables' | 'upgrades' | 'housing' | 'cars' | 'clothes';
 
@@ -16,122 +18,6 @@ interface ShopPanelProps {
   onBuyCar: (id: string) => void;
   onBuyClothing: (id: string) => void;
   onEquipClothing: (id: string) => void;
-}
-
-interface BonusLine {
-  text: string;
-  tone: 'emerald' | 'sky' | 'indigo' | 'amber' | 'rose' | 'slate';
-}
-
-const TONE_CLASS: Record<BonusLine['tone'], string> = {
-  emerald: 'text-emerald-300',
-  sky: 'text-sky-300',
-  indigo: 'text-indigo-300',
-  amber: 'text-amber-300',
-  rose: 'text-rose-400',
-  slate: 'text-slate-400',
-};
-
-function formatBonusLines(bonus: ShopBonus, lang: 'ru' | 'en'): BonusLine[] {
-  const en = lang === 'en';
-  const lines: BonusLine[] = [];
-
-  if (bonus.maxStressBonus) {
-    lines.push({
-      text: en
-        ? `🧠 Max stress +${bonus.maxStressBonus}`
-        : `🧠 Лимит стресса +${bonus.maxStressBonus}`,
-      tone: 'sky',
-    });
-  }
-  if (bonus.maxFocusBonus) {
-    lines.push({
-      text: en
-        ? `⚡ Max energy +${bonus.maxFocusBonus}`
-        : `⚡ Лимит энергии +${bonus.maxFocusBonus}`,
-      tone: 'emerald',
-    });
-  }
-  if (bonus.tradeEdge) {
-    const feePct = Math.round(bonus.tradeEdge * 500);
-    lines.push({
-      text: en ? `📉 Spot fee -${feePct}%` : `📉 Комиссия -${feePct}%`,
-      tone: 'indigo',
-    });
-  }
-  if (bonus.slipCut) {
-    lines.push({
-      text: en
-        ? `🎯 Slippage -${Math.round(bonus.slipCut * 100)}%`
-        : `🎯 Проскальз. -${Math.round(bonus.slipCut * 100)}%`,
-      tone: 'indigo',
-    });
-  }
-  if (bonus.jobMult && bonus.jobMult > 1) {
-    lines.push({
-      text: en
-        ? `💼 Jobs +${Math.round((bonus.jobMult - 1) * 100)}%`
-        : `💼 Смены +${Math.round((bonus.jobMult - 1) * 100)}%`,
-      tone: 'amber',
-    });
-  }
-  if (bonus.jobFocusMult && bonus.jobFocusMult < 1) {
-    lines.push({
-      text: en
-        ? `⚡ Shift cost -${Math.round((1 - bonus.jobFocusMult) * 100)}%`
-        : `⚡ Смены -${Math.round((1 - bonus.jobFocusMult) * 100)}% ⚡`,
-      tone: 'emerald',
-    });
-  }
-  if (bonus.foodFocusBonus) {
-    lines.push({
-      text: en
-        ? `🍔 Food +${bonus.foodFocusBonus} ⚡`
-        : `🍔 Еда +${bonus.foodFocusBonus} ⚡`,
-      tone: 'emerald',
-    });
-  }
-  if (bonus.foodStressRelief) {
-    lines.push({
-      text: en
-        ? `🍵 Food -${bonus.foodStressRelief} 🧠`
-        : `🍵 Еда -${bonus.foodStressRelief} 🧠`,
-      tone: 'sky',
-    });
-  }
-  if (bonus.sleepFocusBonus) {
-    lines.push({
-      text: en
-        ? `🌙 Sleep +${bonus.sleepFocusBonus} ⚡`
-        : `🌙 Сон +${bonus.sleepFocusBonus} ⚡`,
-      tone: 'emerald',
-    });
-  }
-  if (bonus.sleepStressRelief) {
-    lines.push({
-      text: en
-        ? `🌙 Sleep -${bonus.sleepStressRelief} 🧠`
-        : `🌙 Сон -${bonus.sleepStressRelief} 🧠`,
-      tone: 'sky',
-    });
-  }
-  if (bonus.dayFocusBonus) {
-    lines.push({
-      text: en
-        ? `☀️ Day +${bonus.dayFocusBonus} ⚡`
-        : `☀️ День +${bonus.dayFocusBonus} ⚡`,
-      tone: 'emerald',
-    });
-  }
-  if (bonus.dayStressRelief) {
-    lines.push({
-      text: en
-        ? `☀️ Day -${bonus.dayStressRelief} 🧠`
-        : `☀️ День -${bonus.dayStressRelief} 🧠`,
-      tone: 'sky',
-    });
-  }
-  return lines;
 }
 
 export const ShopPanel: React.FC<ShopPanelProps> = ({
@@ -314,7 +200,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       {en ? item.enDesc : item.ruDesc}
                     </p>
                   </div>
-                  <div className="mt-auto pt-1 border-t border-slate-800/70 flex items-center justify-between gap-1 text-[11px] font-mono-num font-bold">
+                  <div className="mt-auto pt-1 border-t border-slate-800/70 flex items-center justify-center gap-x-4 text-[11px] font-mono-num font-bold">
                     <span className="text-emerald-300">⚡ +{effFocus}</span>
                     <span className={effStress > 0 ? 'text-rose-400' : 'text-sky-300'}>
                       🧠 {effStress > 0 ? `+${effStress}` : effStress}
@@ -384,13 +270,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               {visibleUpgrades.map((upg) => {
                 const owned = Boolean(state.upgrades[upg.id]);
                 const canAfford = state.balance >= upg.price;
-                const bonusLines = formatBonusLines(upg.bonus, state.lang);
-                if (upg.id === 'stress_shield') {
-                  bonusLines.push({
-                    text: en ? '🛡️ Risk stress -15%' : '🛡️ Риск-стресс -15%',
-                    tone: 'indigo',
-                  });
-                }
+                const bonusChips = formatShopBonusChips(upg.bonus, state.lang);
 
                 return (
                   <div
@@ -421,11 +301,11 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         {en ? upg.enDesc : upg.ruDesc}
                       </p>
                     </div>
-                    <div className="mt-auto pt-1 border-t border-slate-800/70 space-y-0.5 text-[11px] font-mono-num font-semibold">
-                      {bonusLines.map((line) => (
-                        <div key={line.text} className={`${TONE_CLASS[line.tone]} leading-snug`}>
-                          {line.text}
-                        </div>
+                    <div className="mt-auto pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
+                      {bonusChips.map((chip) => (
+                        <span key={chip.text} className={`${STAT_TEXT_CLASS[chip.tone]} whitespace-nowrap`}>
+                          {chip.text}
+                        </span>
                       ))}
                     </div>
                     {owned ? (
@@ -479,18 +359,14 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               const isLockedFuture = idx > activeHomeIdx + 1;
               const prevHome = idx > 0 ? HOUSING[idx - 1] : null;
               const canAfford = home.price === 0 || state.balance >= home.price;
-              const bonusLines: BonusLine[] = [
-                ...formatBonusLines(home.bonus, state.lang),
+              const bonusChips: StatChip[] = [
+                ...formatShopBonusChips(home.bonus, state.lang),
                 {
-                  text: en
-                    ? `💳 Loan $${home.bankLoanLimit.toLocaleString('en-US')}`
-                    : `💳 Кредит $${home.bankLoanLimit.toLocaleString('en-US')}`,
+                  text: `💳 $${home.bankLoanLimit.toLocaleString('en-US')}`,
                   tone: 'amber',
                 },
                 {
-                  text: en
-                    ? `📋 ${home.maxLimitOrders} limit orders`
-                    : `📋 Лимиток: ${home.maxLimitOrders}`,
+                  text: en ? `📋 ${home.maxLimitOrders} lim.` : `📋 ${home.maxLimitOrders} лим.`,
                   tone: 'indigo',
                 },
                 {
@@ -553,11 +429,11 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       {en ? home.enDesc : home.ruDesc}
                     </p>
                   </div>
-                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 space-y-0.5 text-[11px] font-mono-num font-semibold">
-                    {bonusLines.map((line) => (
-                      <div key={line.text} className={`${TONE_CLASS[line.tone]} leading-snug`}>
-                        {line.text}
-                      </div>
+                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
+                    {bonusChips.map((chip) => (
+                      <span key={chip.text} className={`${STAT_TEXT_CLASS[chip.tone]} whitespace-nowrap`}>
+                        {chip.text}
+                      </span>
                     ))}
                   </div>
                   {isCurrent ? (
@@ -630,15 +506,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               const isLockedFuture = idx > activeCarIdx + 1;
               const prevCar = idx > 0 ? CARS[idx - 1] : null;
               const canAfford = car.price === 0 || state.balance >= car.price;
-              const bonusLines: BonusLine[] = [
-                ...formatBonusLines(car.bonus, state.lang),
+              const bonusChips: StatChip[] = [
+                ...formatShopBonusChips(car.bonus, state.lang),
                 {
-                  text:
-                    car.weeklyUpkeep > 0
-                      ? `💸 -$${car.weeklyUpkeep}/${wkLabel}`
-                      : en
-                        ? '💸 $0 upkeep'
-                        : '💸 Без содержания',
+                  text: car.weeklyUpkeep > 0 ? `💸 -$${car.weeklyUpkeep}/${wkLabel}` : `💸 $0/${wkLabel}`,
                   tone: 'slate',
                 },
               ];
@@ -655,25 +526,37 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   }`}
                 >
                   <div
-                    className={`relative h-10 rounded-xl border flex items-center justify-center text-xl ${
+                    className={`relative h-[76px] rounded-xl border overflow-hidden flex items-center justify-center px-2 pt-2.5 pb-1 ${
                       isCurrent
-                        ? 'bg-gradient-to-br from-cyan-500/22 via-sky-500/12 to-slate-900 border-cyan-400/45'
-                        : isLockedFuture
-                          ? 'bg-slate-900/60 border-slate-800 opacity-60'
-                          : 'bg-gradient-to-br from-cyan-500/16 via-sky-500/10 to-slate-900 border-cyan-400/25'
+                        ? 'bg-gradient-to-b from-cyan-500/20 via-sky-900/20 to-[#050811] border-cyan-400/50 shadow-[inset_0_1px_12px_rgba(34,211,238,0.16)]'
+                        : isNext
+                          ? 'bg-gradient-to-b from-amber-500/16 via-slate-900/75 to-[#050811] border-amber-400/35'
+                          : isLockedFuture
+                            ? 'bg-gradient-to-b from-slate-900/80 to-[#05070e] border-slate-800/90 opacity-65'
+                            : 'bg-gradient-to-b from-cyan-500/12 via-slate-900/70 to-[#050811] border-cyan-400/25'
                     }`}
                   >
-                    <span className="absolute top-1 left-2 text-[10px] font-mono-num font-bold text-slate-400">
+                    {/* Subtle showroom floor highlight */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-3 bottom-1.5 h-2 rounded-full bg-cyan-400/12 blur-[4px]"
+                    />
+                    <span className="absolute top-1.5 left-2 z-10 text-[10px] font-mono-num font-bold text-slate-300/90">
                       #{idx + 1}
                     </span>
-                    <span>{car.icon}</span>
+                    <VehicleCardIcon
+                      carId={car.id}
+                      className={`w-full h-full max-w-[148px] drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)] ${
+                        isLockedFuture ? 'saturate-50' : ''
+                      }`}
+                    />
                     {(isCurrent || isPassed) && (
-                      <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 flex items-center justify-center">
+                      <span className="absolute top-1.5 right-1.5 z-10 w-4 h-4 rounded-full bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 flex items-center justify-center">
                         <Check className="w-2.5 h-2.5" />
                       </span>
                     )}
                     {isLockedFuture && (
-                      <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-slate-900 border border-slate-700 text-slate-500 flex items-center justify-center">
+                      <span className="absolute top-1.5 right-1.5 z-10 w-4 h-4 rounded-full bg-slate-900 border border-slate-700 text-slate-500 flex items-center justify-center">
                         <Lock className="w-2.5 h-2.5" />
                       </span>
                     )}
@@ -686,11 +569,11 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       {en ? car.enDesc : car.ruDesc}
                     </p>
                   </div>
-                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 space-y-0.5 text-[11px] font-mono-num font-semibold">
-                    {bonusLines.map((line) => (
-                      <div key={line.text} className={`${TONE_CLASS[line.tone]} leading-snug`}>
-                        {line.text}
-                      </div>
+                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
+                    {bonusChips.map((chip) => (
+                      <span key={chip.text} className={`${STAT_TEXT_CLASS[chip.tone]} whitespace-nowrap`}>
+                        {chip.text}
+                      </span>
                     ))}
                   </div>
                   {isCurrent ? (
@@ -763,7 +646,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               const isLockedFuture = idx > maxClothIdx + 1;
               const prevCloth = idx > 0 ? CLOTHES[idx - 1] : null;
               const canAfford = cloth.price === 0 || state.balance >= cloth.price;
-              const bonusLines = formatBonusLines(cloth.bonus, state.lang);
+              const bonusChips = formatShopBonusChips(cloth.bonus, state.lang);
 
               return (
                 <div
@@ -810,17 +693,17 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     </p>
                   </div>
 
-                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 space-y-0.5 text-[11px] font-mono-num font-semibold">
-                    {bonusLines.length > 0 ? (
-                      bonusLines.map((line) => (
-                        <div key={line.text} className={`${TONE_CLASS[line.tone]} leading-snug`}>
-                          {line.text}
-                        </div>
+                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
+                    {bonusChips.length > 0 ? (
+                      bonusChips.map((chip) => (
+                        <span key={chip.text} className={`${STAT_TEXT_CLASS[chip.tone]} whitespace-nowrap`}>
+                          {chip.text}
+                        </span>
                       ))
                     ) : (
-                      <div className="text-slate-500">
+                      <span className="text-slate-500 font-semibold">
                         {en ? 'Starter outfit' : 'Стартовый прикид'}
-                      </div>
+                      </span>
                     )}
                   </div>
 

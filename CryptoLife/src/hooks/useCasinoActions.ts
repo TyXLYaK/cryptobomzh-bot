@@ -413,8 +413,8 @@ export function useCasinoActions({
         const curInt = Math.floor(Math.max(0, betResult.curFocus));
         notify(
           curState.lang === 'en'
-            ? `Not enough focus (need ${betResult.focusCost}⚡, have ${curInt}⚡). Rest or use Shop items.`
-            : `Не хватает фокуса (нужно ${betResult.focusCost}⚡, сейчас ${curInt}⚡). Отдохните или поешьте в Магазине.`
+            ? `Not enough energy (need ${betResult.focusCost}, have ${curInt}). Rest or use Shop items.`
+            : `Не хватает энергии (нужно ${betResult.focusCost}, сейчас ${curInt}). Отдохните или поешьте в Магазине.`
         );
       } else if (betResult.status === 'placed') {
         playSfx('crash_bet');

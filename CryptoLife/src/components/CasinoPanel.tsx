@@ -648,8 +648,8 @@ export const CasinoPanel: React.FC<CasinoPanelProps> = ({
                     ? `Bet $${activeBet.stake} Locked (${crashRound.secLeft.toFixed(1)}s)`
                     : `Ставка $${activeBet.stake} принята (${crashRound.secLeft.toFixed(1)}с)`
                   : state.lang === 'en'
-                    ? `Place Bet ($${state.crashBetAmount}) · ⚡ -${casinoFocusCost}%`
-                    : `Поставить ($${state.crashBetAmount}) · ⚡ -${casinoFocusCost}%`
+                    ? `Place Bet ($${state.crashBetAmount}) · ⚡ -${casinoFocusCost}`
+                    : `Поставить ($${state.crashBetAmount}) · ⚡ -${casinoFocusCost}`
                 : crashRound.phase === 'flying'
                   ? activeBet && !activeBet.cashedOut
                     ? state.lang === 'en'

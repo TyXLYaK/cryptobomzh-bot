@@ -265,8 +265,8 @@ const maxStressMsg: LocalizedText = {
 function notEnoughFocusMsg(needed: number, cur: number): LocalizedText {
   const curInt = Math.floor(Math.max(0, cur));
   return {
-    ru: `Не хватает фокуса (нужно ${needed}⚡, сейчас ${curInt}⚡). Поспите, купите еду в Магазине или ждите +1⚡ каждые 2 мин.`,
-    en: `Not enough focus (need ${needed}⚡, have ${curInt}⚡). Sleep, buy items in Shop, or wait +1⚡ every 2 min.`,
+    ru: `Не хватает энергии (нужно ${needed}, сейчас ${curInt}). Поспите или купите еду в Магазине.`,
+    en: `Not enough energy (need ${needed}, have ${curInt}). Sleep or buy food in the Shop.`,
   };
 }
 
@@ -2128,7 +2128,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             }
           } else {
             focus += 4;
-            msg = { ru: '+4⚡', en: '+4⚡' };
+            msg = { ru: '+4 энергии', en: '+4 energy' };
           }
           break;
         }
@@ -2143,7 +2143,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             focus -= 14;
             stress += 7;
             sfx = 'loss';
-            msg = { ru: 'Ушёл дворами (-14⚡)', en: 'Sprinted away (-14⚡)' };
+            msg = { ru: 'Ушёл дворами (-14 энергии)', en: 'Sprinted away (-14 energy)' };
           }
           break;
         }
@@ -2157,7 +2157,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             msg = { ru: `VIP-доставка выполнена! +$${reward}`, en: `VIP delivery done! +$${reward}` };
           } else {
             focus += 2;
-            msg = { ru: '+2⚡', en: '+2⚡' };
+            msg = { ru: '+2 энергии', en: '+2 energy' };
           }
           break;
         }
@@ -2176,7 +2176,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             msg = { ru: text, en: text };
           } else {
             stress -= 3;
-            msg = { ru: '-3🧠', en: '-3🧠' };
+            msg = { ru: '-3 стресса', en: '-3 stress' };
           }
           break;
         }
@@ -2196,7 +2196,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             }
           } else {
             focus += 3;
-            msg = { ru: '+3⚡', en: '+3⚡' };
+            msg = { ru: '+3 энергии', en: '+3 energy' };
           }
           break;
         }
@@ -2207,7 +2207,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             balance -= proxyCost;
             stress -= 8;
             sfx = 'trade';
-            msg = { ru: `Прокси включён (-$${proxyCost}, -8🧠)`, en: `eSIM proxy active (-$${proxyCost})` };
+            msg = { ru: `Прокси включён (-$${proxyCost}, -8 стресса)`, en: `eSIM proxy active (-$${proxyCost})` };
           } else if (rng.next() < 0.3) {
             const lost = Math.min(balance, breachLoss);
             balance -= lost;
@@ -2310,8 +2310,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Бонус за приглашение получен: +$${REFERRAL_CONFIG.inviteeRewardCash} и ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}`,
-          en: `Referral bonus claimed: +$${REFERRAL_CONFIG.inviteeRewardCash} & ⚡ +${REFERRAL_CONFIG.inviteeRewardFocus}`,
+          ru: `Бонус за приглашение получен: +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии`,
+          en: `Referral bonus claimed: +$${REFERRAL_CONFIG.inviteeRewardCash} & +${REFERRAL_CONFIG.inviteeRewardFocus} energy`,
         },
         state: {
           ...state,
@@ -2412,8 +2412,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}`,
-          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · ⚡ +${milestone.rewardFocus}`,
+          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · +${milestone.rewardFocus} энергии`,
+          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · +${milestone.rewardFocus} energy`,
         },
         state: {
           ...state,

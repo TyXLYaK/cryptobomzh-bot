@@ -29,6 +29,7 @@ import {
   getMaxFocus,
   getMaxStress,
   getNetWorth,
+  getPassiveRecoveryConfig,
   getShopBonuses,
   getSpotFeeRate,
   getStatusModifiers,
@@ -66,6 +67,7 @@ export function useSimulationLoop({
   spawnFloater,
 }: UseSimulationLoopParams) {
   const simSubTickRef = useRef(0);
+  const pendingNewsShockRef = useRef(false);
   const passiveTimersRef = useRef<PassiveTimers>({
     focusRegenSec: 0,
     stressReliefSec: 0,
@@ -85,42 +87,25 @@ export function useSimulationLoop({
     setEnergyWarningSecLeft(0);
   }, []);
 
-  // Unified 1s simulation tick:
-  // Live coin prices, active side job payout, limit orders & futures TP/SL,
-  // day cycle, news timer, sleep, P2P matching, street events & periodic persist.
+  // Market Price Tick (every 800ms):
+  // Steps coin prices, checks Spot Limit Orders, Futures TP/SL/Liquidation,
+  // Turbo Option expiry, and peak net worth with zero impact on the 1s game clock.
   useEffect(() => {
     const id = window.setInterval(() => {
       const tickNowMs = Date.now();
-      setNowMs(tickNowMs);
       const prevS = stateRef.current;
       if (prevS.gameOverReason) return;
 
       simSubTickRef.current += 1;
 
-      let nextCoins = coinsRef.current;
       const tickRng = createCounterRng(prevS.rngSeed, prevS.rngCounter);
-      const nextNewsSec = prevS.newsSecLeft - 1;
-      let nextNewsIdx = prevS.newsIndex;
-      let nextNewsHistory = prevS.newsHistory;
-      let newsChanged = false;
+      const newsChanged = pendingNewsShockRef.current;
+      pendingNewsShockRef.current = false;
 
-      if (nextNewsSec <= 0) {
-        newsChanged = true;
-        const prevItem = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
-        nextNewsIdx = (prevS.newsIndex + 1) % NEWS_ITEMS.length;
-        nextNewsHistory = [
-          {
-            day: prevS.day,
-            text: prevS.lang === 'en' ? prevItem.en : prevItem.ru,
-          },
-          ...prevS.newsHistory,
-        ].slice(0, 10);
-      }
-
-      const activeNews = NEWS_ITEMS[nextNewsIdx % NEWS_ITEMS.length];
+      const activeNews = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length];
       const whale = getWhaleWaveState(tickNowMs);
-      nextCoins = stepPrices(
-        nextCoins,
+      const nextCoins = stepPrices(
+        coinsRef.current,
         {
           walk: true,
           newsEffects: activeNews?.effects,
@@ -132,88 +117,11 @@ export function useSimulationLoop({
       coinsRef.current = nextCoins;
       setCoins(nextCoins);
 
-      let s: GameState = {
-        ...prevS,
-        newsSecLeft: nextNewsSec <= 0 ? NEWS_INTERVAL_SEC : nextNewsSec,
-        newsIndex: nextNewsIdx,
-        newsHistory: nextNewsHistory,
-      };
-
+      let s: GameState = prevS;
       let shouldPersistNow = false;
-
-      // Catch up passive energy (+1⚡/2m) & stress relief (-1🧠/3m) if the tab/app was backgrounded or asleep
-      const wallDeltaSec = Math.max(1, Math.floor((tickNowMs - lastTickMsRef.current) / 1000));
-      lastTickMsRef.current = tickNowMs;
-      const curMaxFocus = getMaxFocus(s, tickNowMs);
       const curMaxStress = getMaxStress(s, tickNowMs);
-      if (wallDeltaSec > 1) {
-        const offlineCatchup = applyOfflinePassiveRecovery(
-          s.focus,
-          s.stress,
-          wallDeltaSec - 1,
-          passiveTimersRef.current,
-          curMaxFocus,
-          curMaxStress
-        );
-        passiveTimersRef.current = offlineCatchup.timers;
-        if (offlineCatchup.focusGained > 0 || offlineCatchup.stressRelieved > 0) {
-          shouldPersistNow = true;
-        }
-        s = {
-          ...s,
-          focus: offlineCatchup.focus,
-          stress: offlineCatchup.stress,
-        };
-      }
 
-      // Passive Focus (+1⚡/2m), Stress (-1🧠/3m) & Open Futures drain (-5⚡, +3🧠 / 20s)
-      const passiveStep = stepPassiveFocusStress(
-        s.focus,
-        s.stress,
-        Boolean(s.futuresPos),
-        passiveTimersRef.current,
-        curMaxFocus,
-        curMaxStress
-      );
-      passiveTimersRef.current = passiveStep.timers;
-      passiveSecLeftRef.current = {
-        focusRegenSecLeft: passiveStep.focusRegenSecLeft,
-        stressReliefSecLeft: passiveStep.stressReliefSecLeft,
-        futuresDrainSecLeft: passiveStep.futuresDrainSecLeft,
-      };
-      if (passiveStep.changed) {
-        shouldPersistNow = true;
-      }
-
-      s = {
-        ...s,
-        focus: passiveStep.focus,
-        stress: passiveStep.stress,
-        lastPassiveAtMs: tickNowMs,
-      };
-
-      // Active Side Job completion check
-      if (s.activeSideJob && tickNowMs >= s.activeSideJob.endsAtMs) {
-        const doneJob = s.activeSideJob;
-        s = {
-          ...s,
-          balance: Number((s.balance + doneJob.payout).toFixed(2)),
-          stress: Math.min(curMaxStress, Math.round(s.stress + doneJob.stressGain)),
-          activeSideJob: null,
-          dailyStats: { ...s.dailyStats, jobsToday: s.dailyStats.jobsToday + 1 },
-        };
-        shouldPersistNow = true;
-        playSfx('win');
-        telegram.haptic('success');
-        spawnFloater(`+${formatUsd(doneJob.payout, 0)}`, 'emerald');
-        notify(
-          s.lang === 'en'
-            ? `${I18N.en.jobDone}: +$${doneJob.payout}`
-            : `${I18N.ru.jobDone}: +$${doneJob.payout}`
-        );
-      }
-
-      // Spot Limit Orders matching (responds live to 1s price ticks)
+      // Spot Limit Orders matching (responds live to 800ms price ticks)
       if (s.spotLimitOrders.length > 0) {
         const remainingLimits: typeof s.spotLimitOrders = [];
         let limitCashDelta = 0;
@@ -318,7 +226,7 @@ export function useSimulationLoop({
         }
       }
 
-      // Futures TP / SL / Liquidation check (responds live to 1s price ticks)
+      // Futures TP / SL / Liquidation check (responds live to 800ms price ticks)
       if (s.futuresPos) {
         const pnl = getFuturesPnl(s.futuresPos, nextCoins);
         const roePct = (pnl / s.futuresPos.margin) * 100;
@@ -381,6 +289,167 @@ export function useSimulationLoop({
           playSfx(pnl >= 0 ? 'win' : 'loss');
           notify(closeReason);
         }
+      }
+
+      // Auto-settle expired Turbo Option on live coin price
+      if (s.activeOption && tickNowMs >= s.activeOption.expiresAtMs) {
+        const settledOpt = applyCommand(
+          s,
+          { type: 'settleOption', nowMs: tickNowMs },
+          { coins: nextCoins }
+        );
+        if (settledOpt.ok) {
+          s = settledOpt.state;
+          shouldPersistNow = true;
+          if (settledOpt.sfx) playSfx(settledOpt.sfx);
+          if (settledOpt.msg) notify(s.lang === 'en' ? settledOpt.msg.en : settledOpt.msg.ru);
+          const optPnl = settledOpt.state.optionHistory[0]?.pnlUsd ?? 0;
+          if (optPnl > 0) {
+            telegram.haptic('success');
+            spawnFloater(`+${formatUsd(optPnl)}`, 'emerald');
+          } else if (optPnl < 0) {
+            telegram.haptic('error');
+          }
+        }
+      }
+
+      s = { ...s, rngCounter: tickRng.cursor() };
+      const nw = getNetWorth(s, nextCoins);
+      if (nw > s.peakNetWorth) s = { ...s, peakNetWorth: nw };
+
+      if (shouldPersistNow) {
+        const pName =
+          telegram.getUserInfo()?.displayName || (s.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
+        const prevSeasonNum = s.activeSeasonNumber;
+        s = evaluateAchievements(s, nextCoins, pName, tickNowMs);
+        if (s.activeSeasonNumber > prevSeasonNum) {
+          notify(I18N[s.lang].seasonRolloverMsg);
+        }
+      }
+
+      stateRef.current = s;
+      setState(s);
+      if (shouldPersistNow) {
+        persist(s, nextCoins);
+      }
+    }, PRICE_TICK_MS);
+
+    return () => window.clearInterval(id);
+  }, [notify, persist, playSfx, setCoins, setState, spawnFloater, stateRef, coinsRef]);
+
+  // Exact 1s Game Clock Tick:
+  // News timer, passive focus/stress/futures drain, offline catchup, side job payout,
+  // zero-energy futures warning, sleep, P2P matching, street events, launchpad/copy,
+  // day cycle, achievements & periodic persist.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const tickNowMs = Date.now();
+      setNowMs(tickNowMs);
+      const prevS = stateRef.current;
+      if (prevS.gameOverReason) return;
+
+      const nextCoins = coinsRef.current;
+      const tickRng = createCounterRng(prevS.rngSeed, prevS.rngCounter);
+      let nextNewsSec = prevS.newsSecLeft - 1;
+      let nextNewsIdx = prevS.newsIndex;
+      let nextNewsHistory = prevS.newsHistory;
+
+      if (nextNewsSec <= 0) {
+        pendingNewsShockRef.current = true;
+        const prevItem = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
+        nextNewsIdx = (prevS.newsIndex + 1) % NEWS_ITEMS.length;
+        nextNewsHistory = [
+          {
+            day: prevS.day,
+            text: prevS.lang === 'en' ? prevItem.en : prevItem.ru,
+          },
+          ...prevS.newsHistory,
+        ].slice(0, 10);
+        nextNewsSec = NEWS_INTERVAL_SEC;
+      }
+
+      let s: GameState = {
+        ...prevS,
+        newsSecLeft: nextNewsSec,
+        newsIndex: nextNewsIdx,
+        newsHistory: nextNewsHistory,
+      };
+
+      let shouldPersistNow = false;
+      const curMaxFocus = getMaxFocus(s, tickNowMs);
+      const curMaxStress = getMaxStress(s, tickNowMs);
+
+      // Catch up passive energy & stress relief if the tab/app was backgrounded or asleep
+      const wallDeltaSec = Math.max(1, Math.floor((tickNowMs - lastTickMsRef.current) / 1000));
+      lastTickMsRef.current = tickNowMs;
+      const passiveRates = getPassiveRecoveryConfig(s, tickNowMs);
+      if (wallDeltaSec > 1) {
+        const offlineCatchup = applyOfflinePassiveRecovery(
+          s.focus,
+          s.stress,
+          wallDeltaSec - 1,
+          passiveTimersRef.current,
+          curMaxFocus,
+          curMaxStress,
+          passiveRates
+        );
+        passiveTimersRef.current = offlineCatchup.timers;
+        if (offlineCatchup.focusGained > 0 || offlineCatchup.stressRelieved > 0) {
+          shouldPersistNow = true;
+        }
+        s = {
+          ...s,
+          focus: offlineCatchup.focus,
+          stress: offlineCatchup.stress,
+        };
+      }
+
+      // Passive Focus, Stress relief & Open Futures drain (-5⚡, +3🧠 / 20s)
+      const passiveStep = stepPassiveFocusStress(
+        s.focus,
+        s.stress,
+        Boolean(s.futuresPos),
+        passiveTimersRef.current,
+        curMaxFocus,
+        curMaxStress,
+        passiveRates
+      );
+      passiveTimersRef.current = passiveStep.timers;
+      passiveSecLeftRef.current = {
+        focusRegenSecLeft: passiveStep.focusRegenSecLeft,
+        stressReliefSecLeft: passiveStep.stressReliefSecLeft,
+        futuresDrainSecLeft: passiveStep.futuresDrainSecLeft,
+      };
+      if (passiveStep.changed) {
+        shouldPersistNow = true;
+      }
+
+      s = {
+        ...s,
+        focus: passiveStep.focus,
+        stress: passiveStep.stress,
+        lastPassiveAtMs: tickNowMs,
+      };
+
+      // Active Side Job completion check
+      if (s.activeSideJob && tickNowMs >= s.activeSideJob.endsAtMs) {
+        const doneJob = s.activeSideJob;
+        s = {
+          ...s,
+          balance: Number((s.balance + doneJob.payout).toFixed(2)),
+          stress: Math.min(curMaxStress, Math.round(s.stress + doneJob.stressGain)),
+          activeSideJob: null,
+          dailyStats: { ...s.dailyStats, jobsToday: s.dailyStats.jobsToday + 1 },
+        };
+        shouldPersistNow = true;
+        playSfx('win');
+        telegram.haptic('success');
+        spawnFloater(`+${formatUsd(doneJob.payout, 0)}`, 'emerald');
+        notify(
+          s.lang === 'en'
+            ? `${I18N.en.jobDone}: +$${doneJob.payout}`
+            : `${I18N.ru.jobDone}: +$${doneJob.payout}`
+        );
       }
 
       // Open futures zero-energy 10s warning & automatic market close
@@ -555,28 +624,6 @@ export function useSimulationLoop({
         }
       }
 
-      // Auto-settle expired Turbo Option on live coin price
-      if (s.activeOption && tickNowMs >= s.activeOption.expiresAtMs) {
-        const settledOpt = applyCommand(
-          s,
-          { type: 'settleOption', nowMs: tickNowMs },
-          { coins: nextCoins }
-        );
-        if (settledOpt.ok) {
-          s = settledOpt.state;
-          shouldPersistNow = true;
-          if (settledOpt.sfx) playSfx(settledOpt.sfx);
-          if (settledOpt.msg) notify(s.lang === 'en' ? settledOpt.msg.en : settledOpt.msg.ru);
-          const optPnl = settledOpt.state.optionHistory[0]?.pnlUsd ?? 0;
-          if (optPnl > 0) {
-            telegram.haptic('success');
-            spawnFloater(`+${formatUsd(optPnl)}`, 'emerald');
-          } else if (optPnl < 0) {
-            telegram.haptic('error');
-          }
-        }
-      }
-
       // Auto-settle finished Copy Trading session (6 trades done or SL triggered)
       if (s.activeCopy && computeCopySessionState(s.activeCopy, tickNowMs).isFinished) {
         const settledCopy = applyCommand(
@@ -671,10 +718,10 @@ export function useSimulationLoop({
       if (shouldPersistNow || s.daySecLeft % 5 === 0 || s.gameOverReason) {
         persist(s, nextCoins);
       }
-    }, PRICE_TICK_MS);
+    }, 1000);
 
     return () => window.clearInterval(id);
-  }, [notify, persist, playSfx, setCoins, setNowMs, setState, spawnFloater, stateRef, coinsRef]);
+  }, [notify, persist, playSfx, setNowMs, setState, spawnFloater, stateRef, coinsRef]);
 
   return {
     priceTickSeq: simSubTickRef.current,

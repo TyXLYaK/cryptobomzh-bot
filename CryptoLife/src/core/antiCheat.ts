@@ -486,8 +486,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   nextState.balance = Number(safeBalance.toFixed(2));
   nextState.debt = Number(safeDebt.toFixed(2));
   nextState.day = safeDay;
-  nextState.focus = clamp(Math.round(Number(nextState.focus) || 0), 0, 150);
-  nextState.stress = clamp(Math.round(Number(nextState.stress) || 0), 0, 150);
+  nextState.focus = clamp(Math.round(Number(nextState.focus) || 0), 0, 300);
+  nextState.stress = clamp(Math.round(Number(nextState.stress) || 0), 0, 300);
 
   if (!HOUSING_COST_MAP.has(String(nextState.housingId || ''))) {
     nextState.housingId = 'home_box';

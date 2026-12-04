@@ -2527,16 +2527,31 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
               </span>
             </div>
 
-            {(sb.tradeEdge > 0 || sb.p2pEdge > 0 || sb.stressMult < 1) && (
-              <div className="pt-2 border-t border-slate-800/80 text-[11px] text-slate-400 font-mono-num">
-                {state.lang === 'en' ? 'Buffs:' : 'Бонусы:'}{' '}
-                <span className="text-emerald-300">
-                  {sb.tradeEdge > 0
-                    ? `-${(sb.tradeEdge * 100).toFixed(1)}% ${state.lang === 'en' ? 'slip' : 'проскальз.'}`
-                    : ''}{' '}
-                  {sb.p2pEdge > 0 ? `+${(sb.p2pEdge * 100).toFixed(1)}% P2P` : ''}{' '}
-                  {sb.stressMult < 1 ? `-${Math.round((1 - sb.stressMult) * 100)}% stress` : ''}
+            {(sb.tradeEdge > 0 || sb.p2pEdge > 0 || sb.maxFocusBonus > 0 || sb.maxStressBonus > 0) && (
+              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
+                <span className="text-slate-400 font-semibold">
+                  {state.lang === 'en' ? 'Buffs:' : 'Бонусы:'}
                 </span>
+                {sb.tradeEdge > 0 && (
+                  <span className="text-indigo-300 whitespace-nowrap">
+                    -{(sb.tradeEdge * 100).toFixed(1)}% {state.lang === 'en' ? 'slip' : 'спред'}
+                  </span>
+                )}
+                {sb.p2pEdge > 0 && (
+                  <span className="text-amber-300 whitespace-nowrap">
+                    +{(sb.p2pEdge * 100).toFixed(1)}% P2P
+                  </span>
+                )}
+                {sb.maxFocusBonus > 0 && (
+                  <span className="text-emerald-300 whitespace-nowrap">
+                    +{sb.maxFocusBonus}⚡/max
+                  </span>
+                )}
+                {sb.maxStressBonus > 0 && (
+                  <span className="text-sky-300 whitespace-nowrap">
+                    +{sb.maxStressBonus}🧠/max
+                  </span>
+                )}
               </div>
             )}
           </div>

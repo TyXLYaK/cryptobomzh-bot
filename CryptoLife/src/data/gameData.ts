@@ -544,24 +544,24 @@ export const CONSUMABLES: ConsumableItem[] = [
 ];
 
 export const UPGRADES: UpgradeItem[] = [
-  { id: 'upg_coffee_press', icon: '☕', ruName: 'Френч-пресс', enName: 'French Press', price: 90, ruDesc: 'Усиливает энергию от еды и напитков.', enDesc: 'Boosts energy gained from consumables.', bonus: { foodFocusBonus: 2 } },
-  { id: 'upg_ergo_chair', icon: '🪑', ruName: 'Мягкое кресло', enName: 'Soft Chair', price: 140, ruDesc: 'Расширяет запас выдержки у графика.', enDesc: 'Raises your stress tolerance limit.', bonus: { maxStressBonus: 5 } },
+  { id: 'upg_coffee_press', icon: '☕', ruName: 'Френч-пресс', enName: 'French Press', price: 90, ruDesc: 'Усиливает эффект еды и ускоряет восстановление энергии на 10 сек.', enDesc: 'Boosts food energy and speeds up energy recovery by 10s.', bonus: { foodFocusBonus: 2, focusRegenSecCut: 10 } },
+  { id: 'upg_ergo_chair', icon: '🪑', ruName: 'Мягкое кресло', enName: 'Soft Chair', price: 140, ruDesc: 'Повышает лимит стресса и ускоряет его спад на 15 сек.', enDesc: 'Raises stress cap and speeds up stress relief by 15s.', bonus: { maxStressBonus: 5, stressReliefSecCut: 15 } },
   { id: 'upg_thermal_mug', icon: '🥤', ruName: 'Термокружка', enName: 'Thermal Mug', price: 175, ruDesc: 'Еда и напитки лучше снимают стресс.', enDesc: 'Consumables relieve extra stress.', bonus: { foodStressRelief: 2 } },
-  { id: 'upg_ebike_tune', icon: '🛴', ruName: 'Прошивка самоката', enName: 'Scooter Tune', price: 220, ruDesc: 'Увеличивает оплату за подработки.', enDesc: 'Increases side-job payouts.', bonus: { jobMult: 1.08 } },
-  { id: 'upg_blue_light', icon: '🕶️', ruName: 'Очки от бликов', enName: 'Anti-Glare Glasses', price: 280, ruDesc: 'Поднимает максимальный запас энергии.', enDesc: 'Raises your maximum energy cap.', bonus: { maxFocusBonus: 5 } },
-  { id: 'upg_sleep_mask', icon: '😴', ruName: 'Блэкаут-маска', enName: 'Blackout Mask', price: 350, ruDesc: 'Глубокий сон даёт больше отдыха.', enDesc: 'Power naps restore more energy & calm.', bonus: { sleepFocusBonus: 5, sleepStressRelief: 3 } },
-  { id: 'terminal_pro', icon: '🖥️', ruName: 'Терминал v2', enName: 'Terminal v2', price: 440, ruDesc: 'Режет проскальзывание при панике.', enDesc: 'Cuts emotional slippage under stress.', bonus: { slipCut: 0.35 } },
-  { id: 'stress_shield', icon: '🧘', ruName: 'Холодная голова', enName: 'Cool Head', price: 580, ruDesc: 'Выше порог стресса и мягче риски.', enDesc: 'Higher stress cap & calmer risk trades.', bonus: { maxStressBonus: 5 } },
-  { id: 'upg_alert_bot', icon: '🔔', ruName: 'Скринер алертов', enName: 'Alert Scanner', price: 750, ruDesc: 'Ниже комиссия спота и выше порог стресса.', enDesc: 'Lower spot fee and higher stress cap.', bonus: { tradeEdge: 0.008, maxStressBonus: 5 } },
-  { id: 'upg_news_feed', icon: '📰', ruName: 'Приватный дайджест', enName: 'Private Digest', price: 950, ruDesc: 'Ниже комиссия спота и больше энергии.', enDesc: 'Lower spot fee and higher energy cap.', bonus: { tradeEdge: 0.01, maxFocusBonus: 5 } },
-  { id: 'upg_p2p_trust', icon: '🛡️', ruName: 'Аптечка трейдера', enName: 'Trader Kit', price: 1180, ruDesc: 'Усиливает еду и запас стрессоустойчивости.', enDesc: 'Improves food recovery & stress cap.', bonus: { foodFocusBonus: 2, foodStressRelief: 2, maxStressBonus: 5 } },
-  { id: 'upg_night_routine', icon: '🌙', ruName: 'Вечерний ритуал', enName: 'Night Routine', price: 1450, ruDesc: 'Бодрее и спокойнее каждый новый день.', enDesc: 'Extra energy & calm every new day.', bonus: { dayFocusBonus: 4, dayStressRelief: 4 } },
-  { id: 'upg_quant_script', icon: '⚙️', ruName: 'Скрипт риска', enName: 'Risk Script', price: 1780, ruDesc: 'Дешевле спот и выше потолок энергии.', enDesc: 'Cheaper spot fees & higher energy cap.', bonus: { tradeEdge: 0.01, maxFocusBonus: 5 } },
-  { id: 'upg_low_latency', icon: '⚡', ruName: 'Быстрый канал', enName: 'Low-Latency Line', price: 2150, ruDesc: 'Точнее исполнение и ниже комиссия спота.', enDesc: 'Tighter fills and lower spot fees.', bonus: { tradeEdge: 0.012 } },
-  { id: 'upg_meditation', icon: '🧘‍♂️', ruName: 'Ментальный таймер', enName: 'Mental Timer', price: 2600, ruDesc: 'Усиленный сон и запас выдержки.', enDesc: 'Stronger sleep recovery & stress cap.', bonus: { sleepFocusBonus: 4, sleepStressRelief: 6, maxStressBonus: 5 } },
-  { id: 'upg_fee_opt', icon: '📊', ruName: 'Учёт комиссий', enName: 'Fee Optimizer', price: 3050, ruDesc: 'Ниже комиссия спота и сброс стресса за день.', enDesc: 'Lower spot fee & daily stress relief.', bonus: { tradeEdge: 0.012, dayStressRelief: 3 } },
-  { id: 'upg_mentor_notes', icon: '📘', ruName: 'Конспекты профи', enName: 'Pro Playbook', price: 3550, ruDesc: 'Выше лимит энергии и утренний заряд.', enDesc: 'Higher energy cap & morning focus boost.', bonus: { maxFocusBonus: 5, dayFocusBonus: 6 } },
-  { id: 'upg_pro_desk', icon: '🎛️', ruName: 'Терминал «Pro Desk»', enName: 'Pro Desk Rig', price: 4200, ruDesc: 'Профи-сетап: скидка на спот и запас сил.', enDesc: 'Pro rig: lower spot fee & energy cap.', bonus: { tradeEdge: 0.014, maxFocusBonus: 5 } },
+  { id: 'upg_ebike_tune', icon: '🛴', ruName: 'Прошивка самоката', enName: 'Scooter Tune', price: 220, ruDesc: 'Увеличивает оплату за городские подработки.', enDesc: 'Increases side-job payouts.', bonus: { jobMult: 1.08 } },
+  { id: 'upg_blue_light', icon: '🕶️', ruName: 'Очки от бликов', enName: 'Anti-Glare Glasses', price: 280, ruDesc: 'Повышает максимальный запас энергии.', enDesc: 'Raises your maximum energy cap.', bonus: { maxFocusBonus: 5 } },
+  { id: 'upg_sleep_mask', icon: '😴', ruName: 'Блэкаут-маска', enName: 'Blackout Mask', price: 350, ruDesc: 'Глубокий сон восстанавливает больше энергии и спокойствия.', enDesc: 'Power naps restore more energy and calm.', bonus: { sleepFocusBonus: 5, sleepStressRelief: 3 } },
+  { id: 'terminal_pro', icon: '🖥️', ruName: 'Терминал v2', enName: 'Terminal v2', price: 440, ruDesc: 'Снижает проскальзывание цены при высоком стрессе.', enDesc: 'Cuts emotional slippage under stress.', bonus: { slipCut: 0.35 } },
+  { id: 'stress_shield', icon: '🧘', ruName: 'Холодная голова', enName: 'Cool Head', price: 580, ruDesc: 'Повышает порог стресса и ускоряет его спад на 15 сек.', enDesc: 'Raises stress cap and speeds up stress relief by 15s.', bonus: { maxStressBonus: 5, stressReliefSecCut: 15 } },
+  { id: 'upg_alert_bot', icon: '🔔', ruName: 'Скринер алертов', enName: 'Alert Scanner', price: 750, ruDesc: 'Снижает комиссию спота и повышает порог стресса.', enDesc: 'Lowers spot fee and raises stress cap.', bonus: { tradeEdge: 0.008, maxStressBonus: 5 } },
+  { id: 'upg_news_feed', icon: '📰', ruName: 'Приватный дайджест', enName: 'Private Digest', price: 950, ruDesc: 'Снижает комиссию спота и увеличивает запас энергии.', enDesc: 'Lowers spot fee and raises energy cap.', bonus: { tradeEdge: 0.01, maxFocusBonus: 5 } },
+  { id: 'upg_p2p_trust', icon: '🛡️', ruName: 'Аптечка трейдера', enName: 'Trader Kit', price: 1180, ruDesc: 'Усиливает эффект еды и повышает порог стресса.', enDesc: 'Improves food recovery and stress cap.', bonus: { foodFocusBonus: 2, foodStressRelief: 2, maxStressBonus: 5 } },
+  { id: 'upg_night_routine', icon: '🌙', ruName: 'Вечерний ритуал', enName: 'Night Routine', price: 1450, ruDesc: 'Даёт больше энергии и спокойствия каждое утро.', enDesc: 'Grants extra energy and calm every new day.', bonus: { dayFocusBonus: 4, dayStressRelief: 4 } },
+  { id: 'upg_quant_script', icon: '⚙️', ruName: 'Скрипт риска', enName: 'Risk Script', price: 1780, ruDesc: 'Снижает комиссию спота и поднимает потолок энергии.', enDesc: 'Lowers spot fee and raises energy cap.', bonus: { tradeEdge: 0.01, maxFocusBonus: 5 } },
+  { id: 'upg_low_latency', icon: '⚡', ruName: 'Быстрый канал', enName: 'Low-Latency Line', price: 2150, ruDesc: 'Точнее исполнение ордеров и ниже комиссия спота.', enDesc: 'Tighter fills and lower spot fees.', bonus: { tradeEdge: 0.012 } },
+  { id: 'upg_meditation', icon: '🧘‍♂️', ruName: 'Ментальный таймер', enName: 'Mental Timer', price: 2600, ruDesc: 'Увеличивает пассивный приток энергии на 1, ускоряет спад стресса на 15 сек и усиливает сон.', enDesc: 'Increases passive energy recovery by 1, speeds up stress relief by 15s, and improves sleep.', bonus: { sleepFocusBonus: 4, sleepStressRelief: 6, maxStressBonus: 5, focusRegenAmountBonus: 1, stressReliefSecCut: 15 } },
+  { id: 'upg_fee_opt', icon: '📊', ruName: 'Учёт комиссий', enName: 'Fee Optimizer', price: 3050, ruDesc: 'Снижает комиссию спота и снимает часть стресса утром.', enDesc: 'Lowers spot fee and relieves stress each morning.', bonus: { tradeEdge: 0.012, dayStressRelief: 3 } },
+  { id: 'upg_mentor_notes', icon: '📘', ruName: 'Конспекты профи', enName: 'Pro Playbook', price: 3550, ruDesc: 'Повышает лимит энергии и даёт утренний заряд бодрости.', enDesc: 'Raises energy cap and grants a morning boost.', bonus: { maxFocusBonus: 5, dayFocusBonus: 6 } },
+  { id: 'upg_pro_desk', icon: '🎛️', ruName: 'Терминал «Pro Desk»', enName: 'Pro Desk Rig', price: 4200, ruDesc: 'Снижает комиссию спота и увеличивает запас энергии.', enDesc: 'Lowers spot fee and raises energy cap.', bonus: { tradeEdge: 0.014, maxFocusBonus: 5 } },
 ];
 
 export const HOUSING: HousingItem[] = [
@@ -789,8 +789,8 @@ export const CLOTHES: ClothingItem[] = [
     ruName: 'Худи крипто-новичка',
     enName: 'Crypto Hoodie',
     price: 170,
-    ruDesc: 'Уютное худи с капюшоном: фокус и стресс +1.',
-    enDesc: 'Cozy trader hoodie: +1 focus & stress caps.',
+    ruDesc: 'Уютное худи с капюшоном: лимиты энергии и стресса +1.',
+    enDesc: 'Cozy trader hoodie: +1 energy and stress caps.',
     bonus: { maxFocusBonus: 1, maxStressBonus: 1 },
   },
   {
@@ -819,8 +819,8 @@ export const CLOTHES: ClothingItem[] = [
     ruName: 'Кэжуал с биржи',
     enName: 'Trader Smart Casual',
     price: 820,
-    ruDesc: 'Рубашка и кардиган: легче проскальзывание и +3 лимиты.',
-    enDesc: 'Sharp smart-casual: cleaner spot fills & +3 caps.',
+    ruDesc: 'Рубашка и кардиган: меньше проскальзывание и оба лимита +3.',
+    enDesc: 'Sharp smart-casual: cleaner spot fills and +3 caps.',
     bonus: { maxFocusBonus: 3, maxStressBonus: 3, tradeEdge: 0.002 },
   },
   {
@@ -829,8 +829,8 @@ export const CLOTHES: ClothingItem[] = [
     ruName: 'Минимал-лук фаундера',
     enName: 'Founder Minimalist',
     price: 1250,
-    ruDesc: 'Водолазка и чистый крой: уважение на рынке и +4 лимиты.',
-    enDesc: 'Clean founder fit: sharper fills & +4 caps.',
+    ruDesc: 'Водолазка и чистый крой: лимиты +4 и скидка на комиссию.',
+    enDesc: 'Clean founder fit: +4 caps and lower spot fees.',
     bonus: { maxFocusBonus: 4, maxStressBonus: 4, tradeEdge: 0.003 },
   },
   {
@@ -839,8 +839,8 @@ export const CLOTHES: ClothingItem[] = [
     ruName: 'Деловой пиджак',
     enName: 'Tailored Blazer',
     price: 1950,
-    ruDesc: 'Приличный крой: ниже комиссия, +5 фокус и утренний тонус.',
-    enDesc: 'Tailored blazer: lower fee, +5 focus cap & daily boost.',
+    ruDesc: 'Приличный крой: ниже комиссия, лимит энергии +5 и утренний тонус.',
+    enDesc: 'Tailored blazer: lower fee, +5 energy cap, and daily boost.',
     bonus: { maxFocusBonus: 5, maxStressBonus: 4, tradeEdge: 0.004, dayFocusBonus: 2 },
   },
   {
@@ -1624,8 +1624,8 @@ export const CLAN_RESEARCH_BRANCHES: ClanResearchBranchDef[] = [
     enTab: 'Mind',
     ruName: 'Психология и штаб',
     enName: 'Mind & Lounge',
-    ruSummary: 'Защита от стресса в сделках, утренний фокус и восстановление во сне',
-    enSummary: 'Trade stress reduction, morning focus & sleep recovery buffs',
+    ruSummary: 'Повышение лимитов энергии и стресса, ускоренное восстановление и крепкий сон',
+    enSummary: 'Higher energy and stress caps, faster recovery, and deeper sleep',
     badgeColorClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200',
   },
   {
@@ -1688,8 +1688,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Клановый терминал I',
     enName: 'Clan Trading Desk I',
-    ruDesc: '-6% к комиссии спота и +2% к турниру дня',
-    enDesc: '-6% spot fee discount & +2% daily tournament PnL',
+    ruDesc: 'Комиссия спота -6% · Турнирный PnL +2%',
+    enDesc: 'Spot fee -6% · Tournament PnL +2%',
   },
   {
     id: 'clan_trade_2',
@@ -1701,8 +1701,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 4,
     ruName: 'Быстрый стакан II',
     enName: 'Fast Orderbook II',
-    ruDesc: '-10% проскальзывания и +0.5% торговое преимущество',
-    enDesc: '-10% spot slippage & +0.5% trading edge',
+    ruDesc: 'Проскальзывание -10% · Прибыль сделок +0.5%',
+    enDesc: 'Spot slippage -10% · Trading edge +0.5%',
   },
   {
     id: 'clan_slip_desk',
@@ -1714,8 +1714,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Прямой шлюз биржи III',
     enName: 'Direct Exchange Gateway III',
-    ruDesc: '-20% проскальзывания и +1.0% торговое преимущество',
-    enDesc: '-20% spot slippage & +1.0% trading edge',
+    ruDesc: 'Проскальзывание -20% · Прибыль сделок +1.0%',
+    enDesc: 'Spot slippage -20% · Trading edge +1.0%',
   },
   {
     id: 'clan_trade_4',
@@ -1727,8 +1727,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Пул ликвидности IV',
     enName: 'Liquidity Pool IV',
-    ruDesc: 'Доп. -6% к комиссии спота и +0.5% торговое преимущество',
-    enDesc: 'Extra -6% spot fee discount & +0.5% trading edge',
+    ruDesc: 'Комиссия спота -6% · Прибыль сделок +0.5%',
+    enDesc: 'Spot fee -6% · Trading edge +0.5%',
   },
   {
     id: 'clan_citadel',
@@ -1740,8 +1740,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'Цитадель терминала V',
     enName: 'Terminal Citadel V',
-    ruDesc: 'Доп. -10% комиссии спота, +1% P2P и +8% к турниру дня',
-    enDesc: 'Extra -10% spot fee, +1% P2P edge & +8% tournament PnL',
+    ruDesc: 'Комиссия спота -10% · Маржа P2P +1% · Турнирный PnL +8%',
+    enDesc: 'Spot fee -10% · P2P spread +1% · Tournament PnL +8%',
   },
 
   // ВЕТКА 2: ПСИХОЛОГИЯ И ШТАБ (mind)
@@ -1754,8 +1754,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Штаб и лаунж I',
     enName: 'HQ Chill Lounge I',
-    ruDesc: '-8% к стрессу при сделках и +3⚡ утром',
-    enDesc: '-8% stress gain on trades & +3⚡ morning focus',
+    ruDesc: 'Лимит энергии и стресса +10 · Утром +3 к энергии · Таймер энергии -10 сек',
+    enDesc: 'Energy & stress caps +10 · Morning +3 energy · Energy timer -10s',
   },
   {
     id: 'clan_mind_2',
@@ -1767,8 +1767,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 4,
     ruName: 'Бариста штаба II',
     enName: 'HQ Espresso Bar II',
-    ruDesc: '+3⚡ к любой еде/напиткам и -3🧠 стресса каждое утро',
-    enDesc: '+3⚡ from food/drinks & -3🧠 morning stress relief',
+    ruDesc: 'Лимит энергии и стресса +12 · Еда +3 к энергии · Утром -3 к стрессу · Спад стресса -15 сек',
+    enDesc: 'Energy & stress caps +12 · Food +3 energy · Morning -3 stress · Stress relief -15s',
   },
   {
     id: 'clan_sleep_suite',
@@ -1780,8 +1780,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Комната отдыха III',
     enName: 'Recovery Suite III',
-    ruDesc: '+6⚡ фокуса и -5🧠 стресса после каждого сна',
-    enDesc: '+6⚡ focus & -5🧠 stress relief after every sleep',
+    ruDesc: 'Лимит энергии и стресса +14 · Сон +6 энергии и -5 стресса · Пассив энергии +1 ед.',
+    enDesc: 'Energy & stress caps +14 · Sleep +6 energy & -5 stress · Passive energy +1',
   },
   {
     id: 'clan_vip_lounge',
@@ -1793,8 +1793,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Совет стратегов IV',
     enName: 'Strategy Council IV',
-    ruDesc: '+5⚡ каждое утро, -8% стресса и +4% к турниру дня',
-    enDesc: '+5⚡ daily focus, -8% stress & +4% tournament PnL',
+    ruDesc: 'Лимит энергии и стресса +16 · Утром +5 к энергии · Спад стресса -15 сек · Турнирный PnL +4%',
+    enDesc: 'Energy & stress caps +16 · Morning +5 energy · Stress relief -15s · Tournament PnL +4%',
   },
   {
     id: 'clan_mind_5',
@@ -1806,8 +1806,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'Крио-капсулы дзена V',
     enName: 'Zen Cryo Pods V',
-    ruDesc: '+6⚡ и -5🧠 после сна, доп. -6% стресса в сделках',
-    enDesc: '+6⚡ & -5🧠 after sleep, extra -6% trade stress',
+    ruDesc: 'Лимит энергии и стресса +18 · Сон +6 энергии и -5 стресса · Таймер энергии -10 сек, стресса -15 сек · Пассив стресса -1 ед.',
+    enDesc: 'Energy & stress caps +18 · Sleep +6 energy & -5 stress · Timers -10s energy / -15s stress · Passive stress -1',
   },
 
   // ВЕТКА 3: P2P-СЕТЬ И АРБИТРАЖ (p2p)
@@ -1820,8 +1820,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Эскроу-канал I',
     enName: 'Escrow Channel I',
-    ruDesc: '+0.6% монет сверху в эскроу P2P',
-    enDesc: '+0.6% extra coins on escrow P2P fills',
+    ruDesc: 'Надбавка монет в P2P-эскроу +0.6%',
+    enDesc: 'Extra coins in P2P escrow +0.6%',
   },
   {
     id: 'clan_p2p_desk',
@@ -1833,8 +1833,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 4,
     ruName: 'P2P-пул клана II',
     enName: 'Clan P2P Pool II',
-    ruDesc: 'Доп. +1.0% монет сверху в эскроу P2P',
-    enDesc: 'Extra +1.0% coins on escrow P2P fills',
+    ruDesc: 'Надбавка монет в P2P-эскроу +1.0%',
+    enDesc: 'Extra coins in P2P escrow +1.0%',
   },
   {
     id: 'clan_p2p_3',
@@ -1846,8 +1846,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Сеть мерчантов III',
     enName: 'Merchant Network III',
-    ruDesc: 'Доп. +1.0% монет в P2P и -4% стресса при сделках',
-    enDesc: 'Extra +1.0% P2P coins & -4% trade stress',
+    ruDesc: 'Надбавка монет в P2P +1.0% · После сна -3 к стрессу',
+    enDesc: 'Extra coins in P2P +1.0% · Sleep -3 stress',
   },
   {
     id: 'clan_p2p_4',
@@ -1859,8 +1859,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Арбитражный мост IV',
     enName: 'Arbitrage Bridge IV',
-    ruDesc: 'Доп. +1.2% монет в P2P и +3% к турниру дня',
-    enDesc: 'Extra +1.2% P2P coins & +3% daily tournament PnL',
+    ruDesc: 'Надбавка монет в P2P +1.2% · Турнирный PnL +3%',
+    enDesc: 'Extra coins in P2P +1.2% · Tournament PnL +3%',
   },
   {
     id: 'clan_p2p_5',
@@ -1872,8 +1872,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'ОТC-Монополия V',
     enName: 'OTC Monopoly V',
-    ruDesc: 'Доп. +1.5% монет в P2P и -5% к комиссии спота',
-    enDesc: 'Extra +1.5% P2P coins & -5% spot fee discount',
+    ruDesc: 'Надбавка монет в P2P +1.5% · Комиссия спота -5%',
+    enDesc: 'Extra coins in P2P +1.5% · Spot fee -5%',
   },
 
   // ВЕТКА 4: РАДАР КИТОВ И ТУРНИРЫ (whale)
@@ -1886,8 +1886,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Сенсор объёмов I',
     enName: 'Volume Sensor I',
-    ruDesc: '+3% к турнирному PnL по всем сделкам клана',
-    enDesc: '+3% daily tournament PnL on all clan trades',
+    ruDesc: 'Турнирный PnL +3% по всем сделкам клана',
+    enDesc: 'Tournament PnL +3% on all clan trades',
   },
   {
     id: 'clan_whale_2',
@@ -1899,8 +1899,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 4,
     ruName: 'Эхолот пампов II',
     enName: 'Pump Sonar II',
-    ruDesc: '+6% к турнирному PnL во время волны китов',
-    enDesc: '+6% tournament PnL during Whale Waves',
+    ruDesc: 'Турнирный PnL +6% во время волны китов',
+    enDesc: 'Tournament PnL +6% during Whale Waves',
   },
   {
     id: 'clan_whale_radar',
@@ -1912,8 +1912,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Китовый радар III',
     enName: 'Whale Radar III',
-    ruDesc: 'Доп. +12% к очкам турнира во время волны китов',
-    enDesc: 'Extra +12% daily tournament PnL during Whale Waves',
+    ruDesc: 'Турнирный PnL +12% во время волны китов',
+    enDesc: 'Tournament PnL +12% during Whale Waves',
   },
   {
     id: 'clan_whale_4',
@@ -1925,8 +1925,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Штаб аналитиков IV',
     enName: 'Analytics Command IV',
-    ruDesc: 'Доп. +5% к турнирному PnL по всем сделкам',
-    enDesc: 'Extra +5% daily tournament PnL on all trades',
+    ruDesc: 'Турнирный PnL +5% по всем сделкам клана',
+    enDesc: 'Tournament PnL +5% on all clan trades',
   },
   {
     id: 'clan_whale_5',
@@ -1938,8 +1938,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'Гарпун Левиафана V',
     enName: 'Leviathan Harpoon V',
-    ruDesc: 'Доп. +12% к PnL на волне китов и +6% ко всем сделкам турнира',
-    enDesc: 'Extra +12% Whale Wave PnL & +6% on all tournament trades',
+    ruDesc: 'На волне китов +12% · Турнирный PnL +6% по всем сделкам',
+    enDesc: 'Whale Wave +12% · Tournament PnL +6% on all trades',
   },
 
   // ВЕТКА 5: ЛОГИСТИКА И СМЕНЫ (hustle)
@@ -1952,8 +1952,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 1,
     ruName: 'Диспетчерская I',
     enName: 'Dispatch Desk I',
-    ruDesc: '+4% к оплате всех городских подработок',
-    enDesc: '+4% payout on all city side jobs',
+    ruDesc: 'Оплата городских подработок +4%',
+    enDesc: 'Side-job payout +4%',
   },
   {
     id: 'clan_job_2',
@@ -1965,8 +1965,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 4,
     ruName: 'Склад экипировки II',
     enName: 'Gear Depot II',
-    ruDesc: '-5% расхода фокуса на сменах и +4% к оплате',
-    enDesc: '-5% shift focus cost & +4% side-job payout',
+    ruDesc: 'Расход энергии на сменах -5% · Оплата +4%',
+    enDesc: 'Shift energy cost -5% · Payout +4%',
   },
   {
     id: 'clan_job_agency',
@@ -1978,8 +1978,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 8,
     ruName: 'Биржа смен III',
     enName: 'Shift Dispatch III',
-    ruDesc: 'Доп. +8% к оплате подработок и -8% расхода фокуса',
-    enDesc: 'Extra +8% side-job payouts & -8% shift focus cost',
+    ruDesc: 'Оплата подработок +8% · Расход энергии на сменах -8%',
+    enDesc: 'Side-job payout +8% · Shift energy cost -8%',
   },
   {
     id: 'clan_job_4',
@@ -1991,8 +1991,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 13,
     ruName: 'Ночной экспресс IV',
     enName: 'Night Express IV',
-    ruDesc: 'Доп. +8% к оплате смен и +3⚡ каждое утро',
-    enDesc: 'Extra +8% side-job payouts & +3⚡ morning focus',
+    ruDesc: 'Оплата подработок +8% · Утром +3 к энергии',
+    enDesc: 'Side-job payout +8% · Morning +3 energy',
   },
   {
     id: 'clan_job_5',
@@ -2004,8 +2004,8 @@ export const CLAN_UPGRADES: ClanUpgradeDef[] = [
     minLevel: 18,
     ruName: 'Логистический картель V',
     enName: 'Logistics Cartel V',
-    ruDesc: 'Доп. +10% к оплате подработок и -8% расхода фокуса',
-    enDesc: 'Extra +10% side-job payouts & -8% shift focus cost',
+    ruDesc: 'Оплата подработок +10% · Расход энергии на сменах -8%',
+    enDesc: 'Side-job payout +10% · Shift energy cost -8%',
   },
 ];
 
@@ -2028,8 +2028,8 @@ export const STREET_EVENTS: StreetEventDef[] = [
       },
       {
         id: 'b',
-        ruLabel: 'Пройти мимо (+4⚡)',
-        enLabel: 'Walk away (+4⚡)',
+        ruLabel: 'Пройти мимо (+4 энергии)',
+        enLabel: 'Walk away (+4 energy)',
         ruHint: 'Без риска',
         enHint: 'Zero risk',
       },
@@ -2045,16 +2045,16 @@ export const STREET_EVENTS: StreetEventDef[] = [
     choices: [
       {
         id: 'a',
-        ruLabel: 'Решить тихо (-$35, -2🧠)',
-        enLabel: 'Settle quietly (-$35, -2🧠)',
+        ruLabel: 'Решить тихо (-$35, -2 стресса)',
+        enLabel: 'Settle quietly (-$35, -2 stress)',
         ruHint: 'Без беготни',
         enHint: 'No sprint',
         minCash: 35,
       },
       {
         id: 'b',
-        ruLabel: 'Уйти дворами (-14⚡, +7🧠)',
-        enLabel: 'Slip through alleys (-14⚡, +7🧠)',
+        ruLabel: 'Уйти дворами (-14 энергии, +7 стресса)',
+        enLabel: 'Slip through alleys (-14 energy, +7 stress)',
         ruHint: 'Сохранить кэш',
         enHint: 'Keep cash',
       },
@@ -2070,16 +2070,16 @@ export const STREET_EVENTS: StreetEventDef[] = [
     choices: [
       {
         id: 'a',
-        ruLabel: 'Взять заказ (+$55, -18⚡, +6🧠)',
-        enLabel: 'Take gig (+$55, -18⚡, +6🧠)',
+        ruLabel: 'Взять заказ (+$55, -18 энергии, +6 стресса)',
+        enLabel: 'Take gig (+$55, -18 energy, +6 stress)',
         ruHint: 'Гарантированный кэш',
         enHint: 'Guaranteed payout',
         minFocus: 18,
       },
       {
         id: 'b',
-        ruLabel: 'Отказаться (+2⚡)',
-        enLabel: 'Pass (+2⚡)',
+        ruLabel: 'Отказаться (+2 энергии)',
+        enLabel: 'Pass (+2 energy)',
         ruHint: 'Поберечь силы',
         enHint: 'Save energy',
       },
@@ -2103,8 +2103,8 @@ export const STREET_EVENTS: StreetEventDef[] = [
       },
       {
         id: 'b',
-        ruLabel: 'Пропустить (-3🧠)',
-        enLabel: 'Skip (-3🧠)',
+        ruLabel: 'Пропустить (-3 стресса)',
+        enLabel: 'Skip (-3 stress)',
         ruHint: 'Спокойный рассудок',
         enHint: 'Stay calm',
       },
@@ -2128,8 +2128,8 @@ export const STREET_EVENTS: StreetEventDef[] = [
       },
       {
         id: 'b',
-        ruLabel: 'Отказаться (+3⚡)',
-        enLabel: 'Decline (+3⚡)',
+        ruLabel: 'Отказаться (+3 энергии)',
+        enLabel: 'Decline (+3 energy)',
         ruHint: 'Сохранить фокус',
         enHint: 'Keep focus',
       },
@@ -2145,8 +2145,8 @@ export const STREET_EVENTS: StreetEventDef[] = [
     choices: [
       {
         id: 'a',
-        ruLabel: 'Включить eSIM-прокси (-$18, -8🧠)',
-        enLabel: 'Buy eSIM proxy (-$18, -8🧠)',
+        ruLabel: 'Включить eSIM-прокси (-$18, -8 стресса)',
+        enLabel: 'Buy eSIM proxy (-$18, -8 stress)',
         ruHint: 'Полная защита',
         enHint: 'Full protection',
         minCash: 18,
@@ -2198,9 +2198,9 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     ruTitle: '2/3 · Как забрать прибыль',
     enTitle: '2/3 · How to Lock In Profit',
     ruBody:
-      'Когда цена на графике пойдёт выше входа, переключись на «Продать». Закрытие и продажа всегда стоят 0⚡ энергии!',
+      'Когда цена на графике пойдёт выше входа, переключись на «Продать». Закрытие и продажа всегда стоят 0 энергии!',
     enBody:
-      'When the chart moves above your entry, switch to Sell. Selling and closing positions always cost 0⚡ energy!',
+      'When the chart moves above your entry, switch to Sell. Selling and closing positions always cost 0 energy!',
     ruAction: 'Следи за ценой и продавай в плюс, не тратя весь кэш в одну монету.',
     enAction: 'Watch the live chart and sell in green while keeping a cash reserve.',
     tab: 'market',
@@ -2210,9 +2210,9 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     ruTitle: '3/3 · Энергия, сон и страховка',
     enTitle: '3/3 · Energy, Sleep & Backup',
     ruBody:
-      'Сверху твои ⚡ Энергия и 🧠 Стресс: раз в день жми 🌙 10с бесплатно. За кэшем без риска иди в «Город → Подработки». Остальные режимы откроются сами!',
+      'Сверху твои Энергия и Стресс: раз в день доступен бесплатный сон (10с). За кэшем без риска иди в «Город → Подработки». Остальные режимы откроются сами!',
     enBody:
-      'Watch ⚡ Energy & 🧠 Stress above, tap 🌙 10s free once a day, and run City → Side Jobs for risk-free cash. New modes unlock as you trade!',
+      'Watch Energy & Stress above, use the free 10s sleep once a day, and run City → Side Jobs for risk-free cash. New modes unlock as you trade!',
     ruAction: 'Жми «Начать!» и делай капитал с коробки до пентхауса.',
     enAction: 'Tap Start! and grow your $100 box into a penthouse.',
     tab: 'market',
@@ -2295,9 +2295,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '2. Спот и Лимитный ордер',
       enTitle: '2. Spot & Limit Orders',
       ruBody:
-        '«Купить» добавляет монету и считает среднюю цену входа, а «Продать» всегда стоит 0⚡. Когда откроется «Лимит», сможешь ставить авто-заявку на нужную цену.',
+        '«Купить» добавляет монету и считает среднюю цену входа, а «Продать» всегда стоит 0 энергии. Когда откроется «Лимит», сможешь ставить авто-заявку на нужную цену.',
       enBody:
-        'Buy tracks your average entry and Sell always costs 0⚡ energy. Once Limit unlocks, set auto-orders at your target price.',
+        'Buy tracks your average entry and Sell always costs 0 energy. Once Limit unlocks, set auto-orders at your target price.',
       tour: 'market-side',
     },
     {
@@ -2315,18 +2315,18 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '1. Маржа и плечо x2–x50',
       enTitle: '1. Margin & x2–x50 Leverage',
       ruBody:
-        'Выбери сумму залога (маржу) и плечо. Чем выше плечо, тем быстрее растёт прибыль, но ближе цена ликвидации и выше 🧠 стресс.',
+        'Выбери сумму залога (маржу) и плечо. Чем выше плечо, тем быстрее растёт прибыль, но ближе цена ликвидации и выше стресс.',
       enBody:
-        'Pick your margin and leverage. Higher leverage multiplies gains faster, but tightens liquidation distance and adds 🧠 stress.',
+        'Pick your margin and leverage. Higher leverage multiplies gains faster, but tightens liquidation distance and adds stress.',
       tour: 'market-futures-lev',
     },
     {
       ruTitle: '2. Авто-выход (TP / SL) и цена энергии',
       enTitle: '2. Auto TP / SL & Active Drain',
       ruBody:
-        'Поставь TP% и SL%, чтобы позиция закрылась сама. Пока фьючерс открыт, каждые 20с уходит -5⚡ энергии и +3🧠 стресса.',
+        'Поставь TP% и SL%, чтобы позиция закрылась сама. Пока фьючерс открыт, каждые 20с уходит -5 энергии и +3 стресса.',
       enBody:
-        'Set TP% and SL% for auto-exit. While a futures trade is open, it drains -5⚡ energy and adds +3🧠 stress every 20s.',
+        'Set TP% and SL% for auto-exit. While a futures trade is open, it drains -5 energy and adds +3 stress every 20s.',
       tour: 'market-futures-cta',
     },
   ],
@@ -2424,9 +2424,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '2. Энергия и стресс в казино',
       enTitle: '2. Energy & Stress Rules',
       ruBody:
-        'Проигрыши повышают 🧠 стресс, а победы немного его снимают. Если стресс на максимуме — отдохни или поспи.',
+        'Проигрыши повышают стресс, а победы немного его снимают. Если стресс достиг максимума — отдохни или поспи.',
       enBody:
-        'Losses raise 🧠 stress while wins relieve a bit. If stress hits max, cool down or sleep.',
+        'Losses raise stress while wins relieve a bit. If stress hits max, cool down or sleep.',
       tour: 'header-stats',
     },
   ],
@@ -2455,9 +2455,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '1. Поле 5×5 с алмазами и бомбами',
       enTitle: '1. 5×5 Diamond & Mine Grid',
       ruBody:
-        'Нажми «Начать Мины», затем открывай клетки с 💎 — каждый безопасный шаг растит множитель. Попадёшь на 💣 — ставка сгорит.',
+        'Нажми «Начать Мины», затем открывай клетки с алмазами — каждый безопасный шаг растит множитель. Попадёшь на бомбу — ставка сгорит.',
       enBody:
-        'Start a round and tap tiles for 💎 to grow your multiplier. Hitting a 💣 ends the round.',
+        'Start a round and tap diamond tiles to grow your multiplier. Hitting a bomb ends the round.',
       tour: 'casino-mines-grid',
     },
     {
@@ -2515,9 +2515,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '1. Тонус, Апгрейды, Жильё и Авто',
       enTitle: '1. Tone, Upgrades, Housing & Cars',
       ruBody:
-        'Переключай 4 категории: «Тонус» лечит ⚡ и 🧠 сразу, «Апгрейды» навсегда снижают комиссии и поднимают лимиты до 150.',
+        'Переключай категории: «Тонус» сразу восполняет энергию и снимает стресс, а «Апгрейды» снижают комиссии, ускоряют восстановление и поднимают лимиты до 150 (с кланом до 220, с бустами до 300).',
       enBody:
-        'Switch categories: Tone restores ⚡ & 🧠 instantly, while Upgrades permanently cut fees and raise caps up to 150.',
+        'Switch categories: Tone restores energy and calm immediately, while Upgrades cut fees, speed up recovery, and raise caps up to 150 (220 with clan, 300 with boosts).',
       tour: 'shop-tabs',
     },
     {
@@ -2555,9 +2555,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '1. 6 подработок с гарантированным доходом',
       enTitle: '1. 6 Risk-Free Side Shifts',
       ruBody:
-        'Открыты, пока общие активы ≤ $400. Каждая смена показывает время, точную награду в $ и расход ⚡/🧠 — уйти в минус тут нельзя!',
+        'Открыты, пока общие активы ≤ $400. Каждая смена показывает длительность, награду в долларах и расход энергии и стресса — уйти в минус здесь нельзя.',
       enBody:
-        'Open while gross assets ≤ $400. Every shift shows exact time, USD payout, and ⚡/🧠 cost — zero chance of losing money.',
+        'Open while gross assets ≤ $400. Every shift shows duration, USD payout, and energy/stress cost — zero chance of losing money.',
       tour: 'bank-job',
     },
   ],
@@ -2628,9 +2628,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '1. Аватарки, рамки, бусты и пакеты',
       enTitle: '1. Avatars, Frames, Boosts & Cash',
       ruBody:
-        'Примеряй коллекционные аватарки и рамки чата/профиля прямо в шапке, подключай бусты ⚡/🧠 или бери дневные пакеты за Telegram Stars.',
+        'Примеряй коллекционные аватарки и рамки прямо в шапке, подключай бусты энергии и стресса или бери дневные пакеты за Telegram Stars.',
       enBody:
-        'Preview collector avatars and chat/profile frames in the header, activate ⚡/🧠 boosts, or grab daily-capped cash packs via Stars.',
+        'Preview collector avatars and frames in the header, activate energy and stress boosts, or grab daily-capped cash packs via Stars.',
       tour: 'donate-tabs',
     },
   ],
@@ -2721,15 +2721,15 @@ export const GLOSSARY: GlossaryEntry[] = [
     id: 'focus',
     ruTerm: '⚡ Энергия (Фокус)',
     enTerm: '⚡ Energy (Focus)',
-    ruBody: 'Целое число (база 100, с апгрейдами и бустами до 150). Тратится на входы в сделки, казино и подработки. Восстанавливается +1⚡ каждые 2 мин, едой и сном. При открытом фьючерсе уходит -5⚡ каждые 20с. Продажа и закрытие позиций всегда 0⚡.',
-    enBody: 'Whole-number stat (base 100, up to 150 with upgrades/boosts). Spent on entries, casino & side jobs. Recovers +1⚡ every 2 min, via food & sleep. Open futures drain -5⚡ every 20s. Exits always cost 0⚡.',
+    ruBody: 'Целое число: база 100, в магазине до 150, с веткой клана до 220, с бустами до 300. Восстанавливается от +1 каждые 2.5 мин на старте до +3 каждые 2 мин в клане и +4 каждые 1.5 мин с бустами. Открытый фьючерс тратит -5 каждые 20 сек; закрытие сделок всегда бесплатно.',
+    enBody: 'Whole number: base 100, 150 via shop, 220 with clan, up to 300 with boosts. Recovers from +1 every 2.5 min at start to +3 every 2 min with clan and +4 every 1.5 min with boosts. Open futures cost -5 every 20s; exits cost 0.',
   },
   {
     id: 'stress',
     ruTerm: '🧠 Стресс',
     enTerm: '🧠 Stress',
-    ruBody: 'Целое число (предел 100, с апгрейдами и бустами до 150). Растёт от риска, проигрышей и удержания фьючерсов (+3🧠 каждые 20с). Спадает на -1🧠 каждые 3 мин. На высоком стрессе растут комиссии и проскальзывание, а на максимуме рисковые входы блокируются.',
-    enBody: 'Whole-number stat (cap 100, up to 150 with upgrades/boosts). Grows from risk, losses & open futures (+3🧠 every 20s). Cools -1🧠 every 3 min. High stress penalizes fees & slippage, and max stress locks risky entries.',
+    ruBody: 'Целое число: база 100, в магазине до 150, с веткой клана до 220, с бустами до 300. Растёт от риска, проигрышей и фьючерсов (+3 каждые 20 сек). Спадает от -1 каждые 3 мин на старте до -2 каждые 1.5 мин в клане и -3 каждые 75 сек с бустами.',
+    enBody: 'Whole number: base 100, 150 via shop, 220 with clan, up to 300 with boosts. Grows from risk, losses, and futures (+3 every 20s). Cools from -1 every 3 min at start to -2 every 1.5 min with clan and -3 every 75s with boosts.',
   },
   {
     id: 'bankruptcy',

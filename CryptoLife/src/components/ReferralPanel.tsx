@@ -79,8 +79,8 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
           </h2>
           <p className="text-xs text-slate-400 leading-relaxed">
             {isEn
-              ? `For each active friend: +$${REFERRAL_CONFIG.inviterPerFriendCash} and +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts. Friend gets +$${REFERRAL_CONFIG.inviteeRewardCash} and ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}%.`
-              : `Тебе за активного друга: +$${REFERRAL_CONFIG.inviterPerFriendCash} и +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} очк. Другу: +$${REFERRAL_CONFIG.inviteeRewardCash} и ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}%.`}
+              ? `For each active friend: +$${REFERRAL_CONFIG.inviterPerFriendCash} and +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts. Friend gets +$${REFERRAL_CONFIG.inviteeRewardCash} and +${REFERRAL_CONFIG.inviteeRewardFocus} energy.`
+              : `Тебе за активного друга: +$${REFERRAL_CONFIG.inviterPerFriendCash} и +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} очк. Другу: +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии.`}
           </p>
         </div>
 
@@ -199,8 +199,8 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="leading-snug">
               {isEn
-                ? `Welcome bonus claimed (+$${REFERRAL_CONFIG.inviteeRewardCash} · ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}%).`
-                : `Бонус получен (+$${REFERRAL_CONFIG.inviteeRewardCash} · ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}%).`}
+                ? `Welcome bonus claimed (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} energy).`
+                : `Бонус получен (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} энергии).`}
             </span>
           </div>
         ) : (
@@ -262,8 +262,8 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
             >
               {qualification.qualified
                 ? isEn
-                  ? `Claim Bonus (+$${REFERRAL_CONFIG.inviteeRewardCash} · ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}%)`
-                  : `Забрать бонус (+$${REFERRAL_CONFIG.inviteeRewardCash} · ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}%)`
+                  ? `Claim Bonus (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} energy)`
+                  : `Забрать бонус (+$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus} энергии)`
                 : isEn
                   ? `Activation steps: ${qualification.completedSteps}/${qualification.totalSteps}`
                   : `Условия активации: ${qualification.completedSteps}/${qualification.totalSteps}`}
@@ -308,10 +308,10 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-emerald-300 mt-1">
                     <span className="whitespace-nowrap">+${ms.rewardCash}</span>
-                    <span className="whitespace-nowrap">⚡+{ms.rewardFocus}</span>
+                    <span className="whitespace-nowrap">+{ms.rewardFocus} {isEn ? 'energy' : 'энергии'}</span>
                     {ms.cosmeticId && (
                       <span className="whitespace-nowrap text-sky-300">
-                        {isEn ? '🐋 Whale Frame' : '🐋 Рамка кита'}
+                        {isEn ? 'Whale Frame' : 'Рамка кита'}
                       </span>
                     )}
                   </div>

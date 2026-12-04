@@ -29,87 +29,87 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_av_star_street_hacker',
     category: 'avatars',
-    stars: 55,
+    stars: 85,
     ruTitle: 'Кибер-Хакер',
-    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    ruDesc: 'Ночной скальпер.',
     avatarId: 'av_star_street_hacker',
   },
   {
     id: 'sku_av_star_shiba_ronin',
     category: 'avatars',
-    stars: 65,
+    stars: 100,
     ruTitle: 'Шиба-Ронин',
-    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    ruDesc: 'Уличный мем-трейдер.',
     avatarId: 'av_star_shiba_ronin',
   },
   {
     id: 'sku_av_star_abyss_whale',
     category: 'avatars',
-    stars: 120,
+    stars: 180,
     ruTitle: 'Глубинный Кит',
-    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    ruDesc: 'Кит-маркетмейкер.',
     avatarId: 'av_star_abyss_whale',
   },
   {
     id: 'sku_av_star_golden_bull',
     category: 'avatars',
-    stars: 150,
+    stars: 225,
     ruTitle: 'Золотой Бык',
-    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    ruDesc: 'Символ буллрана.',
     avatarId: 'av_star_golden_bull',
   },
   {
     id: 'sku_av_star_moon_cosmonaut',
     category: 'avatars',
-    stars: 180,
+    stars: 270,
     ruTitle: 'Туземун-Пилот',
-    ruDesc: 'Эксклюзивный коллекционный аватар профиля.',
+    ruDesc: 'Курс на орбиту.',
     avatarId: 'av_star_moon_cosmonaut',
   },
   {
     id: 'sku_av_star_satoshi_ghost',
     category: 'avatars',
-    stars: 250,
+    stars: 380,
     ruTitle: 'Призрак Сатоши',
-    ruDesc: 'Мифический коллекционный аватар профиля.',
+    ruDesc: 'Мифическая маска сети.',
     avatarId: 'av_star_satoshi_ghost',
   },
   {
     id: 'sku_av_star_diamond_hands',
     category: 'avatars',
-    stars: 20,
+    stars: 35,
     ruTitle: 'Алмазные Руки',
-    ruDesc: 'Редкая эмблема-аватар профиля.',
+    ruDesc: 'Железная выдержка.',
     avatarId: 'av_star_diamond_hands',
   },
   {
     id: 'sku_av_star_street_wolf',
     category: 'avatars',
-    stars: 25,
+    stars: 45,
     ruTitle: 'Волк Района',
-    ruDesc: 'Редкая эмблема-аватар профиля.',
+    ruDesc: 'Охотник за сделками.',
     avatarId: 'av_star_street_wolf',
   },
   {
     id: 'sku_av_star_bull_fire',
     category: 'avatars',
-    stars: 30,
+    stars: 50,
     ruTitle: 'Пиро-Ликвидатор',
-    ruDesc: 'Редкая эмблема-аватар профиля.',
+    ruDesc: 'Мастер фьючерсов.',
     avatarId: 'av_star_bull_fire',
   },
   {
     id: 'sku_av_star_degen_ape',
     category: 'avatars',
-    stars: 35,
+    stars: 60,
     ruTitle: 'Альфа-Обезьяна',
-    ruDesc: 'Редкая эмблема-аватар профиля.',
+    ruDesc: 'Классика мем-коинов.',
     avatarId: 'av_star_degen_ape',
   },
   {
     id: 'sku_av_star_quantum_owl',
     category: 'avatars',
-    stars: 45,
+    stars: 75,
     ruTitle: 'Квантовый Филин',
     ruDesc: 'Ночной аналитик.',
     avatarId: 'av_star_quantum_owl',
@@ -117,7 +117,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_av_star_vip_cat',
     category: 'avatars',
-    stars: 75,
+    stars: 120,
     ruTitle: 'Кот-Миллионер',
     ruDesc: 'Резидент пентхауса.',
     avatarId: 'av_star_vip_cat',
@@ -125,7 +125,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_av_star_cyber_samurai',
     category: 'avatars',
-    stars: 85,
+    stars: 135,
     ruTitle: 'Кибер-Самурай',
     ruDesc: 'Холодный скальпинг.',
     avatarId: 'av_star_cyber_samurai',
@@ -133,7 +133,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_av_star_cyber_dragon',
     category: 'avatars',
-    stars: 90,
+    stars: 145,
     ruTitle: 'Дракон Биржи',
     ruDesc: 'Хранитель пампов.',
     avatarId: 'av_star_cyber_dragon',
@@ -141,7 +141,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_av_star_void_king',
     category: 'avatars',
-    stars: 135,
+    stars: 210,
     ruTitle: 'Король Волатильности',
     ruDesc: 'Повелитель свечей.',
     avatarId: 'av_star_void_king',
@@ -151,7 +151,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_cyber',
     category: 'cosmetics',
-    stars: 50,
+    stars: 80,
     ruTitle: 'Неоновый контур',
     ruDesc: 'Фиолетово-индиго рамка профиля.',
     cosmeticId: 'cos_star_cyber',
@@ -159,7 +159,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_emerald',
     category: 'cosmetics',
-    stars: 65,
+    stars: 100,
     ruTitle: 'Изумрудный Бык',
     ruDesc: 'Изумрудная оправа зелёных свечей.',
     cosmeticId: 'cos_star_emerald',
@@ -167,7 +167,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_crimson',
     category: 'cosmetics',
-    stars: 80,
+    stars: 125,
     ruTitle: 'Пламя Ликвидатора',
     ruDesc: 'Огненно-рубиновая оправа профиля.',
     cosmeticId: 'cos_star_crimson',
@@ -175,7 +175,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_oligarch',
     category: 'cosmetics',
-    stars: 100,
+    stars: 160,
     ruTitle: 'Аура Олигарха',
     ruDesc: 'Золотая рамка и акцент тега.',
     cosmeticId: 'cos_star_oligarch',
@@ -183,7 +183,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_solar',
     category: 'cosmetics',
-    stars: 125,
+    stars: 195,
     ruTitle: 'Солнечный Импульс',
     ruDesc: 'Янтарно-солнечное свечение аватара.',
     cosmeticId: 'cos_star_solar',
@@ -191,7 +191,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_obsidian',
     category: 'cosmetics',
-    stars: 150,
+    stars: 235,
     ruTitle: 'Обсидиановый Кит',
     ruDesc: 'Обсидиановая оправа с бирюзой.',
     cosmeticId: 'cos_star_obsidian',
@@ -199,7 +199,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_prism',
     category: 'cosmetics',
-    stars: 190,
+    stars: 295,
     ruTitle: 'Квантовый Спектр',
     ruDesc: 'Сапфирово-индиговый ореол.',
     cosmeticId: 'cos_star_prism',
@@ -207,7 +207,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cos_satoshi',
     category: 'cosmetics',
-    stars: 250,
+    stars: 390,
     ruTitle: 'Печать Сатоши',
     ruDesc: 'Платиново-изумрудная рамка.',
     cosmeticId: 'cos_star_satoshi',
@@ -217,7 +217,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_neon',
     category: 'cosmetics',
-    stars: 40,
+    stars: 65,
     ruTitle: 'Неоновый импульс',
     ruDesc: 'Фиолетово-неоновый стиль в чатах.',
     messageFrameId: 'msg_star_neon',
@@ -225,7 +225,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_plasma',
     category: 'cosmetics',
-    stars: 50,
+    stars: 80,
     ruTitle: 'Плазма-Тренд',
     ruDesc: 'Электрический синий стиль в чатах.',
     messageFrameId: 'msg_star_plasma',
@@ -233,7 +233,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_emerald',
     category: 'cosmetics',
-    stars: 60,
+    stars: 95,
     ruTitle: 'Зелёная свеча',
     ruDesc: 'Изумрудный терминальный стиль.',
     messageFrameId: 'msg_star_emerald',
@@ -241,7 +241,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_crimson',
     category: 'cosmetics',
-    stars: 85,
+    stars: 135,
     ruTitle: 'Огонь ликвидации',
     ruDesc: 'Рубиново-огненный стиль чата.',
     messageFrameId: 'msg_star_crimson',
@@ -249,7 +249,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_gold',
     category: 'cosmetics',
-    stars: 110,
+    stars: 175,
     ruTitle: 'Золотой тикер',
     ruDesc: 'Золотой стиль с короной в чате.',
     messageFrameId: 'msg_star_gold',
@@ -257,7 +257,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_aurora',
     category: 'cosmetics',
-    stars: 130,
+    stars: 205,
     ruTitle: 'Полярный Памп',
     ruDesc: 'Сияние изумруда и фиолета.',
     messageFrameId: 'msg_star_aurora',
@@ -265,7 +265,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_obsidian',
     category: 'cosmetics',
-    stars: 150,
+    stars: 240,
     ruTitle: 'Обсидиан VIP',
     ruDesc: 'Чёрно-бирюзовый VIP-стиль.',
     messageFrameId: 'msg_star_obsidian',
@@ -273,7 +273,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_msg_satoshi',
     category: 'cosmetics',
-    stars: 220,
+    stars: 350,
     ruTitle: 'Генезис Сатоши',
     ruDesc: 'Платиново-бирюзовая легенда.',
     messageFrameId: 'msg_star_satoshi',
@@ -283,45 +283,45 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_boost_focus_24h',
     category: 'boosts',
-    stars: 35,
+    stars: 55,
     ruTitle: 'Антистресс-пропуск',
-    ruDesc: '+10 лимит стресса · +8⚡ сон · +4⚡ еда',
+    ruDesc: '+25🧠/max · ⏱️-10с 🧠 · +8⚡/сон · +4⚡/еда',
     boostId: 'boost_focus_24h',
     durationHours: 24,
   },
   {
     id: 'sku_boost_energy_24h',
     category: 'boosts',
-    stars: 40,
+    stars: 65,
     ruTitle: 'Энерго-резерв',
-    ruDesc: '+10 лимит энергии · +6⚡ и -4🧠 каждое утро',
+    ruDesc: '+25⚡/max · ⏱️-15с ⚡ · +6⚡/утро · -4🧠/утро',
     boostId: 'boost_energy_24h',
     durationHours: 24,
   },
   {
     id: 'sku_boost_job_24h',
     category: 'boosts',
-    stars: 50,
+    stars: 80,
     ruTitle: 'Турбо-смены',
-    ruDesc: 'Смены на 20% быстрее · оплата +12%',
+    ruDesc: '⏱️-20% смены · +12% смены',
     boostId: 'boost_job_24h',
     durationHours: 24,
   },
   {
     id: 'sku_boost_trader_24h',
     category: 'boosts',
-    stars: 65,
+    stars: 105,
     ruTitle: 'Терминал PRO-пасс',
-    ruDesc: '+6 лимит ⚡ · +6 лимит 🧠 · защита от паники',
+    ruDesc: '+20⚡/max · +20🧠/max · 🛡️ антипаника · +1% сделка',
     boostId: 'boost_trader_24h',
     durationHours: 24,
   },
   {
     id: 'sku_boost_vip_7d',
     category: 'boosts',
-    stars: 140,
+    stars: 225,
     ruTitle: 'VIP-комфорт',
-    ruDesc: '+10 лимит ⚡ и 🧠 · +8⚡/-5🧠 утром · +10% смены · ★ VIP',
+    ruDesc: '+35⚡/max · +35🧠/max · +1⚡/пассив · -1🧠/пассив · ⏱️-15с ⚡ · ⏱️-5с 🧠 · +8⚡/утро · -5🧠/утро · +10% смены',
     boostId: 'boost_vip_7d',
     durationHours: 168,
   },
@@ -330,7 +330,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cash_small',
     category: 'cash',
-    stars: 25,
+    stars: 40,
     ruTitle: 'Карманный старт',
     ruDesc: 'На первые сделки и еду.',
     cashAmount: 150,
@@ -338,7 +338,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cash_pro',
     category: 'cash',
-    stars: 45,
+    stars: 75,
     ruTitle: 'Портфель скальпера',
     ruDesc: 'Бонус +5% к базовому курсу.',
     cashAmount: 280,
@@ -346,7 +346,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cash_medium',
     category: 'cash',
-    stars: 75,
+    stars: 120,
     ruTitle: 'Рабочий депозит',
     ruDesc: 'Бонус +10% к базовому курсу.',
     cashAmount: 500,
@@ -354,7 +354,7 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cash_large',
     category: 'cash',
-    stars: 150,
+    stars: 240,
     ruTitle: 'Кейс трейдера',
     ruDesc: 'Бонус +15% к базовому курсу.',
     cashAmount: 1150,
@@ -362,9 +362,9 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   {
     id: 'sku_cash_whale',
     category: 'cash',
-    stars: 300,
+    stars: 480,
     ruTitle: 'Чемодан кита',
-    ruDesc: 'Максимальный буст депозита (+20%).',
+    ruDesc: 'Бонус +20% максимальной выгоды.',
     cashAmount: 2600,
   },
 ];
@@ -1499,8 +1499,8 @@ function sanitizeAndVerifySync(input: {
   nextState.balance = Number(safeBalance.toFixed(2));
   nextState.debt = Number(safeDebt.toFixed(2));
   nextState.day = safeDay;
-  nextState.focus = acClamp(Math.round(Number(nextState.focus) || 0), 0, 150);
-  nextState.stress = acClamp(Math.round(Number(nextState.stress) || 0), 0, 150);
+  nextState.focus = acClamp(Math.round(Number(nextState.focus) || 0), 0, 300);
+  nextState.stress = acClamp(Math.round(Number(nextState.stress) || 0), 0, 300);
   if (!(String(nextState.housingId || '') in AC_HOUSING_COSTS)) nextState.housingId = 'home_box';
   if (!(String(nextState.carId || '') in AC_CAR_COSTS)) nextState.carId = 'car_none';
   if (!(String(nextState.clothingId || '') in AC_CLOTHING_COSTS)) nextState.clothingId = 'cloth_rags';

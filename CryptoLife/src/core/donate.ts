@@ -48,14 +48,16 @@ export interface DonateSkuDef {
 export const DONATE_CONFIG = {
   /** Daily cap: max cash pack purchases per UTC day */
   maxCashPacksPerUtcDay: 3,
-  /** Integer energy & stress cap boosts (capped at 150 total to keep gameplay balanced) */
+  /** Integer energy & stress cap boosts (+80 max, raising maxed clan cap from 220 to 300) + passive speed/amount boosts */
   focusBoost: {
-    maxStressBonus: 10,
+    maxStressBonus: 25,
+    stressReliefSecCut: 10,
     foodFocusBonus: 4,
     sleepFocusBonus: 8,
   },
   energyBoost: {
-    maxFocusBonus: 10,
+    maxFocusBonus: 25,
+    focusRegenSecCut: 15,
     dayFocusBonus: 6,
     dayStressRelief: 4,
   },
@@ -64,17 +66,21 @@ export const DONATE_CONFIG = {
     durationMult: 0.8,
   },
   traderBoost: {
-    maxFocusBonus: 6,
-    maxStressBonus: 6,
+    maxFocusBonus: 20,
+    maxStressBonus: 20,
     slipCut: 0.15,
     tradeEdge: 0.01,
   },
   vipBoost: {
-    maxFocusBonus: 10,
-    maxStressBonus: 10,
+    maxFocusBonus: 35,
+    maxStressBonus: 35,
     dayFocusBonus: 8,
     dayStressRelief: 5,
     jobMult: 1.1,
+    focusRegenSecCut: 15,
+    focusRegenAmountBonus: 1,
+    stressReliefSecCut: 5,
+    stressReliefAmountBonus: 1,
   },
 } as const;
 
@@ -91,7 +97,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Cyber Hacker',
     ruDesc: 'Ночной скальпер.',
     enDesc: 'Night scalper.',
-    stars: 55,
+    stars: 85,
   },
   {
     id: 'av_star_shiba_ronin',
@@ -104,7 +110,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Shiba Ronin',
     ruDesc: 'Уличный мем-трейдер.',
     enDesc: 'Street meme trader.',
-    stars: 65,
+    stars: 100,
   },
   {
     id: 'av_star_abyss_whale',
@@ -117,7 +123,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Abyss Whale',
     ruDesc: 'Кит-маркетмейкер.',
     enDesc: 'Market-maker whale.',
-    stars: 120,
+    stars: 180,
   },
   {
     id: 'av_star_golden_bull',
@@ -130,7 +136,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Golden Bull',
     ruDesc: 'Символ буллрана.',
     enDesc: 'Bull-run icon.',
-    stars: 150,
+    stars: 225,
   },
   {
     id: 'av_star_moon_cosmonaut',
@@ -143,7 +149,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Moon Pilot',
     ruDesc: 'Курс на орбиту.',
     enDesc: 'Bound for orbit.',
-    stars: 180,
+    stars: 270,
   },
   {
     id: 'av_star_satoshi_ghost',
@@ -156,7 +162,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Satoshi Ghost',
     ruDesc: 'Мифическая маска сети.',
     enDesc: 'Mythic genesis mask.',
-    stars: 250,
+    stars: 380,
   },
 
   // --- COLLECTOR EMBLEM AVATARS ---
@@ -170,7 +176,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Diamond Hands',
     ruDesc: 'Железная выдержка.',
     enDesc: 'Iron hold discipline.',
-    stars: 20,
+    stars: 35,
   },
   {
     id: 'av_star_street_wolf',
@@ -182,7 +188,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Street Wolf',
     ruDesc: 'Охотник за сделками.',
     enDesc: 'Sharp deal hunter.',
-    stars: 25,
+    stars: 45,
   },
   {
     id: 'av_star_bull_fire',
@@ -194,7 +200,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Pyro Liquidator',
     ruDesc: 'Мастер фьючерсов.',
     enDesc: 'Futures master.',
-    stars: 30,
+    stars: 50,
   },
   {
     id: 'av_star_degen_ape',
@@ -206,7 +212,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Alpha Ape',
     ruDesc: 'Классика мем-коинов.',
     enDesc: 'Meme-coin classic.',
-    stars: 35,
+    stars: 60,
   },
   {
     id: 'av_star_quantum_owl',
@@ -218,7 +224,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Quantum Owl',
     ruDesc: 'Ночной аналитик.',
     enDesc: 'Night chart analyst.',
-    stars: 45,
+    stars: 75,
   },
   {
     id: 'av_star_vip_cat',
@@ -230,7 +236,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Millionaire Cat',
     ruDesc: 'Резидент пентхауса.',
     enDesc: 'Penthouse resident.',
-    stars: 75,
+    stars: 120,
   },
   {
     id: 'av_star_cyber_samurai',
@@ -242,7 +248,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Cyber Samurai',
     ruDesc: 'Холодный скальпинг.',
     enDesc: 'Cold-blooded scalper.',
-    stars: 85,
+    stars: 135,
   },
   {
     id: 'av_star_cyber_dragon',
@@ -254,7 +260,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Exchange Dragon',
     ruDesc: 'Хранитель пампов.',
     enDesc: 'Overnight pump guardian.',
-    stars: 90,
+    stars: 145,
   },
   {
     id: 'av_star_void_king',
@@ -266,7 +272,7 @@ export const PREMIUM_AVATARS: PremiumAvatarDef[] = [
     enTitle: 'Volatility King',
     ruDesc: 'Повелитель свечей.',
     enDesc: 'Ruler of wild candles.',
-    stars: 135,
+    stars: 210,
   },
 ];
 
@@ -323,7 +329,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_cyber',
     category: 'cosmetics',
-    stars: 50,
+    stars: 80,
     icon: '⚡',
     ruTitle: 'Неоновый контур',
     enTitle: 'Neon Circuit',
@@ -338,7 +344,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_emerald',
     category: 'cosmetics',
-    stars: 65,
+    stars: 100,
     icon: '💚',
     ruTitle: 'Изумрудный Бык',
     enTitle: 'Emerald Bull',
@@ -353,7 +359,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_crimson',
     category: 'cosmetics',
-    stars: 80,
+    stars: 125,
     icon: '🔥',
     ruTitle: 'Пламя Ликвидатора',
     enTitle: 'Liquidator Flame',
@@ -368,7 +374,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_oligarch',
     category: 'cosmetics',
-    stars: 100,
+    stars: 160,
     icon: '👑',
     ruTitle: 'Аура Олигарха',
     enTitle: 'Oligarch Aura',
@@ -383,7 +389,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_solar',
     category: 'cosmetics',
-    stars: 125,
+    stars: 195,
     icon: '☀️',
     ruTitle: 'Солнечный Импульс',
     enTitle: 'Solar Flare',
@@ -398,7 +404,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_obsidian',
     category: 'cosmetics',
-    stars: 150,
+    stars: 235,
     icon: '🖤',
     ruTitle: 'Обсидиановый Кит',
     enTitle: 'Obsidian Whale',
@@ -413,7 +419,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_prism',
     category: 'cosmetics',
-    stars: 190,
+    stars: 295,
     icon: '🌌',
     ruTitle: 'Квантовый Спектр',
     enTitle: 'Quantum Prism',
@@ -428,7 +434,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cos_satoshi',
     category: 'cosmetics',
-    stars: 250,
+    stars: 390,
     icon: '💠',
     ruTitle: 'Печать Сатоши',
     enTitle: 'Satoshi Crest',
@@ -445,7 +451,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_neon',
     category: 'cosmetics',
-    stars: 40,
+    stars: 65,
     icon: '💜',
     ruTitle: 'Неоновый импульс',
     enTitle: 'Neon Pulse',
@@ -461,7 +467,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_plasma',
     category: 'cosmetics',
-    stars: 50,
+    stars: 80,
     icon: '⚡',
     ruTitle: 'Плазма-Тренд',
     enTitle: 'Plasma Trend',
@@ -477,7 +483,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_emerald',
     category: 'cosmetics',
-    stars: 60,
+    stars: 95,
     icon: '💹',
     ruTitle: 'Зелёная свеча',
     enTitle: 'Green Candle',
@@ -493,7 +499,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_crimson',
     category: 'cosmetics',
-    stars: 85,
+    stars: 135,
     icon: '🔥',
     ruTitle: 'Огонь ликвидации',
     enTitle: 'Liquidation Flame',
@@ -509,7 +515,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_gold',
     category: 'cosmetics',
-    stars: 110,
+    stars: 175,
     icon: '👑',
     ruTitle: 'Золотой тикер',
     enTitle: 'Golden Ticker',
@@ -525,7 +531,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_aurora',
     category: 'cosmetics',
-    stars: 130,
+    stars: 205,
     icon: '🌌',
     ruTitle: 'Полярный Памп',
     enTitle: 'Polar Pump',
@@ -541,7 +547,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_obsidian',
     category: 'cosmetics',
-    stars: 150,
+    stars: 240,
     icon: '🖤',
     ruTitle: 'Обсидиан VIP',
     enTitle: 'Obsidian VIP',
@@ -557,7 +563,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_msg_satoshi',
     category: 'cosmetics',
-    stars: 220,
+    stars: 350,
     icon: '💠',
     ruTitle: 'Генезис Сатоши',
     enTitle: 'Satoshi Genesis',
@@ -575,12 +581,12 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_boost_focus_24h',
     category: 'boosts',
-    stars: 35,
+    stars: 55,
     icon: '🧠',
     ruTitle: 'Антистресс-пропуск',
     enTitle: 'Calm Stress Pass',
-    ruDesc: '+10 лимит стресса · +8⚡ сон · +4⚡ еда',
-    enDesc: '+10 stress cap · +8⚡ sleep · +4⚡ food',
+    ruDesc: '+25🧠/max · ⏱️-10с 🧠 · +8⚡/сон · +4⚡/еда',
+    enDesc: '+25🧠/max · ⏱️-10s 🧠 · +8⚡/sleep · +4⚡/food',
     ruTag: '24ч',
     enTag: '24h',
     boostId: 'boost_focus_24h',
@@ -589,12 +595,12 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_boost_energy_24h',
     category: 'boosts',
-    stars: 40,
+    stars: 65,
     icon: '🔋',
     ruTitle: 'Энерго-резерв',
     enTitle: 'Energy Reserve',
-    ruDesc: '+10 лимит энергии · +6⚡ и -4🧠 каждое утро',
-    enDesc: '+10 energy cap · +6⚡ & -4🧠 each morning',
+    ruDesc: '+25⚡/max · ⏱️-15с ⚡ · +6⚡/утро · -4🧠/утро',
+    enDesc: '+25⚡/max · ⏱️-15s ⚡ · +6⚡/day · -4🧠/day',
     ruTag: '24ч',
     enTag: '24h',
     boostId: 'boost_energy_24h',
@@ -603,12 +609,12 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_boost_job_24h',
     category: 'boosts',
-    stars: 50,
+    stars: 80,
     icon: '🛵',
     ruTitle: 'Турбо-смены',
     enTitle: 'Fast Shifts',
-    ruDesc: 'Смены на 20% быстрее · оплата +12%',
-    enDesc: '20% faster shifts · +12% shift payout',
+    ruDesc: '⏱️-20% смены · +12% смены',
+    enDesc: '⏱️-20% jobs · +12% jobs',
     ruTag: '24ч',
     enTag: '24h',
     boostId: 'boost_job_24h',
@@ -617,12 +623,12 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_boost_trader_24h',
     category: 'boosts',
-    stars: 65,
+    stars: 105,
     icon: '📊',
     ruTitle: 'Терминал PRO-пасс',
     enTitle: 'Terminal PRO Pass',
-    ruDesc: '+6 лимит ⚡ · +6 лимит 🧠 · защита от паники',
-    enDesc: '+6 ⚡ cap · +6 🧠 cap · panic slip shield',
+    ruDesc: '+20⚡/max · +20🧠/max · 🛡️ антипаника · +1% сделка',
+    enDesc: '+20⚡/max · +20🧠/max · 🛡️ no panic · +1% edge',
     ruTag: '24ч',
     enTag: '24h',
     boostId: 'boost_trader_24h',
@@ -631,12 +637,12 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_boost_vip_7d',
     category: 'boosts',
-    stars: 140,
+    stars: 225,
     icon: '⭐',
     ruTitle: 'VIP-комфорт',
     enTitle: 'VIP Comfort',
-    ruDesc: '+10 лимит ⚡ и 🧠 · +8⚡/-5🧠 утром · +10% смены · ★ VIP',
-    enDesc: '+10 ⚡ & 🧠 cap · +8⚡/-5🧠 daily · +10% shifts · ★ VIP',
+    ruDesc: '+35⚡/max · +35🧠/max · +1⚡/пассив · -1🧠/пассив · ⏱️-15с ⚡ · ⏱️-5с 🧠 · +8⚡/утро · -5🧠/утро · +10% смены',
+    enDesc: '+35⚡/max · +35🧠/max · +1⚡/regen · -1🧠/regen · ⏱️-15s ⚡ · ⏱️-5s 🧠 · +8⚡/day · -5🧠/day · +10% jobs',
     ruTag: '7д',
     enTag: '7d',
     boostId: 'boost_vip_7d',
@@ -647,7 +653,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cash_small',
     category: 'cash',
-    stars: 25,
+    stars: 40,
     icon: '💵',
     ruTitle: 'Карманный старт',
     enTitle: 'Pocket Start',
@@ -658,7 +664,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cash_pro',
     category: 'cash',
-    stars: 45,
+    stars: 75,
     icon: '💳',
     ruTitle: 'Портфель скальпера',
     enTitle: 'Scalper Stack',
@@ -672,7 +678,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cash_medium',
     category: 'cash',
-    stars: 75,
+    stars: 120,
     icon: '💶',
     ruTitle: 'Рабочий депозит',
     enTitle: 'Trading Deposit',
@@ -686,7 +692,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cash_large',
     category: 'cash',
-    stars: 150,
+    stars: 240,
     icon: '💼',
     ruTitle: 'Кейс трейдера',
     enTitle: 'Trader Briefcase',
@@ -700,7 +706,7 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
   {
     id: 'sku_cash_whale',
     category: 'cash',
-    stars: 300,
+    stars: 480,
     icon: '🏦',
     ruTitle: 'Чемодан кита',
     enTitle: 'Whale Vault',

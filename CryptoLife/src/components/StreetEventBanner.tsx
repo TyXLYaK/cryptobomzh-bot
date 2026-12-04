@@ -105,7 +105,7 @@ function getScaledEventCopy(
       return {
         choices: {
           a: {
-            label: en ? `Settle quietly (-$${fine}, -2🧠)` : `Решить тихо (-$${fine}, -2🧠)`,
+            label: en ? `Settle quietly (-$${fine}, -2 stress)` : `Решить тихо (-$${fine}, -2 стресса)`,
             minCash: fine,
           },
         },
@@ -116,7 +116,7 @@ function getScaledEventCopy(
       return {
         choices: {
           a: {
-            label: en ? `Take gig (+$${reward}, -18⚡, +6🧠)` : `Взять заказ (+$${reward}, -18⚡, +6🧠)`,
+            label: en ? `Take gig (+$${reward}, -18 energy, +6 stress)` : `Взять заказ (+$${reward}, -18 энергии, +6 стресса)`,
           },
         },
       };
@@ -157,7 +157,7 @@ function getScaledEventCopy(
       return {
         choices: {
           a: {
-            label: en ? `Buy eSIM proxy (-$${proxyCost}, -8🧠)` : `Включить eSIM-прокси (-$${proxyCost}, -8🧠)`,
+            label: en ? `Buy eSIM proxy (-$${proxyCost}, -8 stress)` : `Включить eSIM-прокси (-$${proxyCost}, -8 стресса)`,
             minCash: proxyCost,
           },
           b: {
@@ -266,8 +266,8 @@ export const StreetEventSheet: React.FC<StreetEventSheetProps> = ({
                           ? `Need $${reqCash}`
                           : `Нужно $${reqCash}`
                         : state.lang === 'en'
-                          ? `Need ${ch.minFocus}% ⚡`
-                          : `Нужно ${ch.minFocus}% ⚡`
+                          ? `Need ${ch.minFocus} energy`
+                          : `Нужно ${ch.minFocus} энергии`
                       : override?.hint ?? (state.lang === 'en' ? ch.enHint : ch.ruHint)}
                   </span>
                 </button>

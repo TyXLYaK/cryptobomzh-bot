@@ -921,8 +921,8 @@ export default function App() {
     const link = buildReferralLink(state.referral.myCode);
     const text =
       state.lang === 'en'
-        ? `💸 Join me in CryptoBum! Use code ${state.referral.myCode} to get +$${REFERRAL_CONFIG.inviteeRewardCash} & ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}% after activation:\n${link}`
-        : `💸 Залетай в КриптоБомж! Вводи мой код ${state.referral.myCode} и забирай +$${REFERRAL_CONFIG.inviteeRewardCash} и ⚡+${REFERRAL_CONFIG.inviteeRewardFocus}% после активации:\n${link}`;
+        ? `Join me in CryptoBum! Use code ${state.referral.myCode} to get +$${REFERRAL_CONFIG.inviteeRewardCash} & +${REFERRAL_CONFIG.inviteeRewardFocus} energy after activation:\n${link}`
+        : `Залетай в КриптоБомж! Вводи мой код ${state.referral.myCode} и забирай +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии после активации:\n${link}`;
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };

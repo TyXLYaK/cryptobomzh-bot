@@ -4,6 +4,7 @@ import { CARS, CLOTHES, HOUSING, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
 import { getStatusModifiers } from '../utils/gameEngine';
+import { VehicleArtwork } from './VehicleArt';
 
 interface HomeSceneProps {
   state: GameState;
@@ -227,75 +228,102 @@ const OUTFIT_SPECS: Record<string, OutfitSpec> = {
 const SatoshiCatGroup: React.FC<{ happy: boolean; x: number; y: number }> = ({ happy, x, y }) => (
   <g transform={`translate(${x}, ${y})`}>
     {/* Ground contact shadow */}
-    <ellipse cx="0" cy="4" rx="28" ry="6" fill="rgba(0,0,0,0.52)" />
-    {/* Animated-feel expressive tail */}
+    <ellipse cx="0" cy="4" rx="31" ry="6.5" fill="rgba(0,0,0,0.56)" />
+    {/* Expressive striped tail with cream tip */}
     <path
-      d={happy ? 'M16 -10 C32 -16 36 -40 24 -52' : 'M16 -8 C30 -6 34 -18 28 -24'}
+      d={happy ? 'M16 -10 C34 -16 38 -42 25 -56' : 'M16 -8 C31 -6 36 -18 29 -25'}
       fill="none"
-      stroke="#111827"
-      strokeWidth="9.5"
+      stroke="#0f172a"
+      strokeWidth="10.5"
       strokeLinecap="round"
     />
     <path
-      d={happy ? 'M16 -10 C32 -16 36 -40 24 -52' : 'M16 -8 C30 -6 34 -18 28 -24'}
+      d={happy ? 'M16 -10 C34 -16 38 -42 25 -56' : 'M16 -8 C31 -6 36 -18 29 -25'}
       fill="none"
-      stroke="#f97316"
-      strokeWidth="5.5"
+      stroke="url(#catFur)"
+      strokeWidth="6.4"
       strokeLinecap="round"
     />
+    <circle cx={happy ? 25 : 29} cy={happy ? -56 : -25} r="3.4" fill="#ffedd5" />
     {/* Seated body */}
     <path
-      d="M-19 2 C-22 -24 -12 -38 0 -38 C12 -38 22 -24 19 2 Z"
+      d="M-20 2 C-24 -25 -13 -40 0 -40 C13 -40 24 -25 20 2 Z"
       fill="url(#catFur)"
-      stroke="#111827"
+      stroke="#0f172a"
       strokeWidth="2.8"
       strokeLinejoin="round"
     />
-    {/* Cream belly bib */}
-    <ellipse cx="0" cy="-12" rx="10.5" ry="13" fill="#ffedd5" />
-    {/* Front paws */}
-    <ellipse cx="-7" cy="1" rx="5.5" ry="4" fill="#ffedd5" stroke="#111827" strokeWidth="2.2" />
-    <ellipse cx="7" cy="1" rx="5.5" ry="4" fill="#ffedd5" stroke="#111827" strokeWidth="2.2" />
-    {/* Ears */}
-    <path d="M-16 -46 L-20 -66 L-4 -54 Z" fill="#f97316" stroke="#111827" strokeWidth="2.6" strokeLinejoin="round" />
-    <path d="M-14 -49 L-16 -60 L-7 -53 Z" fill="#fda4af" />
-    <path d="M16 -46 L20 -66 L4 -54 Z" fill="#f97316" stroke="#111827" strokeWidth="2.6" strokeLinejoin="round" />
-    <path d="M14 -49 L16 -60 L7 -53 Z" fill="#fda4af" />
+    {/* Soft fur side highlight & tabby back stripes */}
+    <path d="M-15 -14 Q-16 -26 -8 -34" fill="none" stroke="rgba(255,237,213,0.4)" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M12 -22 L18 -20 M13 -14 L19 -13" stroke="#c2410c" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+    {/* Fluffy cream chest & belly bib */}
+    <path
+      d="M-10 -22 C-12 -10 -8 0 0 1 C8 0 12 -10 10 -22 C6 -25 -6 -25 -10 -22 Z"
+      fill="#ffedd5"
+    />
+    {/* Front paws with toe lines */}
+    <ellipse cx="-7.5" cy="1" rx="6" ry="4.2" fill="#ffedd5" stroke="#0f172a" strokeWidth="2.2" />
+    <ellipse cx="7.5" cy="1" rx="6" ry="4.2" fill="#ffedd5" stroke="#0f172a" strokeWidth="2.2" />
+    <line x1="-9" y1="0" x2="-9" y2="3.5" stroke="#cbd5e1" strokeWidth="1.2" />
+    <line x1="-6" y1="0" x2="-6" y2="3.5" stroke="#cbd5e1" strokeWidth="1.2" />
+    <line x1="6" y1="0" x2="6" y2="3.5" stroke="#cbd5e1" strokeWidth="1.2" />
+    <line x1="9" y1="0" x2="9" y2="3.5" stroke="#cbd5e1" strokeWidth="1.2" />
+    {/* Leather collar with golden BTC charm */}
+    <path d="M-13 -27 Q0 -22 13 -27" fill="none" stroke="#dc2626" strokeWidth="4.2" strokeLinecap="round" />
+    <path d="M-13 -27 Q0 -22 13 -27" fill="none" stroke="#0f172a" strokeWidth="1.1" strokeLinecap="round" opacity="0.5" />
+    <circle cx="0" cy="-21.5" r="4.4" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.5" />
+    <text x="0" y="-19.2" textAnchor="middle" fontSize="6" fontWeight="900" fill="#78350f">
+      ₿
+    </text>
+    {/* Pointed tufted ears */}
+    <path d="M-17 -46 L-22 -68 L-4 -55 Z" fill="url(#catFur)" stroke="#0f172a" strokeWidth="2.6" strokeLinejoin="round" />
+    <path d="M-15 -49 L-17.5 -61 L-7 -54 Z" fill="#fda4af" />
+    <path d="M17 -46 L22 -68 L4 -55 Z" fill="url(#catFur)" stroke="#0f172a" strokeWidth="2.6" strokeLinejoin="round" />
+    <path d="M15 -49 L17.5 -61 L7 -54 Z" fill="#fda4af" />
     {/* Head */}
-    <ellipse cx="0" cy="-42" rx="19" ry="16" fill="url(#catFur)" stroke="#111827" strokeWidth="2.8" />
-    {/* Tabby forehead stripes */}
-    <path d="M-5 -56 L-3 -50 M0 -57 L0 -50 M5 -56 L3 -50" stroke="#c2410c" strokeWidth="2.2" strokeLinecap="round" />
+    <ellipse cx="0" cy="-43" rx="20" ry="16.5" fill="url(#catFur)" stroke="#0f172a" strokeWidth="2.8" />
+    {/* Cheek tufts & snout cream patch */}
+    <ellipse cx="0" cy="-35.5" rx="9.5" ry="6.2" fill="#ffedd5" opacity="0.92" />
+    {/* Forehead & cheek tabby stripes */}
+    <path d="M-5.5 -57 L-3.5 -50.5 M0 -58.5 L0 -50.5 M5.5 -57 L3.5 -50.5" stroke="#9a3412" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M-17 -43 L-12 -42 M17 -43 L12 -42" stroke="#9a3412" strokeWidth="1.8" strokeLinecap="round" />
     {/* Eyes */}
     {happy ? (
       <>
-        <path d="M-11 -42 Q-7 -47 -3 -42" fill="none" stroke="#111827" strokeWidth="2.4" strokeLinecap="round" />
-        <path d="M3 -42 Q7 -47 11 -42" fill="none" stroke="#111827" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M-12 -43 Q-7.5 -49 -3 -43" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M3 -43 Q7.5 -49 12 -43" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
+        <ellipse cx="-12.5" cy="-38" rx="3.2" ry="1.8" fill="#fb7185" opacity="0.45" />
+        <ellipse cx="12.5" cy="-38" rx="3.2" ry="1.8" fill="#fb7185" opacity="0.45" />
       </>
     ) : (
       <>
-        <circle cx="-7.5" cy="-42" r="3.4" fill="#111827" />
-        <circle cx="7.5" cy="-42" r="3.4" fill="#111827" />
-        <circle cx="-6.3" cy="-43.2" r="1.2" fill="#ffffff" />
-        <circle cx="8.7" cy="-43.2" r="1.2" fill="#ffffff" />
+        <ellipse cx="-7.8" cy="-43" rx="4.4" ry="4.8" fill="#34d399" stroke="#0f172a" strokeWidth="1.8" />
+        <ellipse cx="7.8" cy="-43" rx="4.4" ry="4.8" fill="#34d399" stroke="#0f172a" strokeWidth="1.8" />
+        <ellipse cx="-7.8" cy="-43" rx="1.8" ry="3.5" fill="#0f172a" />
+        <ellipse cx="7.8" cy="-43" rx="1.8" ry="3.5" fill="#0f172a" />
+        <circle cx="-6.3" cy="-44.8" r="1.3" fill="#ffffff" />
+        <circle cx="9.3" cy="-44.8" r="1.3" fill="#ffffff" />
+        <circle cx="-9" cy="-41.5" r="0.6" fill="#ffffff" />
+        <circle cx="6.6" cy="-41.5" r="0.6" fill="#ffffff" />
       </>
     )}
-    {/* Nose & mouth */}
-    <polygon points="-2.5,-36 2.5,-36 0,-33.2" fill="#fb7185" />
-    <path d="M-4 -31.5 Q0 -28.5 4 -31.5" fill="none" stroke="#111827" strokeWidth="1.8" strokeLinecap="round" />
+    {/* Cute pink nose & w-mouth */}
+    <polygon points="-2.8,-36.5 2.8,-36.5 0,-33.5" fill="#fb7185" stroke="#0f172a" strokeWidth="0.9" />
+    <path d="M-4.5 -32 Q-2.2 -29.5 0 -32 Q2.2 -29.5 4.5 -32" fill="none" stroke="#0f172a" strokeWidth="1.7" strokeLinecap="round" />
     {/* Whiskers */}
     <path
-      d="M-15 -37 L-24 -39 M-15 -34 L-24 -34 M15 -37 L24 -39 M15 -34 L24 -34"
-      stroke="#111827"
-      strokeWidth="1.4"
+      d="M-14 -37.5 L-25 -40 M-14 -34.5 L-25 -34.5 M-14 -32 L-23 -30 M14 -37.5 L25 -40 M14 -34.5 L25 -34.5 M14 -32 L23 -30"
+      stroke="#0f172a"
+      strokeWidth="1.3"
       strokeLinecap="round"
-      opacity="0.7"
+      opacity="0.72"
     />
     {/* Happy floating heart */}
     {happy && (
       <path
-        d="M22 -64 C22 -68 27 -68 27 -64 C27 -60 22 -56 22 -56 C22 -56 17 -60 17 -64 C17 -68 22 -68 22 -64 Z"
+        d="M23 -66 C23 -70.5 28.5 -70.5 28.5 -66 C28.5 -61.5 23 -57 23 -57 C23 -57 17.5 -61.5 17.5 -66 C17.5 -70.5 23 -70.5 23 -66 Z"
         fill="#fb7185"
-        stroke="#111827"
+        stroke="#0f172a"
         strokeWidth="1.4"
       />
     )}
@@ -306,129 +334,211 @@ const HeroCharacterGroup: React.FC<{
   clothingId: string;
   mood: HeroMood;
   isOnBox: boolean;
+  hasCoffeeProp: boolean;
+  hasTerminalProp: boolean;
+  hasBlueLightGlasses: boolean;
   onClick: () => void;
-}> = ({ clothingId, mood, isOnBox, onClick }) => {
+}> = ({
+  clothingId,
+  mood,
+  isOnBox,
+  hasCoffeeProp,
+  hasTerminalProp,
+  hasBlueLightGlasses,
+  onClick,
+}) => {
   const o = OUTFIT_SPECS[clothingId] || OUTFIT_SPECS.cloth_rags;
   const isSad = mood === 'distressed';
   const isGrinding = mood === 'grinding';
   const isThriving = mood === 'thriving';
   const isConfident = mood === 'confident';
+  const isFormalShoes = o.style === 'suit' || o.style === 'tux' || o.style === 'blazer';
 
   // Shift upper body slightly lower when sitting on cardboard box
   const bodyY = isOnBox ? 16 : 0;
 
   return (
     <g onClick={onClick} className="cursor-pointer">
-      {/* Ground contact shadow */}
-      <ellipse cx="238" cy="338" rx={isOnBox ? 64 : 44} ry="9" fill="rgba(0,0,0,0.58)" />
-
-      {/* Cardboard Box underneath Hero when housingId === 'home_box' */}
+      {/* Ground contact shadow + wet street sheen when on box */}
       {isOnBox && (
-        <g transform="translate(182, 248)">
-          {/* Side dark panel */}
-          <polygon points="84,18 112,8 112,78 84,88" fill="#92633c" stroke="#111827" strokeWidth="2.8" strokeLinejoin="round" />
-          {/* Front box panel */}
-          <rect x="0" y="18" width="84" height="70" rx="3" fill="#c08a58" stroke="#111827" strokeWidth="2.8" />
+        <ellipse cx="238" cy="340" rx="76" ry="11" fill="rgba(56,189,248,0.12)" />
+      )}
+      <ellipse cx="238" cy="338" rx={isOnBox ? 68 : 48} ry="9.5" fill="rgba(0,0,0,0.62)" />
+
+      {/* Textured Corrugated Cardboard Box underneath Hero when housingId === 'home_box' */}
+      {isOnBox && (
+        <g transform="translate(180, 246)">
+          {/* Right shaded side */}
+          <polygon
+            points="86,18 115,7 115,80 86,91"
+            fill="url(#boxSide)"
+            stroke="#0f172a"
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+          />
+          {/* Front corrugated face */}
+          <rect
+            x="0"
+            y="18"
+            width="86"
+            height="73"
+            rx="3"
+            fill="url(#boxFront)"
+            stroke="#0f172a"
+            strokeWidth="2.8"
+          />
           {/* Top folded flaps */}
-          <polygon points="0,18 28,8 112,8 84,18" fill="#d9a574" stroke="#111827" strokeWidth="2.8" strokeLinejoin="round" />
-          {/* Packing tape strip */}
-          <rect x="34" y="18" width="16" height="22" fill="#e5c199" opacity="0.85" />
-          {/* Stencil label */}
+          <polygon
+            points="0,18 29,7 115,7 86,18"
+            fill="url(#boxTop)"
+            stroke="#0f172a"
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+          />
+          <line x1="15" y1="12.5" x2="100" y2="12.5" stroke="#92633c" strokeWidth="1.6" strokeDasharray="5 3" />
+          {/* Glossy packing tape strip */}
+          <rect x="35" y="18" width="16" height="24" fill="#f5deb3" opacity="0.72" />
+          <line x1="38" y1="20" x2="38" y2="39" stroke="#ffffff" strokeWidth="1.4" opacity="0.45" />
+          {/* Stencil label & handling arrows */}
+          <rect x="19" y="47" width="48" height="22" rx="2" fill="none" stroke="#5c3a1e" strokeWidth="1.6" opacity="0.58" />
           <text
-            x="42"
-            y="62"
+            x="43"
+            y="63"
             textAnchor="middle"
-            fontSize="12"
+            fontSize="13"
             fontWeight="900"
             fill="#5c3a1e"
-            opacity="0.72"
+            opacity="0.78"
             fontFamily="monospace"
           >
             BTC
           </text>
-          {/* Fold crease lines */}
-          <line x1="8" y1="74" x2="26" y2="74" stroke="#7c4f2b" strokeWidth="2" strokeLinecap="round" />
-          <line x1="8" y1="80" x2="20" y2="80" stroke="#7c4f2b" strokeWidth="2" strokeLinecap="round" />
+          <path d="M95 58 L95 48 M92 51 L95 48 L98 51 M104 58 L104 48 M101 51 L104 48 L107 51" stroke="#4a2e16" strokeWidth="1.5" fill="none" opacity="0.7" />
+          {/* Worn bottom damp crease */}
+          <path d="M2 83 Q42 86 84 82 L84 90 L2 90 Z" fill="#5c3a1e" opacity="0.28" />
         </g>
       )}
 
-      {/* Legs & Shoes */}
+      {/* Steaming Coffee Tumbler Prop (when player owns coffee press or thermal mug) */}
+      {hasCoffeeProp && (
+        <g transform={isOnBox ? 'translate(166, 331)' : 'translate(174, 332)'}>
+          <ellipse cx="0" cy="2" rx="11" ry="3.2" fill="rgba(0,0,0,0.45)" />
+          {/* Rising steam wisps */}
+          <path d="M-3 -28 Q-6 -34 -2 -39" fill="none" stroke="rgba(226,232,240,0.65)" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M3 -29 Q6 -35 2 -41" fill="none" stroke="rgba(226,232,240,0.55)" strokeWidth="1.5" strokeLinecap="round" />
+          {/* Tumbler body */}
+          <path d="M-8 -21 L-6 0 L6 0 L8 -21 Z" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" strokeLinejoin="round" />
+          {/* Thermal grip sleeve */}
+          <path d="M-7.2 -15 L7.2 -15 L6.6 -6 L-6.6 -6 Z" fill="#d97706" stroke="#0f172a" strokeWidth="1.4" />
+          <circle cx="0" cy="-10.5" r="2.2" fill="#fef3c7" />
+          {/* Sip lid */}
+          <rect x="-9" y="-25" width="18" height="4.5" rx="2" fill="#1e293b" stroke="#0f172a" strokeWidth="1.8" />
+        </g>
+      )}
+
+      {/* Legs & Footwear */}
       {isOnBox ? (
-        /* Seated bent legs planted forward on cobblestones */
         <g>
-          {/* Left leg */}
+          {/* Seated bent legs with inner shadow */}
           <path
-            d="M214 274 L204 316 L220 316 L228 282 Z"
+            d="M214 274 L203 316 L221 316 L229 282 Z"
             fill={o.pants}
-            stroke="#111827"
+            stroke="#0f172a"
             strokeWidth="2.8"
             strokeLinejoin="round"
           />
-          {/* Right leg */}
+          <path d="M216 278 L208 314" stroke="rgba(255,255,255,0.14)" strokeWidth="2.5" strokeLinecap="round" />
           <path
-            d="M242 274 L250 316 L266 316 L256 282 Z"
+            d="M242 274 L250 316 L268 316 L257 282 Z"
             fill={o.pants}
-            stroke="#111827"
+            stroke="#0f172a"
             strokeWidth="2.8"
             strokeLinejoin="round"
           />
+          <path d="M254 278 L262 314" stroke="rgba(255,255,255,0.14)" strokeWidth="2.5" strokeLinecap="round" />
           {/* Left shoe */}
           <path
-            d="M196 315 C196 311 218 311 222 316 L224 326 L194 326 Z"
+            d="M194 316 C196 310 218 310 223 316 L225 326 L192 326 Z"
             fill={o.shoes}
-            stroke="#111827"
-            strokeWidth="2.6"
+            stroke="#0f172a"
+            strokeWidth="2.5"
             strokeLinejoin="round"
           />
-          <rect x="194" y="324" width="30" height="4" rx="1.5" fill="#e2e8f0" stroke="#111827" strokeWidth="1.6" />
+          {!isFormalShoes ? (
+            <>
+              <rect x="192" y="324" width="33" height="4.5" rx="2" fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.6" />
+              <line x1="204" y1="315" x2="210" y2="317" stroke="#f8fafc" strokeWidth="1.6" strokeLinecap="round" />
+              <line x1="201" y1="318" x2="207" y2="320" stroke="#f8fafc" strokeWidth="1.6" strokeLinecap="round" />
+            </>
+          ) : (
+            <path d="M198 317 Q204 314 210 316" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.6" strokeLinecap="round" />
+          )}
           {/* Right shoe */}
           <path
-            d="M246 316 C250 311 272 311 274 316 L276 326 L246 326 Z"
+            d="M246 316 C251 310 273 310 276 316 L278 326 L246 326 Z"
             fill={o.shoes}
-            stroke="#111827"
-            strokeWidth="2.6"
+            stroke="#0f172a"
+            strokeWidth="2.5"
             strokeLinejoin="round"
           />
-          <rect x="246" y="324" width="30" height="4" rx="1.5" fill="#e2e8f0" stroke="#111827" strokeWidth="1.6" />
+          {!isFormalShoes ? (
+            <>
+              <rect x="246" y="324" width="32" height="4.5" rx="2" fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.6" />
+              <line x1="260" y1="315" x2="266" y2="317" stroke="#f8fafc" strokeWidth="1.6" strokeLinecap="round" />
+              <line x1="263" y1="318" x2="269" y2="320" stroke="#f8fafc" strokeWidth="1.6" strokeLinecap="round" />
+            </>
+          ) : (
+            <path d="M260 316 Q266 314 272 317" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.6" strokeLinecap="round" />
+          )}
         </g>
       ) : (
-        /* Confident full standing stance */
         <g>
-          {/* Left leg */}
+          {/* Confident full standing legs with fabric sheen */}
           <path
-            d="M216 254 L212 318 L231 318 L235 262 Z"
+            d="M215 254 L211 318 L231 318 L235 262 Z"
             fill={o.pants}
-            stroke="#111827"
+            stroke="#0f172a"
             strokeWidth="2.8"
             strokeLinejoin="round"
           />
-          {/* Right leg */}
+          <path d="M219 262 L216 314" stroke="rgba(255,255,255,0.14)" strokeWidth="2.4" strokeLinecap="round" />
           <path
-            d="M240 262 L245 318 L264 318 L260 254 Z"
+            d="M240 262 L245 318 L265 318 L261 254 Z"
             fill={o.pants}
-            stroke="#111827"
+            stroke="#0f172a"
             strokeWidth="2.8"
             strokeLinejoin="round"
           />
+          <path d="M256 262 L259 314" stroke="rgba(255,255,255,0.14)" strokeWidth="2.4" strokeLinecap="round" />
+          {/* Belt */}
+          <rect x="212" y="253" width="52" height="6" rx="2" fill="#0f172a" />
+          <rect x="234" y="253.5" width="8" height="5" rx="1" fill={o.goldAccent ? '#fbbf24' : '#cbd5e1'} />
           {/* Shoes */}
           <path
-            d="M204 318 C206 313 228 313 232 318 L233 329 L201 329 Z"
+            d="M202 318 C205 312 228 312 232 318 L233 329 L199 329 Z"
             fill={o.shoes}
-            stroke="#111827"
-            strokeWidth="2.6"
+            stroke="#0f172a"
+            strokeWidth="2.5"
             strokeLinejoin="round"
           />
           <path
-            d="M244 318 C248 313 270 313 273 318 L275 329 L243 329 Z"
+            d="M244 318 C248 312 271 312 274 318 L277 329 L243 329 Z"
             fill={o.shoes}
-            stroke="#111827"
-            strokeWidth="2.6"
+            stroke="#0f172a"
+            strokeWidth="2.5"
             strokeLinejoin="round"
           />
-          {!o.goldAccent && (
+          {!isFormalShoes ? (
             <>
-              <rect x="201" y="326" width="32" height="4" rx="1.5" fill="#f1f5f9" stroke="#111827" strokeWidth="1.5" />
-              <rect x="243" y="326" width="32" height="4" rx="1.5" fill="#f1f5f9" stroke="#111827" strokeWidth="1.5" />
+              <rect x="199" y="326" width="34" height="4.5" rx="2" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.5" />
+              <rect x="243" y="326" width="34" height="4.5" rx="2" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.5" />
+              <line x1="210" y1="316" x2="217" y2="318" stroke="#f8fafc" strokeWidth="1.6" strokeLinecap="round" />
+              <line x1="259" y1="316" x2="266" y2="318" stroke="#f8fafc" strokeWidth="1.6" strokeLinecap="round" />
+            </>
+          ) : (
+            <>
+              <path d="M205 320 Q212 317 219 320" fill="none" stroke="rgba(255,255,255,0.38)" strokeWidth="1.7" strokeLinecap="round" />
+              <path d="M257 320 Q264 317 271 320" fill="none" stroke="rgba(255,255,255,0.38)" strokeWidth="1.7" strokeLinecap="round" />
             </>
           )}
         </g>
@@ -438,62 +548,69 @@ const HeroCharacterGroup: React.FC<{
       <g transform={`translate(0, ${bodyY})`}>
         {/* Subtle gold aura behind thriving billionaire */}
         {isThriving && (
-          <ellipse cx="238" cy="186" rx="68" ry="88" fill="url(#thrivingGlow)" opacity="0.55" />
+          <ellipse cx="238" cy="186" rx="72" ry="92" fill="url(#thrivingGlow)" opacity="0.62" />
         )}
 
-        {/* Back / Left Arm */}
+        {/* Back / Left Arm with sleeve cuff */}
         <path
-          d="M204 186 C188 196 184 226 196 244 L212 238 C204 224 207 206 216 198 Z"
+          d="M204 185 C186 196 183 227 196 245 L213 238 C204 224 207 206 216 198 Z"
           fill={o.jacketDark}
-          stroke="#111827"
+          stroke="#0f172a"
           strokeWidth="2.8"
           strokeLinejoin="round"
         />
+        <path d="M194 202 Q190 218 197 234" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" strokeLinecap="round" />
         {/* Left hand */}
-        <circle cx="203" cy="242" r="7.5" fill="url(#skinGrad)" stroke="#111827" strokeWidth="2.4" />
+        <circle cx="203" cy="242" r="7.5" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="2.3" />
 
-        {/* Torso / Jacket silhouette */}
+        {/* Torso / Jacket silhouette with soft volume highlight */}
         <path
-          d="M204 184 C206 174 220 170 238 170 C256 170 270 174 272 184 L268 258 C258 263 218 263 208 258 Z"
+          d="M203 184 C205 173 220 169 238 169 C256 169 271 173 273 184 L268 258 C258 263 218 263 208 258 Z"
           fill={o.jacket}
-          stroke="#111827"
+          stroke="#0f172a"
           strokeWidth="3"
           strokeLinejoin="round"
         />
+        {/* Top shoulder specular edge */}
+        <path d="M209 178 Q223 172 238 172 Q253 172 267 178" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="2.4" strokeLinecap="round" />
+        {/* Right-side shadow crease for 3D depth */}
+        <path d="M265 186 L262 254" stroke="rgba(0,0,0,0.24)" strokeWidth="5" strokeLinecap="round" />
 
         {/* Outfit-specific chest details */}
         {o.style === 'puffer' && (
           <>
-            {/* Puffer horizontal quilted seams + worn patch */}
-            <path d="M208 202 Q238 206 268 202" stroke={o.jacketDark} strokeWidth="2.6" fill="none" />
-            <path d="M208 222 Q238 226 268 222" stroke={o.jacketDark} strokeWidth="2.6" fill="none" />
-            <path d="M209 242 Q238 246 267 242" stroke={o.jacketDark} strokeWidth="2.6" fill="none" />
-            <line x1="238" y1="176" x2="238" y2="260" stroke="#111827" strokeWidth="2.4" />
-            <rect x="247" y="226" width="13" height="10" rx="2" fill="#64748b" stroke="#111827" strokeWidth="1.6" />
+            <path d="M207 201 Q238 206 269 201" stroke={o.jacketDark} strokeWidth="2.8" fill="none" />
+            <path d="M207 221 Q238 226 269 221" stroke={o.jacketDark} strokeWidth="2.8" fill="none" />
+            <path d="M208 241 Q238 246 268 241" stroke={o.jacketDark} strokeWidth="2.8" fill="none" />
+            <line x1="238" y1="175" x2="238" y2="260" stroke="#0f172a" strokeWidth="2.4" />
+            {/* Patched duct-tape repair square */}
+            <rect x="246" y="225" width="14" height="11" rx="2" fill="#94a3b8" stroke="#0f172a" strokeWidth="1.6" />
+            <line x1="248" y1="227" x2="258" y2="234" stroke="#475569" strokeWidth="1.2" />
+            <line x1="258" y1="227" x2="248" y2="234" stroke="#475569" strokeWidth="1.2" />
           </>
         )}
 
         {o.style === 'fleece' && (
           <>
-            <path d="M226 172 L238 192 L250 172" fill={o.inner} stroke="#111827" strokeWidth="2.2" />
-            <line x1="238" y1="192" x2="238" y2="259" stroke="#f97316" strokeWidth="2.6" />
+            <path d="M225 171 L238 194 L251 171" fill={o.inner} stroke="#0f172a" strokeWidth="2.2" />
+            <line x1="238" y1="194" x2="238" y2="259" stroke="#f97316" strokeWidth="2.8" />
+            <rect x="247" y="198" width="12" height="14" rx="2" fill={o.jacketDark} stroke="#f97316" strokeWidth="1.3" />
           </>
         )}
 
         {o.style === 'hoodie' && (
           <>
-            {/* Hoodie cowl collar & drawstrings */}
             <path
-              d="M214 176 Q238 192 262 176"
+              d="M213 175 Q238 193 263 175"
               fill="none"
               stroke={o.jacketDark}
-              strokeWidth="6"
+              strokeWidth="6.5"
               strokeLinecap="round"
             />
-            <line x1="230" y1="184" x2="229" y2="206" stroke="#ecfdf5" strokeWidth="2.2" strokeLinecap="round" />
-            <line x1="246" y1="184" x2="247" y2="206" stroke="#ecfdf5" strokeWidth="2.2" strokeLinecap="round" />
-            {/* Kangaroo pocket */}
-            <path d="M220 232 L256 232 L252 252 L224 252 Z" fill={o.jacketDark} stroke="#111827" strokeWidth="2" />
+            <line x1="230" y1="184" x2="229" y2="208" stroke="#ecfdf5" strokeWidth="2.2" strokeLinecap="round" />
+            <line x1="246" y1="184" x2="247" y2="208" stroke="#ecfdf5" strokeWidth="2.2" strokeLinecap="round" />
+            <path d="M219 231 L257 231 L253 253 L223 253 Z" fill={o.jacketDark} stroke="#0f172a" strokeWidth="2" />
+            <circle cx="238" cy="213" r="9.5" fill="rgba(6,78,59,0.55)" stroke="#34d399" strokeWidth="1.4" />
             <text x="238" y="218" textAnchor="middle" fontSize="13" fontWeight="900" fill="#a7f3d0">
               ₿
             </text>
@@ -502,216 +619,291 @@ const HeroCharacterGroup: React.FC<{
 
         {o.style === 'windbreaker' && (
           <>
-            <path d="M206 206 L270 206" stroke="#e0f2fe" strokeWidth="4" />
-            <path d="M207 213 L269 213" stroke="#0369a1" strokeWidth="3" />
-            <line x1="238" y1="175" x2="238" y2="259" stroke="#111827" strokeWidth="2.2" />
+            <path d="M205 204 L271 204" stroke="#e0f2fe" strokeWidth="4.5" />
+            <path d="M206 212 L270 212" stroke="#0369a1" strokeWidth="3.5" />
+            <line x1="238" y1="174" x2="238" y2="259" stroke="#0f172a" strokeWidth="2.2" />
+            <circle cx="253" cy="192" r="4" fill="#38bdf8" stroke="#e0f2fe" strokeWidth="1.2" />
           </>
         )}
 
         {o.style === 'street' && (
           <>
-            {/* Open bomber showing crisp tee & chain */}
-            <rect x="225" y="176" width="26" height="82" fill={o.inner} stroke="#111827" strokeWidth="2" />
-            <path d="M228 182 Q238 194 248 182" fill="none" stroke="#f59e0b" strokeWidth="2.6" strokeLinecap="round" />
-            <circle cx="238" cy="191" r="2.6" fill="#fbbf24" />
+            <rect x="225" y="175" width="26" height="83" fill={o.inner} stroke="#0f172a" strokeWidth="2" />
+            <path d="M227 181 Q238 197 249 181" fill="none" stroke="#fbbf24" strokeWidth="2.8" strokeLinecap="round" />
+            <circle cx="238" cy="192" r="3.4" fill="#fde047" stroke="#92400e" strokeWidth="1.2" />
+            <rect x="210" y="220" width="11" height="16" rx="2" fill={o.jacketDark} stroke="#0f172a" strokeWidth="1.5" />
+            <rect x="255" y="220" width="11" height="16" rx="2" fill={o.jacketDark} stroke="#0f172a" strokeWidth="1.5" />
           </>
         )}
 
         {o.style === 'cardigan' && (
           <>
-            <polygon points="224,173 252,173 238,214" fill={o.inner} stroke="#111827" strokeWidth="2" />
-            <circle cx="238" cy="224" r="2.2" fill="#94a3b8" />
-            <circle cx="238" cy="238" r="2.2" fill="#94a3b8" />
-            <circle cx="238" cy="251" r="2.2" fill="#94a3b8" />
+            <polygon points="223,172 253,172 238,215" fill={o.inner} stroke="#0f172a" strokeWidth="2" />
+            <path d="M232 174 L238 188 L244 174" fill="none" stroke="#94a3b8" strokeWidth="1.6" />
+            <circle cx="238" cy="224" r="2.5" fill="#cbd5e1" stroke="#0f172a" strokeWidth="1" />
+            <circle cx="238" cy="238" r="2.5" fill="#cbd5e1" stroke="#0f172a" strokeWidth="1" />
+            <circle cx="238" cy="251" r="2.5" fill="#cbd5e1" stroke="#0f172a" strokeWidth="1" />
           </>
         )}
 
         {o.style === 'turtleneck' && (
           <>
-            <rect x="225" y="162" width="26" height="16" rx="5" fill="#18181b" stroke="#111827" strokeWidth="2.4" />
-            <line x1="227" y1="169" x2="249" y2="169" stroke="#3f3f46" strokeWidth="1.5" />
+            <rect x="224" y="161" width="28" height="17" rx="5" fill="#18181b" stroke="#0f172a" strokeWidth="2.4" />
+            <line x1="227" y1="168" x2="249" y2="168" stroke="#3f3f46" strokeWidth="1.6" />
+            <line x1="227" y1="173" x2="249" y2="173" stroke="#27272a" strokeWidth="1.4" />
           </>
         )}
 
         {(o.style === 'blazer' || o.style === 'suit' || o.style === 'tux') && (
           <>
-            {/* Crisp white dress shirt V */}
-            <polygon points="223,172 253,172 238,216" fill={o.inner} stroke="#111827" strokeWidth="2" />
-            {/* Suit lapels */}
-            <polygon points="223,172 214,186 226,214 238,216" fill={o.jacketDark} stroke="#111827" strokeWidth="2" />
-            <polygon points="253,172 262,186 250,214 238,216" fill={o.jacketDark} stroke="#111827" strokeWidth="2" />
-            {/* Tie or Bowtie */}
+            <polygon points="222,171 254,171 238,217" fill={o.inner} stroke="#0f172a" strokeWidth="2" />
+            <polygon points="222,171 213,186 225,214 238,217" fill={o.jacketDark} stroke="#0f172a" strokeWidth="2" />
+            <polygon points="254,171 263,186 251,214 238,217" fill={o.jacketDark} stroke="#0f172a" strokeWidth="2" />
             {o.tie && (
-              <polygon points="234,178 242,178 244,210 238,218 232,210" fill={o.tie} stroke="#111827" strokeWidth="1.6" />
+              <>
+                <polygon points="234,178 242,178 244.5,210 238,219 231.5,210" fill={o.tie} stroke="#0f172a" strokeWidth="1.6" />
+                <polygon points="234,175 242,175 240,181 236,181" fill={o.tie} stroke="#0f172a" strokeWidth="1.4" />
+              </>
             )}
             {o.bowtie && (
               <g>
-                <polygon points="229,177 238,182 229,187" fill="#fbbf24" stroke="#111827" strokeWidth="1.5" />
-                <polygon points="247,177 238,182 247,187" fill="#fbbf24" stroke="#111827" strokeWidth="1.5" />
-                <circle cx="238" cy="182" r="2.5" fill="#f59e0b" stroke="#111827" strokeWidth="1.4" />
+                <polygon points="228,176 238,182 228,188" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.5" />
+                <polygon points="248,176 238,182 248,188" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.5" />
+                <circle cx="238" cy="182" r="2.8" fill="#f59e0b" stroke="#0f172a" strokeWidth="1.4" />
               </g>
             )}
             {/* Pocket square */}
-            <polygon points="252,202 262,202 259,195" fill={o.goldAccent ? '#fbbf24' : '#e2e8f0'} />
+            <polygon points="251,203 263,203 259,194" fill={o.goldAccent ? '#fbbf24' : '#f1f5f9'} stroke="#0f172a" strokeWidth="1.1" />
             {/* Suit buttons */}
-            <circle cx="238" cy="230" r="2.4" fill={o.goldAccent ? '#fbbf24' : '#cbd5e1'} />
-            <circle cx="238" cy="245" r="2.4" fill={o.goldAccent ? '#fbbf24' : '#cbd5e1'} />
+            <circle cx="238" cy="230" r="2.6" fill={o.goldAccent ? '#fbbf24' : '#cbd5e1'} stroke="#0f172a" strokeWidth="0.9" />
+            <circle cx="238" cy="245" r="2.6" fill={o.goldAccent ? '#fbbf24' : '#cbd5e1'} stroke="#0f172a" strokeWidth="0.9" />
           </>
         )}
 
-        {/* Right Arm + Smartphone (or Briefcase when suit/tux) */}
+        {/* Right Arm + Luxury Watch + Glowing Trading Smartphone */}
         <path
-          d="M272 186 C288 196 292 222 276 238 L262 228 C272 216 270 202 262 196 Z"
+          d="M272 185 C289 196 293 222 277 239 L262 228 C272 216 270 202 262 196 Z"
           fill={o.jacketDark}
-          stroke="#111827"
+          stroke="#0f172a"
           strokeWidth="2.8"
           strokeLinejoin="round"
         />
         {o.goldAccent && (
-          <rect x="266" y="226" width="11" height="5" rx="2" fill="#fbbf24" stroke="#111827" strokeWidth="1.4" />
+          <g>
+            <rect x="266" y="225" width="11.5" height="5.5" rx="2" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.4" />
+            <circle cx="272" cy="227.7" r="1.4" fill="#fef9c3" />
+          </g>
         )}
         {/* Hand */}
-        <circle cx="272" cy="236" r="7.5" fill="url(#skinGrad)" stroke="#111827" strokeWidth="2.4" />
-        {/* Glowing Smartphone in hand */}
-        <g transform="translate(274, 214) rotate(12)">
-          <rect x="0" y="0" width="14" height="24" rx="3" fill="#0f172a" stroke="#111827" strokeWidth="2" />
-          <rect x="2" y="3" width="10" height="17" rx="1.5" fill={isSad ? '#38bdf8' : '#34d399'} />
-          {/* Tiny candle bars on phone */}
-          <line x1="4" y1="14" x2="7" y2="10" stroke="#064e3b" strokeWidth="1.4" />
-          <line x1="7" y1="10" x2="10" y2="7" stroke="#064e3b" strokeWidth="1.4" />
+        <circle cx="272" cy="236" r="7.5" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="2.3" />
+        {/* Glowing Trading Smartphone */}
+        <g transform="translate(274, 211) rotate(12)">
+          {/* Soft screen illumination halo */}
+          <ellipse cx="8" cy="12" rx="14" ry="18" fill={isSad ? '#38bdf8' : '#34d399'} opacity="0.2" />
+          <rect x="0" y="0" width="15.5" height="26" rx="3.2" fill="#0f172a" stroke="#020617" strokeWidth="2" />
+          <rect x="2" y="3" width="11.5" height="19" rx="1.6" fill="#064e3b" />
+          {/* Crisp mini candlesticks on phone */}
+          <rect x="3.5" y="13" width="2" height="5" rx="0.5" fill="#f43f5e" />
+          <rect x="6.8" y="9" width="2" height="7" rx="0.5" fill="#34d399" />
+          <rect x="10.1" y="5.5" width="2" height="8" rx="0.5" fill="#4ade80" />
+          <line x1="11.1" y1="4" x2="11.1" y2="15" stroke="#86efac" strokeWidth="0.9" />
         </g>
 
-        {/* Neck */}
-        <rect x="230" y="156" width="16" height="18" rx="6" fill="#e2a67a" stroke="#111827" strokeWidth="2.4" />
+        {/* Floating Holographic Trading HUD when player owns bot/quant/pro-desk */}
+        {hasTerminalProp && (
+          <g transform="translate(292, 174)">
+            <rect
+              x="0"
+              y="0"
+              width="44"
+              height="27"
+              rx="6"
+              fill="rgba(15,23,42,0.82)"
+              stroke="#34d399"
+              strokeWidth="1.5"
+            />
+            <polyline
+              points="5,20 13,15 20,17 29,9 38,6"
+              fill="none"
+              stroke="#4ade80"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="38" cy="6" r="2.2" fill="#a7f3d0" />
+            <line x1="5" y1="23" x2="39" y2="23" stroke="rgba(52,211,153,0.35)" strokeWidth="1" />
+          </g>
+        )}
 
-        {/* Ears */}
-        <circle cx="209" cy="130" r="6.5" fill="url(#skinGrad)" stroke="#111827" strokeWidth="2.4" />
-        <circle cx="267" cy="130" r="6.5" fill="url(#skinGrad)" stroke="#111827" strokeWidth="2.4" />
+        {/* Neck with chin shadow */}
+        <rect x="230" y="155" width="16" height="19" rx="6" fill="#de9e71" stroke="#0f172a" strokeWidth="2.4" />
+        <path d="M231 159 Q238 165 245 159" fill="#b97a52" opacity="0.65" />
 
-        {/* Head (sculpted cartoon oval, NOT an emoji ball) */}
+        {/* Ears with inner curve */}
+        <circle cx="209" cy="130" r="6.8" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="2.3" />
+        <path d="M207 128 Q209 130 207 132" fill="none" stroke="#b97a52" strokeWidth="1.4" strokeLinecap="round" />
+        <circle cx="267" cy="130" r="6.8" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="2.3" />
+        <path d="M269 128 Q267 130 269 132" fill="none" stroke="#b97a52" strokeWidth="1.4" strokeLinecap="round" />
+
+        {/* Sculpted Cartoon Head */}
         <path
-          d="M210 124 C210 99 224 91 238 91 C252 91 266 99 266 124 C266 146 254 162 238 162 C222 162 210 146 210 124 Z"
+          d="M210 123 C210 98 224 90 238 90 C252 90 266 98 266 123 C266 146 254 162 238 162 C222 162 210 146 210 123 Z"
           fill="url(#skinGrad)"
-          stroke="#111827"
+          stroke="#0f172a"
           strokeWidth="3"
         />
+        {/* Soft face rim highlight */}
+        <path d="M215 118 C215 104 224 96 234 94" fill="none" stroke="rgba(255,255,255,0.38)" strokeWidth="2.2" strokeLinecap="round" />
 
-        {/* Subtle cheek blush / cold nose */}
-        <ellipse cx="222" cy="139" rx="5" ry="2.8" fill="#fb7185" opacity={isSad ? 0.35 : 0.22} />
-        <ellipse cx="254" cy="139" rx="5" ry="2.8" fill="#fb7185" opacity={isSad ? 0.35 : 0.22} />
+        {/* Subtle cheek blush / cold flush */}
+        <ellipse cx="221" cy="139" rx="5.5" ry="2.8" fill="#fb7185" opacity={isSad ? 0.36 : 0.22} />
+        <ellipse cx="255" cy="139" rx="5.5" ry="2.8" fill="#fb7185" opacity={isSad ? 0.36 : 0.22} />
 
         {/* Hair / Headwear */}
         {o.headgear === 'beanie' ? (
           <g>
             <path
-              d="M208 118 C208 90 222 80 238 80 C254 80 268 90 268 118 Z"
-              fill="#f97316"
-              stroke="#111827"
+              d="M208 118 C208 89 222 79 238 79 C254 79 268 89 268 118 Z"
+              fill="url(#beanieGrad)"
+              stroke="#0f172a"
               strokeWidth="2.8"
             />
-            <rect x="206" y="109" width="64" height="12" rx="6" fill="#ea580c" stroke="#111827" strokeWidth="2.6" />
-            <circle cx="238" cy="77" r="7" fill="#fb923c" stroke="#111827" strokeWidth="2.4" />
+            <path d="M223 84 Q221 98 222 108 M238 80 L238 108 M253 84 Q255 98 254 108" stroke="#c2410c" strokeWidth="1.6" fill="none" opacity="0.6" />
+            <rect x="206" y="108" width="64" height="13" rx="6.5" fill="#ea580c" stroke="#0f172a" strokeWidth="2.6" />
+            <circle cx="238" cy="76" r="7.5" fill="#fb923c" stroke="#0f172a" strokeWidth="2.4" />
+            <circle cx="235.5" cy="73.5" r="2" fill="#fed7aa" />
           </g>
         ) : o.headgear === 'cap' ? (
           <g>
             <path
-              d="M209 116 C210 90 224 83 238 83 C252 83 266 90 267 116 Z"
+              d="M208 116 C209 89 224 82 238 82 C252 82 267 89 268 116 Z"
               fill="#0284c7"
-              stroke="#111827"
+              stroke="#0f172a"
               strokeWidth="2.8"
             />
-            <path d="M210 113 L282 115 C280 121 258 122 210 119 Z" fill="#0369a1" stroke="#111827" strokeWidth="2.4" />
+            <path d="M218 89 Q238 84 256 91" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="238" cy="99" r="5.5" fill="#e0f2fe" />
+            <text x="238" y="101.8" textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#0369a1">
+              ₿
+            </text>
+            <path d="M209 112 L284 115 C281 122 258 122 209 119 Z" fill="#0369a1" stroke="#0f172a" strokeWidth="2.4" />
           </g>
         ) : o.headgear === 'tophat' ? (
           <g>
-            {/* Neat hair underneath */}
-            <path d="M210 116 C210 96 224 90 238 90 C252 90 266 96 266 116 C256 105 220 105 210 116 Z" fill="#1f2937" stroke="#111827" strokeWidth="2.4" />
-            {/* Luxury Top Hat */}
-            <rect x="218" y="64" width="40" height="32" rx="4" fill="#09090b" stroke="#111827" strokeWidth="2.6" />
-            <rect x="218" y="88" width="40" height="6" fill="#fbbf24" />
-            <rect x="205" y="93" width="66" height="8" rx="4" fill="#09090b" stroke="#111827" strokeWidth="2.6" />
+            <path d="M210 116 C210 96 224 90 238 90 C252 90 266 96 266 116 C256 105 220 105 210 116 Z" fill="#1f2937" stroke="#0f172a" strokeWidth="2.4" />
+            <rect x="217" y="62" width="42" height="34" rx="4" fill="#09090b" stroke="#0f172a" strokeWidth="2.6" />
+            <line x1="224" y1="66" x2="224" y2="88" stroke="rgba(255,255,255,0.22)" strokeWidth="3" strokeLinecap="round" />
+            <rect x="217" y="87" width="42" height="7" fill="#fbbf24" />
+            <rect x="234" y="86.5" width="8" height="8" rx="1.5" fill="#fef08a" stroke="#92400e" strokeWidth="1.2" />
+            <rect x="204" y="93" width="68" height="8.5" rx="4.2" fill="#09090b" stroke="#0f172a" strokeWidth="2.6" />
           </g>
         ) : o.neatHair ? (
-          /* Sharp styled founder/trader hair */
-          <path
-            d="M208 122 C205 97 220 82 240 83 C258 84 270 96 268 122 C263 110 255 104 244 103 C234 102 224 108 216 110 C212 114 210 118 208 122 Z"
-            fill="#292524"
-            stroke="#111827"
-            strokeWidth="2.8"
-            strokeLinejoin="round"
-          />
+          <g>
+            <path
+              d="M208 122 C204 96 220 80 241 81 C259 82 271 95 268 122 C263 110 255 103 244 102 C234 101 224 107 216 109 C212 114 210 118 208 122 Z"
+              fill="url(#hairDark)"
+              stroke="#0f172a"
+              strokeWidth="2.8"
+              strokeLinejoin="round"
+            />
+            <path d="M220 93 Q236 86 254 93" fill="none" stroke="rgba(255,255,255,0.24)" strokeWidth="2.4" strokeLinecap="round" />
+          </g>
         ) : (
-          /* Messy tousled street hair */
-          <path
-            d="M208 122 C204 100 214 86 226 85 L230 79 L238 85 L248 80 L254 87 C266 90 271 104 268 122 C263 108 254 106 245 108 L238 102 L228 110 L220 105 C215 110 211 116 208 122 Z"
-            fill="#3f2e21"
-            stroke="#111827"
-            strokeWidth="2.8"
-            strokeLinejoin="round"
-          />
+          <g>
+            <path
+              d="M208 122 C203 99 213 85 226 84 L230 77 L238 84 L249 78 L255 86 C267 89 272 103 268 122 C263 108 254 105 245 107 L238 101 L228 109 L220 104 C215 109 211 116 208 122 Z"
+              fill="url(#hairBrown)"
+              stroke="#0f172a"
+              strokeWidth="2.8"
+              strokeLinejoin="round"
+            />
+            <path d="M220 95 Q234 89 248 94" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="2.2" strokeLinecap="round" />
+          </g>
         )}
 
         {/* Eyebrows */}
         {isSad ? (
           <>
-            <path d="M220 120 Q226 116 232 118" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
-            <path d="M244 118 Q250 116 256 120" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M219 120 Q226 115 232 118" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M244 118 Q250 115 257 120" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
           </>
         ) : isGrinding ? (
           <>
-            <line x1="220" y1="116" x2="232" y2="120" stroke="#111827" strokeWidth="2.8" strokeLinecap="round" />
-            <line x1="256" y1="116" x2="244" y2="120" stroke="#111827" strokeWidth="2.8" strokeLinecap="round" />
+            <line x1="219" y1="115" x2="232" y2="120" stroke="#0f172a" strokeWidth="2.8" strokeLinecap="round" />
+            <line x1="257" y1="115" x2="244" y2="120" stroke="#0f172a" strokeWidth="2.8" strokeLinecap="round" />
           </>
         ) : (
           <>
-            <path d="M220 117 Q226 114 232 117" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
-            <path d="M244 117 Q250 114 256 117" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M219 116.5 Q226 113 232.5 116.5" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M243.5 116.5 Q250 113 257 116.5" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
           </>
         )}
 
-        {/* Eyes & Glasses */}
+        {/* Expressive Eyes & Glasses */}
         {o.glasses === 'shades' ? (
           <g>
-            <rect x="216" y="121" width="19" height="12" rx="4" fill="#09090b" stroke="#111827" strokeWidth="2.2" />
-            <rect x="241" y="121" width="19" height="12" rx="4" fill="#09090b" stroke="#111827" strokeWidth="2.2" />
-            <line x1="235" y1="126" x2="241" y2="126" stroke="#111827" strokeWidth="2.4" />
-            <line x1="219" y1="124" x2="225" y2="124" stroke="#64748b" strokeWidth="1.6" strokeLinecap="round" />
-            <line x1="244" y1="124" x2="250" y2="124" stroke="#64748b" strokeWidth="1.6" strokeLinecap="round" />
+            <rect x="215" y="121" width="20" height="12.5" rx="4" fill="#09090b" stroke="#0f172a" strokeWidth="2.2" />
+            <rect x="241" y="121" width="20" height="12.5" rx="4" fill="#09090b" stroke="#0f172a" strokeWidth="2.2" />
+            <line x1="235" y1="126" x2="241" y2="126" stroke="#0f172a" strokeWidth="2.4" />
+            <path d="M218 123 L225 123 L220 131 L217 131 Z" fill="rgba(148,163,184,0.45)" />
+            <path d="M244 123 L251 123 L246 131 L243 131 Z" fill="rgba(148,163,184,0.45)" />
           </g>
         ) : (
           <g>
-            <ellipse cx="226" cy="128" rx="5.2" ry="5.8" fill="#ffffff" stroke="#111827" strokeWidth="2" />
-            <ellipse cx="250" cy="128" rx="5.2" ry="5.8" fill="#ffffff" stroke="#111827" strokeWidth="2" />
-            <circle cx="227" cy="128.5" r="2.8" fill="#0f172a" />
-            <circle cx="251" cy="128.5" r="2.8" fill="#0f172a" />
-            <circle cx="228" cy="127" r="1.1" fill="#ffffff" />
-            <circle cx="252" cy="127" r="1.1" fill="#ffffff" />
-            {o.glasses === 'thin' && (
+            <ellipse cx="226" cy="128" rx="5.5" ry="6" fill="#ffffff" stroke="#0f172a" strokeWidth="2" />
+            <ellipse cx="250" cy="128" rx="5.5" ry="6" fill="#ffffff" stroke="#0f172a" strokeWidth="2" />
+            {/* Colored iris + pupil + dual catchlight */}
+            <circle cx="227" cy="128.5" r="3.4" fill="#1d4ed8" />
+            <circle cx="251" cy="128.5" r="3.4" fill="#1d4ed8" />
+            <circle cx="227" cy="128.5" r="1.9" fill="#0f172a" />
+            <circle cx="251" cy="128.5" r="1.9" fill="#0f172a" />
+            <circle cx="228.4" cy="126.7" r="1.2" fill="#ffffff" />
+            <circle cx="252.4" cy="126.7" r="1.2" fill="#ffffff" />
+            <circle cx="225.5" cy="130" r="0.55" fill="#ffffff" />
+            <circle cx="249.5" cy="130" r="0.55" fill="#ffffff" />
+            {(o.glasses === 'thin' || hasBlueLightGlasses) && (
               <>
-                <rect x="217" y="121" width="18" height="14" rx="4" fill="none" stroke="#94a3b8" strokeWidth="2" />
-                <rect x="241" y="121" width="18" height="14" rx="4" fill="none" stroke="#94a3b8" strokeWidth="2" />
-                <line x1="235" y1="127" x2="241" y2="127" stroke="#94a3b8" strokeWidth="2" />
+                <rect
+                  x="216.5"
+                  y="120.5"
+                  width="19"
+                  height="14.5"
+                  rx="4"
+                  fill={hasBlueLightGlasses ? 'rgba(56,189,248,0.14)' : 'none'}
+                  stroke={hasBlueLightGlasses ? '#38bdf8' : '#94a3b8'}
+                  strokeWidth="1.9"
+                />
+                <rect
+                  x="240.5"
+                  y="120.5"
+                  width="19"
+                  height="14.5"
+                  rx="4"
+                  fill={hasBlueLightGlasses ? 'rgba(56,189,248,0.14)' : 'none'}
+                  stroke={hasBlueLightGlasses ? '#38bdf8' : '#94a3b8'}
+                  strokeWidth="1.9"
+                />
+                <line x1="235.5" y1="127" x2="240.5" y2="127" stroke={hasBlueLightGlasses ? '#38bdf8' : '#94a3b8'} strokeWidth="1.9" />
               </>
             )}
           </g>
         )}
 
         {/* Nose */}
-        <path d="M238 132 L236 138 L240 138" fill="none" stroke="#b97a52" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M238 131.5 L235.8 138 L240.2 138" fill="none" stroke="#b97a52" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
 
         {/* Mouth */}
         {isSad ? (
           <>
-            <path d="M230 149 Q238 143 246 149" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
-            {/* Tiny street raindrop on cheek */}
+            <path d="M230 149 Q238 143 246 149" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
             <path d="M261 134 Q265 139 261 143 Q257 139 261 134 Z" fill="#38bdf8" />
           </>
         ) : isGrinding ? (
-          <path d="M231 147 L245 145" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M231 147 L245 144.5" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
         ) : isThriving || isConfident ? (
-          <path d="M229 144 Q238 154 247 144 Z" fill="#ffffff" stroke="#111827" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M228.5 143.5 Q238 154.5 247.5 143.5 Z" fill="#ffffff" stroke="#0f172a" strokeWidth="2.2" strokeLinejoin="round" />
         ) : (
-          <path d="M230 145 Q238 152 246 145" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M230 145 Q238 152.5 246 145" fill="none" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
         )}
       </g>
     </g>
@@ -723,241 +915,15 @@ const VehicleGroup: React.FC<{
   isOnBox: boolean;
   onClick: () => void;
 }> = ({ carId, isOnBox, onClick }) => {
-  // No giant floating sneakers for car_none — show an authentic street backpack in the alley or clean space indoors
-  if (carId === 'car_none') {
-    if (!isOnBox) return null;
-    return (
-      <g transform="translate(462, 332)" onClick={onClick} className="cursor-pointer">
-        <ellipse cx="0" cy="4" rx="34" ry="7" fill="rgba(0,0,0,0.48)" />
-        {/* Weathered canvas backpack resting on the cobblestones */}
-        <path
-          d="M-24 2 L-22 -36 C-22 -48 -12 -54 0 -54 C12 -54 22 -48 22 -36 L24 2 Z"
-          fill="#4b5563"
-          stroke="#111827"
-          strokeWidth="2.8"
-          strokeLinejoin="round"
-        />
-        {/* Top flap */}
-        <path
-          d="M-22 -34 C-16 -24 16 -24 22 -34 L20 -44 C12 -52 -12 -52 -20 -44 Z"
-          fill="#6b7280"
-          stroke="#111827"
-          strokeWidth="2.4"
-        />
-        {/* Straps & buckles */}
-        <rect x="-12" y="-32" width="5" height="16" rx="1.5" fill="#92400e" stroke="#111827" strokeWidth="1.6" />
-        <rect x="7" y="-32" width="5" height="16" rx="1.5" fill="#92400e" stroke="#111827" strokeWidth="1.6" />
-        {/* Front zip pocket */}
-        <rect x="-14" y="-16" width="28" height="15" rx="4" fill="#374151" stroke="#111827" strokeWidth="2" />
-        <line x1="-10" y1="-11" x2="10" y2="-11" stroke="#cbd5e1" strokeWidth="1.8" strokeLinecap="round" />
-      </g>
-    );
-  }
+  if (carId === 'car_none' && !isOnBox) return null;
 
   return (
-    <g transform="translate(474, 334)" onClick={onClick} className="cursor-pointer">
-      {/* Ground shadow */}
-      <ellipse cx="0" cy="4" rx={carId === 'car_moped' ? 70 : 118} ry="11" fill="rgba(0,0,0,0.58)" />
-
-      {carId === 'car_moped' && (
-        <g>
-          {/* Rear delivery rack & box */}
-          <rect x="34" y="-74" width="32" height="24" rx="5" fill="#f59e0b" stroke="#111827" strokeWidth="2.6" />
-          <line x1="34" y1="-63" x2="66" y2="-63" stroke="#b45309" strokeWidth="2.4" />
-          {/* Rear wheel */}
-          <circle cx="38" cy="-16" r="21" fill="#18181b" stroke="#111827" strokeWidth="3" />
-          <circle cx="38" cy="-16" r="11" fill="#94a3b8" stroke="#111827" strokeWidth="2" />
-          <circle cx="38" cy="-16" r="4" fill="#e2e8f0" />
-          {/* Front wheel */}
-          <circle cx="-46" cy="-16" r="21" fill="#18181b" stroke="#111827" strokeWidth="3" />
-          <circle cx="-46" cy="-16" r="11" fill="#94a3b8" stroke="#111827" strokeWidth="2" />
-          <circle cx="-46" cy="-16" r="4" fill="#e2e8f0" />
-          {/* Curved Vespa scooter body */}
-          <path
-            d="M-54 -20 C-56 -34 -42 -42 -28 -36 L-18 -20 L10 -20 C16 -46 38 -52 60 -42 C66 -32 62 -16 52 -14 L-32 -14 Z"
-            fill="#ef4444"
-            stroke="#111827"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-          {/* Front leg shield & handlebar stem */}
-          <path
-            d="M-40 -22 L-30 -72 L-16 -72 L-22 -22 Z"
-            fill="#f87171"
-            stroke="#111827"
-            strokeWidth="2.8"
-            strokeLinejoin="round"
-          />
-          {/* Seat */}
-          <path d="M6 -46 L46 -46 C48 -54 34 -56 14 -54 Z" fill="#78350f" stroke="#111827" strokeWidth="2.4" />
-          {/* Headlight & beam */}
-          <ellipse cx="-38" cy="-68" rx="7" ry="6" fill="#fef08a" stroke="#111827" strokeWidth="2.4" />
-          <path d="M-45 -68 L-96 -52 L-96 -84 Z" fill="#fef08a" opacity="0.16" />
-        </g>
-      )}
-
-      {carId === 'car_beater' && (
-        <g>
-          {/* Roof rack */}
-          <line x1="-42" y1="-84" x2="36" y2="-84" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
-          <line x1="-26" y1="-84" x2="-26" y2="-76" stroke="#94a3b8" strokeWidth="2.6" />
-          <line x1="20" y1="-84" x2="20" y2="-76" stroke="#94a3b8" strokeWidth="2.6" />
-          {/* Boxy vintage hatchback body */}
-          <path
-            d="M-104 -18 L-100 -48 L-64 -52 L-44 -78 L46 -78 L78 -48 L102 -42 L102 -18 Z"
-            fill="#2d8a86"
-            stroke="#111827"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          {/* Subtle rust patch */}
-          <ellipse cx="48" cy="-26" rx="14" ry="6" fill="#9a3412" opacity="0.55" />
-          {/* Windows */}
-          <polygon points="-52,-52 -38,-72 6,-72 6,-52" fill="#bae6fd" stroke="#111827" strokeWidth="2.4" />
-          <polygon points="14,-72 44,-72 64,-52 14,-52" fill="#bae6fd" stroke="#111827" strokeWidth="2.4" />
-          {/* Bumpers & Lights */}
-          <rect x="-108" y="-27" width="14" height="9" rx="3" fill="#475569" stroke="#111827" strokeWidth="2" />
-          <rect x="94" y="-27" width="14" height="9" rx="3" fill="#475569" stroke="#111827" strokeWidth="2" />
-          <rect x="-102" y="-44" width="11" height="10" rx="2" fill="#fef08a" stroke="#111827" strokeWidth="2" />
-          <rect x="92" y="-42" width="10" height="10" rx="2" fill="#ef4444" stroke="#111827" strokeWidth="2" />
-          {/* Wheels */}
-          <circle cx="-62" cy="-16" r="22" fill="#18181b" stroke="#111827" strokeWidth="3" />
-          <circle cx="-62" cy="-16" r="11" fill="#cbd5e1" stroke="#111827" strokeWidth="2" />
-          <circle cx="60" cy="-16" r="22" fill="#18181b" stroke="#111827" strokeWidth="3" />
-          <circle cx="60" cy="-16" r="11" fill="#cbd5e1" stroke="#111827" strokeWidth="2" />
-        </g>
-      )}
-
-      {carId === 'car_sedan_old' && (
-        <g>
-          {/* Classic 90s JDM silver sedan */}
-          <path
-            d="M-110 -18 L-106 -44 L-66 -49 L-38 -76 L40 -76 L72 -48 L108 -44 L108 -18 Z"
-            fill="#cbd5e1"
-            stroke="#111827"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          <line x1="-102" y1="-34" x2="104" y2="-34" stroke="#64748b" strokeWidth="2.4" />
-          {/* Greenhouse windows */}
-          <polygon points="-54,-49 -32,-70 4,-70 4,-49" fill="#38bdf8" stroke="#111827" strokeWidth="2.4" opacity="0.88" />
-          <polygon points="12,-70 38,-70 60,-49 12,-49" fill="#38bdf8" stroke="#111827" strokeWidth="2.4" opacity="0.88" />
-          {/* Amber JDM corner lights */}
-          <rect x="-108" y="-42" width="14" height="8" rx="2" fill="#f59e0b" stroke="#111827" strokeWidth="2" />
-          <rect x="96" y="-42" width="12" height="8" rx="2" fill="#dc2626" stroke="#111827" strokeWidth="2" />
-          {/* Wheels */}
-          <circle cx="-66" cy="-16" r="22" fill="#18181b" stroke="#111827" strokeWidth="3" />
-          <circle cx="-66" cy="-16" r="12" fill="#e2e8f0" stroke="#111827" strokeWidth="2" />
-          <circle cx="64" cy="-16" r="22" fill="#18181b" stroke="#111827" strokeWidth="3" />
-          <circle cx="64" cy="-16" r="12" fill="#e2e8f0" stroke="#111827" strokeWidth="2" />
-        </g>
-      )}
-
-      {carId === 'car_sedan' && (
-        <g>
-          {/* Modern deep-blue executive sedan */}
-          <path
-            d="M-114 -18 C-114 -38 -102 -48 -72 -50 L-36 -78 L42 -78 L78 -50 L110 -44 C114 -38 114 -24 112 -18 Z"
-            fill="#1d4ed8"
-            stroke="#111827"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          <path d="M-64 -48 L78 -48" stroke="#93c5fd" strokeWidth="2" opacity="0.7" />
-          {/* Sleek tinted windows */}
-          <path d="M-56 -50 L-32 -72 L38 -72 L66 -50 Z" fill="#0f172a" stroke="#93c5fd" strokeWidth="2.2" />
-          <line x1="6" y1="-72" x2="6" y2="-50" stroke="#1e293b" strokeWidth="3.5" />
-          {/* LED headlights & taillights */}
-          <path d="M-112 -40 L-92 -42 L-96 -34 L-112 -34 Z" fill="#e0f2fe" stroke="#111827" strokeWidth="1.8" />
-          <path d="M98 -40 L112 -40 L112 -33 L96 -33 Z" fill="#f43f5e" stroke="#111827" strokeWidth="1.8" />
-          {/* Multi-spoke alloys */}
-          <circle cx="-68" cy="-16" r="23" fill="#09090b" stroke="#111827" strokeWidth="3" />
-          <circle cx="-68" cy="-16" r="13" fill="#cbd5e1" stroke="#111827" strokeWidth="2" />
-          <circle cx="-68" cy="-16" r="5" fill="#1e293b" />
-          <circle cx="68" cy="-16" r="23" fill="#09090b" stroke="#111827" strokeWidth="3" />
-          <circle cx="68" cy="-16" r="13" fill="#cbd5e1" stroke="#111827" strokeWidth="2" />
-          <circle cx="68" cy="-16" r="5" fill="#1e293b" />
-        </g>
-      )}
-
-      {carId === 'car_crossover' && (
-        <g>
-          {/* Pearl-white urban SUV crossover */}
-          <line x1="-44" y1="-90" x2="54" y2="-90" stroke="#334155" strokeWidth="3.5" strokeLinecap="round" />
-          <path
-            d="M-114 -20 L-110 -54 L-70 -58 L-44 -86 L58 -86 L88 -56 L112 -50 L112 -20 Z"
-            fill="#f1f5f9"
-            stroke="#111827"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          {/* Dark SUV lower cladding */}
-          <rect x="-112" y="-26" width="224" height="9" rx="3" fill="#1e293b" />
-          {/* Windows */}
-          <path d="M-56 -58 L-36 -79 L52 -79 L76 -58 Z" fill="#0f172a" stroke="#111827" strokeWidth="2.4" />
-          <line x1="8" y1="-79" x2="8" y2="-58" stroke="#334155" strokeWidth="3.5" />
-          {/* LED light bar */}
-          <rect x="-112" y="-48" width="18" height="7" rx="2.5" fill="#38bdf8" stroke="#111827" strokeWidth="1.8" />
-          <rect x="96" y="-47" width="16" height="7" rx="2.5" fill="#ef4444" stroke="#111827" strokeWidth="1.8" />
-          {/* Big SUV wheels */}
-          <circle cx="-68" cy="-18" r="25" fill="#09090b" stroke="#111827" strokeWidth="3" />
-          <circle cx="-68" cy="-18" r="14" fill="#64748b" stroke="#111827" strokeWidth="2" />
-          <circle cx="68" cy="-18" r="25" fill="#09090b" stroke="#111827" strokeWidth="3" />
-          <circle cx="68" cy="-18" r="14" fill="#64748b" stroke="#111827" strokeWidth="2" />
-        </g>
-      )}
-
-      {carId === 'car_coupe' && (
-        <g>
-          {/* Low-slung crimson sport coupe */}
-          <path d="M92 -52 L112 -60 L110 -50 Z" fill="#111827" />
-          <path
-            d="M-118 -16 C-116 -36 -96 -46 -64 -48 L-24 -74 L38 -72 L86 -48 L114 -42 L114 -16 Z"
-            fill="#dc2626"
-            stroke="#111827"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          <path d="M-44 -48 L-18 -67 L32 -66 L68 -48 Z" fill="#09090b" stroke="#111827" strokeWidth="2.2" />
-          <path d="M-115 -34 L-90 -38 L-96 -30 L-115 -28 Z" fill="#fef08a" />
-          {/* Performance wheels with red calipers */}
-          <circle cx="-70" cy="-16" r="23" fill="#09090b" stroke="#111827" strokeWidth="3" />
-          <circle cx="-70" cy="-16" r="14" fill="#334155" stroke="#111827" strokeWidth="2" />
-          <circle cx="-74" cy="-16" r="4" fill="#ef4444" />
-          <circle cx="70" cy="-16" r="23" fill="#09090b" stroke="#111827" strokeWidth="3" />
-          <circle cx="70" cy="-16" r="14" fill="#334155" stroke="#111827" strokeWidth="2" />
-          <circle cx="66" cy="-16" r="4" fill="#ef4444" />
-        </g>
-      )}
-
-      {carId === 'car_hyper' && (
-        <g>
-          {/* Carbon rear GT wing */}
-          <path d="M84 -50 L98 -72 L118 -72 L106 -48 Z" fill="#09090b" stroke="#fbbf24" strokeWidth="1.8" />
-          {/* Obsidian & Gold Apex Supercar — grounded luxury hypercar */}
-          <path
-            d="M-122 -14 C-118 -34 -92 -44 -58 -46 L-18 -70 L40 -68 L92 -46 L118 -40 L118 -14 Z"
-            fill="#111827"
-            stroke="#fbbf24"
-            strokeWidth="2.6"
-            strokeLinejoin="round"
-          />
-          {/* Gold aero stripe & side intake */}
-          <path d="M-84 -24 L82 -24" stroke="#fbbf24" strokeWidth="2.6" strokeLinecap="round" />
-          <polygon points="8,-44 38,-44 26,-28 2,-28" fill="#020617" stroke="#f59e0b" strokeWidth="1.6" />
-          {/* Fighter-style canopy glass */}
-          <path d="M-40 -46 L-14 -64 L34 -62 L66 -46 Z" fill="#0f172a" stroke="#fbbf24" strokeWidth="1.8" />
-          {/* Sharp LED blade headlight */}
-          <path d="M-118 -30 L-88 -36 L-94 -28 L-116 -24 Z" fill="#fef08a" />
-          {/* Gold-rimmed hypercar wheels */}
-          <circle cx="-72" cy="-16" r="24" fill="#020617" stroke="#fbbf24" strokeWidth="2.4" />
-          <circle cx="-72" cy="-16" r="14" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.8" />
-          <circle cx="-72" cy="-16" r="4.5" fill="#fbbf24" />
-          <circle cx="72" cy="-16" r="24" fill="#020617" stroke="#fbbf24" strokeWidth="2.4" />
-          <circle cx="72" cy="-16" r="14" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.8" />
-          <circle cx="72" cy="-16" r="4.5" fill="#fbbf24" />
-        </g>
-      )}
+    <g
+      transform={carId === 'car_none' ? 'translate(462, 332)' : 'translate(476, 334)'}
+      onClick={onClick}
+      className="cursor-pointer"
+    >
+      <VehicleArtwork carId={carId} isOnBox={isOnBox} mode="scene" showHeadlightBeam />
     </g>
   );
 };
@@ -981,6 +947,11 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
   const currentCloth = CLOTHES[clothIdx] || CLOTHES[0];
 
   const ownedUpgrades = UPGRADES.filter((u) => Boolean(state.upgrades[u.id]));
+  const hasCoffeeProp = Boolean(state.upgrades.upg_coffee_press || state.upgrades.upg_thermal_mug);
+  const hasTerminalProp = Boolean(
+    state.upgrades.upg_alert_bot || state.upgrades.upg_quant_script || state.upgrades.upg_pro_desk
+  );
+  const hasBlueLightGlasses = Boolean(state.upgrades.upg_blue_light);
   const statusMods = getStatusModifiers(state);
   const mood = resolveHeroMood(homeIdx, carIdx, clothIdx, statusMods.highStress, statusMods.lowFocus);
   const moodDef = MOOD_LABELS[mood];
@@ -1067,15 +1038,41 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
         >
           <defs>
             <linearGradient id="skinGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fde0c4" />
-              <stop offset="100%" stopColor="#e8b288" />
+              <stop offset="0%" stopColor="#ffe5cc" />
+              <stop offset="65%" stopColor="#f4c29a" />
+              <stop offset="100%" stopColor="#de9f73" />
             </linearGradient>
             <linearGradient id="catFur" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fdba74" />
+              <stop offset="45%" stopColor="#f97316" />
+              <stop offset="100%" stopColor="#c2410c" />
+            </linearGradient>
+            <linearGradient id="hairBrown" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#574130" />
+              <stop offset="100%" stopColor="#291d14" />
+            </linearGradient>
+            <linearGradient id="hairDark" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#3f3f46" />
+              <stop offset="100%" stopColor="#18181b" />
+            </linearGradient>
+            <linearGradient id="beanieGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#fb923c" />
               <stop offset="100%" stopColor="#ea580c" />
             </linearGradient>
+            <linearGradient id="boxFront" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#d19a66" />
+              <stop offset="100%" stopColor="#a46e3f" />
+            </linearGradient>
+            <linearGradient id="boxSide" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#9e6a3e" />
+              <stop offset="100%" stopColor="#6f4624" />
+            </linearGradient>
+            <linearGradient id="boxTop" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#e2b384" />
+              <stop offset="100%" stopColor="#c58f5c" />
+            </linearGradient>
             <radialGradient id="thrivingGlow" cx="50%" cy="45%" r="50%">
-              <stop offset="0%" stopColor="#fde047" stopOpacity="0.45" />
+              <stop offset="0%" stopColor="#fde047" stopOpacity="0.48" />
               <stop offset="100%" stopColor="#fde047" stopOpacity="0" />
             </radialGradient>
           </defs>
@@ -1088,6 +1085,9 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
             clothingId={currentCloth.id}
             mood={mood}
             isOnBox={isOnBox}
+            hasCoffeeProp={hasCoffeeProp}
+            hasTerminalProp={hasTerminalProp}
+            hasBlueLightGlasses={hasBlueLightGlasses}
             onClick={() => onOpenShopCategory('clothes')}
           />
 

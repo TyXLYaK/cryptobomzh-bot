@@ -465,7 +465,7 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>
-                          🧠 +{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}%
+                          🧠 +{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}
                         </span>
                       </div>
 

@@ -393,6 +393,10 @@ export interface P2PLogEntry {
 export interface ShopBonus {
   maxFocusBonus?: number;
   maxStressBonus?: number;
+  focusRegenSecCut?: number;
+  focusRegenAmountBonus?: number;
+  stressReliefSecCut?: number;
+  stressReliefAmountBonus?: number;
   foodFocusBonus?: number;
   foodStressRelief?: number;
   sleepFocusBonus?: number;

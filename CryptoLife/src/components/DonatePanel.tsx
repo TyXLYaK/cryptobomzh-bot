@@ -31,6 +31,7 @@ import {
   hasClan,
 } from '../utils/gameEngine';
 import { AvatarDisplay } from './AvatarDisplay';
+import { getDonateBoostChips, STAT_CHIP_CLASS } from '../utils/statChips';
 
 interface DonatePanelProps {
   state: GameState;
@@ -716,12 +717,19 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-emerald-300/95 font-mono-num leading-snug">
-                      {isEn ? sku.enDesc : sku.ruDesc}
+                    <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono-num font-bold">
+                      {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map((chip) => (
+                        <span
+                          key={chip.text}
+                          className={`px-2 py-0.5 rounded-md border whitespace-nowrap ${STAT_CHIP_CLASS[chip.tone]}`}
+                        >
+                          {chip.text}
+                        </span>
+                      ))}
                     </div>
 
                     {active && (
-                      <div className="text-[10px] font-mono-num text-emerald-300 font-semibold">
+                      <div className="text-[10px] font-mono-num text-emerald-300 font-semibold text-center">
                         {isEn ? 'Left:' : 'Осталось:'} {formatDurationHhMmSs(remMs, state.lang)}
                       </div>
                     )}
@@ -773,11 +781,11 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                   key={sku.id}
                   className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 flex flex-col justify-between gap-2"
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1 text-center">
                     <div className="text-xs font-bold text-white truncate">
                       {sku.icon} {isEn ? sku.enTitle : sku.ruTitle}
                     </div>
-                    <div className="flex items-baseline gap-1.5 font-mono-num">
+                    <div className="flex items-baseline justify-center gap-1.5 font-mono-num">
                       <span className="text-base font-extrabold text-emerald-400">
                         +{formatUsd(sku.cashAmount ?? 0, 0)}
                       </span>

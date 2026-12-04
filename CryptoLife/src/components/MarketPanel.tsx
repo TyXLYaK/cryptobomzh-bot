@@ -19,6 +19,7 @@ import {
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { BALANCE } from '../core/balance';
+import { PRICE_TICK_MS } from '../core/world';
 import { getOptionHardCap, getOptionMaxStake, getOptionPayoutMult } from '../core/options';
 import type {
   ChartStyle,
@@ -250,9 +251,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     }
     activeCoinLimits.forEach((o) => refPrices.push(o.targetPrice));
 
-    // Build fixed-bucket candles (4 ticks = 4s per candle) aligned to priceTickSeq
+    // Build fixed-bucket candles (always 4s per candle = 4000 / PRICE_TICK_MS ticks) aligned to priceTickSeq
     // so closed candles stay frozen and only the rightmost candle forms live.
-    const CANDLE_TICKS = 4;
+    const CANDLE_TICKS = Math.max(1, Math.round(4000 / PRICE_TICK_MS));
     const candles: Array<{ open: number; high: number; low: number; close: number; isLive: boolean }> = [];
     if (state.chartStyle === 'candles') {
       const grouped = new Map<number, number[]>();

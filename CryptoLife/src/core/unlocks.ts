@@ -224,12 +224,12 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Underground arcade with 5 modes: Slots, live Crash, Mines, 6-sided Dice, and Fortune Wheel.',
     ruSteps: [
       'Нажми на кнопку «Казино» внизу, чтобы выбрать любую из 5 игр.',
-      'Выигрыш приносит кэш и снимает стресс 🧠, но при поражении нервы растут.',
+      'Выигрыш приносит кэш и снимает стресс, но при поражении нервы растут.',
       'В Краше ставь за 5с до старта и жми «Забрать» до обвала; в Минах открывай безопасные клетки и вовремя забирай банк.',
     ],
     enSteps: [
       'Tap Casino in the bottom bar to switch between any of the 5 games.',
-      'Wins award cash and reduce stress 🧠, while losses push stress up.',
+      'Wins award cash and reduce stress, while losses push stress up.',
       'In Crash bet before launch and Cash Out early; in Mines cash out before hitting a bomb.',
     ],
     ruTip:
@@ -353,9 +353,9 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
       'Expand TP / SL before entering so the exchange auto-takes profit (TP) or caps losses (SL).',
     ],
     ruTip:
-      'Начинай с плеча x2 или x5 и не ставь больше 20–30% баланса. Высокое плечо сильно поднимает стресс 🧠!',
+      'Начинай с плеча x2 или x5 и не ставь больше 20–30% баланса. Высокое плечо сильно поднимает стресс!',
     enTip:
-      'Start with x2 or x5 leverage and risk only 20–30% of your balance. High leverage spikes stress 🧠 fast!',
+      'Start with x2 or x5 leverage and risk only 20–30% of your balance. High leverage spikes stress fast!',
     ruCta: 'К фьючерсам',
     enCta: 'Try Futures',
     targetTab: 'market',

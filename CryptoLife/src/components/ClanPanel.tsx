@@ -72,6 +72,7 @@ import {
   hasUnreadClanAnnouncement,
   markClanAnnouncementRead,
 } from '../utils/gameEngine';
+import { getClanUpgradeChips, STAT_CHIP_CLASS } from '../utils/statChips';
 
 interface ClanPanelProps {
   state: GameState;
@@ -1317,34 +1318,27 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
       {clanView === 'research' && inClan && (
         <div className="space-y-2.5">
           {/* Research Overview & Cap Banner */}
-          <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/35 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="text-base">🧬</span>
-                <div>
-                  <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                    <span>{isEn ? 'Clan Research Tree' : 'Древо исследований клана'}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-num font-bold ${
-                        researchLimitReached
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-400/50'
-                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                      }`}
-                    >
-                      {boughtUpgradesCount} / {CLAN_MAX_RESEARCH_NODES}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    {isEn
-                      ? `Choose wisely: max ${CLAN_MAX_RESEARCH_NODES} of ${CLAN_UPGRADES.length} nodes (3 full branches). Leader & Deputies research.`
-                      : `Лимит: ${CLAN_MAX_RESEARCH_NODES} из ${CLAN_UPGRADES.length} технологий (ровно 3 полные ветки). Качают глава и замы.`}
-                  </div>
-                </div>
+          <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/35 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-base shrink-0">🧬</span>
+                <span className="text-xs font-extrabold text-white truncate">
+                  {isEn ? 'Clan Research Tree' : 'Древо исследований клана'}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-num font-bold shrink-0 ${
+                    researchLimitReached
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/50'
+                      : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                  }`}
+                >
+                  {boughtUpgradesCount} / {CLAN_MAX_RESEARCH_NODES}
+                </span>
               </div>
 
-              <div className="flex items-center gap-2 ml-auto">
-                <div className="text-right font-mono-num">
-                  <div className="text-[10px] text-slate-400">{t.clanTreasuryLabel}</div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="text-right font-mono-num leading-tight">
+                  <div className="text-[9px] text-slate-400">{t.clanTreasuryLabel}</div>
                   <div className="text-xs font-extrabold text-emerald-400">
                     {formatUsd(state.clanTreasury, 0)}
                   </div>
@@ -1358,7 +1352,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                         ? 'Reset research tree (50% treasury refund)'
                         : 'Сбросить древо исследований (возврат 50% в казну)'
                     }
-                    className="h-7 px-2 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[10px] font-bold flex items-center gap-1 transition"
+                    className="h-7 px-2 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[10px] font-bold flex items-center gap-1 transition shrink-0"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>{isEn ? 'Reset' : 'Сброс'}</span>
@@ -1399,88 +1393,117 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[10px] font-bold font-mono-num">
-                  ⚔️ +{researchSummary.totalWarPnlPct}% {isEn ? 'War PnL' : 'турнирный PnL'}
+              <div className="flex flex-wrap gap-1">
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                  ⚔️ +{researchSummary.totalWarPnlPct}% PnL
                   {(researchSummary.levelWarPnlPct > 0 || researchSummary.techWarPnlPct > 0) && (
-                    <span className="text-emerald-300/80 font-normal">
-                      {' '}
+                    <span className="text-emerald-300/70 font-normal ml-1">
                       (12%
-                      {researchSummary.levelWarPnlPct > 0
-                        ? ` +${researchSummary.levelWarPnlPct}% Lv`
-                        : ''}
-                      {researchSummary.techWarPnlPct > 0
-                        ? ` +${researchSummary.techWarPnlPct}% 🐋`
-                        : ''}
-                      )
+                      {researchSummary.levelWarPnlPct > 0 ? `+${researchSummary.levelWarPnlPct}%` : ''}
+                      {researchSummary.techWarPnlPct > 0 ? `+${researchSummary.techWarPnlPct}%` : ''})
                     </span>
                   )}
                 </span>
 
                 {researchSummary.spotFeeDiscountPct > 0 && (
-                  <span className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-sky-200 text-[10px] font-bold font-mono-num">
-                    📊 -{researchSummary.spotFeeDiscountPct}% {isEn ? 'Spot fee' : 'комиссия спота'}
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `-${researchSummary.spotFeeDiscountPct}% fee` : `-${researchSummary.spotFeeDiscountPct}% ком.`}
                   </span>
                 )}
 
                 {researchSummary.slipCutPct > 0 && (
-                  <span className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-sky-200 text-[10px] font-bold font-mono-num">
-                    🛡️ -{researchSummary.slipCutPct}% {isEn ? 'Slippage' : 'проскальзывание'}
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `-${researchSummary.slipCutPct}% slip` : `-${researchSummary.slipCutPct}% спред`}
                   </span>
                 )}
 
                 {researchSummary.tradeEdgePct > 0 && (
-                  <span className="px-2 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 text-[10px] font-bold font-mono-num">
-                    ⚡ +{researchSummary.tradeEdgePct}% {isEn ? 'Profit PnL' : 'прибыль сделок'}
+                  <span className="px-1.5 py-0.5 rounded-md bg-indigo-500/12 border border-indigo-400/30 text-indigo-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `+${researchSummary.tradeEdgePct}% edge` : `+${researchSummary.tradeEdgePct}% сделка`}
                   </span>
                 )}
 
-                {researchSummary.stressCutPct > 0 && (
-                  <span className="px-2 py-1 rounded-lg bg-violet-500/15 border border-violet-400/35 text-violet-200 text-[10px] font-bold font-mono-num">
-                    🧠 -{researchSummary.stressCutPct}% {isEn ? 'Stress gain' : 'рост стресса'}
+                {researchSummary.maxFocusBonus > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    +{researchSummary.maxFocusBonus}⚡/max
                   </span>
                 )}
 
-                {(researchSummary.morningFocusBonus > 0 ||
-                  researchSummary.sleepFocusBonus > 0 ||
-                  researchSummary.foodFocusBonus > 0 ||
-                  researchSummary.sleepStressRelief > 0) && (
-                  <span className="px-2 py-1 rounded-lg bg-teal-500/15 border border-teal-400/35 text-teal-200 text-[10px] font-bold font-mono-num">
-                    🛋️{' '}
-                    {[
-                      researchSummary.morningFocusBonus > 0
-                        ? `+${researchSummary.morningFocusBonus}⚡ ${isEn ? 'morn' : 'утро'}`
-                        : '',
-                      researchSummary.sleepFocusBonus > 0
-                        ? `+${researchSummary.sleepFocusBonus}⚡ ${isEn ? 'sleep' : 'сон'}`
-                        : '',
-                      researchSummary.foodFocusBonus > 0
-                        ? `+${researchSummary.foodFocusBonus}⚡ ${isEn ? 'food' : 'еда'}`
-                        : '',
-                      researchSummary.sleepStressRelief > 0
-                        ? `-${researchSummary.sleepStressRelief}🧠 ${isEn ? 'sleep' : 'сон'}`
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                {researchSummary.maxStressBonus > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    +{researchSummary.maxStressBonus}🧠/max
+                  </span>
+                )}
+
+                {researchSummary.focusRegenSecCut > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `⏱️-${researchSummary.focusRegenSecCut}s ⚡` : `⏱️-${researchSummary.focusRegenSecCut}с ⚡`}
+                  </span>
+                )}
+
+                {researchSummary.focusRegenAmountBonus > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `+${researchSummary.focusRegenAmountBonus}⚡/regen` : `+${researchSummary.focusRegenAmountBonus}⚡/пассив`}
+                  </span>
+                )}
+
+                {researchSummary.stressReliefSecCut > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `⏱️-${researchSummary.stressReliefSecCut}s 🧠` : `⏱️-${researchSummary.stressReliefSecCut}с 🧠`}
+                  </span>
+                )}
+
+                {researchSummary.stressReliefAmountBonus > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `-${researchSummary.stressReliefAmountBonus}🧠/regen` : `-${researchSummary.stressReliefAmountBonus}🧠/пассив`}
+                  </span>
+                )}
+
+                {researchSummary.morningFocusBonus > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `+${researchSummary.morningFocusBonus}⚡/day` : `+${researchSummary.morningFocusBonus}⚡/утро`}
+                  </span>
+                )}
+
+                {researchSummary.morningStressRelief > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `-${researchSummary.morningStressRelief}🧠/day` : `-${researchSummary.morningStressRelief}🧠/утро`}
+                  </span>
+                )}
+
+                {researchSummary.sleepFocusBonus > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `+${researchSummary.sleepFocusBonus}⚡/sleep` : `+${researchSummary.sleepFocusBonus}⚡/сон`}
+                  </span>
+                )}
+
+                {researchSummary.sleepStressRelief > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `-${researchSummary.sleepStressRelief}🧠/sleep` : `-${researchSummary.sleepStressRelief}🧠/сон`}
+                  </span>
+                )}
+
+                {researchSummary.foodFocusBonus > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `+${researchSummary.foodFocusBonus}⚡/food` : `+${researchSummary.foodFocusBonus}⚡/еда`}
                   </span>
                 )}
 
                 {researchSummary.p2pEdgePct > 0 && (
-                  <span className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[10px] font-bold font-mono-num">
-                    🤝 +{researchSummary.p2pEdgePct}% {isEn ? 'P2P spread' : 'маржа P2P'}
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    +{researchSummary.p2pEdgePct}% P2P
                   </span>
                 )}
 
                 {researchSummary.jobPayoutPct > 0 && (
-                  <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[10px] font-bold font-mono-num">
-                    🛵 +{researchSummary.jobPayoutPct}% {isEn ? 'Job pay' : 'оплата смен'}
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `+${researchSummary.jobPayoutPct}% jobs` : `+${researchSummary.jobPayoutPct}% смены`}
                   </span>
                 )}
 
                 {researchSummary.jobFocusSavePct > 0 && (
-                  <span className="px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-[10px] font-bold font-mono-num">
-                    🔋 -{researchSummary.jobFocusSavePct}% {isEn ? 'Job focus cost' : 'трата ⚡ на сменах'}
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `-${researchSummary.jobFocusSavePct}% ⚡/job` : `-${researchSummary.jobFocusSavePct}% ⚡/смен`}
                   </span>
                 )}
               </div>
@@ -1585,7 +1608,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                       />
                     )}
                     <div
-                      className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2.5 transition ${
+                      className={`rounded-xl px-2.5 py-2 border flex flex-col gap-2 transition ${
                         bought
                           ? 'bg-emerald-950/25 border-emerald-500/45'
                           : prevBought && !researchLimitReached
@@ -1593,83 +1616,93 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                             : 'bg-[#070a12] border-slate-800/80 opacity-80'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <div
-                          className={`w-7 h-7 rounded-lg border text-[11px] font-mono-num font-extrabold flex items-center justify-center shrink-0 ${
-                            bought
-                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                              : prevBought
-                                ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
-                                : 'bg-slate-900 border-slate-800 text-slate-500'
-                          }`}
-                        >
-                          {bought ? <Check className="w-3.5 h-3.5" /> : TIER_ROMAN[idx] || upg.tier}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <div
+                            className={`w-7 h-7 rounded-lg border text-[11px] font-mono-num font-extrabold flex items-center justify-center shrink-0 ${
+                              bought
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                : prevBought
+                                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                                  : 'bg-slate-900 border-slate-800 text-slate-500'
+                            }`}
+                          >
+                            {bought ? <Check className="w-3.5 h-3.5" /> : TIER_ROMAN[idx] || upg.tier}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-white leading-tight">
+                                {upg.icon} {isEn ? upg.enName : upg.ruName}
+                              </span>
+                              <span
+                                className={`text-[10px] font-mono-num px-1.5 py-0.2 rounded shrink-0 ${
+                                  levelMet
+                                    ? 'bg-slate-900 text-slate-400'
+                                    : 'bg-amber-950/50 text-amber-300 border border-amber-500/30'
+                                }`}
+                              >
+                                Lv.{upg.minLevel}+
+                              </span>
+                            </div>
+                          </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-bold text-white truncate">
-                              {upg.icon} {isEn ? upg.enName : upg.ruName}
-                            </span>
-                            <span
-                              className={`text-[10px] font-mono-num px-1.5 py-0.2 rounded ${
-                                levelMet
-                                  ? 'bg-slate-900 text-slate-400'
-                                  : 'bg-amber-950/50 text-amber-300 border border-amber-500/30'
-                              }`}
-                            >
-                              Lv.{upg.minLevel}+
+
+                        {bought ? (
+                          <div className="h-7 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                            <Check className="w-3 h-3" />
+                            <span>{isEn ? 'Researched' : 'Изучено'}</span>
+                          </div>
+                        ) : !prevBought ? (
+                          <div className="h-7 px-2.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-500 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            <span>
+                              {isEn ? `Tier ${upg.tier - 1}` : `Ступень ${TIER_ROMAN[idx - 1] || upg.tier - 1}`}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
-                            {isEn ? upg.enDesc : upg.ruDesc}
-                          </p>
-                        </div>
+                        ) : researchLimitReached ? (
+                          <div className="h-7 px-2.5 rounded-lg bg-amber-950/35 border border-amber-500/35 text-amber-300 text-[10px] font-bold font-mono-num flex items-center shrink-0">
+                            {isEn ? 'Cap 15/15' : 'Лимит 15/15'}
+                          </div>
+                        ) : !canManageResearch ? (
+                          <div
+                            title={
+                              isEn
+                                ? 'Only Clan Leader and Deputies can research'
+                                : 'Изучать технологии могут только глава и заместители'
+                            }
+                            className="h-7 px-2.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 text-[10px] font-mono-num font-bold flex items-center gap-1 shrink-0"
+                          >
+                            <span>${upg.costTreasury}</span>
+                            <span className="text-[9px] text-slate-500">
+                              · {isEn ? 'Leader/Dep' : 'Глава/Зам'}
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canResearch}
+                            onClick={() => onBuyClanUpgrade(upg.id)}
+                            className={`h-7.5 px-3 rounded-lg text-[11px] font-bold font-mono-num shrink-0 transition ${
+                              canResearch
+                                ? 'bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 active:scale-95'
+                                : 'bg-slate-900 border border-slate-800 text-slate-500 cursor-not-allowed'
+                            }`}
+                          >
+                            {!levelMet ? `Lv.${upg.minLevel}` : `$${upg.costTreasury}`}
+                          </button>
+                        )}
                       </div>
 
-                      {bought ? (
-                        <div className="h-7 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold flex items-center gap-1 shrink-0">
-                          <Check className="w-3 h-3" />
-                          <span>{isEn ? 'Researched' : 'Изучено'}</span>
-                        </div>
-                      ) : !prevBought ? (
-                        <div className="h-7 px-2.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-500 text-[10px] font-bold flex items-center gap-1 shrink-0">
-                          <Lock className="w-3 h-3" />
-                          <span>
-                            {isEn ? `Tier ${upg.tier - 1}` : `Ступень ${TIER_ROMAN[idx - 1] || upg.tier - 1}`}
+                      <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono-num font-bold">
+                        {getClanUpgradeChips(upg.id, state.lang).map((chip) => (
+                          <span
+                            key={chip.text}
+                            className={`px-2 py-0.5 rounded-md border whitespace-nowrap ${STAT_CHIP_CLASS[chip.tone]}`}
+                          >
+                            {chip.text}
                           </span>
-                        </div>
-                      ) : researchLimitReached ? (
-                        <div className="h-7 px-2.5 rounded-lg bg-amber-950/35 border border-amber-500/35 text-amber-300 text-[10px] font-bold font-mono-num flex items-center shrink-0">
-                          {isEn ? 'Cap 15/15' : 'Лимит 15/15'}
-                        </div>
-                      ) : !canManageResearch ? (
-                        <div
-                          title={
-                            isEn
-                              ? 'Only Clan Leader and Deputies can research'
-                              : 'Изучать технологии могут только глава и заместители'
-                          }
-                          className="h-7 px-2.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 text-[10px] font-mono-num font-bold flex items-center gap-1 shrink-0"
-                        >
-                          <span>${upg.costTreasury}</span>
-                          <span className="text-[9px] text-slate-500">
-                            · {isEn ? 'Leader/Dep' : 'Глава/Зам'}
-                          </span>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canResearch}
-                          onClick={() => onBuyClanUpgrade(upg.id)}
-                          className={`h-7.5 px-3 rounded-lg text-[11px] font-bold font-mono-num shrink-0 transition ${
-                            canResearch
-                              ? 'bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 active:scale-95'
-                              : 'bg-slate-900 border border-slate-800 text-slate-500 cursor-not-allowed'
-                          }`}
-                        >
-                          {!levelMet ? `Lv.${upg.minLevel}` : `$${upg.costTreasury}`}
-                        </button>
-                      )}
+                        ))}
+                      </div>
                     </div>
                   </div>
                 );
