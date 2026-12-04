@@ -12,6 +12,58 @@ import { hydrateState, type SavedCoin } from '../src/core/save';
 import { ADMIN_ALL_MESSAGE_FRAME_IDS, applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
 import { normalizeTrafficSourceTag } from '../src/core/attribution';
 import { ANTI_CHEAT_BAN_THRESHOLD, sanitizeAndVerifySync } from '../src/core/antiCheat';
+import {
+  areAllNightActionsSubmitted,
+  buildMafiaRolePool,
+  buildSanitizedMafiaRoomView,
+  createEmptyMafiaGameState,
+  evaluateMafiaWinner,
+  generateMafiaRoomCode,
+  hashRoomPassword,
+  isMafiaTeamRole,
+  MAFIA_MAX_PLAYERS,
+  MAFIA_MIN_PLAYERS,
+  MAFIA_ROLE_REVEAL_SEC,
+  MAFIA_ROLES,
+  MAFIA_VOTE_SEC,
+  normalizeMafiaConfig,
+  normalizeMafiaGameState,
+  resolveMafiaDayVote,
+  resolveMafiaNight,
+  sanitizeMafiaChatText,
+  sanitizeMafiaRoomCode,
+  sanitizeMafiaRoomTitle,
+  shuffleMafiaRoles,
+  verifyRoomPassword,
+  type MafiaChatChannel,
+  type MafiaMessageRow,
+  type MafiaPhase,
+  type MafiaPlayerRow,
+  type MafiaRoleId,
+  type MafiaRoomView,
+  type MafiaTeam,
+} from '../src/core/mafia';
+import {
+  applyBattleshipShot,
+  BS_PLACE_SEC,
+  buildSanitizedBattleshipView,
+  createEmptyBattleshipState,
+  formatBattleshipCoord,
+  generateBattleshipRoomCode,
+  generateRandomFleet,
+  hashBattleshipPassword,
+  normalizeBattleshipState,
+  normalizeBattleshipTurnSec,
+  pickRandomUnshotCell,
+  sanitizeBattleshipChatText,
+  sanitizeBattleshipRoomCode,
+  sanitizeBattleshipTitle,
+  validateFleet,
+  verifyBattleshipPassword,
+  type BattleshipMessageRow,
+  type BattleshipPhase,
+  type BattleshipRoomView,
+} from '../src/core/battleship';
 import type { ClanRoleId, ClanRoleLabels } from '../src/types/game';
 import { CLAN_LEVELS, CLAN_ROLE_LIMITS, getClanMaxMembers } from '../src/data/gameData';
 
@@ -2943,6 +2995,1409 @@ const server = Bun.serve({
           }));
 
         return sendJson({ ok: true, totalUsers, sources });
+      }
+
+      // ─── Crypto Mafia Multiplayer Rooms ──────────────────────────────────────
+      interface DbMafiaRoom {
+        id: number;
+        code: string;
+        title: string;
+        host_user_id: string | number;
+        is_public: boolean;
+        password_hash: string;
+        max_players: number;
+        status: MafiaPhase;
+        round_num: number;
+        phase_ends_at: string | null;
+        winner: '' | MafiaTeam;
+        config: unknown;
+        game_state: unknown;
+        updated_at: string;
+      }
+
+      const loadMafiaPlayers = async (roomId: number): Promise<MafiaPlayerRow[]> => {
+        const res = await db.query<Record<string, unknown>>(
+          `select user_id, seat, nick, avatar, is_ready, alive, role, voted_for_user_id, last_seen_at
+           from mafia_room_players where room_id = $1 order by seat asc`,
+          [roomId]
+        );
+        return res.rows.map((r) => ({
+          userId: Number(r.user_id),
+          seat: Number(r.seat) || 1,
+          nick: String(r.nick || 'CryptoBum'),
+          avatar: String(r.avatar || '👤'),
+          isReady: Boolean(r.is_ready),
+          alive: Boolean(r.alive),
+          role: String(r.role || '') as MafiaRoleId | '',
+          votedForUserId: r.voted_for_user_id === null || r.voted_for_user_id === undefined ? null : Number(r.voted_for_user_id),
+          lastSeenAt: String(r.last_seen_at || new Date().toISOString()),
+        }));
+      };
+
+      const loadMafiaMessages = async (roomId: number): Promise<MafiaMessageRow[]> => {
+        const res = await db.query<Record<string, unknown>>(
+          `select id, channel, user_id, sender_name, avatar, text, created_at
+           from mafia_messages where room_id = $1 order by id desc limit 120`,
+          [roomId]
+        );
+        return res.rows
+          .map((r) => ({
+            id: Number(r.id),
+            channel: String(r.channel) as MafiaChatChannel,
+            userId: r.user_id === null || r.user_id === undefined ? null : Number(r.user_id),
+            senderName: String(r.sender_name || 'Система'),
+            avatar: String(r.avatar || '🎭'),
+            text: String(r.text || ''),
+            createdAt: String(r.created_at || new Date().toISOString()),
+          }))
+          .reverse();
+      };
+
+      const pushMafiaSystemMsg = async (roomId: number, text: string) => {
+        await db.query(
+          `insert into mafia_messages (room_id, channel, user_id, sender_name, avatar, text)
+           values ($1, 'system', null, 'Ведущий', '🎭', $2)`,
+          [roomId, text.slice(0, 320)]
+        );
+      };
+
+      const advanceMafiaPhaseIfNeeded = async (roomId: number): Promise<DbMafiaRoom | null> => {
+        const roomRes = await db.query<DbMafiaRoom>(
+          `select id, code, title, host_user_id, is_public, password_hash, max_players, status,
+                  round_num, phase_ends_at, winner, config, game_state, updated_at
+           from mafia_rooms where id = $1`,
+          [roomId]
+        );
+        let room = roomRes.rows[0] || null;
+        if (!room) return null;
+        if (room.status === 'lobby' || room.status === 'finished') return room;
+
+        const nowMs = Date.now();
+        const endsMs = room.phase_ends_at ? Date.parse(room.phase_ends_at) : 0;
+        const players = await loadMafiaPlayers(roomId);
+        const config = normalizeMafiaConfig(room.config);
+        const gs = normalizeMafiaGameState(room.game_state);
+
+        if (room.status === 'role_reveal') {
+          if (endsMs && nowMs < endsMs) return room;
+          const nextEnds = new Date(nowMs + config.nightSec * 1000).toISOString();
+          const upd = await db.query<DbMafiaRoom>(
+            `update mafia_rooms
+             set status = 'night', round_num = 1, phase_ends_at = $2, updated_at = now()
+             where id = $1 and status = 'role_reveal'
+             returning *`,
+            [roomId, nextEnds]
+          );
+          if (upd.rows[0]) {
+            await pushMafiaSystemMsg(
+              roomId,
+              '🌙 Город засыпает — наступает Ночь 1. Скамеры, Хакер, Админ и ДДоСер делают свой выбор.'
+            );
+            room = upd.rows[0];
+          }
+          return room;
+        }
+
+        if (room.status === 'night') {
+          const allActed = areAllNightActionsSubmitted(players, gs);
+          const timedOut = !endsMs || nowMs >= endsMs;
+          if (!allActed && !timedOut) return room;
+
+          const resolved = resolveMafiaNight(room.round_num, players, gs, config);
+          const nextPlayers = players.map((p) =>
+            resolved.killedUserId && p.userId === resolved.killedUserId ? { ...p, alive: false } : p
+          );
+          const winner = evaluateMafiaWinner(nextPlayers);
+          const nextStatus: MafiaPhase = winner ? 'finished' : 'day_discuss';
+          const nextEnds = winner ? null : new Date(nowMs + config.discussSec * 1000).toISOString();
+
+          const upd = await db.query<DbMafiaRoom>(
+            `update mafia_rooms
+             set status = $2, phase_ends_at = $3, winner = $4, game_state = $5::jsonb, updated_at = now()
+             where id = $1 and status = 'night' and round_num = $6
+             returning *`,
+            [roomId, nextStatus, nextEnds, winner, JSON.stringify(resolved.nextState), room.round_num]
+          );
+          if (upd.rows[0]) {
+            if (resolved.killedUserId) {
+              await db.query(
+                `update mafia_room_players set alive = false where room_id = $1 and user_id = $2`,
+                [roomId, resolved.killedUserId]
+              );
+            }
+            await db.query(
+              `update mafia_room_players set voted_for_user_id = null where room_id = $1`,
+              [roomId]
+            );
+            await pushMafiaSystemMsg(roomId, resolved.summaryRu);
+            if (winner === 'town') {
+              await pushMafiaSystemMsg(roomId, '🏆 Победа Мирных! Все скамеры разоблачены и выгнаны с биржи.');
+            } else if (winner === 'mafia') {
+              await pushMafiaSystemMsg(roomId, '🎭 Победа Скамеров! Мафия захватила контроль над рынком.');
+            }
+            room = upd.rows[0];
+          }
+          return room;
+        }
+
+        if (room.status === 'day_discuss') {
+          const alivePlayers = players.filter((p) => p.alive);
+          const readyAliveCount = gs.readyToVoteIds.filter((id) =>
+            alivePlayers.some((p) => p.userId === id)
+          ).length;
+          const majorityReady = alivePlayers.length > 0 && readyAliveCount > alivePlayers.length / 2;
+          const timedOut = !endsMs || nowMs >= endsMs;
+          if (!majorityReady && !timedOut) return room;
+
+          const nextEnds = new Date(nowMs + MAFIA_VOTE_SEC * 1000).toISOString();
+          const upd = await db.query<DbMafiaRoom>(
+            `update mafia_rooms
+             set status = 'day_vote', phase_ends_at = $2, updated_at = now()
+             where id = $1 and status = 'day_discuss' and round_num = $3
+             returning *`,
+            [roomId, nextEnds, room.round_num]
+          );
+          if (upd.rows[0]) {
+            await db.query(
+              `update mafia_room_players set voted_for_user_id = null where room_id = $1`,
+              [roomId]
+            );
+            await pushMafiaSystemMsg(roomId, `🗳️ День ${room.round_num}: время голосования! Выберите подозреваемого или пропустите.`);
+            room = upd.rows[0];
+          }
+          return room;
+        }
+
+        if (room.status === 'day_vote') {
+          const alivePlayers = players.filter((p) => p.alive);
+          const allVoted = alivePlayers.length > 0 && alivePlayers.every((p) => p.votedForUserId !== null);
+          const timedOut = !endsMs || nowMs >= endsMs;
+          if (!allVoted && !timedOut) return room;
+
+          const resolved = resolveMafiaDayVote(room.round_num, players, gs, config);
+          const nextPlayers = players.map((p) =>
+            resolved.eliminatedUserId && p.userId === resolved.eliminatedUserId ? { ...p, alive: false } : p
+          );
+          const winner = evaluateMafiaWinner(nextPlayers);
+          const nextStatus: MafiaPhase = winner ? 'finished' : 'night';
+          const nextRound = winner ? room.round_num : room.round_num + 1;
+          const nextEnds = winner ? null : new Date(nowMs + config.nightSec * 1000).toISOString();
+
+          const upd = await db.query<DbMafiaRoom>(
+            `update mafia_rooms
+             set status = $2, round_num = $3, phase_ends_at = $4, winner = $5, game_state = $6::jsonb, updated_at = now()
+             where id = $1 and status = 'day_vote' and round_num = $7
+             returning *`,
+            [roomId, nextStatus, nextRound, nextEnds, winner, JSON.stringify(resolved.nextState), room.round_num]
+          );
+          if (upd.rows[0]) {
+            if (resolved.eliminatedUserId) {
+              await db.query(
+                `update mafia_room_players set alive = false where room_id = $1 and user_id = $2`,
+                [roomId, resolved.eliminatedUserId]
+              );
+            }
+            await db.query(
+              `update mafia_room_players set voted_for_user_id = null where room_id = $1`,
+              [roomId]
+            );
+            await pushMafiaSystemMsg(roomId, resolved.summaryRu);
+            if (winner === 'town') {
+              await pushMafiaSystemMsg(roomId, '🏆 Победа Мирных! Все скамеры разоблачены.');
+            } else if (winner === 'mafia') {
+              await pushMafiaSystemMsg(roomId, '🎭 Победа Скамеров! Город пал под их контролем.');
+            }
+            room = upd.rows[0];
+          }
+          return room;
+        }
+
+        return room;
+      };
+
+      const buildDevMafiaView = async (roomId: number, viewerUserId: number): Promise<MafiaRoomView | null> => {
+        const room = await advanceMafiaPhaseIfNeeded(roomId);
+        if (!room) return null;
+        const players = await loadMafiaPlayers(roomId);
+        const messages = await loadMafiaMessages(roomId);
+        return buildSanitizedMafiaRoomView({
+          room: {
+            id: Number(room.id),
+            code: String(room.code),
+            title: String(room.title),
+            hostUserId: Number(room.host_user_id),
+            isPublic: Boolean(room.is_public),
+            hasPassword: Boolean(room.password_hash),
+            maxPlayers: Number(room.max_players) || 8,
+            status: room.status,
+            roundNum: Number(room.round_num) || 0,
+            phaseEndsAt: room.phase_ends_at ? String(room.phase_ends_at) : null,
+            winner: (room.winner || '') as '' | MafiaTeam,
+            config: normalizeMafiaConfig(room.config),
+            gameState: normalizeMafiaGameState(room.game_state),
+          },
+          players,
+          messages,
+          viewerUserId,
+        });
+      };
+
+      const loadPlayerIdentity = async (uid: number): Promise<{ nick: string; avatar: string }> => {
+        const pRes = await db.query<{ display_name: string | null; avatar: string | null }>(
+          `select display_name, avatar from players where user_id = $1`,
+          [uid]
+        );
+        return {
+          nick: String(pRes.rows[0]?.display_name || 'CryptoBum').slice(0, 24),
+          avatar: String(pRes.rows[0]?.avatar || '👤').slice(0, 32),
+        };
+      };
+
+      const leaveAllMafiaRoomsForUser = async (uid: number, exceptRoomId?: number) => {
+        const joinedRes = await db.query<{ room_id: number }>(
+          `select room_id from mafia_room_players where user_id = $1`,
+          [uid]
+        );
+        for (const row of joinedRes.rows) {
+          const rid = Number(row.room_id);
+          if (exceptRoomId && rid === exceptRoomId) continue;
+          const roomRes = await db.query<DbMafiaRoom>(
+            `select id, host_user_id, status, round_num, game_state from mafia_rooms where id = $1`,
+            [rid]
+          );
+          const rm = roomRes.rows[0];
+          if (!rm) continue;
+          await db.query(`delete from mafia_room_players where room_id = $1 and user_id = $2`, [rid, uid]);
+          const rem = await loadMafiaPlayers(rid);
+          if (rem.length === 0) {
+            await db.query(`delete from mafia_rooms where id = $1`, [rid]);
+          } else {
+            if (Number(rm.host_user_id) === uid) {
+              await db.query(`update mafia_rooms set host_user_id = $2, updated_at = now() where id = $1`, [
+                rid,
+                rem[0].userId,
+              ]);
+            }
+            if (rm.status !== 'lobby' && rm.status !== 'finished') {
+              const winner = evaluateMafiaWinner(rem);
+              if (winner) {
+                await db.query(
+                  `update mafia_rooms set status = 'finished', winner = $2, phase_ends_at = null, updated_at = now() where id = $1`,
+                  [rid, winner]
+                );
+                await pushMafiaSystemMsg(
+                  rid,
+                  winner === 'town'
+                    ? '🏆 Победа Мирных! Последний скамер покинул партию.'
+                    : '🎭 Победа Скамеров! Мафия получила численное преимущество.'
+                );
+              }
+            }
+          }
+        }
+      };
+
+      if (path === '/api/mafia/rooms' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        // Clean up empty / stale rooms older than 3 hours
+        await db.query(
+          `delete from mafia_rooms where updated_at < now() - interval '3 hours'`
+        );
+
+        const myRes = await db.query<{ code: string }>(
+          `select r.code from mafia_room_players p
+           join mafia_rooms r on r.id = p.room_id
+           where p.user_id = $1 order by p.joined_at desc limit 1`,
+          [uid]
+        );
+        const myRoomCode = myRes.rows[0]?.code || null;
+
+        const roomsRes = await db.query<Record<string, unknown>>(
+          `select r.id, r.code, r.title, r.host_user_id, r.is_public,
+                  (r.password_hash <> '') as has_password,
+                  r.max_players, r.status, r.round_num, r.config,
+                  coalesce(h.display_name, 'Host') as host_nick,
+                  count(p.user_id)::int as player_count,
+                  bool_or(p.user_id = $1) as is_joined
+           from mafia_rooms r
+           left join players h on h.user_id = r.host_user_id
+           left join mafia_room_players p on p.room_id = r.id
+           where r.is_public = true or p.user_id = $1
+           group by r.id, h.display_name
+           having count(p.user_id) > 0
+           order by (r.status = 'lobby') desc, r.updated_at desc
+           limit 30`,
+          [uid]
+        );
+
+        const rooms = roomsRes.rows.map((r) => {
+          const cfg = normalizeMafiaConfig(r.config);
+          return {
+            id: Number(r.id),
+            code: String(r.code),
+            title: String(r.title),
+            hostUserId: Number(r.host_user_id),
+            hostNick: String(r.host_nick || 'Host'),
+            isPublic: Boolean(r.is_public),
+            hasPassword: Boolean(r.has_password),
+            maxPlayers: Number(r.max_players) || 8,
+            playerCount: Number(r.player_count) || 0,
+            status: String(r.status) as MafiaPhase,
+            roundNum: Number(r.round_num) || 0,
+            discussSec: cfg.discussSec,
+            nightSec: cfg.nightSec,
+            revealRoleOnDeath: cfg.revealRoleOnDeath,
+            isJoined: Boolean(r.is_joined),
+          };
+        });
+
+        return sendJson({ ok: true, rooms, myRoomCode });
+      }
+
+      if (path === '/api/mafia/room' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+
+        const reqCode = sanitizeMafiaRoomCode(url.searchParams.get('code') || '');
+        let roomId: number | null = null;
+        if (reqCode) {
+          const rRes = await db.query<{ id: number }>(
+            `select r.id from mafia_rooms r
+             join mafia_room_players p on p.room_id = r.id and p.user_id = $2
+             where r.code = $1`,
+            [reqCode, uid]
+          );
+          roomId = rRes.rows[0]?.id ? Number(rRes.rows[0].id) : null;
+        } else {
+          const rRes = await db.query<{ room_id: number }>(
+            `select room_id from mafia_room_players where user_id = $1 order by joined_at desc limit 1`,
+            [uid]
+          );
+          roomId = rRes.rows[0]?.room_id ? Number(rRes.rows[0].room_id) : null;
+        }
+
+        if (!roomId) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        await db.query(
+          `update mafia_room_players set last_seen_at = now() where room_id = $1 and user_id = $2`,
+          [roomId, uid]
+        );
+        const view = await buildDevMafiaView(roomId, uid);
+        if (!view) return sendJson({ ok: false, error: 'room_not_found' }, 404);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/create' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 4_000);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const title = sanitizeMafiaRoomTitle(body.title);
+        if (title.length < 2) return sendJson({ ok: false, error: 'invalid_title' }, 400);
+        const isPublic = body.isPublic !== false;
+        const maxPlayers = Math.max(
+          MAFIA_MIN_PLAYERS,
+          Math.min(MAFIA_MAX_PLAYERS, Math.floor(Number(body.maxPlayers) || 8))
+        );
+        const config = normalizeMafiaConfig({
+          discussSec: body.discussSec,
+          nightSec: body.nightSec,
+          revealRoleOnDeath: body.revealRoleOnDeath,
+        });
+        const passwordRaw = typeof body.password === 'string' ? body.password.trim() : '';
+        if (passwordRaw.length > 24) return sendJson({ ok: false, error: 'invalid_password' }, 400);
+        const passwordHash = passwordRaw ? await hashRoomPassword(passwordRaw) : '';
+
+        await leaveAllMafiaRoomsForUser(uid);
+
+        let createdRoomId: number | null = null;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const code = generateMafiaRoomCode();
+          try {
+            const ins = await db.query<{ id: number }>(
+              `insert into mafia_rooms (code, title, host_user_id, is_public, password_hash, max_players, config, game_state)
+               values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
+               returning id`,
+              [
+                code,
+                title,
+                uid,
+                isPublic,
+                passwordHash,
+                maxPlayers,
+                JSON.stringify(config),
+                JSON.stringify(createEmptyMafiaGameState()),
+              ]
+            );
+            createdRoomId = Number(ins.rows[0].id);
+            break;
+          } catch {
+            // retry on rare code collision
+          }
+        }
+        if (!createdRoomId) return sendJson({ ok: false, error: 'create_failed' }, 500);
+
+        const ident = await loadPlayerIdentity(uid);
+        await db.query(
+          `insert into mafia_room_players (room_id, user_id, seat, nick, avatar, is_ready, alive)
+           values ($1, $2, 1, $3, $4, true, true)`,
+          [createdRoomId, uid, ident.nick, ident.avatar]
+        );
+        await pushMafiaSystemMsg(createdRoomId, `🎭 ${ident.nick} создал(а) комнату «${title}». Ждём от 5 игроков!`);
+
+        const view = await buildDevMafiaView(createdRoomId, uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/join' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 4_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const password = typeof body?.password === 'string' ? body.password : '';
+        if (code.length < 4) return sendJson({ ok: false, error: 'invalid_code' }, 400);
+
+        const rRes = await db.query<DbMafiaRoom>(
+          `select * from mafia_rooms where code = $1`,
+          [code]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'room_not_found' }, 404);
+
+        const existingPlayers = await loadMafiaPlayers(Number(room.id));
+        const alreadySeated = existingPlayers.some((p) => p.userId === uid);
+        if (alreadySeated) {
+          const view = await buildDevMafiaView(Number(room.id), uid);
+          return sendJson({ ok: true, room: view });
+        }
+
+        if (room.status !== 'lobby') {
+          return sendJson({ ok: false, error: 'game_already_started' }, 409);
+        }
+        if (existingPlayers.length >= Number(room.max_players)) {
+          return sendJson({ ok: false, error: 'room_full' }, 409);
+        }
+        if (room.password_hash) {
+          const okPw = await verifyRoomPassword(password, room.password_hash);
+          if (!okPw) return sendJson({ ok: false, error: 'wrong_password' }, 403);
+        }
+
+        await leaveAllMafiaRoomsForUser(uid, Number(room.id));
+        const usedSeats = new Set(existingPlayers.map((p) => p.seat));
+        let seat = 1;
+        while (usedSeats.has(seat) && seat <= MAFIA_MAX_PLAYERS) seat += 1;
+
+        const ident = await loadPlayerIdentity(uid);
+        await db.query(
+          `insert into mafia_room_players (room_id, user_id, seat, nick, avatar, is_ready, alive)
+           values ($1, $2, $3, $4, $5, false, true)
+           on conflict (room_id, user_id) do update set last_seen_at = now()`,
+          [Number(room.id), uid, seat, ident.nick, ident.avatar]
+        );
+        await db.query(`update mafia_rooms set updated_at = now() where id = $1`, [Number(room.id)]);
+        await pushMafiaSystemMsg(Number(room.id), `➕ ${ident.nick} зашёл(а) в комнату.`);
+
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/leave' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        await leaveAllMafiaRoomsForUser(uid);
+        return sendJson({ ok: true });
+      }
+
+      if (path === '/api/mafia/rooms/ready' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const rRes = await db.query<DbMafiaRoom>(
+          `select r.* from mafia_rooms r
+           join mafia_room_players p on p.room_id = r.id and p.user_id = $2
+           where r.code = $1`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+
+        if (room.status === 'lobby') {
+          await db.query(
+            `update mafia_room_players set is_ready = not is_ready, last_seen_at = now()
+             where room_id = $1 and user_id = $2`,
+            [Number(room.id), uid]
+          );
+        } else if (room.status === 'day_discuss') {
+          const players = await loadMafiaPlayers(Number(room.id));
+          const me = players.find((p) => p.userId === uid);
+          if (!me || !me.alive) return sendJson({ ok: false, error: 'not_alive' }, 403);
+          const gs = normalizeMafiaGameState(room.game_state);
+          const nextReady = gs.readyToVoteIds.includes(uid)
+            ? gs.readyToVoteIds.filter((id) => id !== uid)
+            : [...gs.readyToVoteIds, uid];
+          await db.query(
+            `update mafia_rooms set game_state = $2::jsonb, updated_at = now() where id = $1`,
+            [Number(room.id), JSON.stringify({ ...gs, readyToVoteIds: nextReady })]
+          );
+        }
+
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/kick' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const targetUserId = Number(body?.targetUserId);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId === uid) {
+          return sendJson({ ok: false, error: 'invalid_target' }, 400);
+        }
+        const rRes = await db.query<DbMafiaRoom>(
+          `select * from mafia_rooms where code = $1`,
+          [code]
+        );
+        const room = rRes.rows[0];
+        if (!room || Number(room.host_user_id) !== uid) return sendJson({ ok: false, error: 'forbidden' }, 403);
+        if (room.status !== 'lobby') return sendJson({ ok: false, error: 'only_in_lobby' }, 409);
+
+        await db.query(`delete from mafia_room_players where room_id = $1 and user_id = $2`, [
+          Number(room.id),
+          targetUserId,
+        ]);
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/start' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const rRes = await db.query<DbMafiaRoom>(`select * from mafia_rooms where code = $1`, [code]);
+        const room = rRes.rows[0];
+        if (!room || Number(room.host_user_id) !== uid) return sendJson({ ok: false, error: 'forbidden' }, 403);
+        if (room.status !== 'lobby') return sendJson({ ok: false, error: 'already_started' }, 409);
+
+        const players = await loadMafiaPlayers(Number(room.id));
+        if (players.length < MAFIA_MIN_PLAYERS) {
+          return sendJson({ ok: false, error: 'need_more_players' }, 400);
+        }
+
+        const roles = shuffleMafiaRoles(buildMafiaRolePool(players.length));
+        for (let i = 0; i < players.length; i++) {
+          await db.query(
+            `update mafia_room_players set role = $3, alive = true, voted_for_user_id = null, is_ready = false
+             where room_id = $1 and user_id = $2`,
+            [Number(room.id), players[i].userId, roles[i]]
+          );
+        }
+        const revealEnds = new Date(Date.now() + MAFIA_ROLE_REVEAL_SEC * 1000).toISOString();
+        await db.query(
+          `update mafia_rooms
+           set status = 'role_reveal', round_num = 1, phase_ends_at = $2, winner = '',
+               game_state = $3::jsonb, updated_at = now()
+           where id = $1`,
+          [Number(room.id), revealEnds, JSON.stringify(createEmptyMafiaGameState())]
+        );
+        await pushMafiaSystemMsg(
+          Number(room.id),
+          `🎬 Партия началась (${players.length} игроков)! Изучите свою секретную роль — через ${MAFIA_ROLE_REVEAL_SEC}с наступит Ночь 1.`
+        );
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/restart' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const rRes = await db.query<DbMafiaRoom>(`select * from mafia_rooms where code = $1`, [code]);
+        const room = rRes.rows[0];
+        if (!room || Number(room.host_user_id) !== uid) return sendJson({ ok: false, error: 'forbidden' }, 403);
+        if (room.status !== 'finished') return sendJson({ ok: false, error: 'not_finished' }, 409);
+
+        await db.query(
+          `update mafia_room_players set role = '', alive = true, voted_for_user_id = null, is_ready = (user_id = $2)
+           where room_id = $1`,
+          [Number(room.id), uid]
+        );
+        await db.query(
+          `update mafia_rooms
+           set status = 'lobby', round_num = 0, phase_ends_at = null, winner = '',
+               game_state = $2::jsonb, updated_at = now()
+           where id = $1`,
+          [Number(room.id), JSON.stringify(createEmptyMafiaGameState())]
+        );
+        await pushMafiaSystemMsg(Number(room.id), '🔄 Комната открыта для новой партии!');
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/action' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const targetUserId = Number(body?.targetUserId);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+          return sendJson({ ok: false, error: 'invalid_target' }, 400);
+        }
+
+        const rRes = await db.query<DbMafiaRoom>(
+          `select r.* from mafia_rooms r
+           join mafia_room_players p on p.room_id = r.id and p.user_id = $2
+           where r.code = $1`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        if (room.status !== 'night') return sendJson({ ok: false, error: 'not_night' }, 409);
+
+        const players = await loadMafiaPlayers(Number(room.id));
+        const me = players.find((p) => p.userId === uid);
+        const target = players.find((p) => p.userId === targetUserId);
+        if (!me || !me.alive || !me.role || !MAFIA_ROLES[me.role].hasNightAction) {
+          return sendJson({ ok: false, error: 'no_night_ability' }, 403);
+        }
+        if (!target || !target.alive) return sendJson({ ok: false, error: 'invalid_target' }, 400);
+
+        const gs = normalizeMafiaGameState(room.game_state);
+        if (isMafiaTeamRole(me.role)) {
+          if (isMafiaTeamRole(target.role)) return sendJson({ ok: false, error: 'cannot_target_teammate' }, 400);
+          gs.nightActions.mafiaVotes[String(uid)] = targetUserId;
+        } else if (me.role === 'doctor') {
+          if (gs.lastDoctorTarget === targetUserId) {
+            return sendJson({ ok: false, error: 'consecutive_target_blocked' }, 400);
+          }
+          gs.nightActions.doctorTarget = targetUserId;
+        } else if (me.role === 'sheriff') {
+          if (targetUserId === uid) return sendJson({ ok: false, error: 'cannot_target_self' }, 400);
+          gs.nightActions.sheriffTarget = targetUserId;
+        } else if (me.role === 'blocker') {
+          if (targetUserId === uid) return sendJson({ ok: false, error: 'cannot_target_self' }, 400);
+          if (gs.lastBlockerTarget === targetUserId) {
+            return sendJson({ ok: false, error: 'consecutive_target_blocked' }, 400);
+          }
+          gs.nightActions.blockerTarget = targetUserId;
+        }
+
+        await db.query(
+          `update mafia_rooms set game_state = $2::jsonb, updated_at = now() where id = $1`,
+          [Number(room.id), JSON.stringify(gs)]
+        );
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/vote' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const targetUserId = Number(body?.targetUserId);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId < 0) {
+          return sendJson({ ok: false, error: 'invalid_target' }, 400);
+        }
+
+        const rRes = await db.query<DbMafiaRoom>(
+          `select r.* from mafia_rooms r
+           join mafia_room_players p on p.room_id = r.id and p.user_id = $2
+           where r.code = $1`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        if (room.status !== 'day_vote') return sendJson({ ok: false, error: 'not_vote_phase' }, 409);
+
+        const players = await loadMafiaPlayers(Number(room.id));
+        const me = players.find((p) => p.userId === uid);
+        if (!me || !me.alive) return sendJson({ ok: false, error: 'not_alive' }, 403);
+        if (targetUserId > 0) {
+          const target = players.find((p) => p.userId === targetUserId && p.alive);
+          if (!target || targetUserId === uid) return sendJson({ ok: false, error: 'invalid_target' }, 400);
+        }
+
+        await db.query(
+          `update mafia_room_players set voted_for_user_id = $3, last_seen_at = now()
+           where room_id = $1 and user_id = $2`,
+          [Number(room.id), uid, targetUserId]
+        );
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/mafia/rooms/chat' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeMafiaRoomCode(body?.code);
+        const channel = String(body?.channel || 'public') as MafiaChatChannel;
+        const text = sanitizeMafiaChatText(body?.text);
+        if (!text) return sendJson({ ok: false, error: 'empty_message' }, 400);
+        if (channel !== 'public' && channel !== 'mafia' && channel !== 'ghost') {
+          return sendJson({ ok: false, error: 'invalid_channel' }, 400);
+        }
+
+        const rRes = await db.query<DbMafiaRoom>(
+          `select r.* from mafia_rooms r
+           join mafia_room_players p on p.room_id = r.id and p.user_id = $2
+           where r.code = $1`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+
+        const players = await loadMafiaPlayers(Number(room.id));
+        const me = players.find((p) => p.userId === uid);
+        if (!me) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+
+        if (channel === 'public') {
+          if (room.status === 'night') return sendJson({ ok: false, error: 'night_silence' }, 403);
+          if (room.status !== 'lobby' && room.status !== 'finished' && !me.alive) {
+            return sendJson({ ok: false, error: 'ghosts_use_ghost_chat' }, 403);
+          }
+        } else if (channel === 'mafia') {
+          if (!me.alive || !isMafiaTeamRole(me.role) || (room.status !== 'night' && room.status !== 'role_reveal')) {
+            return sendJson({ ok: false, error: 'mafia_chat_forbidden' }, 403);
+          }
+        } else if (channel === 'ghost') {
+          if (me.alive || room.status === 'lobby' || room.status === 'finished') {
+            return sendJson({ ok: false, error: 'ghost_chat_forbidden' }, 403);
+          }
+        }
+
+        await db.query(
+          `insert into mafia_messages (room_id, channel, user_id, sender_name, avatar, text)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [Number(room.id), channel, uid, me.nick, me.avatar, text]
+        );
+        await db.query(
+          `update mafia_room_players set last_seen_at = now() where room_id = $1 and user_id = $2`,
+          [Number(room.id), uid]
+        );
+        const view = await buildDevMafiaView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      // =========================================================================
+      // CRYPTO BATTLESHIP ("Морской бой") 1v1 MULTIPLAYER ROOMS
+      // =========================================================================
+      interface DbBsRoom {
+        id: number;
+        code: string;
+        title: string;
+        host_user_id: number;
+        host_nick: string;
+        host_avatar: string;
+        guest_user_id: number | null;
+        guest_nick: string;
+        guest_avatar: string;
+        is_public: boolean;
+        password_hash: string;
+        status: BattleshipPhase;
+        turn_user_id: number | null;
+        winner_user_id: number | null;
+        phase_ends_at: string | null;
+        turn_sec: number;
+        host_ready: boolean;
+        guest_ready: boolean;
+        host_last_seen: string;
+        guest_last_seen: string | null;
+        game_state: unknown;
+      }
+
+      const loadBsMessages = async (roomId: number): Promise<BattleshipMessageRow[]> => {
+        const res = await db.query<{
+          id: number;
+          user_id: number | null;
+          sender_name: string;
+          avatar: string;
+          text: string;
+          created_at: string;
+        }>(
+          `select id, user_id, sender_name, avatar, text, created_at
+           from battleship_messages
+           where room_id = $1
+           order by id desc
+           limit 60`,
+          [roomId]
+        );
+        return res.rows.reverse().map((r) => ({
+          id: Number(r.id),
+          userId: r.user_id !== null ? Number(r.user_id) : null,
+          senderName: r.sender_name,
+          avatar: r.avatar,
+          text: r.text,
+          createdAt: typeof r.created_at === 'string' ? r.created_at : new Date(r.created_at).toISOString(),
+        }));
+      };
+
+      const addBsSystemMsg = async (roomId: number, text: string) => {
+        await db.query(
+          `insert into battleship_messages (room_id, user_id, sender_name, avatar, text)
+           values ($1, null, 'Адмирал', '⚓', $2)`,
+          [roomId, text]
+        );
+      };
+
+      const advanceDevBattleshipIfDue = async (room: DbBsRoom): Promise<DbBsRoom> => {
+        if (room.status !== 'placing' && room.status !== 'playing') return room;
+        const endsMs = room.phase_ends_at ? Date.parse(String(room.phase_ends_at)) : Number.NaN;
+        const nowMs = Date.now();
+        if (!Number.isFinite(endsMs) || nowMs < endsMs) return room;
+
+        const gs = normalizeBattleshipState(room.game_state);
+
+        if (room.status === 'placing' && room.guest_user_id) {
+          const hostShips = room.host_ready && gs.hostShips.length === 10 ? gs.hostShips : generateRandomFleet();
+          const guestShips = room.guest_ready && gs.guestShips.length === 10 ? gs.guestShips : generateRandomFleet();
+          const firstTurn = Math.random() < 0.5 ? Number(room.host_user_id) : Number(room.guest_user_id);
+          const firstNick = firstTurn === Number(room.host_user_id) ? room.host_nick : room.guest_nick;
+          const nextGs = {
+            ...gs,
+            hostShips,
+            guestShips,
+            lastEventRu: `⏱ Время расстановки вышло — недостающие флоты расставлены автоматически. Первым стреляет ${firstNick}!`,
+            lastEventEn: `⏱ Placement time up — remaining fleets auto-placed. ${firstNick} fires first!`,
+          };
+          const nextEnds = new Date(nowMs + Number(room.turn_sec) * 1000).toISOString();
+          const upd = await db.query<DbBsRoom>(
+            `update battleship_rooms
+             set status = 'playing', host_ready = true, guest_ready = true,
+                 turn_user_id = $2, phase_ends_at = $3, game_state = $4::jsonb, updated_at = now()
+             where id = $1 and status = 'placing'
+             returning *`,
+            [Number(room.id), firstTurn, nextEnds, JSON.stringify(nextGs)]
+          );
+          if (upd.rows[0]) {
+            await addBsSystemMsg(Number(room.id), nextGs.lastEventRu);
+            return upd.rows[0];
+          }
+          return room;
+        }
+
+        if (room.status === 'playing' && room.guest_user_id && room.turn_user_id) {
+          const turnUid = Number(room.turn_user_id);
+          const isHostTurn = turnUid === Number(room.host_user_id);
+          const shooterNick = isHostTurn ? room.host_nick : room.guest_nick;
+          const oppUid = isHostTurn ? Number(room.guest_user_id) : Number(room.host_user_id);
+          const targetShips = isHostTurn ? gs.guestShips : gs.hostShips;
+          const myShots = isHostTurn ? gs.hostShots : gs.guestShots;
+          const cell = pickRandomUnshotCell(myShots);
+          if (!cell) return room;
+
+          const shotRes = applyBattleshipShot(targetShips, myShots, cell.x, cell.y);
+          if (!shotRes.ok) return room;
+
+          const coordRu = formatBattleshipCoord(cell.x, cell.y, 'ru');
+          const coordEn = formatBattleshipCoord(cell.x, cell.y, 'en');
+          const nextGs = {
+            ...gs,
+            hostShots: isHostTurn ? shotRes.nextShots : gs.hostShots,
+            guestShots: isHostTurn ? gs.guestShots : shotRes.nextShots,
+            lastEventRu:
+              shotRes.outcome === 'miss'
+                ? `⏱ Авто-выстрел ${shooterNick} по ${coordRu} — мимо!`
+                : shotRes.outcome === 'sunk'
+                  ? `⏱ Авто-выстрел ${shooterNick} по ${coordRu} — потопил корабль!`
+                  : `⏱ Авто-выстрел ${shooterNick} по ${coordRu} — попадание!`,
+            lastEventEn:
+              shotRes.outcome === 'miss'
+                ? `⏱ Auto-shot by ${shooterNick} at ${coordEn} — miss!`
+                : shotRes.outcome === 'sunk'
+                  ? `⏱ Auto-shot by ${shooterNick} at ${coordEn} — ship sunk!`
+                  : `⏱ Auto-shot by ${shooterNick} at ${coordEn} — hit!`,
+          };
+          const nextStatus: BattleshipPhase = shotRes.allSunk ? 'finished' : 'playing';
+          const nextTurn = shotRes.allSunk
+            ? null
+            : shotRes.outcome === 'miss'
+              ? oppUid
+              : turnUid;
+          const nextWinner = shotRes.allSunk ? turnUid : null;
+          const nextEnds = shotRes.allSunk ? null : new Date(nowMs + Number(room.turn_sec) * 1000).toISOString();
+
+          const upd = await db.query<DbBsRoom>(
+            `update battleship_rooms
+             set status = $2, turn_user_id = $3, winner_user_id = $4, phase_ends_at = $5,
+                 game_state = $6::jsonb, updated_at = now()
+             where id = $1 and status = 'playing' and turn_user_id = $7
+             returning *`,
+            [Number(room.id), nextStatus, nextTurn, nextWinner, nextEnds, JSON.stringify(nextGs), turnUid]
+          );
+          if (upd.rows[0]) {
+            if (shotRes.allSunk) {
+              await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все корабли соперника потоплены.`);
+            }
+            return upd.rows[0];
+          }
+        }
+
+        return room;
+      };
+
+      const buildDevBattleshipView = async (roomId: number, viewerUid: number): Promise<BattleshipRoomView | null> => {
+        const res = await db.query<DbBsRoom>(`select * from battleship_rooms where id = $1`, [roomId]);
+        let room = res.rows[0];
+        if (!room) return null;
+        room = await advanceDevBattleshipIfDue(room);
+        const messages = await loadBsMessages(Number(room.id));
+        return buildSanitizedBattleshipView({
+          room: {
+            id: Number(room.id),
+            code: room.code,
+            title: room.title,
+            isPublic: Boolean(room.is_public),
+            hasPassword: Boolean(room.password_hash),
+            status: room.status,
+            turnSec: Number(room.turn_sec),
+            turnUserId: room.turn_user_id !== null ? Number(room.turn_user_id) : null,
+            winnerUserId: room.winner_user_id !== null ? Number(room.winner_user_id) : null,
+            phaseEndsAt: room.phase_ends_at
+              ? typeof room.phase_ends_at === 'string'
+                ? room.phase_ends_at
+                : new Date(room.phase_ends_at).toISOString()
+              : null,
+            hostUserId: Number(room.host_user_id),
+            hostNick: room.host_nick,
+            hostAvatar: room.host_avatar,
+            hostReady: Boolean(room.host_ready),
+            hostLastSeen:
+              typeof room.host_last_seen === 'string'
+                ? room.host_last_seen
+                : new Date(room.host_last_seen).toISOString(),
+            guestUserId: room.guest_user_id !== null ? Number(room.guest_user_id) : null,
+            guestNick: room.guest_nick,
+            guestAvatar: room.guest_avatar,
+            guestReady: Boolean(room.guest_ready),
+            guestLastSeen: room.guest_last_seen
+              ? typeof room.guest_last_seen === 'string'
+                ? room.guest_last_seen
+                : new Date(room.guest_last_seen).toISOString()
+              : null,
+            gameState: normalizeBattleshipState(room.game_state),
+          },
+          messages,
+          viewerUserId: viewerUid,
+        });
+      };
+
+      if (path === '/api/battleship/rooms' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        await db.query(
+          `delete from battleship_rooms where updated_at < now() - interval '3 hours'`
+        );
+        const myRes = await db.query<{ code: string }>(
+          `select code from battleship_rooms
+           where host_user_id = $1 or guest_user_id = $1
+           order by updated_at desc limit 1`,
+          [uid]
+        );
+        const myRoomCode = myRes.rows[0]?.code || null;
+
+        const listRes = await db.query<DbBsRoom>(
+          `select * from battleship_rooms
+           where (is_public = true and status in ('waiting', 'placing', 'playing'))
+              or host_user_id = $1
+              or guest_user_id = $1
+           order by (case when status = 'waiting' then 0 else 1 end), updated_at desc
+           limit 30`,
+          [uid]
+        );
+        return sendJson({
+          ok: true,
+          myRoomCode,
+          rooms: listRes.rows.map((r) => ({
+            id: Number(r.id),
+            code: r.code,
+            title: r.title,
+            hostUserId: Number(r.host_user_id),
+            hostNick: r.host_nick,
+            hostAvatar: r.host_avatar,
+            guestUserId: r.guest_user_id !== null ? Number(r.guest_user_id) : null,
+            guestNick: r.guest_nick,
+            isPublic: Boolean(r.is_public),
+            hasPassword: Boolean(r.password_hash),
+            status: r.status,
+            turnSec: Number(r.turn_sec),
+            isJoined: Number(r.host_user_id) === uid || Number(r.guest_user_id) === uid,
+          })),
+        });
+      }
+
+      if (path === '/api/battleship/room' && req.method === 'GET') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const code = sanitizeBattleshipRoomCode(url.searchParams.get('code') || '');
+        const rRes = code
+          ? await db.query<DbBsRoom>(
+              `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
+              [code, uid]
+            )
+          : await db.query<DbBsRoom>(
+              `select * from battleship_rooms where host_user_id = $1 or guest_user_id = $1 order by updated_at desc limit 1`,
+              [uid]
+            );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        if (Number(room.host_user_id) === uid) {
+          await db.query(`update battleship_rooms set host_last_seen = now() where id = $1`, [Number(room.id)]);
+        } else {
+          await db.query(`update battleship_rooms set guest_last_seen = now() where id = $1`, [Number(room.id)]);
+        }
+        const view = await buildDevBattleshipView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/battleship/rooms/create' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 4_000);
+        const pRes = await db.query<{ nick: string; avatar: string }>(
+          `select nick, avatar from players where user_id = $1`,
+          [uid]
+        );
+        const me = pRes.rows[0];
+        if (!me) return sendJson({ ok: false, error: 'player_not_found' }, 404);
+
+        // Leave any previous waiting room hosted by this user
+        await db.query(
+          `delete from battleship_rooms where host_user_id = $1 and status = 'waiting'`,
+          [uid]
+        );
+
+        const title = sanitizeBattleshipTitle(body?.title) || 'Морской бой';
+        const isPublic = body?.isPublic === false ? false : true;
+        const turnSec = normalizeBattleshipTurnSec(body?.turnSec);
+        const pwHash = typeof body?.password === 'string' && body.password.trim()
+          ? await hashBattleshipPassword(body.password)
+          : '';
+        const code = generateBattleshipRoomCode();
+        const gs = createEmptyBattleshipState();
+
+        const ins = await db.query<{ id: number }>(
+          `insert into battleship_rooms
+           (code, title, host_user_id, host_nick, host_avatar, is_public, password_hash, status, turn_sec, game_state)
+           values ($1, $2, $3, $4, $5, $6, $7, 'waiting', $8, $9::jsonb)
+           returning id`,
+          [code, title, uid, me.nick, me.avatar, isPublic, pwHash, turnSec, JSON.stringify(gs)]
+        );
+        const roomId = Number(ins.rows[0].id);
+        await addBsSystemMsg(roomId, `⚓ ${me.nick} создал стол «${title}». Ждём соперника!`);
+        const view = await buildDevBattleshipView(roomId, uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/battleship/rooms/join' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        const code = sanitizeBattleshipRoomCode(body?.code);
+        const password = typeof body?.password === 'string' ? body.password : '';
+        if (!code) return sendJson({ ok: false, error: 'room_not_found' }, 404);
+
+        const rRes = await db.query<DbBsRoom>(`select * from battleship_rooms where code = $1`, [code]);
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'room_not_found' }, 404);
+
+        // Already seated? Just reconnect
+        if (Number(room.host_user_id) === uid || Number(room.guest_user_id) === uid) {
+          const view = await buildDevBattleshipView(Number(room.id), uid);
+          return sendJson({ ok: true, room: view });
+        }
+
+        if (room.status !== 'waiting' || room.guest_user_id !== null) {
+          return sendJson({ ok: false, error: 'room_full' }, 400);
+        }
+        if (room.password_hash) {
+          const okPw = await verifyBattleshipPassword(password, room.password_hash);
+          if (!okPw) return sendJson({ ok: false, error: 'wrong_password' }, 403);
+        }
+
+        const pRes = await db.query<{ nick: string; avatar: string }>(
+          `select nick, avatar from players where user_id = $1`,
+          [uid]
+        );
+        const me = pRes.rows[0];
+        if (!me) return sendJson({ ok: false, error: 'player_not_found' }, 404);
+
+        const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
+        const gs = normalizeBattleshipState(room.game_state);
+        gs.lastEventRu = `🚢 ${me.nick} присоединился! Расставьте свои 10 кораблей (${BS_PLACE_SEC}с).`;
+        gs.lastEventEn = `🚢 ${me.nick} joined! Place your 10 ships (${BS_PLACE_SEC}s).`;
+
+        const upd = await db.query<DbBsRoom>(
+          `update battleship_rooms
+           set guest_user_id = $2, guest_nick = $3, guest_avatar = $4, guest_last_seen = now(),
+               status = 'placing', host_ready = false, guest_ready = false,
+               phase_ends_at = $5, game_state = $6::jsonb, updated_at = now()
+           where id = $1 and status = 'waiting' and guest_user_id is null
+           returning *`,
+          [Number(room.id), uid, me.nick, me.avatar, placeEnds, JSON.stringify(gs)]
+        );
+        if (!upd.rows[0]) return sendJson({ ok: false, error: 'room_full' }, 400);
+
+        await addBsSystemMsg(Number(room.id), gs.lastEventRu);
+        const view = await buildDevBattleshipView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/battleship/rooms/leave' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_000);
+        const code = sanitizeBattleshipRoomCode(body?.code);
+        const rRes = await db.query<DbBsRoom>(
+          `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: true });
+
+        const isHost = Number(room.host_user_id) === uid;
+        if (!room.guest_user_id) {
+          await db.query(`delete from battleship_rooms where id = $1`, [Number(room.id)]);
+          return sendJson({ ok: true });
+        }
+
+        if (room.status === 'playing' || room.status === 'placing') {
+          const oppUid = isHost ? Number(room.guest_user_id) : Number(room.host_user_id);
+          const leaverNick = isHost ? room.host_nick : room.guest_nick;
+          const oppNick = isHost ? room.guest_nick : room.host_nick;
+          const gs = normalizeBattleshipState(room.game_state);
+          gs.lastEventRu = `🏳️ ${leaverNick} покинул бой — победа присуждена ${oppNick}!`;
+          gs.lastEventEn = `🏳️ ${leaverNick} left the battle — ${oppNick} wins!`;
+          await db.query(
+            `update battleship_rooms
+             set status = 'finished', winner_user_id = $2, turn_user_id = null, phase_ends_at = null,
+                 game_state = $3::jsonb, updated_at = now()
+             where id = $1`,
+            [Number(room.id), oppUid, JSON.stringify(gs)]
+          );
+          await addBsSystemMsg(Number(room.id), gs.lastEventRu);
+        } else {
+          // If finished or waiting, remove room if host leaves or clear guest
+          if (isHost) {
+            await db.query(`delete from battleship_rooms where id = $1`, [Number(room.id)]);
+          } else {
+            const gs = createEmptyBattleshipState();
+            await db.query(
+              `update battleship_rooms
+               set guest_user_id = null, guest_nick = '', guest_avatar = '', guest_ready = false,
+                   host_ready = false, status = 'waiting', winner_user_id = null, turn_user_id = null,
+                   phase_ends_at = null, game_state = $2::jsonb, updated_at = now()
+               where id = $1`,
+              [Number(room.id), JSON.stringify(gs)]
+            );
+          }
+        }
+        return sendJson({ ok: true });
+      }
+
+      if (path === '/api/battleship/rooms/place' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 6_000);
+        const code = sanitizeBattleshipRoomCode(body?.code);
+        const rRes = await db.query<DbBsRoom>(
+          `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        if (room.status !== 'placing') return sendJson({ ok: false, error: 'wrong_phase' }, 400);
+
+        const validated = validateFleet(body?.ships);
+        if (!validated.ok) return sendJson({ ok: false, error: validated.error }, 400);
+
+        const isHost = Number(room.host_user_id) === uid;
+        const gs = normalizeBattleshipState(room.game_state);
+        if (isHost) gs.hostShips = validated.ships;
+        else gs.guestShips = validated.ships;
+
+        const hostReady = isHost ? true : Boolean(room.host_ready);
+        const guestReady = !isHost ? true : Boolean(room.guest_ready);
+
+        if (hostReady && guestReady && room.guest_user_id) {
+          const firstTurn = Math.random() < 0.5 ? Number(room.host_user_id) : Number(room.guest_user_id);
+          const firstNick = firstTurn === Number(room.host_user_id) ? room.host_nick : room.guest_nick;
+          gs.lastEventRu = `🔥 Оба флота готовы! Бой начался — первым стреляет ${firstNick}!`;
+          gs.lastEventEn = `🔥 Both fleets ready! Battle begins — ${firstNick} fires first!`;
+          const turnEnds = new Date(Date.now() + Number(room.turn_sec) * 1000).toISOString();
+          await db.query(
+            `update battleship_rooms
+             set status = 'playing', host_ready = true, guest_ready = true,
+                 turn_user_id = $2, phase_ends_at = $3, game_state = $4::jsonb, updated_at = now()
+             where id = $1 and status = 'placing'`,
+            [Number(room.id), firstTurn, turnEnds, JSON.stringify(gs)]
+          );
+          await addBsSystemMsg(Number(room.id), gs.lastEventRu);
+        } else {
+          const readyNick = isHost ? room.host_nick : room.guest_nick;
+          gs.lastEventRu = `✅ ${readyNick} расставил флот и ждёт соперника...`;
+          gs.lastEventEn = `✅ ${readyNick} locked in their fleet and is waiting...`;
+          await db.query(
+            `update battleship_rooms
+             set host_ready = $2, guest_ready = $3, game_state = $4::jsonb, updated_at = now()
+             where id = $1 and status = 'placing'`,
+            [Number(room.id), hostReady, guestReady, JSON.stringify(gs)]
+          );
+        }
+
+        const view = await buildDevBattleshipView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/battleship/rooms/fire' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_500);
+        const code = sanitizeBattleshipRoomCode(body?.code);
+        const x = Number(body?.x);
+        const y = Number(body?.y);
+
+        const rRes = await db.query<DbBsRoom>(
+          `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
+          [code, uid]
+        );
+        let room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        room = await advanceDevBattleshipIfDue(room);
+        if (room.status !== 'playing') return sendJson({ ok: false, error: 'wrong_phase' }, 400);
+        if (Number(room.turn_user_id) !== uid) return sendJson({ ok: false, error: 'not_your_turn' }, 400);
+
+        const isHost = Number(room.host_user_id) === uid;
+        const oppUid = isHost ? Number(room.guest_user_id) : Number(room.host_user_id);
+        const shooterNick = isHost ? room.host_nick : room.guest_nick;
+        const gs = normalizeBattleshipState(room.game_state);
+        const targetShips = isHost ? gs.guestShips : gs.hostShips;
+        const myShots = isHost ? gs.hostShots : gs.guestShots;
+
+        const shotRes = applyBattleshipShot(targetShips, myShots, x, y);
+        if (!shotRes.ok) return sendJson({ ok: false, error: shotRes.error }, 400);
+
+        const coordRu = formatBattleshipCoord(x, y, 'ru');
+        const coordEn = formatBattleshipCoord(x, y, 'en');
+        const nextGs = {
+          ...gs,
+          hostShots: isHost ? shotRes.nextShots : gs.hostShots,
+          guestShots: isHost ? gs.guestShots : shotRes.nextShots,
+          lastEventRu:
+            shotRes.outcome === 'miss'
+              ? `💧 ${shooterNick} выстрелил по ${coordRu} — мимо! Ход переходит.`
+              : shotRes.outcome === 'sunk'
+                ? `💥 ${shooterNick} потопил ${shotRes.sunkShip?.len || 1}-палубный корабль (${coordRu})!${shotRes.allSunk ? ' Победа!' : ' Стреляет ещё раз!'}`
+                : `🔥 ${shooterNick} попал по ${coordRu}! Стреляет ещё раз!`,
+          lastEventEn:
+            shotRes.outcome === 'miss'
+              ? `💧 ${shooterNick} fired at ${coordEn} — miss! Turn passes.`
+              : shotRes.outcome === 'sunk'
+                ? `💥 ${shooterNick} sunk a ${shotRes.sunkShip?.len || 1}-deck ship (${coordEn})!${shotRes.allSunk ? ' Victory!' : ' Shoots again!'}`
+                : `🔥 ${shooterNick} hit at ${coordEn}! Shoots again!`,
+        };
+
+        const nextStatus: BattleshipPhase = shotRes.allSunk ? 'finished' : 'playing';
+        const nextTurn = shotRes.allSunk ? null : shotRes.outcome === 'miss' ? oppUid : uid;
+        const nextWinner = shotRes.allSunk ? uid : null;
+        const nextEnds = shotRes.allSunk
+          ? null
+          : new Date(Date.now() + Number(room.turn_sec) * 1000).toISOString();
+
+        await db.query(
+          `update battleship_rooms
+           set status = $2, turn_user_id = $3, winner_user_id = $4, phase_ends_at = $5,
+               game_state = $6::jsonb, updated_at = now()
+           where id = $1 and status = 'playing' and turn_user_id = $7`,
+          [Number(room.id), nextStatus, nextTurn, nextWinner, nextEnds, JSON.stringify(nextGs), uid]
+        );
+        if (shotRes.allSunk) {
+          await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+        } else if (shotRes.outcome === 'sunk') {
+          await addBsSystemMsg(Number(room.id), nextGs.lastEventRu);
+        }
+
+        const view = await buildDevBattleshipView(Number(room.id), uid);
+        return sendJson({ ok: true, outcome: shotRes.outcome, room: view });
+      }
+
+      if (path === '/api/battleship/rooms/rematch' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_000);
+        const code = sanitizeBattleshipRoomCode(body?.code);
+        const rRes = await db.query<DbBsRoom>(
+          `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        if (room.status !== 'finished' || !room.guest_user_id) {
+          return sendJson({ ok: false, error: 'wrong_phase' }, 400);
+        }
+
+        const gs = normalizeBattleshipState(room.game_state);
+        const votes = new Set(gs.rematchVotes);
+        votes.add(uid);
+        const bothVoted =
+          votes.has(Number(room.host_user_id)) && votes.has(Number(room.guest_user_id));
+
+        if (bothVoted) {
+          const fresh = createEmptyBattleshipState();
+          fresh.lastEventRu = `🔄 Реванш принят! Расставьте корабли заново (${BS_PLACE_SEC}с).`;
+          fresh.lastEventEn = `🔄 Rematch accepted! Place your fleets again (${BS_PLACE_SEC}s).`;
+          const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
+          await db.query(
+            `update battleship_rooms
+             set status = 'placing', host_ready = false, guest_ready = false,
+                 turn_user_id = null, winner_user_id = null, phase_ends_at = $2,
+                 game_state = $3::jsonb, updated_at = now()
+             where id = $1 and status = 'finished'`,
+            [Number(room.id), placeEnds, JSON.stringify(fresh)]
+          );
+          await addBsSystemMsg(Number(room.id), fresh.lastEventRu);
+        } else {
+          gs.rematchVotes = Array.from(votes);
+          await db.query(
+            `update battleship_rooms set game_state = $2::jsonb, updated_at = now() where id = $1`,
+            [Number(room.id), JSON.stringify(gs)]
+          );
+        }
+        const view = await buildDevBattleshipView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
+      }
+
+      if (path === '/api/battleship/rooms/chat' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_500);
+        const code = sanitizeBattleshipRoomCode(body?.code);
+        const text = sanitizeBattleshipChatText(body?.text);
+        if (!text) return sendJson({ ok: false, error: 'empty_message' }, 400);
+
+        const rRes = await db.query<DbBsRoom>(
+          `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
+          [code, uid]
+        );
+        const room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        const isHost = Number(room.host_user_id) === uid;
+        const senderNick = isHost ? room.host_nick : room.guest_nick;
+        const senderAvatar = isHost ? room.host_avatar : room.guest_avatar;
+
+        await db.query(
+          `insert into battleship_messages (room_id, user_id, sender_name, avatar, text)
+           values ($1, $2, $3, $4, $5)`,
+          [Number(room.id), uid, senderNick, senderAvatar, text]
+        );
+        const view = await buildDevBattleshipView(Number(room.id), uid);
+        return sendJson({ ok: true, room: view });
       }
 
       return sendJson({ error: 'not_found' }, 404);

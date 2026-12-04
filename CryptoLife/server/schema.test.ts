@@ -54,6 +54,14 @@ const attributionMigrationUrl = new URL(
   '../supabase/migrations/202612030011_traffic_attribution.sql',
   import.meta.url
 );
+const mafiaMigrationUrl = new URL(
+  '../supabase/migrations/202612040012_crypto_mafia_rooms.sql',
+  import.meta.url
+);
+const battleshipMigrationUrl = new URL(
+  '../supabase/migrations/202612040013_battleship_rooms.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -71,12 +79,26 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(playerP2pMigrationUrl, 'utf8'));
       await db.exec(await readFile(supportMigrationUrl, 'utf8'));
       await db.exec(await readFile(attributionMigrationUrl, 'utf8'));
+      await db.exec(await readFile(mafiaMigrationUrl, 'utf8'));
+      await db.exec(await readFile(battleshipMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('battleship_rooms.code')).toBe(true);
+      expect(names.has('battleship_rooms.password_hash')).toBe(true);
+      expect(names.has('battleship_rooms.host_user_id')).toBe(true);
+      expect(names.has('battleship_rooms.guest_user_id')).toBe(true);
+      expect(names.has('battleship_rooms.game_state')).toBe(true);
+      expect(names.has('battleship_messages.room_id')).toBe(true);
+      expect(names.has('mafia_rooms.code')).toBe(true);
+      expect(names.has('mafia_rooms.password_hash')).toBe(true);
+      expect(names.has('mafia_rooms.game_state')).toBe(true);
+      expect(names.has('mafia_room_players.role')).toBe(true);
+      expect(names.has('mafia_room_players.alive')).toBe(true);
+      expect(names.has('mafia_messages.channel')).toBe(true);
       expect(names.has('support_tickets.category')).toBe(true);
       expect(names.has('support_tickets.status')).toBe(true);
       expect(names.has('support_tickets.email_target')).toBe(true);
@@ -244,6 +266,57 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         selfDealBlocked = true;
       }
       expect(selfDealBlocked).toBe(true);
+
+      // Verify Crypto Mafia tables block anon and allow service_role
+      const mafiaGrants = await db.query<{
+        anon_rooms: boolean;
+        anon_players: boolean;
+        anon_messages: boolean;
+        service_rooms: boolean;
+        service_players: boolean;
+        service_messages: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.mafia_rooms', 'SELECT') as anon_rooms,
+                has_table_privilege('anon', 'public.mafia_room_players', 'SELECT') as anon_players,
+                has_table_privilege('anon', 'public.mafia_messages', 'SELECT') as anon_messages,
+                has_table_privilege('service_role', 'public.mafia_rooms', 'INSERT') as service_rooms,
+                has_table_privilege('service_role', 'public.mafia_room_players', 'INSERT') as service_players,
+                has_table_privilege('service_role', 'public.mafia_messages', 'INSERT') as service_messages`
+      );
+      expect(mafiaGrants.rows[0]?.anon_rooms).toBe(false);
+      expect(mafiaGrants.rows[0]?.anon_players).toBe(false);
+      expect(mafiaGrants.rows[0]?.anon_messages).toBe(false);
+      expect(mafiaGrants.rows[0]?.service_rooms).toBe(true);
+      expect(mafiaGrants.rows[0]?.service_players).toBe(true);
+      expect(mafiaGrants.rows[0]?.service_messages).toBe(true);
+
+      // Verify Battleship tables block anon, allow service_role, and reject self-duel
+      const bsGrants = await db.query<{
+        anon_rooms: boolean;
+        anon_messages: boolean;
+        service_rooms: boolean;
+        service_messages: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.battleship_rooms', 'SELECT') as anon_rooms,
+                has_table_privilege('anon', 'public.battleship_messages', 'SELECT') as anon_messages,
+                has_table_privilege('service_role', 'public.battleship_rooms', 'INSERT') as service_rooms,
+                has_table_privilege('service_role', 'public.battleship_messages', 'INSERT') as service_messages`
+      );
+      expect(bsGrants.rows[0]?.anon_rooms).toBe(false);
+      expect(bsGrants.rows[0]?.anon_messages).toBe(false);
+      expect(bsGrants.rows[0]?.service_rooms).toBe(true);
+      expect(bsGrants.rows[0]?.service_messages).toBe(true);
+
+      let selfDuelBlocked = false;
+      try {
+        await db.query(
+          `insert into public.battleship_rooms (code, title, host_user_id, host_nick, guest_user_id, guest_nick)
+           values ('BS1111', 'Self Duel', 1001, 'Host', 1001, 'Host')`
+        );
+      } catch {
+        selfDuelBlocked = true;
+      }
+      expect(selfDuelBlocked).toBe(true);
     } finally {
       await db.close();
     }
@@ -268,6 +341,16 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes("'admin/support'")).toBe(true);
     expect(indexSource.includes("'admin/support/update'")).toBe(true);
     expect(indexSource.includes("'admin/sources'")).toBe(true);
+    expect(indexSource.includes("action.startsWith('mafia/')")).toBe(true);
+    expect(indexSource.includes("'mafia/rooms/create'")).toBe(true);
+    expect(indexSource.includes("'mafia/rooms/action'")).toBe(true);
+    expect(indexSource.includes("'mafia/rooms/vote'")).toBe(true);
+    expect(indexSource.includes("'mafia/rooms/chat'")).toBe(true);
+    expect(indexSource.includes("action.startsWith('battleship/')")).toBe(true);
+    expect(indexSource.includes("'battleship/rooms/create'")).toBe(true);
+    expect(indexSource.includes("'battleship/rooms/place'")).toBe(true);
+    expect(indexSource.includes("'battleship/rooms/fire'")).toBe(true);
+    expect(indexSource.includes("'battleship/rooms/rematch'")).toBe(true);
     expect(indexSource.includes('notifyPlayerViaTelegramBot')).toBe(true);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);

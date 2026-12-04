@@ -120,6 +120,98 @@ const SCHEMA_SUPPORT_TICKETS = `
   );
 `;
 
+const SCHEMA_MAFIA_ROOMS = `
+  create table if not exists mafia_rooms (
+    id            serial primary key,
+    code          text not null unique,
+    title         text not null,
+    host_user_id  bigint not null references players(user_id) on delete cascade,
+    is_public     boolean not null default true,
+    password_hash text not null default '',
+    max_players   integer not null default 8 check (max_players >= 5 and max_players <= 10),
+    status        text not null default 'lobby' check (status in ('lobby', 'role_reveal', 'night', 'day_discuss', 'day_vote', 'finished')),
+    round_num     integer not null default 0,
+    phase_ends_at timestamptz,
+    winner        text not null default '' check (winner in ('', 'town', 'mafia')),
+    config        jsonb not null default '{"discussSec":60,"nightSec":30,"revealRoleOnDeath":true}'::jsonb,
+    game_state    jsonb not null default '{}'::jsonb,
+    created_at    timestamptz not null default now(),
+    updated_at    timestamptz not null default now()
+  );
+`;
+
+const SCHEMA_MAFIA_ROOM_PLAYERS = `
+  create table if not exists mafia_room_players (
+    room_id           integer not null references mafia_rooms(id) on delete cascade,
+    user_id           bigint not null references players(user_id) on delete cascade,
+    seat              integer not null default 1,
+    nick              text not null default 'CryptoBum',
+    avatar            text not null default '👤',
+    is_ready          boolean not null default false,
+    alive             boolean not null default true,
+    role              text not null default '',
+    voted_for_user_id bigint,
+    last_seen_at      timestamptz not null default now(),
+    joined_at         timestamptz not null default now(),
+    primary key (room_id, user_id)
+  );
+`;
+
+const SCHEMA_MAFIA_MESSAGES = `
+  create table if not exists mafia_messages (
+    id          serial primary key,
+    room_id     integer not null references mafia_rooms(id) on delete cascade,
+    channel     text not null check (channel in ('public', 'mafia', 'ghost', 'system')),
+    user_id     bigint references players(user_id) on delete set null,
+    sender_name text not null default 'Система',
+    avatar      text not null default '🎭',
+    text        text not null,
+    created_at  timestamptz not null default now()
+  );
+`;
+
+const SCHEMA_BATTLESHIP_ROOMS = `
+  create table if not exists battleship_rooms (
+    id              serial primary key,
+    code            text not null unique,
+    title           text not null,
+    host_user_id    bigint not null references players(user_id) on delete cascade,
+    host_nick       text not null default 'Игрок',
+    host_avatar     text not null default '⚓',
+    guest_user_id   bigint references players(user_id) on delete set null,
+    guest_nick      text not null default '',
+    guest_avatar    text not null default '',
+    is_public       boolean not null default true,
+    password_hash   text not null default '',
+    status          text not null default 'waiting'
+                    check (status in ('waiting', 'placing', 'playing', 'finished')),
+    turn_user_id    bigint,
+    winner_user_id  bigint,
+    phase_ends_at   timestamptz,
+    turn_sec        integer not null default 40 check (turn_sec in (25, 40, 60)),
+    host_ready      boolean not null default false,
+    guest_ready     boolean not null default false,
+    host_last_seen  timestamptz not null default now(),
+    guest_last_seen timestamptz,
+    game_state      jsonb not null default '{}'::jsonb,
+    created_at      timestamptz not null default now(),
+    updated_at      timestamptz not null default now(),
+    check (guest_user_id is null or guest_user_id <> host_user_id)
+  );
+`;
+
+const SCHEMA_BATTLESHIP_MESSAGES = `
+  create table if not exists battleship_messages (
+    id          serial primary key,
+    room_id     integer not null references battleship_rooms(id) on delete cascade,
+    user_id     bigint references players(user_id) on delete set null,
+    sender_name text not null default 'Система',
+    avatar      text not null default '⚓',
+    text        text not null,
+    created_at  timestamptz not null default now()
+  );
+`;
+
 const SCHEMA_INDEX = `
   create index if not exists players_season_idx
     on players (season_number, season_points desc);
@@ -144,6 +236,20 @@ const SCHEMA_INDEX = `
     on support_tickets (user_id, created_at desc);
   create index if not exists support_tickets_cat_status_idx
     on support_tickets (category, status, created_at desc);
+  create index if not exists mafia_rooms_public_idx
+    on mafia_rooms (is_public, status, updated_at desc);
+  create index if not exists mafia_room_players_user_idx
+    on mafia_room_players (user_id, room_id);
+  create index if not exists mafia_messages_room_idx
+    on mafia_messages (room_id, id desc);
+  create index if not exists battleship_rooms_public_idx
+    on battleship_rooms (is_public, status, updated_at desc);
+  create index if not exists battleship_rooms_host_idx
+    on battleship_rooms (host_user_id, updated_at desc);
+  create index if not exists battleship_rooms_guest_idx
+    on battleship_rooms (guest_user_id, updated_at desc);
+  create index if not exists battleship_messages_room_idx
+    on battleship_messages (room_id, id desc);
 `;
 
 export async function initSchema(): Promise<void> {
@@ -167,5 +273,10 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table direct_messages add column if not exists message_frame_id text not null default 'msg_default';`);
   await db.exec(SCHEMA_CLAN_INVITES);
   await db.exec(SCHEMA_SUPPORT_TICKETS);
+  await db.exec(SCHEMA_MAFIA_ROOMS);
+  await db.exec(SCHEMA_MAFIA_ROOM_PLAYERS);
+  await db.exec(SCHEMA_MAFIA_MESSAGES);
+  await db.exec(SCHEMA_BATTLESHIP_ROOMS);
+  await db.exec(SCHEMA_BATTLESHIP_MESSAGES);
   await db.exec(SCHEMA_INDEX);
 }

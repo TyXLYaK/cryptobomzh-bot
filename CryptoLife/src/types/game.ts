@@ -20,7 +20,8 @@ export type CoinId =
   | 'ARB'
   | 'SHIB'
   | 'WIF';
-export type TabId = 'home' | 'market' | 'p2p' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
+export type TabId = 'home' | 'market' | 'p2p' | 'city' | 'social' | 'clans' | 'minigames' | 'donate' | 'referral';
+export type MinigameId = 'mafia' | 'battleship';
 export type CitySubtab = 'shop' | 'money' | 'jobs';
 export type ClanSubtab = 'hq' | 'research' | 'roster' | 'war' | 'browse';
 export type ClanResearchBranchId = 'trading' | 'mind' | 'p2p' | 'whale' | 'hustle';

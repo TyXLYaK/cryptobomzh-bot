@@ -985,7 +985,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
       expect(item.enBody.length).toBeGreaterThan(20);
     }
     const contexts = Object.values(CONTEXT_TOURS);
-    expect(contexts.length).toBe(16);
+    expect(contexts.length).toBe(18);
     for (const steps of contexts) {
       expect(steps.length).toBeGreaterThan(0);
       for (const s of steps) {

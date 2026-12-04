@@ -42,6 +42,7 @@ import type {
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
+  MinigameId,
   OptionDirection,
   OptionDurationSec,
   SideJobId,
@@ -174,6 +175,9 @@ const GameOverModal = lazyRetry(() =>
 const StoryModal = lazyRetry(() =>
   import('./components/StoryModal').then((m) => ({ default: m.StoryModal }))
 );
+const MinigamesHub = lazyRetry(() =>
+  import('./components/MinigamesHub').then((m) => ({ default: m.MinigamesHub }))
+);
 
 const TabSkeleton: React.FC = () => (
   <div className="min-h-[320px] rounded-2xl bg-[#0c101b] border border-slate-800/80 p-4 space-y-3 animate-pulse">
@@ -186,7 +190,7 @@ const TabSkeleton: React.FC = () => (
   </div>
 );
 
-function resolveTourContext(s: GameState): TourContextId {
+function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'mafia'): TourContextId {
   if (s.activeTab === 'home') return 'home';
   if (s.activeTab === 'market') {
     if (s.marketTradeTab === 'futures') return 'market:futures';
@@ -207,6 +211,7 @@ function resolveTourContext(s: GameState): TourContextId {
     return 'social:top';
   }
   if (s.activeTab === 'clans') return 'clans';
+  if (s.activeTab === 'minigames') return activeMinigame === 'battleship' ? 'battleship' : 'mafia';
   if (s.activeTab === 'donate') return 'donate';
   if (s.activeTab === 'referral') return 'referral';
   return 'market:spot';
@@ -228,6 +233,9 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [activeMinigame, setActiveMinigame] = useState<MinigameId>('mafia');
+  const [pendingMafiaCode, setPendingMafiaCode] = useState<string | null>(null);
+  const [pendingBattleshipCode, setPendingBattleshipCode] = useState<string | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
@@ -602,9 +610,22 @@ export default function App() {
     }
   }, [pendingUnlockId, playSfx]);
 
-  // Auto-bind incoming referral code (?ref= or Telegram start_param) for eligible new accounts
+  // Auto-bind incoming referral code (?ref= or Telegram start_param) and handle mafia_CODE / bs_CODE deep links
   useEffect(() => {
-    const incoming = extractIncomingReferralCode(telegram.getStartParam());
+    const rawStart = telegram.getStartParam();
+    const trimmedStart = rawStart.trim();
+    const mafiaMatch = /^mafia[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
+    const bsMatch = /^bs[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
+    if (mafiaMatch) {
+      setActiveMinigame('mafia');
+      setPendingMafiaCode(mafiaMatch[1].toUpperCase());
+      updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
+    } else if (bsMatch) {
+      setActiveMinigame('battleship');
+      setPendingBattleshipCode(bsMatch[1].toUpperCase());
+      updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
+    }
+    const incoming = extractIncomingReferralCode(rawStart);
     if (!incoming) return;
     const cur = stateRef.current;
     if (incoming === cur.referral.myCode) return;
@@ -1116,7 +1137,7 @@ export default function App() {
             playSfx('click');
             setMoreMenuOpen(false);
             setOpenNavMenu(null);
-            setTourContext(resolveTourContext(stateRef.current));
+            setTourContext(resolveTourContext(stateRef.current, activeMinigame));
           }}
           onOpenChat={openChatRouting}
           onSleep={handleSleep}
@@ -1518,6 +1539,29 @@ export default function App() {
                   onUpdateClanRoleNames={social.handleUpdateClanRoleNames}
                 />
               )}
+
+              {state.activeTab === 'minigames' && (
+                <MinigamesHub
+                  state={state}
+                  activeGame={activeMinigame}
+                  hasOnlineSession={social.sessionReady}
+                  hasClan={hasClan(state)}
+                  pendingMafiaCode={pendingMafiaCode}
+                  pendingBattleshipCode={pendingBattleshipCode}
+                  onSelectGame={setActiveMinigame}
+                  onClearPendingMafiaCode={() => setPendingMafiaCode(null)}
+                  onClearPendingBattleshipCode={() => setPendingBattleshipCode(null)}
+                  onPostChatInvite={(channel, text) => {
+                    social.handleSendChat(text, channel);
+                  }}
+                  onShareInvite={async (text) => {
+                    const res = await telegram.shareResult(text);
+                    if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
+                  }}
+                  notify={notify}
+                  playSfx={playSfx}
+                />
+              )}
               </Suspense>
             </LazyErrorBoundary>
           </main>
@@ -1893,6 +1937,18 @@ export default function App() {
             onJoinClanTagFromChat={(tag) => {
               if (state.activeSideJob) return;
               void social.handleJoinClanTagFromChat(tag);
+            }}
+            onJoinMafiaCodeFromChat={(code) => {
+              if (state.activeSideJob) return;
+              setActiveMinigame('mafia');
+              setPendingMafiaCode(code);
+              handleSwitchTab('minigames');
+            }}
+            onJoinBattleshipCodeFromChat={(code) => {
+              if (state.activeSideJob) return;
+              setActiveMinigame('battleship');
+              setPendingBattleshipCode(code);
+              handleSwitchTab('minigames');
             }}
             onInspectPlayer={social.handleInspectPlayer}
             onSelectDmPeer={(peer) => {

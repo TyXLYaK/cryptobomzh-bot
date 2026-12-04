@@ -123,7 +123,7 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
   return `${h1}.${h2}`;
 }
 
-const VALID_TABS = new Set(['home', 'market', 'p2p', 'city', 'social', 'clans', 'donate', 'referral']);
+const VALID_TABS = new Set(['home', 'market', 'p2p', 'city', 'social', 'clans', 'minigames', 'donate', 'referral']);
 
 export function hydrateState(
   parsed: SavedBundle | null,
@@ -146,9 +146,11 @@ export function hydrateState(
           ? 'city'
           : rawTab === 'p2p'
             ? 'market'
-            : rawTab && VALID_TABS.has(rawTab)
-              ? (rawTab as GameState['activeTab'])
-              : baseState.activeTab;
+            : rawTab === 'mafia'
+              ? 'minigames'
+              : rawTab && VALID_TABS.has(rawTab)
+                ? (rawTab as GameState['activeTab'])
+                : baseState.activeTab;
 
   const migratedCitySubtab: GameState['citySubtab'] =
     rawTab === 'loan'

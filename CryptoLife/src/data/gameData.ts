@@ -2243,6 +2243,8 @@ export type TourContextId =
   | 'social:season'
   | 'social:medals'
   | 'clans'
+  | 'mafia'
+  | 'battleship'
   | 'donate'
   | 'referral';
 
@@ -2518,6 +2520,46 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       tour: 'social-join',
     },
   ],
+  mafia: [
+    {
+      ruTitle: '1. Комнаты 5–10 игроков и инвайты',
+      enTitle: '1. 5–10 Player Rooms & Invites',
+      ruBody:
+        'Создай открытую или закрытую комнату (можно с паролем) и позови игроков в общий чат, чат клана или по коду комнаты.',
+      enBody:
+        'Create a public or private room (optional password) and invite players via Global Chat, Clan Chat, or room code.',
+      tour: 'mafia-lobby',
+    },
+    {
+      ruTitle: '2. Роли, ночные ходы и обсуждения',
+      enTitle: '2. Roles, Night Moves & Debates',
+      ruBody:
+        'Скамеры и Кит-Дон общаются в секретном ночном чате. Белый Хакер проверяет игроков, Админ защищает от взлома, а ДДоСер блокирует ночные ходы.',
+      enBody:
+        'Scammers and Whale Don coordinate in secret night chat. White Hacker inspects suspects, Admin shields targets, and DDoSer blocks night abilities.',
+      tour: 'mafia-table',
+    },
+  ],
+  battleship: [
+    {
+      ruTitle: '1. Расстановка флота 10×10',
+      enTitle: '1. 10×10 Fleet Placement',
+      ruBody:
+        'Расставь классический флот (1×4, 2×3, 3×2, 4×1) вручную с поворотом или в один клик кнопкой «Случайно». Корабли не могут касаться друг друга даже углами.',
+      enBody:
+        'Deploy a classic fleet (1×4, 2×3, 3×2, 4×1) manually with rotation or 1-tap Random. Ships cannot touch each other, even diagonally.',
+      tour: 'battleship-setup',
+    },
+    {
+      ruTitle: '2. Залпы, туман войны и реванш',
+      enTitle: '2. Salvos, Fog of War & Rematch',
+      ruBody:
+        'Попадание даёт повторный выстрел, а вокруг потопленного корабля пустые клетки открываются автоматически. После боя можно сразу сыграть реванш в той же комнате.',
+      enBody:
+        'A hit grants an extra shot, and sinking a ship auto-clears its perimeter. Hit Rematch after the duel to play again in the same room.',
+      tour: 'battleship-board',
+    },
+  ],
   donate: [
     {
       ruTitle: '1. Аватарки, рамки, бусты и пакеты',
@@ -2549,6 +2591,7 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
   city: CONTEXT_TOURS['city:shop'],
   social: CONTEXT_TOURS['social:top'],
   clans: CONTEXT_TOURS.clans,
+  minigames: CONTEXT_TOURS.mafia,
   donate: CONTEXT_TOURS.donate,
   referral: CONTEXT_TOURS.referral,
 };
@@ -2885,6 +2928,9 @@ export const I18N: Record<Lang, Record<string, string>> = {
     sleepSleepingLabel: 'Спит',
     streetEventOpen: 'Открыть',
     navClan: 'Клан',
+    navMinigames: 'Мини-игры',
+    navMafia: 'Крипто-Мафия',
+    navBattleship: 'Морской бой',
     navDonate: 'Донат',
     navReferral: 'Рефералы',
     globalChatTab: 'Чат района',
@@ -3105,6 +3151,9 @@ export const I18N: Record<Lang, Record<string, string>> = {
     sleepSleepingLabel: 'Sleeping',
     streetEventOpen: 'Open',
     navClan: 'Clan',
+    navMinigames: 'Mini-Games',
+    navMafia: 'Crypto Mafia',
+    navBattleship: 'Battleship',
     navDonate: 'Stars',
     navReferral: 'Referrals',
     globalChatTab: 'District',

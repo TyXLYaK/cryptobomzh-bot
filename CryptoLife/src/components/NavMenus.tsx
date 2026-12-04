@@ -112,12 +112,42 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     moreMenuOpen ||
     settingsOpen ||
     supportOpen ||
+    state.activeTab === 'minigames' ||
     state.activeTab === 'social' ||
     state.activeTab === 'referral' ||
     state.activeTab === 'donate';
 
   const moreMenuGrid = (
     <div className="grid grid-cols-2 gap-2">
+      {/* Featured: Mini-Games Hub (Crypto Mafia + Battleship) */}
+      <button
+        type="button"
+        data-tour="nav-minigames"
+        onClick={() => onSwitchTab('minigames')}
+        className={`col-span-2 relative min-h-[58px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 transition active:scale-[0.98] ${
+          state.activeTab === 'minigames'
+            ? 'bg-gradient-to-r from-indigo-500/25 via-purple-500/20 to-sky-500/25 border-indigo-400/60 text-indigo-50'
+            : 'bg-gradient-to-r from-indigo-950/45 via-[#070a12] to-sky-950/40 hover:from-indigo-950/60 hover:to-sky-950/55 border-indigo-500/40 text-slate-100'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-9 h-9 rounded-lg bg-indigo-500/15 border border-indigo-400/35 flex items-center justify-center text-lg shrink-0">
+            🎮
+          </span>
+          <div className="text-left min-w-0">
+            <div className="text-xs font-extrabold tracking-tight truncate">{t.navMinigames}</div>
+            <div className="text-[10px] text-indigo-200/80 leading-tight truncate">
+              {state.lang === 'en'
+                ? '🎭 Mafia 5–10 · ⚓ Battleship 1v1'
+                : '🎭 Мафия 5–10 · ⚓ Морской бой 1×1'}
+            </div>
+          </div>
+        </div>
+        <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/40 text-[10px] font-extrabold text-indigo-200 uppercase shrink-0">
+          {state.lang === 'en' ? '2 GAMES' : '2 ИГРЫ'}
+        </span>
+      </button>
+
       {/* Row 1: Social & Portfolio */}
       <button
         type="button"

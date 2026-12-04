@@ -6770,6 +6770,1857 @@ Deno.serve(async (request) => {
       );
     }
 
+    // ─── Crypto Mafia Multiplayer Rooms (self-contained Edge Function routes) ───
+    if (action.startsWith('mafia/')) {
+      type EfMafiaRole = 'citizen' | 'scammer' | 'don' | 'sheriff' | 'doctor' | 'blocker';
+      type EfMafiaPhase = 'lobby' | 'role_reveal' | 'night' | 'day_discuss' | 'day_vote' | 'finished';
+      type EfMafiaChannel = 'public' | 'mafia' | 'ghost' | 'system';
+
+      const EF_MAFIA_MIN = 5;
+      const EF_MAFIA_MAX = 10;
+      const EF_MAFIA_REVEAL_SEC = 10;
+      const EF_MAFIA_VOTE_SEC = 25;
+      const EF_MAFIA_ROLE_SHORT: Record<EfMafiaRole, { icon: string; ru: string; en: string; night: boolean }> = {
+        citizen: { icon: '🐹', ru: 'Мирный', en: 'Town', night: false },
+        scammer: { icon: '🎭', ru: 'Скамер', en: 'Scammer', night: true },
+        don: { icon: '🐋', ru: 'Кит-Дон', en: 'Whale Don', night: true },
+        sheriff: { icon: '🕵️', ru: 'Хакер', en: 'Hacker', night: true },
+        doctor: { icon: '🛡️', ru: 'Админ', en: 'Doctor', night: true },
+        blocker: { icon: '⚡', ru: 'ДДоСер', en: 'Blocker', night: true },
+      };
+
+      const efIsMafiaRole = (r: string | null | undefined): boolean => r === 'scammer' || r === 'don';
+
+      const efSanitizeCode = (raw: unknown): string =>
+        typeof raw === 'string' ? raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : '';
+
+      const efSanitizeTitle = (raw: unknown): string =>
+        typeof raw === 'string'
+          ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 36)
+          : '';
+
+      const efSanitizeChat = (raw: unknown): string =>
+        typeof raw === 'string'
+          ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 280)
+          : '';
+
+      const efNormalizeConfig = (raw: unknown) => {
+        const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+        const dRaw = Number(rec.discussSec);
+        const nRaw = Number(rec.nightSec);
+        return {
+          discussSec: [45, 60, 90].includes(dRaw) ? dRaw : 60,
+          nightSec: [25, 30, 35].includes(nRaw) ? nRaw : 30,
+          revealRoleOnDeath: rec.revealRoleOnDeath === false ? false : true,
+        };
+      };
+
+      const efEmptyGameState = () => ({
+        nightActions: { mafiaVotes: {} as Record<string, number>, doctorTarget: undefined as number | undefined, sheriffTarget: undefined as number | undefined, blockerTarget: undefined as number | undefined },
+        lastDoctorTarget: null as number | null,
+        lastBlockerTarget: null as number | null,
+        sheriffChecks: [] as Array<{ round: number; targetUserId: number; targetNick: string; isScammer: boolean; blocked?: boolean }>,
+        readyToVoteIds: [] as number[],
+        lastSummaryRu: '',
+        lastSummaryEn: '',
+        eliminatedLastRoundId: null as number | null,
+        history: [] as Array<{ round: number; phase: 'night' | 'day_vote'; ru: string; en: string }>,
+      });
+
+      const efNormalizeGameState = (raw: unknown) => {
+        const base = efEmptyGameState();
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+        const rec = raw as Record<string, unknown>;
+        const na = rec.nightActions && typeof rec.nightActions === 'object' ? (rec.nightActions as Record<string, unknown>) : {};
+        const rawVotes = na.mafiaVotes && typeof na.mafiaVotes === 'object' ? (na.mafiaVotes as Record<string, unknown>) : {};
+        const mafiaVotes: Record<string, number> = {};
+        for (const [k, v] of Object.entries(rawVotes)) {
+          const n = Number(v);
+          if (Number.isSafeInteger(n) && n > 0) mafiaVotes[k] = n;
+        }
+        return {
+          nightActions: {
+            mafiaVotes,
+            doctorTarget: Number.isSafeInteger(Number(na.doctorTarget)) && Number(na.doctorTarget) > 0 ? Number(na.doctorTarget) : undefined,
+            sheriffTarget: Number.isSafeInteger(Number(na.sheriffTarget)) && Number(na.sheriffTarget) > 0 ? Number(na.sheriffTarget) : undefined,
+            blockerTarget: Number.isSafeInteger(Number(na.blockerTarget)) && Number(na.blockerTarget) > 0 ? Number(na.blockerTarget) : undefined,
+          },
+          lastDoctorTarget: Number.isSafeInteger(Number(rec.lastDoctorTarget)) && Number(rec.lastDoctorTarget) > 0 ? Number(rec.lastDoctorTarget) : null,
+          lastBlockerTarget: Number.isSafeInteger(Number(rec.lastBlockerTarget)) && Number(rec.lastBlockerTarget) > 0 ? Number(rec.lastBlockerTarget) : null,
+          sheriffChecks: Array.isArray(rec.sheriffChecks) ? (rec.sheriffChecks as typeof base.sheriffChecks).slice(-15) : [],
+          readyToVoteIds: Array.isArray(rec.readyToVoteIds)
+            ? Array.from(new Set(rec.readyToVoteIds.map((x) => Number(x)).filter((n) => Number.isSafeInteger(n) && n > 0)))
+            : [],
+          lastSummaryRu: typeof rec.lastSummaryRu === 'string' ? rec.lastSummaryRu.slice(0, 320) : '',
+          lastSummaryEn: typeof rec.lastSummaryEn === 'string' ? rec.lastSummaryEn.slice(0, 320) : '',
+          eliminatedLastRoundId:
+            Number.isSafeInteger(Number(rec.eliminatedLastRoundId)) && Number(rec.eliminatedLastRoundId) > 0
+              ? Number(rec.eliminatedLastRoundId)
+              : null,
+          history: Array.isArray(rec.history) ? (rec.history as typeof base.history).slice(-24) : [],
+        };
+      };
+
+      const efHashRoomPassword = async (password: string): Promise<string> => {
+        const clean = password.trim().slice(0, 24);
+        if (!clean) return '';
+        const saltBytes = new Uint8Array(12);
+        crypto.getRandomValues(saltBytes);
+        const saltHex = Array.from(saltBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mafia_pw:${saltHex}:${clean}`));
+        const hashHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return `${saltHex}:${hashHex}`;
+      };
+
+      const efVerifyRoomPassword = async (password: string, storedHash: string): Promise<boolean> => {
+        if (!storedHash) return true;
+        const parts = storedHash.split(':');
+        if (parts.length !== 2) return false;
+        const [saltHex, expectedHex] = parts;
+        const clean = (password || '').trim().slice(0, 24);
+        if (!clean) return false;
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mafia_pw:${saltHex}:${clean}`));
+        const actualHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        if (actualHex.length !== expectedHex.length) return false;
+        let diff = 0;
+        for (let i = 0; i < actualHex.length; i++) diff |= actualHex.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+        return diff === 0;
+      };
+
+      const efGenerateRoomCode = (): string => {
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const buf = new Uint8Array(6);
+        crypto.getRandomValues(buf);
+        let out = '';
+        for (let i = 0; i < 6; i++) out += alphabet[buf[i] % alphabet.length];
+        return out;
+      };
+
+      const efBuildAndShuffleRoles = (count: number): EfMafiaRole[] => {
+        const n = Math.max(EF_MAFIA_MIN, Math.min(EF_MAFIA_MAX, count));
+        const pool: EfMafiaRole[] = [];
+        if (n <= 6) pool.push('scammer', 'sheriff', 'doctor');
+        else if (n === 7) pool.push('don', 'scammer', 'sheriff', 'doctor');
+        else if (n <= 9) pool.push('don', 'scammer', 'sheriff', 'doctor', 'blocker');
+        else pool.push('don', 'scammer', 'scammer', 'sheriff', 'doctor', 'blocker');
+        while (pool.length < n) pool.push('citizen');
+        for (let i = pool.length - 1; i > 0; i--) {
+          const buf = new Uint32Array(1);
+          crypto.getRandomValues(buf);
+          const j = Math.floor((buf[0] / 0x1_0000_0000) * (i + 1));
+          const tmp = pool[i];
+          pool[i] = pool[j];
+          pool[j] = tmp;
+        }
+        return pool;
+      };
+
+      const efEvaluateWinner = (players: Array<{ alive: boolean; role: string }>): '' | 'town' | 'mafia' => {
+        let aliveMafia = 0;
+        let aliveTown = 0;
+        for (const p of players) {
+          if (!p.alive) continue;
+          if (efIsMafiaRole(p.role)) aliveMafia += 1;
+          else aliveTown += 1;
+        }
+        if (aliveMafia === 0) return 'town';
+        if (aliveMafia >= aliveTown) return 'mafia';
+        return '';
+      };
+
+      const efLoadPlayers = async (roomId: number) => {
+        const { data } = await db
+          .from('mafia_room_players')
+          .select('user_id, seat, nick, avatar, is_ready, alive, role, voted_for_user_id, last_seen_at')
+          .eq('room_id', roomId)
+          .order('seat', { ascending: true });
+        return (data || []).map((r) => ({
+          userId: Number(r.user_id),
+          seat: Number(r.seat) || 1,
+          nick: String(r.nick || 'CryptoBum'),
+          avatar: String(r.avatar || '👤'),
+          isReady: Boolean(r.is_ready),
+          alive: Boolean(r.alive),
+          role: String(r.role || '') as EfMafiaRole | '',
+          votedForUserId: r.voted_for_user_id === null || r.voted_for_user_id === undefined ? null : Number(r.voted_for_user_id),
+          lastSeenAt: String(r.last_seen_at || new Date().toISOString()),
+        }));
+      };
+
+      const efLoadMessages = async (roomId: number) => {
+        const { data } = await db
+          .from('mafia_messages')
+          .select('id, channel, user_id, sender_name, avatar, text, created_at')
+          .eq('room_id', roomId)
+          .order('id', { ascending: false })
+          .limit(120);
+        return (data || [])
+          .map((r) => ({
+            id: Number(r.id),
+            channel: String(r.channel) as EfMafiaChannel,
+            userId: r.user_id === null || r.user_id === undefined ? null : Number(r.user_id),
+            senderName: String(r.sender_name || 'Система'),
+            avatar: String(r.avatar || '🎭'),
+            text: String(r.text || ''),
+            createdAt: String(r.created_at || new Date().toISOString()),
+          }))
+          .reverse();
+      };
+
+      const efPushSystemMsg = async (roomId: number, text: string) => {
+        await db.from('mafia_messages').insert({
+          room_id: roomId,
+          channel: 'system',
+          user_id: null,
+          sender_name: 'Ведущий',
+          avatar: '🎭',
+          text: text.slice(0, 320),
+        });
+      };
+
+      const efLoadIdentity = async (uid: number) => {
+        const { data } = await db
+          .from('players')
+          .select('display_name, avatar')
+          .eq('user_id', uid)
+          .maybeSingle();
+        return {
+          nick: String(data?.display_name || 'CryptoBum').slice(0, 24),
+          avatar: String(data?.avatar || '👤').slice(0, 32),
+        };
+      };
+
+      const efLeaveAllRooms = async (uid: number, exceptRoomId?: number) => {
+        const { data: seats } = await db
+          .from('mafia_room_players')
+          .select('room_id')
+          .eq('user_id', uid);
+        for (const s of seats || []) {
+          const rid = Number(s.room_id);
+          if (exceptRoomId && rid === exceptRoomId) continue;
+          const { data: rm } = await db
+            .from('mafia_rooms')
+            .select('id, host_user_id, status')
+            .eq('id', rid)
+            .maybeSingle();
+          await db.from('mafia_room_players').delete().eq('room_id', rid).eq('user_id', uid);
+          if (!rm) continue;
+          const rem = await efLoadPlayers(rid);
+          if (rem.length === 0) {
+            await db.from('mafia_rooms').delete().eq('id', rid);
+          } else {
+            if (Number(rm.host_user_id) === uid) {
+              await db.from('mafia_rooms').update({ host_user_id: rem[0].userId, updated_at: new Date().toISOString() }).eq('id', rid);
+            }
+            if (rm.status !== 'lobby' && rm.status !== 'finished') {
+              const winner = efEvaluateWinner(rem);
+              if (winner) {
+                await db.from('mafia_rooms').update({ status: 'finished', winner, phase_ends_at: null, updated_at: new Date().toISOString() }).eq('id', rid);
+                await efPushSystemMsg(
+                  rid,
+                  winner === 'town'
+                    ? '🏆 Победа Мирных! Последний скамер покинул партию.'
+                    : '🎭 Победа Скамеров! Мафия получила численное преимущество.'
+                );
+              }
+            }
+          }
+        }
+      };
+
+      const efAdvanceIfNeeded = async (roomId: number) => {
+        const { data: roomRow } = await db
+          .from('mafia_rooms')
+          .select('*')
+          .eq('id', roomId)
+          .maybeSingle();
+        let room = roomRow;
+        if (!room || room.status === 'lobby' || room.status === 'finished') return room;
+
+        const nowMs = Date.now();
+        const endsMs = room.phase_ends_at ? Date.parse(String(room.phase_ends_at)) : 0;
+        const players = await efLoadPlayers(roomId);
+        const config = efNormalizeConfig(room.config);
+        const gs = efNormalizeGameState(room.game_state);
+
+        if (room.status === 'role_reveal') {
+          if (endsMs && nowMs < endsMs) return room;
+          const nextEnds = new Date(nowMs + config.nightSec * 1000).toISOString();
+          const { data: upd } = await db
+            .from('mafia_rooms')
+            .update({ status: 'night', round_num: 1, phase_ends_at: nextEnds, updated_at: new Date(nowMs).toISOString() })
+            .eq('id', roomId)
+            .eq('status', 'role_reveal')
+            .select('*')
+            .maybeSingle();
+          if (upd) {
+            await efPushSystemMsg(roomId, '🌙 Город засыпает — наступает Ночь 1. Скамеры, Хакер, Админ и ДДоСер делают свой выбор.');
+            room = upd;
+          }
+          return room;
+        }
+
+        if (room.status === 'night') {
+          const alivePlayers = players.filter((p) => p.alive);
+          const aliveMafia = alivePlayers.filter((p) => efIsMafiaRole(p.role));
+          const allMafiaDone = aliveMafia.every((m) => Number(gs.nightActions.mafiaVotes[String(m.userId)]) > 0);
+          const docDone = !alivePlayers.some((p) => p.role === 'doctor') || Boolean(gs.nightActions.doctorTarget);
+          const sherDone = !alivePlayers.some((p) => p.role === 'sheriff') || Boolean(gs.nightActions.sheriffTarget);
+          const blkDone = !alivePlayers.some((p) => p.role === 'blocker') || Boolean(gs.nightActions.blockerTarget);
+          const allActed = allMafiaDone && docDone && sherDone && blkDone;
+          const timedOut = !endsMs || nowMs >= endsMs;
+          if (!allActed && !timedOut) return room;
+
+          const byId = new Map(players.map((p) => [p.userId, p]));
+          const aliveIds = new Set(alivePlayers.map((p) => p.userId));
+          const blocker = alivePlayers.find((p) => p.role === 'blocker');
+          const blockedId = blocker && gs.nightActions.blockerTarget && aliveIds.has(gs.nightActions.blockerTarget) ? gs.nightActions.blockerTarget : null;
+          const doctor = alivePlayers.find((p) => p.role === 'doctor');
+          const docBlocked = Boolean(doctor && blockedId === doctor.userId);
+          const healedId = doctor && !docBlocked && gs.nightActions.doctorTarget && aliveIds.has(gs.nightActions.doctorTarget) ? gs.nightActions.doctorTarget : null;
+
+          const voteCounts = new Map<number, number>();
+          let donChoice: number | null = null;
+          for (const m of aliveMafia) {
+            if (blockedId === m.userId) continue;
+            const tgt = gs.nightActions.mafiaVotes[String(m.userId)];
+            if (!tgt || !aliveIds.has(tgt) || efIsMafiaRole(byId.get(tgt)?.role)) continue;
+            voteCounts.set(tgt, (voteCounts.get(tgt) || 0) + 1);
+            if (m.role === 'don') donChoice = tgt;
+          }
+          let mafiaTargetId: number | null = null;
+          let bestVotes = 0;
+          let tiedTargets: number[] = [];
+          for (const [tid, cnt] of voteCounts.entries()) {
+            if (cnt > bestVotes) { bestVotes = cnt; tiedTargets = [tid]; }
+            else if (cnt === bestVotes) tiedTargets.push(tid);
+          }
+          if (tiedTargets.length === 1) mafiaTargetId = tiedTargets[0];
+          else if (tiedTargets.length > 1) mafiaTargetId = donChoice && tiedTargets.includes(donChoice) ? donChoice : tiedTargets[0];
+
+          const sheriff = alivePlayers.find((p) => p.role === 'sheriff');
+          const nextChecks = [...gs.sheriffChecks];
+          if (sheriff && gs.nightActions.sheriffTarget && aliveIds.has(gs.nightActions.sheriffTarget)) {
+            const tp = byId.get(gs.nightActions.sheriffTarget);
+            if (tp) {
+              nextChecks.push({
+                round: Number(room.round_num) || 1,
+                targetUserId: tp.userId,
+                targetNick: tp.nick,
+                isScammer: blockedId === sheriff.userId ? false : tp.role === 'scammer',
+                blocked: blockedId === sheriff.userId,
+              });
+            }
+          }
+
+          let killedId: number | null = null;
+          let summaryRu = '🌅 Ночь прошла тихо — все кошельки на месте.';
+          let summaryEn = '🌅 Quiet night — every wallet stayed intact.';
+          if (mafiaTargetId) {
+            const victim = byId.get(mafiaTargetId);
+            if (healedId === mafiaTargetId) {
+              summaryRu = `🛡️ Ночью скамеры атаковали ${victim?.nick || 'игрока'}, но Админ вовремя перехватил взлом! Все живы.`;
+              summaryEn = `🛡️ Scammers attacked ${victim?.nick || 'a player'} tonight, but the Admin shielded the wallet! Everyone survived.`;
+            } else if (victim) {
+              killedId = victim.userId;
+              const rm = victim.role ? EF_MAFIA_ROLE_SHORT[victim.role as EfMafiaRole] : null;
+              const sufRu = config.revealRoleOnDeath && rm ? ` (${rm.icon} ${rm.ru})` : '';
+              const sufEn = config.revealRoleOnDeath && rm ? ` (${rm.icon} ${rm.en})` : '';
+              summaryRu = `💀 Ночью у ${victim.nick}${sufRu} угнали сид-фразу — игрок выбыл из партии!`;
+              summaryEn = `💀 ${victim.nick}${sufEn} had their seed phrase drained overnight — eliminated!`;
+            }
+          }
+
+          const nextPlayers = players.map((p) => (killedId && p.userId === killedId ? { ...p, alive: false } : p));
+          const winner = efEvaluateWinner(nextPlayers);
+          const nextStatus: EfMafiaPhase = winner ? 'finished' : 'day_discuss';
+          const nextEnds = winner ? null : new Date(nowMs + config.discussSec * 1000).toISOString();
+          const nextGs = {
+            nightActions: { mafiaVotes: {} },
+            lastDoctorTarget: healedId,
+            lastBlockerTarget: blockedId,
+            sheriffChecks: nextChecks.slice(-15),
+            readyToVoteIds: [],
+            lastSummaryRu: summaryRu,
+            lastSummaryEn: summaryEn,
+            eliminatedLastRoundId: killedId,
+            history: [...gs.history, { round: Number(room.round_num) || 1, phase: 'night' as const, ru: summaryRu, en: summaryEn }].slice(-24),
+          };
+
+          const { data: upd } = await db
+            .from('mafia_rooms')
+            .update({ status: nextStatus, phase_ends_at: nextEnds, winner, game_state: nextGs, updated_at: new Date(nowMs).toISOString() })
+            .eq('id', roomId)
+            .eq('status', 'night')
+            .eq('round_num', room.round_num)
+            .select('*')
+            .maybeSingle();
+          if (upd) {
+            if (killedId) {
+              await db.from('mafia_room_players').update({ alive: false }).eq('room_id', roomId).eq('user_id', killedId);
+            }
+            await db.from('mafia_room_players').update({ voted_for_user_id: null }).eq('room_id', roomId);
+            await efPushSystemMsg(roomId, summaryRu);
+            if (winner === 'town') await efPushSystemMsg(roomId, '🏆 Победа Мирных! Все скамеры разоблачены и выгнаны с биржи.');
+            else if (winner === 'mafia') await efPushSystemMsg(roomId, '🎭 Победа Скамеров! Мафия захватила контроль над рынком.');
+            room = upd;
+          }
+          return room;
+        }
+
+        if (room.status === 'day_discuss') {
+          const alivePlayers = players.filter((p) => p.alive);
+          const readyAlive = gs.readyToVoteIds.filter((id) => alivePlayers.some((p) => p.userId === id)).length;
+          const majorityReady = alivePlayers.length > 0 && readyAlive > alivePlayers.length / 2;
+          const timedOut = !endsMs || nowMs >= endsMs;
+          if (!majorityReady && !timedOut) return room;
+
+          const nextEnds = new Date(nowMs + EF_MAFIA_VOTE_SEC * 1000).toISOString();
+          const { data: upd } = await db
+            .from('mafia_rooms')
+            .update({ status: 'day_vote', phase_ends_at: nextEnds, updated_at: new Date(nowMs).toISOString() })
+            .eq('id', roomId)
+            .eq('status', 'day_discuss')
+            .eq('round_num', room.round_num)
+            .select('*')
+            .maybeSingle();
+          if (upd) {
+            await db.from('mafia_room_players').update({ voted_for_user_id: null }).eq('room_id', roomId);
+            await efPushSystemMsg(roomId, `🗳️ День ${room.round_num}: время голосования! Выберите подозреваемого или пропустите.`);
+            room = upd;
+          }
+          return room;
+        }
+
+        if (room.status === 'day_vote') {
+          const alivePlayers = players.filter((p) => p.alive);
+          const allVoted = alivePlayers.length > 0 && alivePlayers.every((p) => p.votedForUserId !== null);
+          const timedOut = !endsMs || nowMs >= endsMs;
+          if (!allVoted && !timedOut) return room;
+
+          const byId = new Map(players.map((p) => [p.userId, p]));
+          const aliveIds = new Set(alivePlayers.map((p) => p.userId));
+          const tally = new Map<number, number>();
+          let skipVotes = 0;
+          for (const p of alivePlayers) {
+            if (p.votedForUserId === 0 || p.votedForUserId === null) skipVotes += 1;
+            else if (aliveIds.has(p.votedForUserId)) tally.set(p.votedForUserId, (tally.get(p.votedForUserId) || 0) + 1);
+          }
+          let topTarget: number | null = null;
+          let topCount = 0;
+          let tied = false;
+          for (const [tid, cnt] of tally.entries()) {
+            if (cnt > topCount) { topCount = cnt; topTarget = tid; tied = false; }
+            else if (cnt === topCount) tied = true;
+          }
+
+          let elimId: number | null = null;
+          let summaryRu = '⚖️ Голоса разделились — город никого не выгнал. Наступает ночь.';
+          let summaryEn = '⚖️ Votes were tied or skipped — nobody was banished. Night falls.';
+          if (topTarget && !tied && topCount > skipVotes) {
+            const tgt = byId.get(topTarget);
+            if (tgt) {
+              elimId = tgt.userId;
+              const rm = tgt.role ? EF_MAFIA_ROLE_SHORT[tgt.role as EfMafiaRole] : null;
+              const sufRu = config.revealRoleOnDeath && rm ? ` (${rm.icon} ${rm.ru})` : '';
+              const sufEn = config.revealRoleOnDeath && rm ? ` (${rm.icon} ${rm.en})` : '';
+              summaryRu = `⚖️ Город забанил ${tgt.nick}${sufRu} (${topCount} гол.). Наступает ночь!`;
+              summaryEn = `⚖️ Town banished ${tgt.nick}${sufEn} (${topCount} votes). Night falls!`;
+            }
+          } else if (skipVotes >= topCount && topCount > 0) {
+            summaryRu = '⚖️ Большинство решило пропустить голосование — все остаются. Наступает ночь.';
+            summaryEn = '⚖️ Majority skipped the vote — everyone stays. Night falls.';
+          }
+
+          const nextPlayers = players.map((p) => (elimId && p.userId === elimId ? { ...p, alive: false } : p));
+          const winner = efEvaluateWinner(nextPlayers);
+          const nextStatus: EfMafiaPhase = winner ? 'finished' : 'night';
+          const nextRound = winner ? Number(room.round_num) : Number(room.round_num) + 1;
+          const nextEnds = winner ? null : new Date(nowMs + config.nightSec * 1000).toISOString();
+          const nextGs = {
+            ...gs,
+            nightActions: { mafiaVotes: {} },
+            readyToVoteIds: [],
+            lastSummaryRu: summaryRu,
+            lastSummaryEn: summaryEn,
+            eliminatedLastRoundId: elimId,
+            history: [...gs.history, { round: Number(room.round_num) || 1, phase: 'day_vote' as const, ru: summaryRu, en: summaryEn }].slice(-24),
+          };
+
+          const { data: upd } = await db
+            .from('mafia_rooms')
+            .update({ status: nextStatus, round_num: nextRound, phase_ends_at: nextEnds, winner, game_state: nextGs, updated_at: new Date(nowMs).toISOString() })
+            .eq('id', roomId)
+            .eq('status', 'day_vote')
+            .eq('round_num', room.round_num)
+            .select('*')
+            .maybeSingle();
+          if (upd) {
+            if (elimId) {
+              await db.from('mafia_room_players').update({ alive: false }).eq('room_id', roomId).eq('user_id', elimId);
+            }
+            await db.from('mafia_room_players').update({ voted_for_user_id: null }).eq('room_id', roomId);
+            await efPushSystemMsg(roomId, summaryRu);
+            if (winner === 'town') await efPushSystemMsg(roomId, '🏆 Победа Мирных! Все скамеры разоблачены.');
+            else if (winner === 'mafia') await efPushSystemMsg(roomId, '🎭 Победа Скамеров! Город пал под их контролем.');
+            room = upd;
+          }
+          return room;
+        }
+
+        return room;
+      };
+
+      const efBuildRoomView = async (roomId: number, viewerUserId: number) => {
+        const room = await efAdvanceIfNeeded(roomId);
+        if (!room) return null;
+        const players = await efLoadPlayers(roomId);
+        const messages = await efLoadMessages(roomId);
+        const config = efNormalizeConfig(room.config);
+        const gs = efNormalizeGameState(room.game_state);
+        const nowMs = Date.now();
+        const viewer = players.find((p) => p.userId === viewerUserId) || null;
+        const viewerRole = viewer?.role ? (viewer.role as EfMafiaRole) : null;
+        const viewerIsMafia = efIsMafiaRole(viewerRole);
+        const viewerAlive = viewer ? viewer.alive : false;
+        const isFinished = room.status === 'finished';
+
+        const votesAgainst = new Map<number, number>();
+        if (room.status === 'day_vote' || isFinished) {
+          for (const p of players) {
+            if (p.alive && p.votedForUserId && p.votedForUserId > 0) {
+              votesAgainst.set(p.votedForUserId, (votesAgainst.get(p.votedForUserId) || 0) + 1);
+            }
+          }
+        }
+
+        const publicPlayers = players.map((p) => {
+          const isSelf = p.userId === viewerUserId;
+          const pRole = p.role ? (p.role as EfMafiaRole) : null;
+          const canSeeRole =
+            isFinished ||
+            isSelf ||
+            (!p.alive && config.revealRoleOnDeath) ||
+            (viewerIsMafia && efIsMafiaRole(pRole));
+          const seenMs = Date.parse(p.lastSeenAt || '');
+          return {
+            userId: p.userId,
+            seat: p.seat,
+            nick: p.nick,
+            avatar: p.avatar,
+            isHost: p.userId === Number(room.host_user_id),
+            isSelf,
+            isReady: p.isReady,
+            alive: p.alive,
+            role: canSeeRole ? pRole : null,
+            votedForUserId: room.status === 'day_vote' || isFinished ? p.votedForUserId : null,
+            votesAgainst: votesAgainst.get(p.userId) || 0,
+            isOnline: Number.isFinite(seenMs) ? nowMs - seenMs <= 45_000 : true,
+          };
+        });
+
+        const filteredMessages = messages
+          .filter((m) => {
+            if (m.channel === 'public' || m.channel === 'system') return true;
+            if (m.channel === 'mafia') return isFinished || viewerIsMafia;
+            if (m.channel === 'ghost') return isFinished || (viewer !== null && !viewerAlive);
+            return false;
+          })
+          .map((m) => ({ ...m, isSelf: m.userId === viewerUserId }));
+
+        let myNightTarget: number | null = null;
+        let lastBlockedSelfTarget: number | null = null;
+        if (viewer && viewerAlive && viewerRole) {
+          if (efIsMafiaRole(viewerRole)) myNightTarget = gs.nightActions.mafiaVotes[String(viewer.userId)] ?? null;
+          else if (viewerRole === 'doctor') { myNightTarget = gs.nightActions.doctorTarget ?? null; lastBlockedSelfTarget = gs.lastDoctorTarget; }
+          else if (viewerRole === 'sheriff') myNightTarget = gs.nightActions.sheriffTarget ?? null;
+          else if (viewerRole === 'blocker') { myNightTarget = gs.nightActions.blockerTarget ?? null; lastBlockedSelfTarget = gs.lastBlockerTarget; }
+        }
+
+        const endsMs = room.phase_ends_at ? Date.parse(String(room.phase_ends_at)) : Number.NaN;
+        const secLeft = Number.isFinite(endsMs) ? Math.max(0, Math.ceil((endsMs - nowMs) / 1000)) : 0;
+
+        return {
+          id: Number(room.id),
+          code: String(room.code),
+          title: String(room.title),
+          hostUserId: Number(room.host_user_id),
+          isPublic: Boolean(room.is_public),
+          hasPassword: Boolean(room.password_hash),
+          maxPlayers: Number(room.max_players) || 8,
+          status: room.status as EfMafiaPhase,
+          roundNum: Number(room.round_num) || 0,
+          phaseEndsAt: room.phase_ends_at ? String(room.phase_ends_at) : null,
+          secLeft,
+          winner: String(room.winner || ''),
+          config,
+          players: publicPlayers,
+          me: {
+            userId: viewerUserId,
+            isHost: viewerUserId === Number(room.host_user_id),
+            alive: viewerAlive,
+            role: viewerRole,
+            isReady: viewer?.isReady ?? false,
+            readyToVote: gs.readyToVoteIds.includes(viewerUserId),
+            myNightTarget,
+            myVoteTarget: viewer?.votedForUserId ?? null,
+            canVote: room.status === 'day_vote' && viewerAlive,
+            canActNight: room.status === 'night' && viewerAlive && Boolean(viewerRole && EF_MAFIA_ROLE_SHORT[viewerRole].night),
+            lastBlockedSelfTarget,
+            sheriffChecks: viewerRole === 'sheriff' || isFinished ? gs.sheriffChecks : [],
+            mafiaTeammateIds: viewerIsMafia ? players.filter((p) => efIsMafiaRole(p.role)).map((p) => p.userId) : [],
+            mafiaTeamVotes: viewerIsMafia ? { ...gs.nightActions.mafiaVotes } : {},
+          },
+          readyToVoteCount: gs.readyToVoteIds.filter((uid2) => players.some((p) => p.userId === uid2 && p.alive)).length,
+          aliveCount: players.filter((p) => p.alive).length,
+          lastSummaryRu: gs.lastSummaryRu,
+          lastSummaryEn: gs.lastSummaryEn,
+          history: gs.history,
+          messages: filteredMessages,
+        };
+      };
+
+      if (action === 'mafia/rooms' && request.method === 'GET') {
+        const staleIso = new Date(Date.now() - 3 * 3600_000).toISOString();
+        await db.from('mafia_rooms').delete().lt('updated_at', staleIso);
+
+        const { data: mySeats } = await db
+          .from('mafia_room_players')
+          .select('room_id')
+          .eq('user_id', userId)
+          .order('joined_at', { ascending: false })
+          .limit(1);
+        const myRoomId = mySeats?.[0]?.room_id ? Number(mySeats[0].room_id) : null;
+
+        const { data: rawRooms } = await db
+          .from('mafia_rooms')
+          .select('id, code, title, host_user_id, is_public, password_hash, max_players, status, round_num, config, updated_at')
+          .order('updated_at', { ascending: false })
+          .limit(40);
+
+        const visibleRooms = (rawRooms || []).filter((r) => Boolean(r.is_public) || Number(r.id) === myRoomId);
+        const roomIds = visibleRooms.map((r) => Number(r.id));
+        const hostIds = Array.from(new Set(visibleRooms.map((r) => Number(r.host_user_id))));
+
+        const [seatsRes, hostsRes] = await Promise.all([
+          roomIds.length > 0
+            ? db.from('mafia_room_players').select('room_id, user_id').in('room_id', roomIds)
+            : Promise.resolve({ data: [] as Array<{ room_id: number; user_id: number }> }),
+          hostIds.length > 0
+            ? db.from('players').select('user_id, display_name').in('user_id', hostIds)
+            : Promise.resolve({ data: [] as Array<{ user_id: number; display_name: string }> }),
+        ]);
+
+        const countMap = new Map<number, number>();
+        const joinedSet = new Set<number>();
+        for (const s of seatsRes.data || []) {
+          const rid = Number(s.room_id);
+          countMap.set(rid, (countMap.get(rid) || 0) + 1);
+          if (Number(s.user_id) === userId) joinedSet.add(rid);
+        }
+        const hostMap = new Map<number, string>();
+        for (const h of hostsRes.data || []) hostMap.set(Number(h.user_id), String(h.display_name || 'Host'));
+
+        let myRoomCode: string | null = null;
+        const rooms = visibleRooms
+          .filter((r) => (countMap.get(Number(r.id)) || 0) > 0)
+          .map((r) => {
+            const rid = Number(r.id);
+            const cfg = efNormalizeConfig(r.config);
+            const isJoined = joinedSet.has(rid);
+            if (isJoined) myRoomCode = String(r.code);
+            return {
+              id: rid,
+              code: String(r.code),
+              title: String(r.title),
+              hostUserId: Number(r.host_user_id),
+              hostNick: hostMap.get(Number(r.host_user_id)) || 'Host',
+              isPublic: Boolean(r.is_public),
+              hasPassword: Boolean(r.password_hash),
+              maxPlayers: Number(r.max_players) || 8,
+              playerCount: countMap.get(rid) || 0,
+              status: String(r.status) as EfMafiaPhase,
+              roundNum: Number(r.round_num) || 0,
+              discussSec: cfg.discussSec,
+              nightSec: cfg.nightSec,
+              revealRoleOnDeath: cfg.revealRoleOnDeath,
+              isJoined,
+            };
+          })
+          .sort((a, b) => Number(b.status === 'lobby') - Number(a.status === 'lobby'));
+
+        return json({ ok: true, rooms, myRoomCode }, 200, origin);
+      }
+
+      if (action === 'mafia/room' && request.method === 'GET') {
+        const reqCode = efSanitizeCode(url.searchParams.get('code') || '');
+        let roomId: number | null = null;
+        if (reqCode) {
+          const { data: rm } = await db.from('mafia_rooms').select('id').eq('code', reqCode).maybeSingle();
+          if (rm) {
+            const { data: seat } = await db
+              .from('mafia_room_players')
+              .select('room_id')
+              .eq('room_id', Number(rm.id))
+              .eq('user_id', userId)
+              .maybeSingle();
+            if (seat) roomId = Number(rm.id);
+          }
+        } else {
+          const { data: seat } = await db
+            .from('mafia_room_players')
+            .select('room_id')
+            .eq('user_id', userId)
+            .order('joined_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (seat) roomId = Number(seat.room_id);
+        }
+        if (!roomId) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        await db.from('mafia_room_players').update({ last_seen_at: new Date().toISOString() }).eq('room_id', roomId).eq('user_id', userId);
+        const view = await efBuildRoomView(roomId, userId);
+        if (!view) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/create' && request.method === 'POST') {
+        const body = await readBody(request, 4_000);
+        const title = efSanitizeTitle(body?.title);
+        if (title.length < 2) return json({ ok: false, error: 'invalid_title' }, 400, origin);
+        const isPublic = body?.isPublic !== false;
+        const maxPlayers = Math.max(EF_MAFIA_MIN, Math.min(EF_MAFIA_MAX, Math.floor(Number(body?.maxPlayers) || 8)));
+        const config = efNormalizeConfig({
+          discussSec: body?.discussSec,
+          nightSec: body?.nightSec,
+          revealRoleOnDeath: body?.revealRoleOnDeath,
+        });
+        const passwordRaw = typeof body?.password === 'string' ? body.password.trim() : '';
+        if (passwordRaw.length > 24) return json({ ok: false, error: 'invalid_password' }, 400, origin);
+        const passwordHash = passwordRaw ? await efHashRoomPassword(passwordRaw) : '';
+
+        await efLeaveAllRooms(userId);
+        let createdRoomId: number | null = null;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const code = efGenerateRoomCode();
+          const { data: ins, error: insErr } = await db
+            .from('mafia_rooms')
+            .insert({
+              code,
+              title,
+              host_user_id: userId,
+              is_public: isPublic,
+              password_hash: passwordHash,
+              max_players: maxPlayers,
+              config,
+              game_state: efEmptyGameState(),
+            })
+            .select('id')
+            .single();
+          if (!insErr && ins?.id) {
+            createdRoomId = Number(ins.id);
+            break;
+          }
+        }
+        if (!createdRoomId) return json({ ok: false, error: 'create_failed' }, 500, origin);
+
+        const ident = await efLoadIdentity(userId);
+        await db.from('mafia_room_players').insert({
+          room_id: createdRoomId,
+          user_id: userId,
+          seat: 1,
+          nick: ident.nick,
+          avatar: ident.avatar,
+          is_ready: true,
+          alive: true,
+        });
+        await efPushSystemMsg(createdRoomId, `🎭 ${ident.nick} создал(а) комнату «${title}». Ждём от 5 игроков!`);
+        const view = await efBuildRoomView(createdRoomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/join' && request.method === 'POST') {
+        const body = await readBody(request, 4_000);
+        const code = efSanitizeCode(body?.code);
+        const password = typeof body?.password === 'string' ? body.password : '';
+        if (code.length < 4) return json({ ok: false, error: 'invalid_code' }, 400, origin);
+
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+
+        const roomId = Number(room.id);
+        const existingPlayers = await efLoadPlayers(roomId);
+        if (existingPlayers.some((p) => p.userId === userId)) {
+          const view = await efBuildRoomView(roomId, userId);
+          return json({ ok: true, room: view }, 200, origin);
+        }
+        if (room.status !== 'lobby') return json({ ok: false, error: 'game_already_started' }, 409, origin);
+        if (existingPlayers.length >= Number(room.max_players)) return json({ ok: false, error: 'room_full' }, 409, origin);
+        if (room.password_hash) {
+          const okPw = await efVerifyRoomPassword(password, String(room.password_hash));
+          if (!okPw) return json({ ok: false, error: 'wrong_password' }, 403, origin);
+        }
+
+        await efLeaveAllRooms(userId, roomId);
+        const usedSeats = new Set(existingPlayers.map((p) => p.seat));
+        let seat = 1;
+        while (usedSeats.has(seat) && seat <= EF_MAFIA_MAX) seat += 1;
+
+        const ident = await efLoadIdentity(userId);
+        await db.from('mafia_room_players').upsert(
+          {
+            room_id: roomId,
+            user_id: userId,
+            seat,
+            nick: ident.nick,
+            avatar: ident.avatar,
+            is_ready: false,
+            alive: true,
+            last_seen_at: new Date().toISOString(),
+          },
+          { onConflict: 'room_id,user_id' }
+        );
+        await db.from('mafia_rooms').update({ updated_at: new Date().toISOString() }).eq('id', roomId);
+        await efPushSystemMsg(roomId, `➕ ${ident.nick} зашёл(а) в комнату.`);
+        const view = await efBuildRoomView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/leave' && request.method === 'POST') {
+        await efLeaveAllRooms(userId);
+        return json({ ok: true }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/ready' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efSanitizeCode(body?.code);
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+        const roomId = Number(room.id);
+        const players = await efLoadPlayers(roomId);
+        const me = players.find((p) => p.userId === userId);
+        if (!me) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+
+        if (room.status === 'lobby') {
+          await db.from('mafia_room_players').update({ is_ready: !me.isReady, last_seen_at: new Date().toISOString() }).eq('room_id', roomId).eq('user_id', userId);
+        } else if (room.status === 'day_discuss') {
+          if (!me.alive) return json({ ok: false, error: 'not_alive' }, 403, origin);
+          const gs = efNormalizeGameState(room.game_state);
+          const nextReady = gs.readyToVoteIds.includes(userId)
+            ? gs.readyToVoteIds.filter((id) => id !== userId)
+            : [...gs.readyToVoteIds, userId];
+          await db.from('mafia_rooms').update({ game_state: { ...gs, readyToVoteIds: nextReady }, updated_at: new Date().toISOString() }).eq('id', roomId);
+        }
+        const view = await efBuildRoomView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/kick' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efSanitizeCode(body?.code);
+        const targetUserId = Number(body?.targetUserId);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId === userId) {
+          return json({ ok: false, error: 'invalid_target' }, 400, origin);
+        }
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room || Number(room.host_user_id) !== userId) return json({ ok: false, error: 'forbidden' }, 403, origin);
+        if (room.status !== 'lobby') return json({ ok: false, error: 'only_in_lobby' }, 409, origin);
+        await db.from('mafia_room_players').delete().eq('room_id', Number(room.id)).eq('user_id', targetUserId);
+        const view = await efBuildRoomView(Number(room.id), userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/start' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efSanitizeCode(body?.code);
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room || Number(room.host_user_id) !== userId) return json({ ok: false, error: 'forbidden' }, 403, origin);
+        if (room.status !== 'lobby') return json({ ok: false, error: 'already_started' }, 409, origin);
+        const roomId = Number(room.id);
+        const players = await efLoadPlayers(roomId);
+        if (players.length < EF_MAFIA_MIN) return json({ ok: false, error: 'need_more_players' }, 400, origin);
+
+        const roles = efBuildAndShuffleRoles(players.length);
+        for (let i = 0; i < players.length; i++) {
+          await db
+            .from('mafia_room_players')
+            .update({ role: roles[i], alive: true, voted_for_user_id: null, is_ready: false })
+            .eq('room_id', roomId)
+            .eq('user_id', players[i].userId);
+        }
+        const revealEnds = new Date(Date.now() + EF_MAFIA_REVEAL_SEC * 1000).toISOString();
+        await db
+          .from('mafia_rooms')
+          .update({
+            status: 'role_reveal',
+            round_num: 1,
+            phase_ends_at: revealEnds,
+            winner: '',
+            game_state: efEmptyGameState(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', roomId);
+        await efPushSystemMsg(
+          roomId,
+          `🎬 Партия началась (${players.length} игроков)! Изучите свою секретную роль — через ${EF_MAFIA_REVEAL_SEC}с наступит Ночь 1.`
+        );
+        const view = await efBuildRoomView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/restart' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efSanitizeCode(body?.code);
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room || Number(room.host_user_id) !== userId) return json({ ok: false, error: 'forbidden' }, 403, origin);
+        if (room.status !== 'finished') return json({ ok: false, error: 'not_finished' }, 409, origin);
+        const roomId = Number(room.id);
+        await db.from('mafia_room_players').update({ role: '', alive: true, voted_for_user_id: null, is_ready: false }).eq('room_id', roomId);
+        await db.from('mafia_room_players').update({ is_ready: true }).eq('room_id', roomId).eq('user_id', userId);
+        await db
+          .from('mafia_rooms')
+          .update({
+            status: 'lobby',
+            round_num: 0,
+            phase_ends_at: null,
+            winner: '',
+            game_state: efEmptyGameState(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', roomId);
+        await efPushSystemMsg(roomId, '🔄 Комната открыта для новой партии!');
+        const view = await efBuildRoomView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/action' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efSanitizeCode(body?.code);
+        const targetUserId = Number(body?.targetUserId);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) return json({ ok: false, error: 'invalid_target' }, 400, origin);
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+        if (room.status !== 'night') return json({ ok: false, error: 'not_night' }, 409, origin);
+        const roomId = Number(room.id);
+        const players = await efLoadPlayers(roomId);
+        const me = players.find((p) => p.userId === userId);
+        const target = players.find((p) => p.userId === targetUserId);
+        if (!me || !me.alive || !me.role || !EF_MAFIA_ROLE_SHORT[me.role as EfMafiaRole]?.night) {
+          return json({ ok: false, error: 'no_night_ability' }, 403, origin);
+        }
+        if (!target || !target.alive) return json({ ok: false, error: 'invalid_target' }, 400, origin);
+
+        const gs = efNormalizeGameState(room.game_state);
+        if (efIsMafiaRole(me.role)) {
+          if (efIsMafiaRole(target.role)) return json({ ok: false, error: 'cannot_target_teammate' }, 400, origin);
+          gs.nightActions.mafiaVotes[String(userId)] = targetUserId;
+        } else if (me.role === 'doctor') {
+          if (gs.lastDoctorTarget === targetUserId) return json({ ok: false, error: 'consecutive_target_blocked' }, 400, origin);
+          gs.nightActions.doctorTarget = targetUserId;
+        } else if (me.role === 'sheriff') {
+          if (targetUserId === userId) return json({ ok: false, error: 'cannot_target_self' }, 400, origin);
+          gs.nightActions.sheriffTarget = targetUserId;
+        } else if (me.role === 'blocker') {
+          if (targetUserId === userId) return json({ ok: false, error: 'cannot_target_self' }, 400, origin);
+          if (gs.lastBlockerTarget === targetUserId) return json({ ok: false, error: 'consecutive_target_blocked' }, 400, origin);
+          gs.nightActions.blockerTarget = targetUserId;
+        }
+
+        await db.from('mafia_rooms').update({ game_state: gs, updated_at: new Date().toISOString() }).eq('id', roomId);
+        const view = await efBuildRoomView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/vote' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efSanitizeCode(body?.code);
+        const targetUserId = Number(body?.targetUserId);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId < 0) return json({ ok: false, error: 'invalid_target' }, 400, origin);
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+        if (room.status !== 'day_vote') return json({ ok: false, error: 'not_vote_phase' }, 409, origin);
+        const roomId = Number(room.id);
+        const players = await efLoadPlayers(roomId);
+        const me = players.find((p) => p.userId === userId);
+        if (!me || !me.alive) return json({ ok: false, error: 'not_alive' }, 403, origin);
+        if (targetUserId > 0) {
+          const target = players.find((p) => p.userId === targetUserId && p.alive);
+          if (!target || targetUserId === userId) return json({ ok: false, error: 'invalid_target' }, 400, origin);
+        }
+        await db
+          .from('mafia_room_players')
+          .update({ voted_for_user_id: targetUserId, last_seen_at: new Date().toISOString() })
+          .eq('room_id', roomId)
+          .eq('user_id', userId);
+        const view = await efBuildRoomView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'mafia/rooms/chat' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efSanitizeCode(body?.code);
+        const channel = String(body?.channel || 'public') as EfMafiaChannel;
+        const text = efSanitizeChat(body?.text);
+        if (!text) return json({ ok: false, error: 'empty_message' }, 400, origin);
+        if (channel !== 'public' && channel !== 'mafia' && channel !== 'ghost') {
+          return json({ ok: false, error: 'invalid_channel' }, 400, origin);
+        }
+        const { data: room } = await db.from('mafia_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+        const roomId = Number(room.id);
+        const players = await efLoadPlayers(roomId);
+        const me = players.find((p) => p.userId === userId);
+        if (!me) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+
+        if (channel === 'public') {
+          if (room.status === 'night') return json({ ok: false, error: 'night_silence' }, 403, origin);
+          if (room.status !== 'lobby' && room.status !== 'finished' && !me.alive) {
+            return json({ ok: false, error: 'ghosts_use_ghost_chat' }, 403, origin);
+          }
+        } else if (channel === 'mafia') {
+          if (!me.alive || !efIsMafiaRole(me.role) || (room.status !== 'night' && room.status !== 'role_reveal')) {
+            return json({ ok: false, error: 'mafia_chat_forbidden' }, 403, origin);
+          }
+        } else if (channel === 'ghost') {
+          if (me.alive || room.status === 'lobby' || room.status === 'finished') {
+            return json({ ok: false, error: 'ghost_chat_forbidden' }, 403, origin);
+          }
+        }
+
+        await db.from('mafia_messages').insert({
+          room_id: roomId,
+          channel,
+          user_id: userId,
+          sender_name: me.nick,
+          avatar: me.avatar,
+          text,
+        });
+        await db.from('mafia_room_players').update({ last_seen_at: new Date().toISOString() }).eq('room_id', roomId).eq('user_id', userId);
+        const view = await efBuildRoomView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+    }
+
+    // =========================================================================
+    // CRYPTO BATTLESHIP ("Морской бой") 1v1 MULTIPLAYER ROOMS (Self-Contained)
+    // =========================================================================
+    if (action.startsWith('battleship/')) {
+      const userId = await verifySession(req);
+      if (!userId) return json({ error: 'unauthorized' }, 401, origin);
+
+      const BS_GRID = 10;
+      const BS_FLEET = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];
+      const BS_PLACE_SEC = 90;
+      const BS_COLS_RU = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'З', 'И', 'К'];
+      const BS_COLS_EN = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+
+      type EfBsShip = { x: number; y: number; len: number; dir: 'H' | 'V' };
+      type EfBsShot = { x: number; y: number; kind: 'miss' | 'hit' | 'sunk' | 'auto_miss' };
+      type EfBsState = {
+        hostShips: EfBsShip[];
+        guestShips: EfBsShip[];
+        hostShots: EfBsShot[];
+        guestShots: EfBsShot[];
+        rematchVotes: number[];
+        lastEventRu: string;
+        lastEventEn: string;
+      };
+
+      const efBsSanitizeCode = (raw: unknown): string =>
+        typeof raw === 'string' ? raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : '';
+      const efBsSanitizeTitle = (raw: unknown): string =>
+        typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 36) : '';
+      const efBsSanitizeText = (raw: unknown): string =>
+        typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220) : '';
+      const efBsGenCode = (): string => {
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const buf = new Uint8Array(6);
+        crypto.getRandomValues(buf);
+        let out = '';
+        for (let i = 0; i < 6; i++) out += alphabet[buf[i] % alphabet.length];
+        return out;
+      };
+      const efBsHashPw = async (pw: string): Promise<string> => {
+        const clean = pw.trim().slice(0, 24);
+        if (!clean) return '';
+        const saltBytes = new Uint8Array(12);
+        crypto.getRandomValues(saltBytes);
+        const saltHex = Array.from(saltBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`bs_pw:${saltHex}:${clean}`));
+        const hashHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return `${saltHex}:${hashHex}`;
+      };
+      const efBsVerifyPw = async (pw: string, stored: string): Promise<boolean> => {
+        if (!stored) return true;
+        const parts = stored.split(':');
+        if (parts.length !== 2) return false;
+        const [saltHex, expectedHex] = parts;
+        const clean = (pw || '').trim().slice(0, 24);
+        if (!clean) return false;
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`bs_pw:${saltHex}:${clean}`));
+        const actualHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        if (actualHex.length !== expectedHex.length) return false;
+        let diff = 0;
+        for (let i = 0; i < actualHex.length; i++) diff |= actualHex.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+        return diff === 0;
+      };
+      const efBsShipCells = (s: EfBsShip): Array<{ x: number; y: number }> => {
+        const out: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i < s.len; i++) {
+          out.push({ x: s.dir === 'H' ? s.x + i : s.x, y: s.dir === 'V' ? s.y + i : s.y });
+        }
+        return out;
+      };
+      const efBsCanPlace = (existing: EfBsShip[], cand: EfBsShip): boolean => {
+        if (!Number.isInteger(cand.x) || !Number.isInteger(cand.y) || !Number.isInteger(cand.len)) return false;
+        if (cand.len < 1 || cand.len > 4 || (cand.dir !== 'H' && cand.dir !== 'V')) return false;
+        const cells = efBsShipCells(cand);
+        for (const c of cells) {
+          if (c.x < 0 || c.x >= BS_GRID || c.y < 0 || c.y >= BS_GRID) return false;
+        }
+        const forb = new Set<string>();
+        for (const s of existing) {
+          for (const c of efBsShipCells(s)) {
+            for (let dx = -1; dx <= 1; dx++) {
+              for (let dy = -1; dy <= 1; dy++) {
+                const nx = c.x + dx;
+                const ny = c.y + dy;
+                if (nx >= 0 && nx < BS_GRID && ny >= 0 && ny < BS_GRID) forb.add(`${nx},${ny}`);
+              }
+            }
+          }
+        }
+        return cells.every((c) => !forb.has(`${c.x},${c.y}`));
+      };
+      const efBsValidateFleet = (raw: unknown): { ok: true; ships: EfBsShip[] } | { ok: false; error: string } => {
+        if (!Array.isArray(raw) || raw.length !== BS_FLEET.length) return { ok: false, error: 'invalid_fleet_count' };
+        const ships: EfBsShip[] = [];
+        for (const it of raw) {
+          if (!it || typeof it !== 'object') return { ok: false, error: 'invalid_ship' };
+          const r = it as Record<string, unknown>;
+          if (r.dir !== 'H' && r.dir !== 'V') return { ok: false, error: 'invalid_ship_dir' };
+          const cand: EfBsShip = { x: Number(r.x), y: Number(r.y), len: Number(r.len), dir: r.dir };
+          if (!efBsCanPlace(ships, cand)) return { ok: false, error: 'invalid_ship_placement' };
+          ships.push(cand);
+        }
+        const exp = [...BS_FLEET].sort((a, b) => b - a);
+        const act = ships.map((s) => s.len).sort((a, b) => b - a);
+        for (let i = 0; i < exp.length; i++) if (exp[i] !== act[i]) return { ok: false, error: 'invalid_fleet_composition' };
+        return { ok: true, ships };
+      };
+      const efBsRandomFleet = (): EfBsShip[] => {
+        for (let attempt = 0; attempt < 80; attempt++) {
+          const fleet: EfBsShip[] = [];
+          let ok = true;
+          for (const len of BS_FLEET) {
+            let placed = false;
+            for (let t = 0; t < 120; t++) {
+              const dir: 'H' | 'V' = Math.random() < 0.5 ? 'H' : 'V';
+              const maxX = dir === 'H' ? BS_GRID - len : BS_GRID - 1;
+              const maxY = dir === 'V' ? BS_GRID - len : BS_GRID - 1;
+              const cand: EfBsShip = { x: Math.floor(Math.random() * (maxX + 1)), y: Math.floor(Math.random() * (maxY + 1)), len, dir };
+              if (efBsCanPlace(fleet, cand)) {
+                fleet.push(cand);
+                placed = true;
+                break;
+              }
+            }
+            if (!placed) { ok = false; break; }
+          }
+          if (ok && fleet.length === BS_FLEET.length) return fleet;
+        }
+        return [
+          { x: 0, y: 0, len: 4, dir: 'H' }, { x: 6, y: 0, len: 3, dir: 'H' },
+          { x: 0, y: 2, len: 3, dir: 'H' }, { x: 5, y: 2, len: 2, dir: 'H' },
+          { x: 8, y: 2, len: 2, dir: 'H' }, { x: 0, y: 4, len: 2, dir: 'H' },
+          { x: 4, y: 4, len: 1, dir: 'H' }, { x: 6, y: 4, len: 1, dir: 'H' },
+          { x: 8, y: 4, len: 1, dir: 'H' }, { x: 0, y: 6, len: 1, dir: 'H' },
+        ];
+      };
+      const efBsEmptyState = (): EfBsState => ({
+        hostShips: [], guestShips: [], hostShots: [], guestShots: [],
+        rematchVotes: [], lastEventRu: '', lastEventEn: '',
+      });
+      const efBsNormState = (raw: unknown): EfBsState => {
+        const base = efBsEmptyState();
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+        const r = raw as Record<string, unknown>;
+        const pShips = (a: unknown): EfBsShip[] =>
+          Array.isArray(a)
+            ? a.filter((it) => it && typeof it === 'object').map((it) => {
+                const o = it as Record<string, unknown>;
+                return { x: Number(o.x), y: Number(o.y), len: Number(o.len), dir: o.dir === 'V' ? 'V' : 'H' };
+              })
+            : [];
+        const pShots = (a: unknown): EfBsShot[] =>
+          Array.isArray(a)
+            ? a.filter((it) => it && typeof it === 'object').map((it) => {
+                const o = it as Record<string, unknown>;
+                const k = o.kind;
+                const kind: EfBsShot['kind'] = k === 'hit' || k === 'sunk' || k === 'auto_miss' ? k : 'miss';
+                return { x: Number(o.x), y: Number(o.y), kind };
+              })
+            : [];
+        return {
+          hostShips: pShips(r.hostShips),
+          guestShips: pShips(r.guestShips),
+          hostShots: pShots(r.hostShots),
+          guestShots: pShots(r.guestShots),
+          rematchVotes: Array.isArray(r.rematchVotes) ? r.rematchVotes.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [],
+          lastEventRu: typeof r.lastEventRu === 'string' ? r.lastEventRu.slice(0, 220) : '',
+          lastEventEn: typeof r.lastEventEn === 'string' ? r.lastEventEn.slice(0, 220) : '',
+        };
+      };
+      const efBsIsSunk = (ship: EfBsShip, shots: EfBsShot[]): boolean => {
+        const hits = new Set(shots.filter((s) => s.kind === 'hit' || s.kind === 'sunk').map((s) => `${s.x},${s.y}`));
+        return efBsShipCells(ship).every((c) => hits.has(`${c.x},${c.y}`));
+      };
+      const efBsRemaining = (ships: EfBsShip[], shots: EfBsShot[]): number =>
+        ships.filter((s) => !efBsIsSunk(s, shots)).length;
+      const efBsApplyShot = (targetShips: EfBsShip[], existing: EfBsShot[], x: number, y: number) => {
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= BS_GRID || y < 0 || y >= BS_GRID) {
+          return { ok: false as const, error: 'invalid_coord' };
+        }
+        if (existing.some((s) => s.x === x && s.y === y)) {
+          return { ok: false as const, error: 'already_shot' };
+        }
+        let hitShip: EfBsShip | null = null;
+        for (const s of targetShips) {
+          if (efBsShipCells(s).some((c) => c.x === x && c.y === y)) { hitShip = s; break; }
+        }
+        const nextShots = existing.map((s) => ({ ...s }));
+        if (!hitShip) {
+          nextShots.push({ x, y, kind: 'miss' });
+          return { ok: true as const, outcome: 'miss' as const, sunkShip: null as EfBsShip | null, nextShots, allSunk: false };
+        }
+        nextShots.push({ x, y, kind: 'hit' });
+        if (!efBsIsSunk(hitShip, nextShots)) {
+          return { ok: true as const, outcome: 'hit' as const, sunkShip: null as EfBsShip | null, nextShots, allSunk: false };
+        }
+        const sunkKeys = new Set(efBsShipCells(hitShip).map((c) => `${c.x},${c.y}`));
+        for (const s of nextShots) if (sunkKeys.has(`${s.x},${s.y}`)) s.kind = 'sunk';
+        const occ = new Set(nextShots.map((s) => `${s.x},${s.y}`));
+        for (const c of efBsShipCells(hitShip)) {
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const nx = c.x + dx;
+              const ny = c.y + dy;
+              const k = `${nx},${ny}`;
+              if (nx >= 0 && nx < BS_GRID && ny >= 0 && ny < BS_GRID && !occ.has(k)) {
+                occ.add(k);
+                nextShots.push({ x: nx, y: ny, kind: 'auto_miss' });
+              }
+            }
+          }
+        }
+        return {
+          ok: true as const,
+          outcome: 'sunk' as const,
+          sunkShip: hitShip,
+          nextShots,
+          allSunk: efBsRemaining(targetShips, nextShots) === 0,
+        };
+      };
+      const efBsPickRandomCell = (shots: EfBsShot[]) => {
+        const taken = new Set(shots.map((s) => `${s.x},${s.y}`));
+        const avail: Array<{ x: number; y: number }> = [];
+        for (let y = 0; y < BS_GRID; y++) for (let x = 0; x < BS_GRID; x++) if (!taken.has(`${x},${y}`)) avail.push({ x, y });
+        return avail.length ? avail[Math.floor(Math.random() * avail.length)] : null;
+      };
+      const efBsAddSysMsg = async (roomId: number, text: string) => {
+        await db.from('battleship_messages').insert({
+          room_id: roomId, user_id: null, sender_name: 'Адмирал', avatar: '⚓', text,
+        });
+      };
+
+      const efBsAdvanceIfDue = async (room: Record<string, unknown>): Promise<Record<string, unknown>> => {
+        const status = String(room.status || 'waiting');
+        if (status !== 'placing' && status !== 'playing') return room;
+        const endsMs = room.phase_ends_at ? Date.parse(String(room.phase_ends_at)) : Number.NaN;
+        const nowMs = Date.now();
+        if (!Number.isFinite(endsMs) || nowMs < endsMs) return room;
+
+        const roomId = Number(room.id);
+        const hostUid = Number(room.host_user_id);
+        const guestUid = room.guest_user_id ? Number(room.guest_user_id) : null;
+        if (!guestUid) return room;
+        const gs = efBsNormState(room.game_state);
+        const turnSec = Number(room.turn_sec) || 40;
+
+        if (status === 'placing') {
+          const hostShips = Boolean(room.host_ready) && gs.hostShips.length === 10 ? gs.hostShips : efBsRandomFleet();
+          const guestShips = Boolean(room.guest_ready) && gs.guestShips.length === 10 ? gs.guestShips : efBsRandomFleet();
+          const firstTurn = Math.random() < 0.5 ? hostUid : guestUid;
+          const firstNick = firstTurn === hostUid ? String(room.host_nick) : String(room.guest_nick);
+          const nextGs: EfBsState = {
+            ...gs,
+            hostShips,
+            guestShips,
+            lastEventRu: `⏱ Время расстановки вышло — недостающие флоты расставлены автоматически. Первым стреляет ${firstNick}!`,
+            lastEventEn: `⏱ Placement time up — remaining fleets auto-placed. ${firstNick} fires first!`,
+          };
+          const nextEnds = new Date(nowMs + turnSec * 1000).toISOString();
+          const { data: upd } = await db
+            .from('battleship_rooms')
+            .update({
+              status: 'playing', host_ready: true, guest_ready: true,
+              turn_user_id: firstTurn, phase_ends_at: nextEnds,
+              game_state: nextGs, updated_at: new Date(nowMs).toISOString(),
+            })
+            .eq('id', roomId)
+            .eq('status', 'placing')
+            .select('*')
+            .maybeSingle();
+          if (upd) {
+            await efBsAddSysMsg(roomId, nextGs.lastEventRu);
+            return upd as Record<string, unknown>;
+          }
+          return room;
+        }
+
+        if (status === 'playing' && room.turn_user_id) {
+          const turnUid = Number(room.turn_user_id);
+          const isHostTurn = turnUid === hostUid;
+          const shooterNick = isHostTurn ? String(room.host_nick) : String(room.guest_nick);
+          const oppUid = isHostTurn ? guestUid : hostUid;
+          const targetShips = isHostTurn ? gs.guestShips : gs.hostShips;
+          const myShots = isHostTurn ? gs.hostShots : gs.guestShots;
+          const cell = efBsPickRandomCell(myShots);
+          if (!cell) return room;
+          const shotRes = efBsApplyShot(targetShips, myShots, cell.x, cell.y);
+          if (!shotRes.ok) return room;
+          const cRu = `${BS_COLS_RU[cell.x] || '?'}${cell.y + 1}`;
+          const cEn = `${BS_COLS_EN[cell.x] || '?'}${cell.y + 1}`;
+          const nextGs: EfBsState = {
+            ...gs,
+            hostShots: isHostTurn ? shotRes.nextShots : gs.hostShots,
+            guestShots: isHostTurn ? gs.guestShots : shotRes.nextShots,
+            lastEventRu:
+              shotRes.outcome === 'miss'
+                ? `⏱ Авто-выстрел ${shooterNick} по ${cRu} — мимо!`
+                : shotRes.outcome === 'sunk'
+                  ? `⏱ Авто-выстрел ${shooterNick} по ${cRu} — потопил корабль!`
+                  : `⏱ Авто-выстрел ${shooterNick} по ${cRu} — попадание!`,
+            lastEventEn:
+              shotRes.outcome === 'miss'
+                ? `⏱ Auto-shot by ${shooterNick} at ${cEn} — miss!`
+                : shotRes.outcome === 'sunk'
+                  ? `⏱ Auto-shot by ${shooterNick} at ${cEn} — ship sunk!`
+                  : `⏱ Auto-shot by ${shooterNick} at ${cEn} — hit!`,
+          };
+          const nextStatus = shotRes.allSunk ? 'finished' : 'playing';
+          const nextTurn = shotRes.allSunk ? null : shotRes.outcome === 'miss' ? oppUid : turnUid;
+          const nextWinner = shotRes.allSunk ? turnUid : null;
+          const nextEnds = shotRes.allSunk ? null : new Date(nowMs + turnSec * 1000).toISOString();
+          const { data: upd } = await db
+            .from('battleship_rooms')
+            .update({
+              status: nextStatus, turn_user_id: nextTurn, winner_user_id: nextWinner,
+              phase_ends_at: nextEnds, game_state: nextGs, updated_at: new Date(nowMs).toISOString(),
+            })
+            .eq('id', roomId)
+            .eq('status', 'playing')
+            .eq('turn_user_id', turnUid)
+            .select('*')
+            .maybeSingle();
+          if (upd) {
+            if (shotRes.allSunk) {
+              await efBsAddSysMsg(roomId, `🏆 Победа ${shooterNick}! Все корабли соперника потоплены.`);
+            }
+            return upd as Record<string, unknown>;
+          }
+        }
+        return room;
+      };
+
+      const efBsBuildView = async (roomId: number, viewerUid: number) => {
+        const { data: rRaw } = await db.from('battleship_rooms').select('*').eq('id', roomId).maybeSingle();
+        if (!rRaw) return null;
+        const room = await efBsAdvanceIfDue(rRaw as Record<string, unknown>);
+        const { data: msgsRaw } = await db
+          .from('battleship_messages')
+          .select('id, user_id, sender_name, avatar, text, created_at')
+          .eq('room_id', roomId)
+          .order('id', { ascending: false })
+          .limit(60);
+        const msgs = (msgsRaw || []).reverse();
+
+        const nowMs = Date.now();
+        const hostUid = Number(room.host_user_id);
+        const guestUid = room.guest_user_id ? Number(room.guest_user_id) : null;
+        const isHost = viewerUid === hostUid;
+        const gs = efBsNormState(room.game_state);
+        const myShips = isHost ? gs.hostShips : gs.guestShips;
+        const enemyShips = isHost ? gs.guestShips : gs.hostShips;
+        const myShots = isHost ? gs.hostShots : gs.guestShots;
+        const incomingShots = isHost ? gs.guestShots : gs.hostShots;
+        const isFinished = String(room.status) === 'finished';
+        const revealedEnemyShips = isFinished
+          ? enemyShips
+          : enemyShips.filter((s) => efBsIsSunk(s, myShots));
+        const endsMs = room.phase_ends_at ? Date.parse(String(room.phase_ends_at)) : Number.NaN;
+        const secLeft = Number.isFinite(endsMs) ? Math.max(0, Math.ceil((endsMs - nowMs) / 1000)) : 0;
+        const hostSeenMs = Date.parse(String(room.host_last_seen || ''));
+        const guestSeenMs = room.guest_last_seen ? Date.parse(String(room.guest_last_seen)) : Number.NaN;
+        const oppUid = isHost ? guestUid : hostUid;
+
+        return {
+          id: Number(room.id),
+          code: String(room.code),
+          title: String(room.title),
+          isPublic: Boolean(room.is_public),
+          hasPassword: Boolean(room.password_hash),
+          status: String(room.status),
+          turnSec: Number(room.turn_sec) || 40,
+          turnUserId: room.turn_user_id ? Number(room.turn_user_id) : null,
+          winnerUserId: room.winner_user_id ? Number(room.winner_user_id) : null,
+          phaseEndsAt: room.phase_ends_at ? String(room.phase_ends_at) : null,
+          secLeft,
+          lastEventRu: gs.lastEventRu,
+          lastEventEn: gs.lastEventEn,
+          host: {
+            userId: hostUid,
+            nick: String(room.host_nick || 'Игрок'),
+            avatar: String(room.host_avatar || '⚓'),
+            ready: Boolean(room.host_ready),
+            isOnline: Number.isFinite(hostSeenMs) ? nowMs - hostSeenMs <= 45_000 : true,
+          },
+          guest: guestUid
+            ? {
+                userId: guestUid,
+                nick: String(room.guest_nick || 'Игрок'),
+                avatar: String(room.guest_avatar || '⚓'),
+                ready: Boolean(room.guest_ready),
+                isOnline: Number.isFinite(guestSeenMs) ? nowMs - guestSeenMs <= 45_000 : true,
+              }
+            : null,
+          me: {
+            userId: viewerUid,
+            side: isHost ? 'host' : 'guest',
+            isHost,
+            isMyTurn: String(room.status) === 'playing' && Number(room.turn_user_id) === viewerUid,
+            myReady: isHost ? Boolean(room.host_ready) : Boolean(room.guest_ready),
+            opponentReady: isHost ? Boolean(room.guest_ready) : Boolean(room.host_ready),
+            myShips,
+            incomingShots,
+            myShots,
+            revealedEnemyShips,
+            myShipsRemaining: efBsRemaining(myShips, incomingShots),
+            enemyShipsRemaining: efBsRemaining(enemyShips, myShots),
+            rematchVoted: gs.rematchVotes.includes(viewerUid),
+            opponentRematchVoted: Boolean(oppUid && gs.rematchVotes.includes(oppUid)),
+          },
+          messages: msgs.map((m) => ({
+            id: Number(m.id),
+            userId: m.user_id !== null ? Number(m.user_id) : null,
+            senderName: String(m.sender_name || ''),
+            avatar: String(m.avatar || '⚓'),
+            text: String(m.text || ''),
+            createdAt: String(m.created_at || ''),
+            isSelf: m.user_id !== null && Number(m.user_id) === viewerUid,
+            isSystem: m.user_id === null,
+          })),
+        };
+      };
+
+      if (action === 'battleship/rooms' && req.method === 'GET') {
+        const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+        await db.from('battleship_rooms').delete().lt('updated_at', cutoff);
+
+        const { data: myRows } = await db
+          .from('battleship_rooms')
+          .select('code')
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .order('updated_at', { ascending: false })
+          .limit(1);
+        const myRoomCode = myRows?.[0]?.code ? String(myRows[0].code) : null;
+
+        const { data: list } = await db
+          .from('battleship_rooms')
+          .select('*')
+          .or(`and(is_public.eq.true,status.in.(waiting,placing,playing)),host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .order('updated_at', { ascending: false })
+          .limit(30);
+
+        const rooms = (list || [])
+          .map((r) => ({
+            id: Number(r.id),
+            code: String(r.code),
+            title: String(r.title),
+            hostUserId: Number(r.host_user_id),
+            hostNick: String(r.host_nick),
+            hostAvatar: String(r.host_avatar),
+            guestUserId: r.guest_user_id ? Number(r.guest_user_id) : null,
+            guestNick: String(r.guest_nick || ''),
+            isPublic: Boolean(r.is_public),
+            hasPassword: Boolean(r.password_hash),
+            status: String(r.status),
+            turnSec: Number(r.turn_sec) || 40,
+            isJoined: Number(r.host_user_id) === userId || Number(r.guest_user_id) === userId,
+          }))
+          .sort((a, b) => (a.status === 'waiting' ? 0 : 1) - (b.status === 'waiting' ? 0 : 1));
+        return json({ ok: true, myRoomCode, rooms }, 200, origin);
+      }
+
+      if (action === 'battleship/room' && req.method === 'GET') {
+        const code = efBsSanitizeCode(url.searchParams.get('code') || '');
+        let q = db
+          .from('battleship_rooms')
+          .select('*')
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`);
+        if (code) q = q.eq('code', code);
+        const { data: rows } = await q.order('updated_at', { ascending: false }).limit(1);
+        const room = rows?.[0];
+        if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+
+        const nowIso = new Date().toISOString();
+        if (Number(room.host_user_id) === userId) {
+          await db.from('battleship_rooms').update({ host_last_seen: nowIso }).eq('id', Number(room.id));
+        } else {
+          await db.from('battleship_rooms').update({ guest_last_seen: nowIso }).eq('id', Number(room.id));
+        }
+        const view = await efBsBuildView(Number(room.id), userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'battleship/rooms/create' && req.method === 'POST') {
+        const body = await readJson(req, 4_000);
+        const { data: me } = await db.from('players').select('nick, avatar').eq('user_id', userId).maybeSingle();
+        if (!me) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+
+        await db.from('battleship_rooms').delete().eq('host_user_id', userId).eq('status', 'waiting');
+        const title = efBsSanitizeTitle(body?.title) || 'Морской бой';
+        const isPublic = body?.isPublic === false ? false : true;
+        const tRaw = Number(body?.turnSec);
+        const turnSec = [25, 40, 60].includes(tRaw) ? tRaw : 40;
+        const pwHash = typeof body?.password === 'string' && body.password.trim()
+          ? await efBsHashPw(body.password)
+          : '';
+        const code = efBsGenCode();
+        const { data: ins, error: insErr } = await db
+          .from('battleship_rooms')
+          .insert({
+            code,
+            title,
+            host_user_id: userId,
+            host_nick: String(me.nick || 'Игрок'),
+            host_avatar: String(me.avatar || '⚓'),
+            is_public: isPublic,
+            password_hash: pwHash,
+            status: 'waiting',
+            turn_sec: turnSec,
+            game_state: efBsEmptyState(),
+          })
+          .select('id')
+          .single();
+        if (insErr || !ins) return json({ ok: false, error: 'create_failed' }, 500, origin);
+        const roomId = Number(ins.id);
+        await efBsAddSysMsg(roomId, `⚓ ${me.nick} создал стол «${title}». Ждём соперника!`);
+        const view = await efBsBuildView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'battleship/rooms/join' && req.method === 'POST') {
+        const body = await readJson(req, 2_000);
+        const code = efBsSanitizeCode(body?.code);
+        const password = typeof body?.password === 'string' ? body.password : '';
+        if (!code) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+
+        const { data: room } = await db.from('battleship_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+        if (Number(room.host_user_id) === userId || Number(room.guest_user_id) === userId) {
+          const view = await efBsBuildView(Number(room.id), userId);
+          return json({ ok: true, room: view }, 200, origin);
+        }
+        if (String(room.status) !== 'waiting' || room.guest_user_id !== null) {
+          return json({ ok: false, error: 'room_full' }, 400, origin);
+        }
+        if (room.password_hash) {
+          const okPw = await efBsVerifyPw(password, String(room.password_hash));
+          if (!okPw) return json({ ok: false, error: 'wrong_password' }, 403, origin);
+        }
+        const { data: me } = await db.from('players').select('nick, avatar').eq('user_id', userId).maybeSingle();
+        if (!me) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+
+        const nowIso = new Date().toISOString();
+        const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
+        const gs = efBsNormState(room.game_state);
+        gs.lastEventRu = `🚢 ${me.nick} присоединился! Расставьте свои 10 кораблей (${BS_PLACE_SEC}с).`;
+        gs.lastEventEn = `🚢 ${me.nick} joined! Place your 10 ships (${BS_PLACE_SEC}s).`;
+
+        const { data: upd } = await db
+          .from('battleship_rooms')
+          .update({
+            guest_user_id: userId,
+            guest_nick: String(me.nick || 'Игрок'),
+            guest_avatar: String(me.avatar || '⚓'),
+            guest_last_seen: nowIso,
+            status: 'placing',
+            host_ready: false,
+            guest_ready: false,
+            phase_ends_at: placeEnds,
+            game_state: gs,
+            updated_at: nowIso,
+          })
+          .eq('id', Number(room.id))
+          .eq('status', 'waiting')
+          .is('guest_user_id', null)
+          .select('id')
+          .maybeSingle();
+        if (!upd) return json({ ok: false, error: 'room_full' }, 400, origin);
+
+        await efBsAddSysMsg(Number(room.id), gs.lastEventRu);
+        const view = await efBsBuildView(Number(room.id), userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'battleship/rooms/leave' && req.method === 'POST') {
+        const body = await readJson(req, 1_000);
+        const code = efBsSanitizeCode(body?.code);
+        const { data: room } = await db
+          .from('battleship_rooms')
+          .select('*')
+          .eq('code', code)
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .maybeSingle();
+        if (!room) return json({ ok: true }, 200, origin);
+
+        const roomId = Number(room.id);
+        const isHost = Number(room.host_user_id) === userId;
+        if (!room.guest_user_id) {
+          await db.from('battleship_rooms').delete().eq('id', roomId);
+          return json({ ok: true }, 200, origin);
+        }
+        if (String(room.status) === 'playing' || String(room.status) === 'placing') {
+          const oppUid = isHost ? Number(room.guest_user_id) : Number(room.host_user_id);
+          const leaverNick = isHost ? String(room.host_nick) : String(room.guest_nick);
+          const oppNick = isHost ? String(room.guest_nick) : String(room.host_nick);
+          const gs = efBsNormState(room.game_state);
+          gs.lastEventRu = `🏳️ ${leaverNick} покинул бой — победа присуждена ${oppNick}!`;
+          gs.lastEventEn = `🏳️ ${leaverNick} left the battle — ${oppNick} wins!`;
+          await db
+            .from('battleship_rooms')
+            .update({
+              status: 'finished', winner_user_id: oppUid, turn_user_id: null,
+              phase_ends_at: null, game_state: gs, updated_at: new Date().toISOString(),
+            })
+            .eq('id', roomId);
+          await efBsAddSysMsg(roomId, gs.lastEventRu);
+        } else if (isHost) {
+          await db.from('battleship_rooms').delete().eq('id', roomId);
+        } else {
+          await db
+            .from('battleship_rooms')
+            .update({
+              guest_user_id: null, guest_nick: '', guest_avatar: '', guest_ready: false,
+              host_ready: false, status: 'waiting', winner_user_id: null, turn_user_id: null,
+              phase_ends_at: null, game_state: efBsEmptyState(), updated_at: new Date().toISOString(),
+            })
+            .eq('id', roomId);
+        }
+        return json({ ok: true }, 200, origin);
+      }
+
+      if (action === 'battleship/rooms/place' && req.method === 'POST') {
+        const body = await readJson(req, 6_000);
+        const code = efBsSanitizeCode(body?.code);
+        const { data: room } = await db
+          .from('battleship_rooms')
+          .select('*')
+          .eq('code', code)
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .maybeSingle();
+        if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        if (String(room.status) !== 'placing') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+
+        const validated = efBsValidateFleet(body?.ships);
+        if (!validated.ok) return json({ ok: false, error: validated.error }, 400, origin);
+
+        const roomId = Number(room.id);
+        const isHost = Number(room.host_user_id) === userId;
+        const gs = efBsNormState(room.game_state);
+        if (isHost) gs.hostShips = validated.ships;
+        else gs.guestShips = validated.ships;
+
+        const hostReady = isHost ? true : Boolean(room.host_ready);
+        const guestReady = !isHost ? true : Boolean(room.guest_ready);
+        const nowIso = new Date().toISOString();
+
+        if (hostReady && guestReady && room.guest_user_id) {
+          const firstTurn = Math.random() < 0.5 ? Number(room.host_user_id) : Number(room.guest_user_id);
+          const firstNick = firstTurn === Number(room.host_user_id) ? String(room.host_nick) : String(room.guest_nick);
+          gs.lastEventRu = `🔥 Оба флота готовы! Бой начался — первым стреляет ${firstNick}!`;
+          gs.lastEventEn = `🔥 Both fleets ready! Battle begins — ${firstNick} fires first!`;
+          const turnEnds = new Date(Date.now() + (Number(room.turn_sec) || 40) * 1000).toISOString();
+          await db
+            .from('battleship_rooms')
+            .update({
+              status: 'playing', host_ready: true, guest_ready: true,
+              turn_user_id: firstTurn, phase_ends_at: turnEnds, game_state: gs, updated_at: nowIso,
+            })
+            .eq('id', roomId)
+            .eq('status', 'placing');
+          await efBsAddSysMsg(roomId, gs.lastEventRu);
+        } else {
+          const readyNick = isHost ? String(room.host_nick) : String(room.guest_nick);
+          gs.lastEventRu = `✅ ${readyNick} расставил флот и ждёт соперника...`;
+          gs.lastEventEn = `✅ ${readyNick} locked in their fleet and is waiting...`;
+          await db
+            .from('battleship_rooms')
+            .update({ host_ready: hostReady, guest_ready: guestReady, game_state: gs, updated_at: nowIso })
+            .eq('id', roomId)
+            .eq('status', 'placing');
+        }
+        const view = await efBsBuildView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'battleship/rooms/fire' && req.method === 'POST') {
+        const body = await readJson(req, 1_500);
+        const code = efBsSanitizeCode(body?.code);
+        const x = Number(body?.x);
+        const y = Number(body?.y);
+
+        const { data: rRaw } = await db
+          .from('battleship_rooms')
+          .select('*')
+          .eq('code', code)
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .maybeSingle();
+        if (!rRaw) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        const room = await efBsAdvanceIfDue(rRaw as Record<string, unknown>);
+        if (String(room.status) !== 'playing') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+        if (Number(room.turn_user_id) !== userId) return json({ ok: false, error: 'not_your_turn' }, 400, origin);
+
+        const roomId = Number(room.id);
+        const isHost = Number(room.host_user_id) === userId;
+        const oppUid = isHost ? Number(room.guest_user_id) : Number(room.host_user_id);
+        const shooterNick = isHost ? String(room.host_nick) : String(room.guest_nick);
+        const gs = efBsNormState(room.game_state);
+        const targetShips = isHost ? gs.guestShips : gs.hostShips;
+        const myShots = isHost ? gs.hostShots : gs.guestShots;
+
+        const shotRes = efBsApplyShot(targetShips, myShots, x, y);
+        if (!shotRes.ok) return json({ ok: false, error: shotRes.error }, 400, origin);
+
+        const cRu = `${BS_COLS_RU[x] || '?'}${y + 1}`;
+        const cEn = `${BS_COLS_EN[x] || '?'}${y + 1}`;
+        const nextGs: EfBsState = {
+          ...gs,
+          hostShots: isHost ? shotRes.nextShots : gs.hostShots,
+          guestShots: isHost ? gs.guestShots : shotRes.nextShots,
+          lastEventRu:
+            shotRes.outcome === 'miss'
+              ? `💧 ${shooterNick} выстрелил по ${cRu} — мимо! Ход переходит.`
+              : shotRes.outcome === 'sunk'
+                ? `💥 ${shooterNick} потопил ${shotRes.sunkShip?.len || 1}-палубный корабль (${cRu})!${shotRes.allSunk ? ' Победа!' : ' Стреляет ещё раз!'}`
+                : `🔥 ${shooterNick} попал по ${cRu}! Стреляет ещё раз!`,
+          lastEventEn:
+            shotRes.outcome === 'miss'
+              ? `💧 ${shooterNick} fired at ${cEn} — miss! Turn passes.`
+              : shotRes.outcome === 'sunk'
+                ? `💥 ${shooterNick} sunk a ${shotRes.sunkShip?.len || 1}-deck ship (${cEn})!${shotRes.allSunk ? ' Victory!' : ' Shoots again!'}`
+                : `🔥 ${shooterNick} hit at ${cEn}! Shoots again!`,
+        };
+        const nextStatus = shotRes.allSunk ? 'finished' : 'playing';
+        const nextTurn = shotRes.allSunk ? null : shotRes.outcome === 'miss' ? oppUid : userId;
+        const nextWinner = shotRes.allSunk ? userId : null;
+        const nextEnds = shotRes.allSunk
+          ? null
+          : new Date(Date.now() + (Number(room.turn_sec) || 40) * 1000).toISOString();
+
+        await db
+          .from('battleship_rooms')
+          .update({
+            status: nextStatus, turn_user_id: nextTurn, winner_user_id: nextWinner,
+            phase_ends_at: nextEnds, game_state: nextGs, updated_at: new Date().toISOString(),
+          })
+          .eq('id', roomId)
+          .eq('status', 'playing')
+          .eq('turn_user_id', userId);
+        if (shotRes.allSunk) {
+          await efBsAddSysMsg(roomId, `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+        } else if (shotRes.outcome === 'sunk') {
+          await efBsAddSysMsg(roomId, nextGs.lastEventRu);
+        }
+
+        const view = await efBsBuildView(roomId, userId);
+        return json({ ok: true, outcome: shotRes.outcome, room: view }, 200, origin);
+      }
+
+      if (action === 'battleship/rooms/rematch' && req.method === 'POST') {
+        const body = await readJson(req, 1_000);
+        const code = efBsSanitizeCode(body?.code);
+        const { data: room } = await db
+          .from('battleship_rooms')
+          .select('*')
+          .eq('code', code)
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .maybeSingle();
+        if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        if (String(room.status) !== 'finished' || !room.guest_user_id) {
+          return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+        }
+
+        const roomId = Number(room.id);
+        const gs = efBsNormState(room.game_state);
+        const votes = new Set(gs.rematchVotes);
+        votes.add(userId);
+        const bothVoted = votes.has(Number(room.host_user_id)) && votes.has(Number(room.guest_user_id));
+
+        if (bothVoted) {
+          const fresh = efBsEmptyState();
+          fresh.lastEventRu = `🔄 Реванш принят! Расставьте корабли заново (${BS_PLACE_SEC}с).`;
+          fresh.lastEventEn = `🔄 Rematch accepted! Place your fleets again (${BS_PLACE_SEC}s).`;
+          const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
+          await db
+            .from('battleship_rooms')
+            .update({
+              status: 'placing', host_ready: false, guest_ready: false,
+              turn_user_id: null, winner_user_id: null, phase_ends_at: placeEnds,
+              game_state: fresh, updated_at: new Date().toISOString(),
+            })
+            .eq('id', roomId)
+            .eq('status', 'finished');
+          await efBsAddSysMsg(roomId, fresh.lastEventRu);
+        } else {
+          gs.rematchVotes = Array.from(votes);
+          await db
+            .from('battleship_rooms')
+            .update({ game_state: gs, updated_at: new Date().toISOString() })
+            .eq('id', roomId);
+        }
+        const view = await efBsBuildView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'battleship/rooms/chat' && req.method === 'POST') {
+        const body = await readJson(req, 1_500);
+        const code = efBsSanitizeCode(body?.code);
+        const text = efBsSanitizeText(body?.text);
+        if (!text) return json({ ok: false, error: 'empty_message' }, 400, origin);
+
+        const { data: room } = await db
+          .from('battleship_rooms')
+          .select('*')
+          .eq('code', code)
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .maybeSingle();
+        if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+
+        const roomId = Number(room.id);
+        const isHost = Number(room.host_user_id) === userId;
+        await db.from('battleship_messages').insert({
+          room_id: roomId,
+          user_id: userId,
+          sender_name: isHost ? String(room.host_nick) : String(room.guest_nick),
+          avatar: isHost ? String(room.host_avatar) : String(room.guest_avatar),
+          text,
+        });
+        const view = await efBsBuildView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+    }
+
     return json({ error: 'not_found' }, 404, origin);
   } catch (error) {
     console.error('[game-api]', error);

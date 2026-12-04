@@ -58,6 +58,8 @@ import { AvatarDisplay } from './AvatarDisplay';
 import { PREMIUM_AVATARS } from '../core/donate';
 import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
+import { parseMafiaInviteChatText } from '../core/mafia';
+import { parseBattleshipInviteChatText } from '../core/battleship';
 import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, MarketTradeTab, SocialSubtab, TabId } from '../types/game';
 import type { ShopCategory } from './ShopPanel';
 import type { DmPeer, DmThread, RemoteDirectMessage } from '../utils/api';
@@ -302,6 +304,8 @@ const CHEAT_SHEET_META: Record<
   'social:season': { icon: '⏳', ruTitle: 'Топ · Сезон', enTitle: 'Top · Season' },
   'social:medals': { icon: '🎖️', ruTitle: 'Топ · Медали', enTitle: 'Top · Medals' },
   clans: { icon: '🛡️', ruTitle: 'Кланы и турнир', enTitle: 'Clans & Tournament' },
+  mafia: { icon: '🎭', ruTitle: 'Крипто-Мафия', enTitle: 'Crypto Mafia' },
+  battleship: { icon: '⚓', ruTitle: 'Морской бой 1×1', enTitle: 'Battleship 1v1' },
   donate: { icon: '⭐', ruTitle: 'Магазин Stars', enTitle: 'Stars Store' },
   referral: { icon: '🎁', ruTitle: 'Рефералы', enTitle: 'Referrals' },
 };
@@ -1487,6 +1491,8 @@ interface ChatModalProps {
   onClearUnread?: (ch: 'global' | 'clan' | 'dm') => void;
   onOpenClan?: () => void;
   onJoinClanTagFromChat?: (tag: string) => void;
+  onJoinMafiaCodeFromChat?: (code: string) => void;
+  onJoinBattleshipCodeFromChat?: (code: string) => void;
   onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
   onSelectDmPeer?: (peer: DmPeer | null) => void;
   onOpenDmPeerProfile?: (peer: DmPeer) => void;
@@ -1511,6 +1517,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onClearUnread,
   onOpenClan,
   onJoinClanTagFromChat,
+  onJoinMafiaCodeFromChat,
+  onJoinBattleshipCodeFromChat,
   onInspectPlayer,
   onSelectDmPeer,
   onOpenDmPeerProfile,
@@ -1997,6 +2005,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 channel === 'global' ? /^📣 \[([A-Z0-9]{2,4})\]\s*(.+)$/s.exec(m.text) : null;
               const adClanTag = clanAdMatch ? clanAdMatch[1] : null;
               const adClanText = clanAdMatch ? clanAdMatch[2] : m.text;
+              const mafiaInvite = !adClanTag ? parseMafiaInviteChatText(m.text) : null;
+              const battleshipInvite =
+                !adClanTag && !mafiaInvite ? parseBattleshipInviteChatText(m.text) : null;
 
               const headerRow = (
                 <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
@@ -2028,6 +2039,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                         📣 [{adClanTag}]
                       </span>
                     )}
+                    {mafiaInvite && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold font-mono-num shrink-0">
+                        🎭 #{mafiaInvite.code}
+                      </span>
+                    )}
+                    {battleshipInvite && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/40 text-sky-200 text-[10px] font-bold font-mono-num shrink-0">
+                        ⚓ #{battleshipInvite.code}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <span className="font-mono-num">{m.time}</span>
@@ -2035,6 +2056,72 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   </div>
                 </div>
               );
+
+              if (mafiaInvite) {
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-xl border border-rose-500/45 bg-gradient-to-r from-rose-950/40 via-[#070a12] to-purple-950/35 p-2.5 space-y-2"
+                  >
+                    <div>
+                      {headerRow}
+                      <div className="text-rose-50/95 break-words leading-snug">
+                        {mafiaInvite.body || (isEn ? 'Crypto Mafia room invite!' : 'Приглашение в комнату Крипто-Мафии!')}
+                      </div>
+                    </div>
+                    {onJoinMafiaCodeFromChat && !activeJob && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onJoinMafiaCodeFromChat(mafiaInvite.code);
+                          }}
+                          className="h-7 px-3 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-100 text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95"
+                        >
+                          <span>🎭</span>
+                          <span>
+                            {isEn ? `Join #${mafiaInvite.code}` : `Зайти #${mafiaInvite.code}`}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              if (battleshipInvite) {
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-xl border border-sky-500/45 bg-gradient-to-r from-sky-950/40 via-[#070a12] to-indigo-950/35 p-2.5 space-y-2"
+                  >
+                    <div>
+                      {headerRow}
+                      <div className="text-sky-50/95 break-words leading-snug">
+                        {battleshipInvite.body || (isEn ? 'Battleship 1v1 duel invite!' : 'Вызов на Морской бой 1 на 1!')}
+                      </div>
+                    </div>
+                    {onJoinBattleshipCodeFromChat && !activeJob && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onJoinBattleshipCodeFromChat(battleshipInvite.code);
+                          }}
+                          className="h-7 px-3 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-100 text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95"
+                        >
+                          <span>⚓</span>
+                          <span>
+                            {isEn ? `Fight #${battleshipInvite.code}` : `В бой #${battleshipInvite.code}`}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
 
               if (adClanTag) {
                 return (
