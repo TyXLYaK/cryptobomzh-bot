@@ -239,9 +239,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onClick={onOpenTour}
               title={t.tourBtn}
               aria-label={t.tourBtn}
-              className="h-8 w-8 sm:w-auto sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+              className="h-7 w-7 sm:h-8 sm:w-auto sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
             >
-              <HelpCircle className="w-4 h-4 shrink-0" />
+              <HelpCircle className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.tourBtn}</span>
             </button>
 
@@ -250,17 +250,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onClick={onOpenChat}
               title={t.chatTitle}
               aria-label={t.chatTitle}
-              className={`relative h-8 px-2.5 sm:px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+              className={`relative h-7 w-7 sm:h-8 sm:w-auto sm:px-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
                 unreadDmCount > 0
-                  ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/70 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.35)]'
-                  : 'bg-indigo-500/18 hover:bg-indigo-500/28 border-indigo-400/40 text-indigo-200 shadow-[0_0_8px_rgba(99,102,241,0.15)]'
+                  ? 'bg-emerald-500/18 hover:bg-emerald-500/28 border-emerald-400/65 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.28)]'
+                  : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/35 text-indigo-200'
               }`}
             >
-              <MessageSquare className="w-4 h-4 shrink-0" />
-              <span className="text-[11px] sm:text-xs font-bold">{en ? 'Chat' : 'Чат'}</span>
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{en ? 'Chat' : 'Чат'}</span>
               {unreadDmCount > 0 ? (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_8px_rgba(52,211,153,0.85)] animate-pulse"
+                  className="absolute -top-1 -right-1 min-w-[15px] h-3.5 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_8px_rgba(52,211,153,0.85)] animate-pulse"
                   aria-label={en ? 'Unread direct messages' : 'Непрочитанные личные сообщения'}
                 >
                   {unreadDmCount > 9 ? '9+' : unreadDmCount}
@@ -268,7 +268,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               ) : (
                 (state.unreadChat || (hasClan(state) && state.unreadClanChat)) && (
                   <span
-                    className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"
+                    className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400"
                     aria-label={en ? 'Unread messages' : 'Новые сообщения'}
                   />
                 )
@@ -291,16 +291,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       : t.sleepAction
               }
               aria-label={t.sleepAction}
-              className={`h-8 px-2 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
-                state.sleepSecLeft > 0
-                  ? 'bg-purple-600/30 border-purple-400/60 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.35)] animate-pulse'
-                  : state.sleptToday
-                    ? 'bg-slate-800/40 border-slate-700/40 text-slate-400'
-                    : 'bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/45 text-purple-200 shadow-[0_0_8px_rgba(168,85,247,0.18)]'
-              }`}
+              className="h-7 px-1.5 sm:h-8 sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-[11px] font-bold text-sky-200 flex items-center justify-center gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap"
             >
-              <Moon className={`w-3.5 h-3.5 shrink-0 ${state.sleptToday ? 'text-slate-400' : 'text-amber-300'}`} />
-              <span className="font-mono-num text-[11px]">
+              <Moon className="w-3 h-3 shrink-0" />
+              <span className="font-mono-num">
                 {state.sleepSecLeft > 0
                   ? `${state.sleepSecLeft}s`
                   : state.sleptToday
@@ -317,7 +311,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-expanded={isExpanded}
               aria-label={toggleLabel}
               title={toggleLabel}
-              className={`h-8 w-8 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
+              className={`h-7 w-7 sm:h-8 sm:w-8 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
                 !isExpanded && hasWarningState
                   ? 'bg-rose-500/15 border-rose-400/45 text-rose-300 hover:bg-rose-500/25'
                   : !isExpanded && hasCautionState
@@ -326,7 +320,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               }`}
             >
               <ChevronDown
-                className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
               />
             </button>
           </div>
