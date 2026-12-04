@@ -1631,6 +1631,7 @@ export default function App() {
                   onSetClanView={(view) => updateAndSave((s) => ({ ...s, clanSubtab: view }))}
                   liveClans={social.liveClans}
                   liveRoster={social.liveClanRoster}
+                  clanCapacityInfo={social.clanCapacityInfo}
                   clanInvites={social.clanInvites}
                   creatingClan={social.creatingClan}
                   joiningTag={social.joiningClanTag}
@@ -1646,6 +1647,7 @@ export default function App() {
                   onUpdateClanMotto={social.handleUpdateClanMotto}
                   onKickClanMember={social.handleKickClanMember}
                   onSetClanMemberRole={social.handleSetClanMemberRole}
+                  onTransferClanLeader={social.handleTransferClanLeader}
                   onUpdateClanRoleNames={social.handleUpdateClanRoleNames}
                 />
               )}

@@ -28,8 +28,10 @@ import {
   CLAN_ICONS,
   CLAN_LEVELS,
   CLAN_ROLES,
+  CLAN_ROLE_LIMITS,
   CLAN_UPGRADES,
   CONTEXT_TOURS,
+  getClanMaxMembers,
   LEAGUES,
   MESSAGE_FRAMES,
   SYNDICATES,
@@ -1410,5 +1412,67 @@ describe('busy-state settlements & rollover balance invariants', () => {
     );
     expect(winningDay.balance).toBe(220);
     expect(winningDay.dailyTournamentWins).toBe(1);
+  });
+
+  test('clan capacity scaling and fixed role quotas', () => {
+    // Capacity starts at 25 slots for Lv. 1 and scales to 50 slots at Lv. 20
+    expect(getClanMaxMembers(1)).toBe(25);
+    expect(getClanMaxMembers(2)).toBe(26);
+    expect(getClanMaxMembers(5)).toBe(30);
+    expect(getClanMaxMembers(10)).toBe(36);
+    expect(getClanMaxMembers(20)).toBe(50);
+    expect(getClanMaxMembers(99)).toBe(50);
+
+    for (let lvl = 1; lvl < CLAN_LEVELS.length; lvl++) {
+      expect(getClanMaxMembers(lvl + 1)).toBeGreaterThanOrEqual(getClanMaxMembers(lvl));
+    }
+
+    // Role quotas are fixed: leader=1, deputy=2, officer=5 (never increased by level or perks)
+    expect(CLAN_ROLE_LIMITS.leader).toBe(1);
+    expect(CLAN_ROLE_LIMITS.deputy).toBe(2);
+    expect(CLAN_ROLE_LIMITS.officer).toBe(5);
+    expect(CLAN_ROLE_LIMITS.veteran).toBe(Infinity);
+    expect(CLAN_ROLE_LIMITS.member).toBe(Infinity);
+
+    // Succession priority simulation:
+    // When leader leaves, deputy with max contribution is selected; if no deputies, fallback to officer, veteran, member
+    interface TestMember {
+      userId: string;
+      role: 'leader' | 'deputy' | 'officer' | 'veteran' | 'member';
+      contrib: number;
+    }
+
+    const rankOrder = { deputy: 4, officer: 3, veteran: 2, member: 1 };
+    const pickSuccessor = (members: TestMember[]) => {
+      const candidates = members.filter((m) => m.role !== 'leader');
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => {
+        const rankDiff = (rankOrder[b.role] || 0) - (rankOrder[a.role] || 0);
+        if (rankDiff !== 0) return rankDiff;
+        return b.contrib - a.contrib;
+      });
+      return candidates[0];
+    };
+
+    const roster: TestMember[] = [
+      { userId: 'lead_1', role: 'leader', contrib: 100 },
+      { userId: 'dep_low', role: 'deputy', contrib: 50 },
+      { userId: 'dep_high', role: 'deputy', contrib: 350 },
+      { userId: 'off_huge', role: 'officer', contrib: 1000 },
+    ];
+
+    // Highest contribution deputy wins over high contribution officer
+    const successor = pickSuccessor(roster);
+    expect(successor?.userId).toBe('dep_high');
+
+    // If no deputies exist, highest contribution officer becomes leader
+    const noDeputiesRoster: TestMember[] = [
+      { userId: 'lead_1', role: 'leader', contrib: 100 },
+      { userId: 'off_1', role: 'officer', contrib: 200 },
+      { userId: 'off_2', role: 'officer', contrib: 600 },
+      { userId: 'mem_1', role: 'member', contrib: 900 },
+    ];
+    const fallbackSuccessor = pickSuccessor(noDeputiesRoster);
+    expect(fallbackSuccessor?.userId).toBe('off_2');
   });
 });

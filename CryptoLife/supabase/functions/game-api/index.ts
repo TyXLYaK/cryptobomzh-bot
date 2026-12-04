@@ -611,6 +611,53 @@ const CLAN_ROLE_DEFAULTS: Record<ClanRoleId, { ru: string; en: string }> = {
   veteran: { ru: 'Ветеран', en: 'Veteran' },
   member: { ru: 'Участник', en: 'Member' },
 };
+const CLAN_ROLE_LIMITS = {
+  leader: 1,
+  deputy: 2,
+  officer: 5,
+  veteran: Infinity,
+  member: Infinity,
+} as const;
+
+const CLAN_LEVEL_CAPACITIES: { level: number; minXp: number; maxMembers: number }[] = [
+  { level: 1, minXp: 0, maxMembers: 25 },
+  { level: 2, minXp: 150, maxMembers: 26 },
+  { level: 3, minXp: 350, maxMembers: 27 },
+  { level: 4, minXp: 650, maxMembers: 28 },
+  { level: 5, minXp: 1050, maxMembers: 30 },
+  { level: 6, minXp: 1550, maxMembers: 31 },
+  { level: 7, minXp: 2150, maxMembers: 32 },
+  { level: 8, minXp: 2900, maxMembers: 34 },
+  { level: 9, minXp: 3800, maxMembers: 35 },
+  { level: 10, minXp: 4900, maxMembers: 36 },
+  { level: 11, minXp: 6200, maxMembers: 38 },
+  { level: 12, minXp: 7800, maxMembers: 39 },
+  { level: 13, minXp: 9700, maxMembers: 40 },
+  { level: 14, minXp: 12000, maxMembers: 42 },
+  { level: 15, minXp: 14800, maxMembers: 43 },
+  { level: 16, minXp: 18200, maxMembers: 44 },
+  { level: 17, minXp: 22400, maxMembers: 46 },
+  { level: 18, minXp: 27800, maxMembers: 47 },
+  { level: 19, minXp: 35000, maxMembers: 48 },
+  { level: 20, minXp: 45000, maxMembers: 50 },
+];
+
+function getClanMaxMembers(level: number): number {
+  const safeLv = Math.max(1, Math.min(CLAN_LEVEL_CAPACITIES.length, Math.floor(level || 1)));
+  return CLAN_LEVEL_CAPACITIES[safeLv - 1]?.maxMembers || 25;
+}
+
+function getClanLevelFromXp(xp: number): number {
+  const safeXp = Math.max(0, Number(xp) || 0);
+  let level = 1;
+  for (let i = 0; i < CLAN_LEVEL_CAPACITIES.length; i++) {
+    if (safeXp >= CLAN_LEVEL_CAPACITIES[i].minXp) {
+      level = CLAN_LEVEL_CAPACITIES[i].level;
+    }
+  }
+  return level;
+}
+
 const VALID_ASSIGNABLE_ROLES = new Set<ClanRoleId>(['deputy', 'officer', 'veteran', 'member']);
 const ALL_CLAN_ROLE_IDS: ClanRoleId[] = ['leader', 'deputy', 'officer', 'veteran', 'member'];
 
@@ -3650,7 +3697,7 @@ Deno.serve(async (request) => {
         Math.floor(Math.max(0, nowMs - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
       const statsMap = new Map<
         string,
-        { members: number; onlineCount: number; teamPnl: number; totalPoints: number }
+        { members: number; onlineCount: number; teamPnl: number; totalPoints: number; maxXp: number }
       >();
 
       for (const p of activePlayers || []) {
@@ -3678,25 +3725,29 @@ Deno.serve(async (request) => {
           }
         }
 
-        const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
+        const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0, maxXp: 0 };
         const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
         const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
         const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
         const playerSeasonNum = Number(p.season_number || 1);
         const seasonPtsContribution =
           playerSeasonNum === currentSeasonNum ? Math.max(0, Math.round(Number(p.season_points || 0))) : 0;
+        const memberXp = Math.max(0, Number(snap?.clanXp || 0));
         statsMap.set(tag, {
           members: prev.members + 1,
           onlineCount: prev.onlineCount + (isOnline ? 1 : 0),
           teamPnl: Math.round((prev.teamPnl + (Number.isFinite(dailyPnl) ? dailyPnl : 0)) * 100) / 100,
           totalPoints: prev.totalPoints + seasonPtsContribution,
+          maxXp: Math.max(prev.maxXp, memberXp),
         });
       }
 
       const clans = Array.from(clanMap.values())
         .map((c) => {
-          const st = statsMap.get(c.tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
-          return { ...c, ...st };
+          const st = statsMap.get(c.tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0, maxXp: 0 };
+          const level = getClanLevelFromXp(st.maxXp);
+          const maxMembers = getClanMaxMembers(level);
+          return { ...c, level, maxMembers, ...st };
         })
         .sort((a, b) => b.totalPoints - a.totalPoints || b.teamPnl - a.teamPnl || b.members - a.members);
 
@@ -3743,6 +3794,17 @@ Deno.serve(async (request) => {
       }
 
       const nowMs = Date.now();
+      let maxXp = 0;
+      let deputyCount = 0;
+      let officerCount = 0;
+      const currentRoles = (clanRow?.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles))
+        ? (clanRow.member_roles as Record<string, string>)
+        : {};
+      for (const r of Object.values(currentRoles)) {
+        if (r === 'deputy') deputyCount++;
+        if (r === 'officer') officerCount++;
+      }
+
       const members = (memberRows || [])
         .map((m) => {
           const snap = saveMap.get(Number(m.user_id));
@@ -3763,6 +3825,8 @@ Deno.serve(async (request) => {
           const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
           const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
           const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+          const xp = Math.max(0, Number(snap?.clanXp || 0));
+          if (xp > maxXp) maxXp = xp;
 
           return {
             id: String(m.user_id),
@@ -3786,6 +3850,8 @@ Deno.serve(async (request) => {
             b.contrib - a.contrib
         );
 
+      const clanLevel = getClanLevelFromXp(maxXp);
+      const maxMembers = getClanMaxMembers(clanLevel);
       const isMember = myTag === clanTag;
       const myRole = isMember
         ? getMemberRoleFromClan(founderId, memberRoles, String(userId))
@@ -3800,6 +3866,13 @@ Deno.serve(async (request) => {
           myRole,
           myTag,
           isMember,
+          clanLevel,
+          clanXp: maxXp,
+          maxMembers,
+          deputyCount,
+          officerCount,
+          deputyLimit: CLAN_ROLE_LIMITS.deputy,
+          officerLimit: CLAN_ROLE_LIMITS.officer,
         },
         200,
         origin
@@ -3957,6 +4030,27 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'clan_not_found' }, 404, origin);
       }
 
+      const { data: memberRows } = await db
+        .from('players')
+        .select('user_id')
+        .eq('syndicate_tag', resolved.tag)
+        .eq('is_banned', false);
+      const currentMembers = memberRows?.length || 0;
+      const memIds = (memberRows || []).map((m) => m.user_id);
+      let maxXp = 0;
+      if (memIds.length > 0) {
+        const { data: sRows } = await db.from('saves').select('state').in('user_id', memIds);
+        for (const s of sRows || []) {
+          const xp = Math.max(0, Number((s.state as Record<string, unknown>)?.clanXp || 0));
+          if (xp > maxXp) maxXp = xp;
+        }
+      }
+      const clanLevel = getClanLevelFromXp(maxXp);
+      const maxMembers = getClanMaxMembers(clanLevel);
+      if (currentMembers >= maxMembers) {
+        return json({ ok: false, error: 'clan_full', maxMembers, currentMembers }, 409, origin);
+      }
+
       await db.from('players').update({ syndicate_tag: resolved.tag }).eq('user_id', userId);
       await db
         .from('clan_invites')
@@ -3970,7 +4064,7 @@ Deno.serve(async (request) => {
           ok: true,
           clan: {
             ...resolved,
-            members: 1,
+            members: currentMembers + 1,
             onlineCount: 1,
             teamPnl: 0,
             totalPoints: 0,
@@ -3992,10 +4086,75 @@ Deno.serve(async (request) => {
       if (prevTag) {
         const { data: clanRow } = await db
           .from('clans')
-          .select('member_roles')
+          .select('founder_user_id, founder_name, member_roles')
           .eq('tag', prevTag)
           .maybeSingle();
-        if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
+        const isFounder = clanRow && String(clanRow.founder_user_id) === String(userId);
+
+        if (isFounder) {
+          const { data: otherPlayers } = await db
+            .from('players')
+            .select('user_id, display_name, season_points, balance, net_worth')
+            .eq('syndicate_tag', prevTag)
+            .neq('user_id', userId)
+            .eq('is_banned', false);
+
+          if (!otherPlayers || otherPlayers.length === 0) {
+            await db.from('clans').delete().eq('tag', prevTag);
+            await db.from('clan_invites').delete().eq('clan_tag', prevTag);
+          } else {
+            const currentRoles =
+              clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+                ? { ...(clanRow.member_roles as Record<string, unknown>) }
+                : {};
+            delete currentRoles[String(userId)];
+
+            const otherIds = otherPlayers.map((p) => p.user_id);
+            const { data: sRows } = await db.from('saves').select('user_id, state').in('user_id', otherIds);
+            const sMap = new Map<number, Record<string, unknown>>();
+            for (const s of sRows || []) {
+              if (s.state && typeof s.state === 'object') sMap.set(Number(s.user_id), s.state as Record<string, unknown>);
+            }
+
+            const candidates = otherPlayers.map((cand) => {
+              const targetUidStr = String(cand.user_id);
+              const roleId = normalizeClanRole(currentRoles[targetUidStr]);
+              const rank = CLAN_ROLE_RANK[roleId] || 1;
+              const snap = sMap.get(Number(cand.user_id));
+              const contrib = Math.max(0, Math.round(Number(snap?.clanContribTotal || 0)));
+              const seasonPoints = Math.max(0, Math.round(Number(cand.season_points || 0)));
+              const netWorth = Math.max(0, Math.round(Number(cand.net_worth || 0)));
+              return {
+                ...cand,
+                roleId,
+                rank,
+                contrib,
+                seasonPoints,
+                netWorth,
+              };
+            });
+
+            candidates.sort(
+              (a, b) =>
+                b.rank - a.rank ||
+                b.contrib - a.contrib ||
+                b.seasonPoints - a.seasonPoints ||
+                b.netWorth - a.netWorth
+            );
+
+            const successor = candidates[0];
+            delete currentRoles[String(successor.user_id)];
+
+            await db
+              .from('clans')
+              .update({
+                founder_user_id: successor.user_id,
+                founder_name: successor.display_name || 'CryptoBum',
+                member_roles: currentRoles,
+              })
+              .eq('tag', prevTag);
+          }
+        } else if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
           const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
           delete nextRoles[String(userId)];
           await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
@@ -4202,6 +4361,29 @@ Deno.serve(async (request) => {
         clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
           ? { ...(clanRow.member_roles as Record<string, unknown>) }
           : {};
+
+      if (nextRoleRaw === 'deputy') {
+        let deputyCount = 0;
+        for (const [mId, r] of Object.entries(nextRoles)) {
+          if (String(mId) !== String(targetUserId) && r === 'deputy') {
+            deputyCount++;
+          }
+        }
+        if (deputyCount >= CLAN_ROLE_LIMITS.deputy) {
+          return json({ ok: false, error: 'deputy_limit_reached', max: CLAN_ROLE_LIMITS.deputy }, 409, origin);
+        }
+      } else if (nextRoleRaw === 'officer') {
+        let officerCount = 0;
+        for (const [mId, r] of Object.entries(nextRoles)) {
+          if (String(mId) !== String(targetUserId) && r === 'officer') {
+            officerCount++;
+          }
+        }
+        if (officerCount >= CLAN_ROLE_LIMITS.officer) {
+          return json({ ok: false, error: 'officer_limit_reached', max: CLAN_ROLE_LIMITS.officer }, 409, origin);
+        }
+      }
+
       if (nextRoleRaw === 'member') {
         delete nextRoles[String(targetUserId)];
       } else {
@@ -4212,6 +4394,74 @@ Deno.serve(async (request) => {
       if (updErr) throw updErr;
 
       return json({ ok: true, role: nextRoleRaw }, 200, origin);
+    }
+
+    if (action === 'clans/transfer-leader' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const targetUserId = Number(body?.targetUserId || 0);
+      if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId === userId) {
+        return json({ ok: false, error: 'invalid_target' }, 400, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag, is_banned, display_name')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (me?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+      const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+
+      const { data: clanRow } = await db
+        .from('clans')
+        .select('founder_user_id, member_roles')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+      if (String(clanRow.founder_user_id || '') !== String(userId)) {
+        return json({ ok: false, error: 'leader_only' }, 403, origin);
+      }
+
+      const { data: targetRow } = await db
+        .from('players')
+        .select('user_id, syndicate_tag, is_banned, display_name')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      if (!targetRow || (targetRow.syndicate_tag || '').trim().toUpperCase() !== clanTag) {
+        return json({ ok: false, error: 'not_in_same_clan' }, 404, origin);
+      }
+      if (targetRow.is_banned) return json({ ok: false, error: 'target_banned' }, 403, origin);
+
+      const nextRoles =
+        clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+          ? { ...(clanRow.member_roles as Record<string, unknown>) }
+          : {};
+      delete nextRoles[String(targetUserId)];
+
+      let deputyKeys = Object.entries(nextRoles)
+        .filter(([mId, r]) => String(mId) !== String(userId) && r === 'deputy')
+        .map(([mId]) => mId);
+      if (deputyKeys.length >= CLAN_ROLE_LIMITS.deputy) {
+        const demoteKey = deputyKeys[deputyKeys.length - 1];
+        nextRoles[demoteKey] = 'officer';
+      }
+      nextRoles[String(userId)] = 'deputy';
+
+      const { error: updErr } = await db
+        .from('clans')
+        .update({
+          founder_user_id: targetUserId,
+          founder_name: targetRow.display_name || 'CryptoBum',
+          member_roles: nextRoles,
+        })
+        .eq('tag', clanTag);
+      if (updErr) throw updErr;
+
+      return json({
+        ok: true,
+        newLeaderId: String(targetUserId),
+        newLeaderName: targetRow.display_name,
+      }, 200, origin);
     }
 
     if (action === 'clans/role-names' && request.method === 'POST') {
@@ -4274,6 +4524,27 @@ Deno.serve(async (request) => {
       const callerRole = getMemberRoleFromClan(String(clanRow.founder_user_id || ''), clanRow.member_roles, String(userId));
       if (CLAN_ROLE_RANK[callerRole] < CLAN_ROLE_RANK.officer) {
         return json({ ok: false, error: 'forbidden' }, 403, origin);
+      }
+
+      const { data: memberRows } = await db
+        .from('players')
+        .select('user_id')
+        .eq('syndicate_tag', clanTag)
+        .eq('is_banned', false);
+      const currentMembers = memberRows?.length || 0;
+      const memIds = (memberRows || []).map((m) => m.user_id);
+      let maxXp = 0;
+      if (memIds.length > 0) {
+        const { data: sRows } = await db.from('saves').select('state').in('user_id', memIds);
+        for (const s of sRows || []) {
+          const xp = Math.max(0, Number((s.state as Record<string, unknown>)?.clanXp || 0));
+          if (xp > maxXp) maxXp = xp;
+        }
+      }
+      const clanLevel = getClanLevelFromXp(maxXp);
+      const maxMembers = getClanMaxMembers(clanLevel);
+      if (currentMembers >= maxMembers) {
+        return json({ ok: false, error: 'clan_full', maxMembers, currentMembers }, 409, origin);
       }
 
       const { data: targetRow } = await db
@@ -4415,6 +4686,27 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'clan_not_found' }, 404, origin);
       }
 
+      const { data: memberRows } = await db
+        .from('players')
+        .select('user_id')
+        .eq('syndicate_tag', clanRow.tag)
+        .eq('is_banned', false);
+      const currentMembers = memberRows?.length || 0;
+      const memIds = (memberRows || []).map((m) => m.user_id);
+      let maxXp = 0;
+      if (memIds.length > 0) {
+        const { data: sRows } = await db.from('saves').select('state').in('user_id', memIds);
+        for (const s of sRows || []) {
+          const xp = Math.max(0, Number((s.state as Record<string, unknown>)?.clanXp || 0));
+          if (xp > maxXp) maxXp = xp;
+        }
+      }
+      const clanLevel = getClanLevelFromXp(maxXp);
+      const maxMembers = getClanMaxMembers(clanLevel);
+      if (currentMembers >= maxMembers) {
+        return json({ ok: false, error: 'clan_full', maxMembers, currentMembers }, 409, origin);
+      }
+
       await db.from('players').update({ syndicate_tag: clanRow.tag }).eq('user_id', userId);
       await db.from('clan_invites').update({ status: 'accepted' }).eq('id', inviteId);
       await db
@@ -4434,7 +4726,7 @@ Deno.serve(async (request) => {
             founderUserId: String(clanRow.founder_user_id),
             founderName: clanRow.founder_name,
             roleLabels: sanitizeRoleLabels(clanRow.role_labels),
-            members: 1,
+            members: currentMembers + 1,
             onlineCount: 1,
             teamPnl: 0,
             totalPoints: 0,

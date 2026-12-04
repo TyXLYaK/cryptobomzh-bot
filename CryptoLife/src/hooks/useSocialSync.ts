@@ -42,6 +42,7 @@ import {
   sendDirectMessage,
   setClanMemberRoleRemote,
   setSyncViolationHandler,
+  transferClanLeaderRemote,
   updateClanRemote,
   updateClanRoleNamesRemote,
   type ClanInviteRow,
@@ -77,6 +78,15 @@ interface UseSocialSyncParams {
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }
 
+export interface ClanCapacityInfo {
+  maxMembers: number;
+  clanLevel: number;
+  deputyCount: number;
+  officerCount: number;
+  deputyLimit: number;
+  officerLimit: number;
+}
+
 export function useSocialSync({
   state,
   stateRef,
@@ -106,6 +116,7 @@ export function useSocialSync({
   const [liveCopyTraders, setLiveCopyTraders] = useState<CopyTraderProfile[] | null>(null);
   const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
   const [liveClanRoster, setLiveClanRoster] = useState<RemoteClanMember[] | null>(null);
+  const [clanCapacityInfo, setClanCapacityInfo] = useState<ClanCapacityInfo | null>(null);
   const [clanInvites, setClanInvites] = useState<ClanInviteRow[]>([]);
   const [creatingClan, setCreatingClan] = useState(false);
   const [joiningClanTag, setJoiningClanTag] = useState<string | null>(null);
@@ -408,6 +419,7 @@ export function useSocialSync({
 
       if (details.isMember === false && details.myTag === '') {
         setLiveClanRoster(null);
+        setClanCapacityInfo(null);
         updateAndSave((prev) => {
           if (!hasClan(prev)) return prev;
           return {
@@ -432,6 +444,16 @@ export function useSocialSync({
       }
 
       setLiveClanRoster(details.members);
+      if (details.maxMembers) {
+        setClanCapacityInfo({
+          maxMembers: details.maxMembers,
+          clanLevel: details.clanLevel || 1,
+          deputyCount: details.deputyCount || 0,
+          officerCount: details.officerCount || 0,
+          deputyLimit: details.deputyLimit || 2,
+          officerLimit: details.officerLimit || 5,
+        });
+      }
 
       const curSyn = stateRef.current.customSyndicate;
       if (curSyn && curSyn.tag === tag) {
@@ -1000,11 +1022,19 @@ export function useSocialSync({
       setJoiningClanTag(null);
       if (!remote.ok || !remote.clan) {
         playSfx('loss');
-        notify(
-          cur.lang === 'en'
-            ? 'Could not join clan. Refresh the list and try again.'
-            : 'Не удалось вступить в клан. Обнови список и попробуй снова.'
-        );
+        if (remote.error === 'clan_full') {
+          notify(
+            cur.lang === 'en'
+              ? 'This clan is full! No open slots.'
+              : 'В клане нет свободных мест! Клан заполнен.'
+          );
+        } else {
+          notify(
+            cur.lang === 'en'
+              ? 'Could not join clan. Refresh the list and try again.'
+              : 'Не удалось вступить в клан. Обнови список и попробуй снова.'
+          );
+        }
         return;
       }
       nextClan = {
@@ -1040,6 +1070,7 @@ export function useSocialSync({
     const res = dispatch({ type: 'leaveSyndicate', nowMs: Date.now() });
     if (res.ok) {
       setLiveClanRoster(null);
+      setClanCapacityInfo(null);
       queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
       if (hasSession()) {
         void leaveClanRemote().then(() => {
@@ -1198,16 +1229,70 @@ export function useSocialSync({
     const res = await setClanMemberRoleRemote(targetUserId, role);
     if (!res.ok) {
       playSfx('loss');
-      notify(
-        cur.lang === 'en'
-          ? 'Could not change member role.'
-          : 'Не удалось изменить роль участника.'
-      );
+      if (res.error === 'deputy_limit_reached') {
+        notify(
+          cur.lang === 'en'
+            ? 'Deputy quota reached (max 2)!'
+            : 'Лимит заместителей исчерпан (максимум 2)!'
+        );
+      } else if (res.error === 'officer_limit_reached') {
+        notify(
+          cur.lang === 'en'
+            ? 'Officer quota reached (max 5)!'
+            : 'Лимит вербовщиков/офицеров исчерпан (максимум 5)!'
+        );
+      } else {
+        notify(
+          cur.lang === 'en'
+            ? 'Could not change member role.'
+            : 'Не удалось изменить роль участника.'
+        );
+      }
       return false;
     }
     playSfx('win');
     notify(cur.lang === 'en' ? 'Member role updated!' : 'Роль участника обновлена!');
     await syncClanRoster(cur.customSyndicate.tag);
+    return true;
+  };
+
+  const handleTransferClanLeader = async (
+    targetUserId: string,
+    targetNick: string
+  ): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !cur.customSyndicate || !hasSession()) return false;
+    const res = await transferClanLeaderRemote(targetUserId);
+    if (!res.ok) {
+      playSfx('loss');
+      notify(
+        cur.lang === 'en'
+          ? 'Failed to transfer leadership.'
+          : 'Не удалось передать лидерство клана.'
+      );
+      return false;
+    }
+    playSfx('win');
+    notify(
+      cur.lang === 'en'
+        ? `Leadership transferred to ${targetNick}!`
+        : `Лидерство клана передано игроку ${targetNick}!`
+    );
+    updateAndSave((prev) => {
+      if (!prev.customSyndicate) return prev;
+      return {
+        ...prev,
+        customSyndicate: {
+          ...prev.customSyndicate,
+          founderUserId: targetUserId,
+          founderName: targetNick,
+          isFounder: false,
+          role: 'deputy',
+        },
+      };
+    });
+    await syncClanRoster(cur.customSyndicate.tag);
+    void fetchClans().then((list) => list && setLiveClans(list));
     return true;
   };
 
@@ -1256,6 +1341,10 @@ export function useSocialSync({
           ru: `Приглашение для ${target.nick} уже отправлено.`,
           en: `${target.nick} already has a pending invite.`,
         },
+        clan_full: {
+          ru: 'В клане нет свободных мест! Прокачайте уровень клана.',
+          en: 'Clan is full! Level up the clan to increase capacity.',
+        },
         forbidden: {
           ru: 'У твоей роли нет прав приглашать в клан.',
           en: 'Your role cannot send clan invitations.',
@@ -1292,11 +1381,19 @@ export function useSocialSync({
     const res = await respondClanInviteRemote(inviteId, accept);
     if (!res.ok) {
       playSfx('loss');
-      notify(
-        cur.lang === 'en'
-          ? 'Invitation is no longer available.'
-          : 'Приглашение больше не актуально.'
-      );
+      if (res.error === 'clan_full') {
+        notify(
+          cur.lang === 'en'
+            ? 'This clan is already full.'
+            : 'В этом клане закончились свободные места.'
+        );
+      } else {
+        notify(
+          cur.lang === 'en'
+            ? 'Invitation is no longer available.'
+            : 'Приглашение больше не актуально.'
+        );
+      }
       const refreshed = await fetchClanInvites();
       if (refreshed) setClanInvites(refreshed);
       return;
@@ -1354,6 +1451,7 @@ export function useSocialSync({
     liveCopyTraders,
     liveClans,
     liveClanRoster,
+    clanCapacityInfo,
     clanInvites,
     creatingClan,
     joiningClanTag,
@@ -1377,6 +1475,7 @@ export function useSocialSync({
     handleUpdateClanMotto,
     handleKickClanMember,
     handleSetClanMemberRole,
+    handleTransferClanLeader,
     handleUpdateClanRoleNames,
     handleInviteToClan,
     handleRespondClanInvite,

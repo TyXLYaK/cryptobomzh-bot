@@ -409,6 +409,8 @@ export interface RemoteClan {
   teamPnl: number;
   totalPoints: number;
   createdAt: string;
+  level?: number;
+  maxMembers?: number;
 }
 
 export interface RemoteClanMember {
@@ -434,6 +436,13 @@ export interface ClanRosterDetails {
   myRole?: ClanRoleId;
   myTag?: string;
   isMember?: boolean;
+  clanLevel?: number;
+  clanXp?: number;
+  maxMembers?: number;
+  deputyCount?: number;
+  officerCount?: number;
+  deputyLimit?: number;
+  officerLimit?: number;
 }
 
 export interface ClanInviteRow {
@@ -469,6 +478,13 @@ export async function fetchClanRosterDetails(tag: string): Promise<ClanRosterDet
     myRole: typeof res.myRole === 'string' ? (res.myRole as ClanRoleId) : undefined,
     myTag: typeof res.myTag === 'string' ? res.myTag : undefined,
     isMember: typeof res.isMember === 'boolean' ? res.isMember : undefined,
+    clanLevel: typeof res.clanLevel === 'number' ? res.clanLevel : undefined,
+    clanXp: typeof res.clanXp === 'number' ? res.clanXp : undefined,
+    maxMembers: typeof res.maxMembers === 'number' ? res.maxMembers : undefined,
+    deputyCount: typeof res.deputyCount === 'number' ? res.deputyCount : undefined,
+    officerCount: typeof res.officerCount === 'number' ? res.officerCount : undefined,
+    deputyLimit: typeof res.deputyLimit === 'number' ? res.deputyLimit : undefined,
+    officerLimit: typeof res.officerLimit === 'number' ? res.officerLimit : undefined,
   };
 }
 
@@ -598,6 +614,12 @@ export async function respondClanInviteRemote(
   accept: boolean
 ): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
   return postClanAction('/clans/invite/respond', { inviteId: Number(inviteId), accept });
+}
+
+export async function transferClanLeaderRemote(
+  targetUserId: string
+): Promise<{ ok: boolean; newLeaderId?: string; newLeaderName?: string; error?: string }> {
+  return postClanAction('/clans/transfer-leader', { targetUserId: Number(targetUserId) });
 }
 
 export interface DmPeer {

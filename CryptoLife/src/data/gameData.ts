@@ -1541,36 +1541,50 @@ export const CLAN_ROLES: ClanRoleDef[] = [
   },
 ];
 
+export const CLAN_ROLE_LIMITS = {
+  leader: 1,
+  deputy: 2,
+  officer: 5,
+  veteran: Infinity,
+  member: Infinity,
+} as const;
+
 export interface ClanLevelDef {
   level: number;
   minXp: number;
+  maxMembers: number;
   pnlMultBonus: number;
   ruTitle: string;
   enTitle: string;
 }
 
 export const CLAN_LEVELS: ClanLevelDef[] = [
-  { level: 1, minXp: 0, pnlMultBonus: 0, ruTitle: 'Сходка', enTitle: 'Crew' },
-  { level: 2, minXp: 150, pnlMultBonus: 0.02, ruTitle: 'Дворовая бригада', enTitle: 'Street Squad' },
-  { level: 3, minXp: 350, pnlMultBonus: 0.04, ruTitle: 'Артель', enTitle: 'Guild' },
-  { level: 4, minXp: 650, pnlMultBonus: 0.06, ruTitle: 'Братство', enTitle: 'Brotherhood' },
-  { level: 5, minXp: 1050, pnlMultBonus: 0.08, ruTitle: 'Синдикат', enTitle: 'Syndicate' },
-  { level: 6, minXp: 1550, pnlMultBonus: 0.1, ruTitle: 'Консорциум', enTitle: 'Consortium' },
-  { level: 7, minXp: 2150, pnlMultBonus: 0.12, ruTitle: 'Картель', enTitle: 'Cartel' },
-  { level: 8, minXp: 2900, pnlMultBonus: 0.14, ruTitle: 'Альянс', enTitle: 'Alliance' },
-  { level: 9, minXp: 3800, pnlMultBonus: 0.16, ruTitle: 'Трест', enTitle: 'Trust' },
-  { level: 10, minXp: 4900, pnlMultBonus: 0.18, ruTitle: 'Трейд-дом', enTitle: 'Trading House' },
-  { level: 11, minXp: 6200, pnlMultBonus: 0.2, ruTitle: 'Китовый пул', enTitle: 'Whale Pool' },
-  { level: 12, minXp: 7800, pnlMultBonus: 0.22, ruTitle: 'Биржевой орден', enTitle: 'Market Order' },
-  { level: 13, minXp: 9700, pnlMultBonus: 0.24, ruTitle: 'Хедж-фонд', enTitle: 'Hedge Fund' },
-  { level: 14, minXp: 12000, pnlMultBonus: 0.26, ruTitle: 'Маркетмейкеры', enTitle: 'Market Makers' },
-  { level: 15, minXp: 14800, pnlMultBonus: 0.28, ruTitle: 'Совет Сити', enTitle: 'City Council' },
-  { level: 16, minXp: 18200, pnlMultBonus: 0.3, ruTitle: 'Олигархат', enTitle: 'Oligarchy' },
-  { level: 17, minXp: 22400, pnlMultBonus: 0.32, ruTitle: 'Империя', enTitle: 'Empire' },
-  { level: 18, minXp: 27800, pnlMultBonus: 0.35, ruTitle: 'Цитадель', enTitle: 'Citadel' },
-  { level: 19, minXp: 35000, pnlMultBonus: 0.38, ruTitle: 'Пантеон Сити', enTitle: 'City Pantheon' },
-  { level: 20, minXp: 45000, pnlMultBonus: 0.42, ruTitle: 'Легенды Туземуна', enTitle: 'Moon Legends' },
+  { level: 1, minXp: 0, maxMembers: 25, pnlMultBonus: 0, ruTitle: 'Сходка', enTitle: 'Crew' },
+  { level: 2, minXp: 150, maxMembers: 26, pnlMultBonus: 0.02, ruTitle: 'Дворовая бригада', enTitle: 'Street Squad' },
+  { level: 3, minXp: 350, maxMembers: 27, pnlMultBonus: 0.04, ruTitle: 'Артель', enTitle: 'Guild' },
+  { level: 4, minXp: 650, maxMembers: 28, pnlMultBonus: 0.06, ruTitle: 'Братство', enTitle: 'Brotherhood' },
+  { level: 5, minXp: 1050, maxMembers: 30, pnlMultBonus: 0.08, ruTitle: 'Синдикат', enTitle: 'Syndicate' },
+  { level: 6, minXp: 1550, maxMembers: 31, pnlMultBonus: 0.1, ruTitle: 'Консорциум', enTitle: 'Consortium' },
+  { level: 7, minXp: 2150, maxMembers: 32, pnlMultBonus: 0.12, ruTitle: 'Картель', enTitle: 'Cartel' },
+  { level: 8, minXp: 2900, maxMembers: 34, pnlMultBonus: 0.14, ruTitle: 'Альянс', enTitle: 'Alliance' },
+  { level: 9, minXp: 3800, maxMembers: 35, pnlMultBonus: 0.16, ruTitle: 'Трест', enTitle: 'Trust' },
+  { level: 10, minXp: 4900, maxMembers: 36, pnlMultBonus: 0.18, ruTitle: 'Трейд-дом', enTitle: 'Trading House' },
+  { level: 11, minXp: 6200, maxMembers: 38, pnlMultBonus: 0.2, ruTitle: 'Китовый пул', enTitle: 'Whale Pool' },
+  { level: 12, minXp: 7800, maxMembers: 39, pnlMultBonus: 0.22, ruTitle: 'Биржевой орден', enTitle: 'Market Order' },
+  { level: 13, minXp: 9700, maxMembers: 40, pnlMultBonus: 0.24, ruTitle: 'Хедж-фонд', enTitle: 'Hedge Fund' },
+  { level: 14, minXp: 12000, maxMembers: 42, pnlMultBonus: 0.26, ruTitle: 'Маркетмейкеры', enTitle: 'Market Makers' },
+  { level: 15, minXp: 14800, maxMembers: 43, pnlMultBonus: 0.28, ruTitle: 'Совет Сити', enTitle: 'City Council' },
+  { level: 16, minXp: 18200, maxMembers: 44, pnlMultBonus: 0.3, ruTitle: 'Олигархат', enTitle: 'Oligarchy' },
+  { level: 17, minXp: 22400, maxMembers: 46, pnlMultBonus: 0.32, ruTitle: 'Империя', enTitle: 'Empire' },
+  { level: 18, minXp: 27800, maxMembers: 47, pnlMultBonus: 0.35, ruTitle: 'Цитадель', enTitle: 'Citadel' },
+  { level: 19, minXp: 35000, maxMembers: 48, pnlMultBonus: 0.38, ruTitle: 'Пантеон Сити', enTitle: 'City Pantheon' },
+  { level: 20, minXp: 45000, maxMembers: 50, pnlMultBonus: 0.42, ruTitle: 'Легенды Туземуна', enTitle: 'Moon Legends' },
 ];
+
+export function getClanMaxMembers(level: number): number {
+  const safeLv = Math.max(1, Math.min(CLAN_LEVELS.length, Math.floor(level || 1)));
+  return CLAN_LEVELS[safeLv - 1]?.maxMembers || 25;
+}
 
 export interface ClanUpgradeDef {
   id: string;
