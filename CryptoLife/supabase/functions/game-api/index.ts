@@ -665,8 +665,16 @@ function normalizeClanRole(raw: unknown): ClanRoleId {
   return raw === 'deputy' || raw === 'officer' || raw === 'veteran' || raw === 'member' ? raw : 'member';
 }
 
-function sanitizeRoleLabels(raw: unknown): Partial<Record<ClanRoleId, string>> {
-  const out: Partial<Record<ClanRoleId, string>> = {};
+type SanitizedRoleLabels = Partial<Record<ClanRoleId, string>> & {
+  __icons?: Partial<Record<ClanRoleId, string>>;
+  __announcement?: string;
+  __announcementBy?: string;
+  __announcementAt?: string;
+  __research?: string[];
+};
+
+function sanitizeRoleLabels(raw: unknown): SanitizedRoleLabels {
+  const out: SanitizedRoleLabels = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   const rec = raw as Record<string, unknown>;
   for (const key of ALL_CLAN_ROLE_IDS) {
@@ -677,6 +685,46 @@ function sanitizeRoleLabels(raw: unknown): Partial<Record<ClanRoleId, string>> {
       .trim()
       .slice(0, 22);
     if (clean) out[key] = clean;
+  }
+  if (rec.__icons && typeof rec.__icons === 'object' && !Array.isArray(rec.__icons)) {
+    const rawIcons = rec.__icons as Record<string, unknown>;
+    const cleanIcons: Partial<Record<ClanRoleId, string>> = {};
+    for (const key of ALL_CLAN_ROLE_IDS) {
+      if (typeof rawIcons[key] !== 'string') continue;
+      const ic = rawIcons[key].trim().slice(0, 8);
+      if (ic) cleanIcons[key] = ic;
+    }
+    if (Object.keys(cleanIcons).length > 0) {
+      out.__icons = cleanIcons;
+    }
+  }
+  if (typeof rec.__announcement === 'string') {
+    const ann = rec.__announcement
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 180);
+    if (ann) {
+      out.__announcement = ann;
+      if (typeof rec.__announcementBy === 'string') {
+        out.__announcementBy = rec.__announcementBy.trim().slice(0, 32);
+      }
+      if (typeof rec.__announcementAt === 'string') {
+        out.__announcementAt = rec.__announcementAt.trim().slice(0, 32);
+      }
+    }
+  }
+  if (Array.isArray(rec.__research)) {
+    const cleanRes = Array.from(
+      new Set(
+        rec.__research
+          .filter((x): x is string => typeof x === 'string' && /^clan_[a-z0-9_]{2,24}$/.test(x))
+          .slice(0, 15)
+      )
+    );
+    if (cleanRes.length > 0) {
+      out.__research = cleanRes;
+    }
   }
   return out;
 }
@@ -4170,7 +4218,7 @@ Deno.serve(async (request) => {
 
       const { data: me } = await db
         .from('players')
-        .select('syndicate_tag, is_banned')
+        .select('syndicate_tag, is_banned, display_name')
         .eq('user_id', userId)
         .maybeSingle();
       if (me?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
@@ -4179,7 +4227,7 @@ Deno.serve(async (request) => {
 
       const { data: clanRow } = await db
         .from('clans')
-        .select('tag, icon, motto, founder_user_id, member_roles')
+        .select('tag, icon, motto, founder_user_id, member_roles, role_labels')
         .eq('tag', clanTag)
         .maybeSingle();
       if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
@@ -4201,6 +4249,39 @@ Deno.serve(async (request) => {
         const cleanIcon = body.icon.trim().slice(0, 8);
         if (cleanIcon) updates.icon = cleanIcon;
       }
+      const nextLabels = sanitizeRoleLabels(clanRow.role_labels);
+      if (typeof body.announcement === 'string') {
+        const cleanAnn = body.announcement
+          .replace(/[\u0000-\u001F\u007F]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 180);
+        if (cleanAnn) {
+          nextLabels.__announcement = cleanAnn;
+          nextLabels.__announcementBy = me?.display_name || 'Leader';
+          nextLabels.__announcementAt = new Date().toISOString();
+        } else {
+          delete nextLabels.__announcement;
+          delete nextLabels.__announcementBy;
+          delete nextLabels.__announcementAt;
+        }
+        updates.role_labels = nextLabels;
+      }
+      if (Array.isArray(body?.research)) {
+        const cleanRes = Array.from(
+          new Set(
+            (body.research as unknown[])
+              .filter((x): x is string => typeof x === 'string' && /^clan_[a-z0-9_]{2,24}$/.test(x))
+              .slice(0, 15)
+          )
+        );
+        if (cleanRes.length > 0) {
+          nextLabels.__research = cleanRes;
+        } else {
+          delete nextLabels.__research;
+        }
+        updates.role_labels = nextLabels;
+      }
       if (Object.keys(updates).length === 0) {
         return json({ ok: false, error: 'nothing_to_update' }, 400, origin);
       }
@@ -4213,6 +4294,7 @@ Deno.serve(async (request) => {
           ok: true,
           motto: typeof updates.motto === 'string' ? updates.motto : clanRow.motto,
           icon: typeof updates.icon === 'string' ? updates.icon : clanRow.icon,
+          roleLabels: nextLabels,
         },
         200,
         origin
@@ -4481,17 +4563,26 @@ Deno.serve(async (request) => {
 
       const { data: clanRow } = await db
         .from('clans')
-        .select('tag, founder_user_id')
+        .select('tag, founder_user_id, role_labels')
         .eq('tag', clanTag)
         .maybeSingle();
       if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
 
-      // STRICT: Only the clan leader (founder) may rename role titles
+      // STRICT: Only the clan leader (founder) may rename role titles or icons
       if (String(clanRow.founder_user_id || '') !== String(userId)) {
         return json({ ok: false, error: 'leader_only' }, 403, origin);
       }
 
+      const existingLabels = sanitizeRoleLabels(clanRow.role_labels);
       const cleanLabels = sanitizeRoleLabels(body.roleLabels);
+      if (existingLabels.__announcement && cleanLabels.__announcement === undefined) {
+        cleanLabels.__announcement = existingLabels.__announcement;
+        cleanLabels.__announcementBy = existingLabels.__announcementBy;
+        cleanLabels.__announcementAt = existingLabels.__announcementAt;
+      }
+      if (existingLabels.__research && cleanLabels.__research === undefined) {
+        cleanLabels.__research = existingLabels.__research;
+      }
       const { error: updErr } = await db.from('clans').update({ role_labels: cleanLabels }).eq('tag', clanTag);
       if (updErr) throw updErr;
 

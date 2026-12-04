@@ -27,7 +27,10 @@ import {
   AVATARS,
   CLAN_ICONS,
   CLAN_LEVELS,
+  CLAN_MAX_RESEARCH_NODES,
+  CLAN_RESEARCH_BRANCHES,
   CLAN_ROLES,
+  CLAN_ROLE_ICON_CHOICES,
   CLAN_ROLE_LIMITS,
   CLAN_UPGRADES,
   CONTEXT_TOURS,
@@ -43,6 +46,8 @@ import {
   createCrashRound,
   createInitialCoins,
   createInitialState,
+  getClanRoleIcon,
+  getClanRoleLabel,
   getGrossAssets,
   getNetWorth,
   getShopBonuses,
@@ -1140,10 +1145,14 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
         expect(CLAN_LEVELS[i].pnlMultBonus).toBeGreaterThanOrEqual(CLAN_LEVELS[i - 1].pnlMultBonus);
       }
     }
-    expect(CLAN_UPGRADES.length).toBe(9);
+    expect(CLAN_UPGRADES.length).toBe(25);
+    expect(CLAN_RESEARCH_BRANCHES.length).toBe(5);
+    expect(CLAN_MAX_RESEARCH_NODES).toBe(15);
     for (const upg of CLAN_UPGRADES) {
       expect(upg.minLevel).toBeGreaterThanOrEqual(1);
       expect(upg.minLevel).toBeLessThanOrEqual(20);
+      expect(upg.tier).toBeGreaterThanOrEqual(1);
+      expect(upg.tier).toBeLessThanOrEqual(5);
     }
   });
 
@@ -1474,5 +1483,110 @@ describe('busy-state settlements & rollover balance invariants', () => {
     ];
     const fallbackSuccessor = pickSuccessor(noDeputiesRoster);
     expect(fallbackSuccessor?.userId).toBe('off_2');
+
+    // Custom role icons & labels + announcement metadata in roleLabels
+    expect(CLAN_ROLE_ICON_CHOICES.length).toBeGreaterThanOrEqual(15);
+    expect(getClanRoleIcon('leader', undefined)).toBe('⚜️');
+    expect(getClanRoleIcon('deputy', undefined)).toBe('⚔️');
+    const customRoleLabels = {
+      leader: 'Верховный босс',
+      deputy: 'Генерал',
+      __icons: {
+        leader: '🐉',
+        deputy: '🔥',
+      },
+      __announcement: 'Фармим китов в 20:00 МСК!',
+      __announcementBy: 'Boss',
+    };
+    expect(getClanRoleIcon('leader', customRoleLabels)).toBe('🐉');
+    expect(getClanRoleIcon('deputy', customRoleLabels)).toBe('🔥');
+    expect(getClanRoleIcon('officer', customRoleLabels)).toBe('📣');
+    expect(getClanRoleLabel('leader', customRoleLabels, 'ru')).toBe('Верховный босс');
+    expect(getClanRoleLabel('deputy', customRoleLabels, 'ru')).toBe('Генерал');
+  });
+
+  test('enforces 5-branch clan research tree rules: sequential tiers, leader/deputy role check, 15-node cap, and 50% reset refund', () => {
+    const coins = createInitialCoins();
+    const base = {
+      ...createInitialState(),
+      syndicateId: 'syn_custom' as const,
+      customSyndicate: {
+        tag: 'TECH',
+        name: 'Tech Syndicate',
+        icon: '🧬',
+        isFounder: false,
+        role: 'member' as const,
+      },
+      clanXp: 50_000, // Level 20
+      clanTreasury: 100_000,
+    };
+
+    // Regular member cannot buy clan research
+    const memberTry = applyCommand(
+      base,
+      { type: 'buyClanUpgrade', upgradeId: 'clan_fee_cut' },
+      { coins }
+    );
+    expect(memberTry.ok).toBe(false);
+
+    // Deputy or Leader can research Tier 1, but cannot skip directly to Tier 2
+    const deputyState = {
+      ...base,
+      customSyndicate: {
+        ...base.customSyndicate,
+        role: 'deputy' as const,
+      },
+    };
+    const skipTierTry = applyCommand(
+      deputyState,
+      { type: 'buyClanUpgrade', upgradeId: 'clan_trade_2' },
+      { coins }
+    );
+    expect(skipTierTry.ok).toBe(false);
+
+    const tier1Res = applyCommand(
+      deputyState,
+      { type: 'buyClanUpgrade', upgradeId: 'clan_fee_cut' },
+      { coins }
+    );
+    expect(tier1Res.ok).toBe(true);
+    expect(tier1Res.state.clanUpgrades['clan_fee_cut']).toBe(true);
+
+    // Now Tier 2 in trading branch is unlocked
+    const tier2Res = applyCommand(
+      tier1Res.state,
+      { type: 'buyClanUpgrade', upgradeId: 'clan_trade_2' },
+      { coins }
+    );
+    expect(tier2Res.ok).toBe(true);
+    expect(tier2Res.state.clanUpgrades['clan_trade_2']).toBe(true);
+
+    // Researching 3 full branches (15 nodes) hits CLAN_MAX_RESEARCH_NODES and blocks the 16th node
+    let cur = deputyState;
+    const branchesToMax = ['trading', 'mind', 'p2p'] as const;
+    for (const branchId of branchesToMax) {
+      const nodes = CLAN_UPGRADES.filter((u) => u.branch === branchId).sort((a, b) => a.tier - b.tier);
+      for (const node of nodes) {
+        const res = applyCommand(cur, { type: 'buyClanUpgrade', upgradeId: node.id }, { coins });
+        expect(res.ok).toBe(true);
+        cur = res.state;
+      }
+    }
+    expect(Object.keys(cur.clanUpgrades).length).toBe(CLAN_MAX_RESEARCH_NODES);
+
+    // 16th node (whale tier 1) must be rejected due to 15-node strategic cap
+    const overCapTry = applyCommand(
+      cur,
+      { type: 'buyClanUpgrade', upgradeId: 'clan_whale_radar' },
+      { coins }
+    );
+    expect(overCapTry.ok).toBe(false);
+
+    // Resetting research refunds 50% of spent treasury and clears upgrades
+    const treasuryBeforeReset = cur.clanTreasury;
+    const resetRes = applyCommand(cur, { type: 'resetClanResearch' }, { coins });
+    expect(resetRes.ok).toBe(true);
+    expect(Object.keys(resetRes.state.clanUpgrades).length).toBe(0);
+    expect(resetRes.state.clanTreasury).toBeGreaterThan(treasuryBeforeReset);
   });
 });

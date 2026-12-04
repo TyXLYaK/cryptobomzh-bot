@@ -22,7 +22,8 @@ export type CoinId =
   | 'WIF';
 export type TabId = 'home' | 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
 export type CitySubtab = 'shop' | 'money' | 'jobs';
-export type ClanSubtab = 'hq' | 'roster' | 'war' | 'browse';
+export type ClanSubtab = 'hq' | 'research' | 'roster' | 'war' | 'browse';
+export type ClanResearchBranchId = 'trading' | 'mind' | 'p2p' | 'whale' | 'hustle';
 export type SocialSubtab = 'top' | 'season' | 'medals';
 export type DonateTab = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 export type AvatarRarity = 'rare' | 'epic' | 'legend' | 'mythic';
@@ -109,7 +110,14 @@ export interface MessageFrameDef {
 }
 
 export type ClanRoleId = 'leader' | 'deputy' | 'officer' | 'veteran' | 'member';
-export type ClanRoleLabels = Partial<Record<ClanRoleId, string>>;
+export type ClanRoleIcons = Partial<Record<ClanRoleId, string>>;
+export type ClanRoleLabels = Partial<Record<ClanRoleId, string>> & {
+  __icons?: ClanRoleIcons;
+  __announcement?: string;
+  __announcementBy?: string;
+  __announcementAt?: string;
+  __research?: string[];
+};
 
 export interface ClanRoleDef {
   id: ClanRoleId;

@@ -403,31 +403,83 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
   apply(bestClothBonus);
 
   if (hasClan(state)) {
-    if (state.clanUpgrades?.clan_stress_lounge) {
+    const cu = state.clanUpgrades || {};
+    // Branch 1: Trading (Терминал)
+    if (cu.clan_trade_2) {
+      b.slipCut = Math.max(b.slipCut, 0.1);
+      b.tradeEdge += 0.005;
+    }
+    if (cu.clan_slip_desk) {
+      b.slipCut = Math.max(b.slipCut, 0.2);
+      b.tradeEdge += 0.01;
+    }
+    if (cu.clan_trade_4) {
+      b.tradeEdge += 0.005;
+    }
+    if (cu.clan_citadel) {
+      b.p2pEdge += 0.01;
+    }
+
+    // Branch 2: Mind & Lounge (Психология)
+    if (cu.clan_stress_lounge) {
       b.dayFocusBonus += 3;
-      b.stressMult *= 0.88;
+      b.stressMult *= 0.92;
     }
-    if (state.clanUpgrades?.clan_p2p_desk) {
-      b.p2pEdge += 0.015;
+    if (cu.clan_mind_2) {
+      b.foodFocusBonus += 3;
+      b.dayStressRelief += 3;
     }
-    if (state.clanUpgrades?.clan_sleep_suite) {
+    if (cu.clan_sleep_suite) {
       b.sleepFocusBonus += 6;
       b.sleepStressRelief += 5;
     }
-    if (state.clanUpgrades?.clan_job_agency) {
-      b.jobMult *= 1.08;
-      b.jobFocusMult *= 0.92;
-    }
-    if (state.clanUpgrades?.clan_slip_desk) {
-      b.slipCut = Math.max(b.slipCut, 0.2);
-      b.tradeEdge += 0.015;
-    }
-    if (state.clanUpgrades?.clan_vip_lounge) {
+    if (cu.clan_vip_lounge) {
       b.dayFocusBonus += 5;
       b.stressMult *= 0.92;
     }
-    if (state.clanUpgrades?.clan_citadel) {
+    if (cu.clan_mind_5) {
+      b.sleepFocusBonus += 6;
+      b.sleepStressRelief += 5;
+      b.stressMult *= 0.94;
+    }
+
+    // Branch 3: P2P Network (P2P-Сеть)
+    if (cu.clan_p2p_1) {
+      b.p2pEdge += 0.006;
+    }
+    if (cu.clan_p2p_desk) {
       b.p2pEdge += 0.01;
+    }
+    if (cu.clan_p2p_3) {
+      b.p2pEdge += 0.01;
+      b.stressMult *= 0.96;
+    }
+    if (cu.clan_p2p_4) {
+      b.p2pEdge += 0.012;
+    }
+    if (cu.clan_p2p_5) {
+      b.p2pEdge += 0.015;
+    }
+
+    // Branch 5: Street Logistics (Логистика)
+    if (cu.clan_job_1) {
+      b.jobMult *= 1.04;
+    }
+    if (cu.clan_job_2) {
+      b.jobMult *= 1.04;
+      b.jobFocusMult *= 0.95;
+    }
+    if (cu.clan_job_agency) {
+      b.jobMult *= 1.08;
+      b.jobFocusMult *= 0.92;
+    }
+    if (cu.clan_job_4) {
+      b.jobMult *= 1.08;
+      b.dayFocusBonus += 3;
+    }
+    if (cu.clan_job_5) {
+      b.jobMult *= 1.1;
+      b.jobFocusMult *= 0.92;
     }
   }
 
@@ -704,11 +756,12 @@ export function getSpotFeeRate(state: GameState): number {
   const sb = getShopBonuses(state);
   const m = getStatusModifiers(state);
   let discounted = BALANCE.spot.baseFeeRate * m.spotFeeMult * (1 - sb.tradeEdge * 5);
-  if (hasClan(state) && state.clanUpgrades?.clan_fee_cut) {
-    discounted *= 0.88;
-  }
-  if (hasClan(state) && state.clanUpgrades?.clan_citadel) {
-    discounted *= 0.9;
+  if (hasClan(state)) {
+    const cu = state.clanUpgrades || {};
+    if (cu.clan_fee_cut) discounted *= 0.94;
+    if (cu.clan_trade_4) discounted *= 0.94;
+    if (cu.clan_citadel) discounted *= 0.9;
+    if (cu.clan_p2p_5) discounted *= 0.95;
   }
   return Math.max(BALANCE.spot.minFeeRate, Number(discounted.toFixed(4)));
 }
@@ -1011,6 +1064,15 @@ export function getClanRoleLabel(
   return lang === 'en' ? def.defaultEn : def.defaultRu;
 }
 
+export function getClanRoleIcon(
+  roleId: ClanRoleId | string | undefined | null,
+  roleLabels?: ClanRoleLabels | null
+): string {
+  const def = getClanRoleDef(roleId);
+  const customIcon = roleLabels?.__icons?.[def.id]?.trim();
+  return customIcon || def.icon;
+}
+
 export function getPlayerClanRoleId(state: GameState): ClanRoleId {
   if (state.customSyndicate?.isFounder) return 'leader';
   const r = state.customSyndicate?.role;
@@ -1051,6 +1113,165 @@ export function getClanRoster(state: GameState, playerName: string, _nowMs = Dat
   ];
 }
 
+const SEEN_CLAN_ANN_STORAGE_KEY = 'cl_seen_clan_ann_v1';
+
+export function getClanAnnouncementKey(state: GameState): string {
+  if (!hasClan(state) || !state.customSyndicate) return '';
+  const text = (state.customSyndicate.roleLabels?.__announcement || '').trim();
+  if (!text) return '';
+  const tag = state.customSyndicate.tag || '';
+  const at = state.customSyndicate.roleLabels?.__announcementAt || '';
+  return `${tag}::${text}::${at}`;
+}
+
+export function hasUnreadClanAnnouncement(state: GameState): boolean {
+  const key = getClanAnnouncementKey(state);
+  if (!key) return false;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(SEEN_CLAN_ANN_STORAGE_KEY) !== key;
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return false;
+}
+
+export function markClanAnnouncementRead(state: GameState): void {
+  const key = getClanAnnouncementKey(state);
+  if (!key) return;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SEEN_CLAN_ANN_STORAGE_KEY, key);
+      window.dispatchEvent(new CustomEvent('clan-announcement-read', { detail: key }));
+    }
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+export interface ClanResearchTotalSummary {
+  baseWarPnlPct: number;
+  levelWarPnlPct: number;
+  techWarPnlPct: number;
+  totalWarPnlPct: number;
+  whaleWaveTechPnlPct: number;
+  spotFeeDiscountPct: number;
+  slipCutPct: number;
+  tradeEdgePct: number;
+  stressCutPct: number;
+  morningFocusBonus: number;
+  sleepFocusBonus: number;
+  sleepStressRelief: number;
+  foodFocusBonus: number;
+  p2pEdgePct: number;
+  jobPayoutPct: number;
+  jobFocusSavePct: number;
+}
+
+export function getClanResearchTotalSummary(state: GameState): ClanResearchTotalSummary {
+  const inClan = hasClan(state);
+  const clanLv = getClanLevelProgress(state.clanXp || 0);
+  const cu = inClan ? state.clanUpgrades || {} : {};
+
+  const baseWarPnlPct = inClan ? 12 : 0;
+  const levelWarPnlPct = inClan ? Math.round(clanLv.current.pnlMultBonus * 100) : 0;
+  const techWarPnlPct =
+    (cu.clan_fee_cut ? 2 : 0) +
+    (cu.clan_vip_lounge ? 4 : 0) +
+    (cu.clan_citadel ? 8 : 0) +
+    (cu.clan_p2p_4 ? 3 : 0) +
+    (cu.clan_whale_1 ? 3 : 0) +
+    (cu.clan_whale_4 ? 5 : 0) +
+    (cu.clan_whale_5 ? 6 : 0);
+  const totalWarPnlPct = baseWarPnlPct + levelWarPnlPct + techWarPnlPct;
+
+  const whaleWaveTechPnlPct =
+    (cu.clan_whale_2 ? 6 : 0) +
+    (cu.clan_whale_radar ? 12 : 0) +
+    (cu.clan_whale_5 ? 12 : 0);
+
+  let feeMult = 1;
+  if (cu.clan_fee_cut) feeMult *= 0.94;
+  if (cu.clan_trade_4) feeMult *= 0.94;
+  if (cu.clan_citadel) feeMult *= 0.9;
+  if (cu.clan_p2p_5) feeMult *= 0.95;
+  const spotFeeDiscountPct = Math.round((1 - feeMult) * 100);
+
+  const slipCutPct = cu.clan_slip_desk ? 20 : cu.clan_trade_2 ? 10 : 0;
+  const tradeEdgePct = Number(
+    (
+      (cu.clan_trade_2 ? 0.5 : 0) +
+      (cu.clan_slip_desk ? 1.0 : 0) +
+      (cu.clan_trade_4 ? 0.5 : 0)
+    ).toFixed(1)
+  );
+
+  let stressMult = 1;
+  if (cu.clan_stress_lounge) stressMult *= 0.92;
+  if (cu.clan_vip_lounge) stressMult *= 0.92;
+  if (cu.clan_mind_5) stressMult *= 0.94;
+  if (cu.clan_p2p_3) stressMult *= 0.96;
+  const stressCutPct = Math.round((1 - stressMult) * 100);
+
+  const morningFocusBonus =
+    (cu.clan_stress_lounge ? 3 : 0) +
+    (cu.clan_vip_lounge ? 5 : 0) +
+    (cu.clan_job_4 ? 3 : 0);
+  const sleepFocusBonus =
+    (cu.clan_sleep_suite ? 6 : 0) +
+    (cu.clan_mind_5 ? 6 : 0);
+  const sleepStressRelief =
+    (cu.clan_mind_2 ? 3 : 0) +
+    (cu.clan_sleep_suite ? 5 : 0) +
+    (cu.clan_mind_5 ? 5 : 0);
+  const foodFocusBonus = cu.clan_mind_2 ? 3 : 0;
+
+  const p2pEdgePct = Number(
+    (
+      (cu.clan_p2p_1 ? 0.6 : 0) +
+      (cu.clan_p2p_desk ? 1.0 : 0) +
+      (cu.clan_p2p_3 ? 1.0 : 0) +
+      (cu.clan_p2p_4 ? 1.2 : 0) +
+      (cu.clan_p2p_5 ? 1.5 : 0) +
+      (cu.clan_citadel ? 1.0 : 0)
+    ).toFixed(1)
+  );
+
+  let jobMult = 1;
+  if (cu.clan_job_1) jobMult *= 1.04;
+  if (cu.clan_job_2) jobMult *= 1.04;
+  if (cu.clan_job_agency) jobMult *= 1.08;
+  if (cu.clan_job_4) jobMult *= 1.08;
+  if (cu.clan_job_5) jobMult *= 1.1;
+  const jobPayoutPct = Math.round((jobMult - 1) * 100);
+
+  let jobFocusMult = 1;
+  if (cu.clan_job_2) jobFocusMult *= 0.95;
+  if (cu.clan_job_agency) jobFocusMult *= 0.92;
+  if (cu.clan_job_5) jobFocusMult *= 0.92;
+  const jobFocusSavePct = Math.round((1 - jobFocusMult) * 100);
+
+  return {
+    baseWarPnlPct,
+    levelWarPnlPct,
+    techWarPnlPct,
+    totalWarPnlPct,
+    whaleWaveTechPnlPct,
+    spotFeeDiscountPct,
+    slipCutPct,
+    tradeEdgePct,
+    stressCutPct,
+    morningFocusBonus,
+    sleepFocusBonus,
+    sleepStressRelief,
+    foodFocusBonus,
+    p2pEdgePct,
+    jobPayoutPct,
+    jobFocusSavePct,
+  };
+}
+
 export function getTournamentBonusMult(
   state: GameState,
   _kind: 'spot' | 'limit' | 'futures',
@@ -1059,18 +1280,27 @@ export function getTournamentBonusMult(
 ): { mult: number; whaleHit: boolean } {
   const inClan = hasClan(state);
   let mult = 1 + (inClan ? getClanLevelProgress(state.clanXp || 0).current.pnlMultBonus : 0);
+  const cu = state.clanUpgrades || {};
   if (inClan) {
     mult += 0.12;
-    if (state.clanUpgrades?.clan_fee_cut) mult += 0.02;
-    if (state.clanUpgrades?.clan_vip_lounge) mult += 0.04;
-    if (state.clanUpgrades?.clan_citadel) mult += 0.08;
+    if (cu.clan_fee_cut) mult += 0.02;
+    if (cu.clan_vip_lounge) mult += 0.04;
+    if (cu.clan_citadel) mult += 0.08;
+    if (cu.clan_p2p_4) mult += 0.03;
+    if (cu.clan_whale_1) mult += 0.03;
+    if (cu.clan_whale_4) mult += 0.05;
+    if (cu.clan_whale_5) mult += 0.06;
   }
 
   const whale = getWhaleWaveState(nowMs);
   const whaleHit = whale.isActive && whale.coinId === coinId;
   if (whaleHit) {
     mult += 0.1;
-    if (inClan && state.clanUpgrades?.clan_whale_radar) mult += 0.12;
+    if (inClan) {
+      if (cu.clan_whale_2) mult += 0.06;
+      if (cu.clan_whale_radar) mult += 0.12;
+      if (cu.clan_whale_5) mult += 0.12;
+    }
   }
   return { mult, whaleHit };
 }

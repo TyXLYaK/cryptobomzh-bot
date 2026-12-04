@@ -69,6 +69,46 @@ function sanitizeRoleLabels(raw: unknown): ClanRoleLabels {
       .slice(0, 22);
     if (clean) out[key] = clean;
   }
+  if (rec.__icons && typeof rec.__icons === 'object' && !Array.isArray(rec.__icons)) {
+    const rawIcons = rec.__icons as Record<string, unknown>;
+    const cleanIcons: Partial<Record<ClanRoleId, string>> = {};
+    for (const key of ALL_CLAN_ROLE_IDS) {
+      if (typeof rawIcons[key] !== 'string') continue;
+      const ic = rawIcons[key].trim().slice(0, 8);
+      if (ic) cleanIcons[key] = ic;
+    }
+    if (Object.keys(cleanIcons).length > 0) {
+      out.__icons = cleanIcons;
+    }
+  }
+  if (typeof rec.__announcement === 'string') {
+    const ann = rec.__announcement
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 180);
+    if (ann) {
+      out.__announcement = ann;
+      if (typeof rec.__announcementBy === 'string') {
+        out.__announcementBy = rec.__announcementBy.trim().slice(0, 32);
+      }
+      if (typeof rec.__announcementAt === 'string') {
+        out.__announcementAt = rec.__announcementAt.trim().slice(0, 32);
+      }
+    }
+  }
+  if (Array.isArray(rec.__research)) {
+    const cleanRes = Array.from(
+      new Set(
+        rec.__research
+          .filter((x): x is string => typeof x === 'string' && /^clan_[a-z0-9_]{2,24}$/.test(x))
+          .slice(0, 15)
+      )
+    );
+    if (cleanRes.length > 0) {
+      out.__research = cleanRes;
+    }
+  }
   return out;
 }
 
@@ -1562,8 +1602,8 @@ const server = Bun.serve({
         const body = await readJson(req, 2_048);
         if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
 
-        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
-          `select syndicate_tag, is_banned from players where user_id = $1`,
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean; display_name: string }>(
+          `select syndicate_tag, is_banned, display_name from players where user_id = $1`,
           [uid]
         );
         if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
@@ -1575,7 +1615,8 @@ const server = Bun.serve({
           motto: string;
           founder_user_id: string;
           member_roles: unknown;
-        }>(`select icon, motto, founder_user_id, member_roles from clans where tag = $1`, [clanTag]);
+          role_labels: unknown;
+        }>(`select icon, motto, founder_user_id, member_roles, role_labels from clans where tag = $1`, [clanTag]);
         const clanRow = cRes.rows[0];
         if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
 
@@ -1591,8 +1632,42 @@ const server = Bun.serve({
             ? body.icon.trim().slice(0, 8)
             : clanRow.icon;
 
-        await db.query(`update clans set motto = $2, icon = $3 where tag = $1`, [clanTag, nextMotto, nextIcon]);
-        return sendJson({ ok: true, motto: nextMotto, icon: nextIcon });
+        const nextLabels = sanitizeRoleLabels(clanRow.role_labels);
+        if (typeof body.announcement === 'string') {
+          const cleanAnn = body.announcement.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+          if (cleanAnn) {
+            nextLabels.__announcement = cleanAnn;
+            nextLabels.__announcementBy = meRes.rows[0]?.display_name || 'Leader';
+            nextLabels.__announcementAt = new Date().toISOString();
+          } else {
+            delete nextLabels.__announcement;
+            delete nextLabels.__announcementBy;
+            delete nextLabels.__announcementAt;
+          }
+        }
+
+        if (Array.isArray(body.research)) {
+          const cleanRes = Array.from(
+            new Set(
+              (body.research as unknown[])
+                .filter((x): x is string => typeof x === 'string' && /^clan_[a-z0-9_]{2,24}$/.test(x))
+                .slice(0, 15)
+            )
+          );
+          if (cleanRes.length > 0) {
+            nextLabels.__research = cleanRes;
+          } else {
+            delete nextLabels.__research;
+          }
+        }
+
+        await db.query(`update clans set motto = $2, icon = $3, role_labels = $4::jsonb where tag = $1`, [
+          clanTag,
+          nextMotto,
+          nextIcon,
+          JSON.stringify(nextLabels),
+        ]);
+        return sendJson({ ok: true, motto: nextMotto, icon: nextIcon, roleLabels: nextLabels });
       }
 
       if (path === '/api/clans/kick' && req.method === 'POST') {
@@ -1836,14 +1911,26 @@ const server = Bun.serve({
         const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
-        const cRes = await db.query<{ founder_user_id: string }>(`select founder_user_id from clans where tag = $1`, [clanTag]);
+        const cRes = await db.query<{ founder_user_id: string; role_labels: unknown }>(
+          `select founder_user_id, role_labels from clans where tag = $1`,
+          [clanTag]
+        );
         const clanRow = cRes.rows[0];
         if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
         if (String(clanRow.founder_user_id || '') !== String(uid)) {
           return sendJson({ ok: false, error: 'leader_only' }, 403);
         }
 
+        const existingLabels = sanitizeRoleLabels(clanRow.role_labels);
         const cleanLabels = sanitizeRoleLabels(body.roleLabels);
+        if (existingLabels.__announcement && cleanLabels.__announcement === undefined) {
+          cleanLabels.__announcement = existingLabels.__announcement;
+          cleanLabels.__announcementBy = existingLabels.__announcementBy;
+          cleanLabels.__announcementAt = existingLabels.__announcementAt;
+        }
+        if (existingLabels.__research && cleanLabels.__research === undefined) {
+          cleanLabels.__research = existingLabels.__research;
+        }
         await db.query(`update clans set role_labels = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(cleanLabels)]);
         return sendJson({ ok: true, roleLabels: cleanLabels });
       }

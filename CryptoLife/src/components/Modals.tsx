@@ -36,7 +36,6 @@ import {
   CheckCheck,
   UserPlus,
   Sparkles,
-  Download,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -962,75 +961,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onResetLocalTest,
 }) => {
   const [confirmLocalReset, setConfirmLocalReset] = useState(false);
-  const [downloadingZip, setDownloadingZip] = useState(false);
-  const [copyingApi, setCopyingApi] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
 
   useEffect(() => {
     if (!open) {
       setConfirmLocalReset(false);
-      setCopyingApi('idle');
     }
   }, [open]);
-
-  const handleDownloadZip = async () => {
-    if (downloadingZip) return;
-    setDownloadingZip(true);
-    try {
-      const res = await fetch('/downloads/cryptobomzh-github-ready.zip?v=' + Date.now());
-      if (!res.ok) throw new Error('zip_fetch_failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'cryptobomzh-github-ready.zip';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch {
-      const a = document.createElement('a');
-      a.href = '/downloads/cryptobomzh-github-ready.zip';
-      a.download = 'cryptobomzh-github-ready.zip';
-      a.click();
-    } finally {
-      setDownloadingZip(false);
-    }
-  };
-
-  const handleCopyGameApi = async () => {
-    if (copyingApi === 'busy') return;
-    setCopyingApi('busy');
-    try {
-      const res = await fetch('/downloads/game-api-index.txt?v=' + Date.now());
-      if (!res.ok) throw new Error('api_fetch_failed');
-      const buf = await res.arrayBuffer();
-      const text = new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/, '');
-      await navigator.clipboard.writeText(text);
-      setCopyingApi('done');
-      window.setTimeout(() => setCopyingApi('idle'), 3000);
-    } catch {
-      setCopyingApi('error');
-      window.setTimeout(() => setCopyingApi('idle'), 3000);
-    }
-  };
-
-  const handleDownloadGameApi = async () => {
-    try {
-      const res = await fetch('/downloads/game-api-index.txt?v=' + Date.now());
-      if (!res.ok) throw new Error('api_fetch_failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'index.ts';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch {
-      // ignore
-    }
-  };
 
   if (!open) return null;
   const t = I18N[state.lang];
@@ -1138,61 +1074,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span>{t.replayTutorialBtn}</span>
                 </button>
               )}
-
-              <button
-                type="button"
-                disabled={downloadingZip}
-                onClick={() => void handleDownloadZip()}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 flex items-center justify-between gap-2 text-xs text-indigo-200 font-bold transition disabled:opacity-50"
-              >
-                <span className="flex items-center gap-2">
-                  <Download className="w-4 h-4 text-indigo-300" />
-                  <span>
-                    {downloadingZip
-                      ? state.lang === 'en'
-                        ? 'Downloading ZIP...'
-                        : 'Скачиваем архив...'
-                      : state.lang === 'en'
-                        ? 'Download Project Archive (ZIP)'
-                        : 'Скачать архив проекта (ZIP)'}
-                  </span>
-                </span>
-                <span className="text-[11px] font-mono-num text-indigo-300/80">~1.2 MB</span>
-              </button>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={copyingApi === 'busy'}
-                  onClick={() => void handleCopyGameApi()}
-                  className="min-h-[40px] px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 flex items-center justify-center gap-1.5 text-[11px] text-sky-200 font-bold transition"
-                >
-                  <Check className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                  <span className="truncate">
-                    {copyingApi === 'done'
-                      ? state.lang === 'en'
-                        ? 'Copied!'
-                        : 'Скопировано!'
-                      : copyingApi === 'error'
-                        ? state.lang === 'en'
-                          ? 'Error'
-                          : 'Ошибка'
-                        : state.lang === 'en'
-                          ? 'Copy game-api code'
-                          : 'Копировать game-api'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDownloadGameApi()}
-                  className="min-h-[40px] px-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-center gap-1.5 text-[11px] text-slate-200 font-bold transition"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                  <span className="truncate">
-                    {state.lang === 'en' ? 'Download index.ts' : 'Скачать index.ts'}
-                  </span>
-                </button>
-              </div>
 
               {isAdmin && onOpenAdmin && (
                 <button
@@ -1620,6 +1501,7 @@ interface ChatModalProps {
   onChannelChange?: (ch: 'global' | 'clan' | 'dm') => void;
   onClearUnread?: (ch: 'global' | 'clan' | 'dm') => void;
   onOpenClan?: () => void;
+  onJoinClanTagFromChat?: (tag: string) => void;
   onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
   onSelectDmPeer?: (peer: DmPeer | null) => void;
   onOpenDmPeerProfile?: (peer: DmPeer) => void;
@@ -1643,6 +1525,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onChannelChange,
   onClearUnread,
   onOpenClan,
+  onJoinClanTagFromChat,
   onInspectPlayer,
   onSelectDmPeer,
   onOpenDmPeerProfile,
@@ -2125,38 +2008,101 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                     ? 'bg-emerald-500/5 border-emerald-500/30 hover:border-emerald-400/55'
                     : 'bg-[#070a12] border-slate-800/80 hover:border-slate-600/80';
 
+              const clanAdMatch =
+                channel === 'global' ? /^📣 \[([A-Z0-9]{2,4})\]\s*(.+)$/s.exec(m.text) : null;
+              const adClanTag = clanAdMatch ? clanAdMatch[1] : null;
+              const adClanText = clanAdMatch ? clanAdMatch[2] : m.text;
+
+              const headerRow = (
+                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
+                      <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
+                    </span>
+                    <span
+                      className={`font-bold truncate ${
+                        hasCustomFrame
+                          ? frame.senderClass
+                          : m.isSelf
+                            ? 'text-emerald-300'
+                            : 'text-slate-200'
+                      }`}
+                    >
+                      {m.sender}
+                    </span>
+                    {hasCustomFrame && frame.badge && (
+                      <span className="text-[11px] shrink-0">{frame.badge}</span>
+                    )}
+                    {m.role && (
+                      <span className="text-[10px] font-semibold text-sky-300 shrink-0">
+                        · {m.role}
+                      </span>
+                    )}
+                    {adClanTag && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold font-mono-num shrink-0">
+                        📣 [{adClanTag}]
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="font-mono-num">{m.time}</span>
+                    {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
+                  </div>
+                </div>
+              );
+
+              if (adClanTag) {
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-xl border border-amber-500/45 bg-gradient-to-r from-amber-950/35 via-[#070a12] to-indigo-950/30 p-2.5 space-y-2"
+                  >
+                    {canInspect ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onInspectPlayer?.({
+                            id: m.userId || 'player',
+                            nick: m.sender,
+                            avatar: m.avatar,
+                            isPlayer: Boolean(m.isSelf),
+                          })
+                        }
+                        className="w-full text-left"
+                      >
+                        {headerRow}
+                        <div className="text-amber-50/95 break-words leading-snug">{adClanText}</div>
+                      </button>
+                    ) : (
+                      <div>
+                        {headerRow}
+                        <div className="text-amber-50/95 break-words leading-snug">{adClanText}</div>
+                      </div>
+                    )}
+                    {!inClan && onJoinClanTagFromChat && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onJoinClanTagFromChat(adClanTag);
+                          }}
+                          className="h-7 px-3 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95"
+                        >
+                          <UserPlus className="w-3 h-3 text-amber-300" />
+                          <span>
+                            {isEn ? `Join [${adClanTag}]` : `Вступить в [${adClanTag}]`}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
               const cardContent = (
                 <>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
-                        <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
-                      </span>
-                      <span
-                        className={`font-bold truncate ${
-                          hasCustomFrame
-                            ? frame.senderClass
-                            : m.isSelf
-                              ? 'text-emerald-300'
-                              : 'text-slate-200'
-                        }`}
-                      >
-                        {m.sender}
-                      </span>
-                      {hasCustomFrame && frame.badge && (
-                        <span className="text-[11px] shrink-0">{frame.badge}</span>
-                      )}
-                      {m.role && (
-                        <span className="text-[10px] font-semibold text-sky-300 shrink-0">
-                          · {m.role}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="font-mono-num">{m.time}</span>
-                      {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
-                    </div>
-                  </div>
+                  {headerRow}
                   <div className="text-slate-200 break-words">{m.text}</div>
                 </>
               );

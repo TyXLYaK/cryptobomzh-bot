@@ -1,6 +1,7 @@
 import {
   AVATARS,
   CARS,
+  CLAN_MAX_RESEARCH_NODES,
   CLAN_UPGRADES,
   CLOTHES,
   CONSUMABLES,
@@ -37,6 +38,7 @@ import {
   getMaxStress,
   getNetWorth,
   getNextStreakDay,
+  getPlayerClanRoleId,
   getShopBonuses,
   getSlotBetAmount,
   getSpotExecutionPrices,
@@ -141,6 +143,7 @@ export type GameCommand =
   | { type: 'createCustomSyndicate'; tag: string; name: string; icon: string; motto?: string; nowMs: number }
   | { type: 'contributeClan'; amountUsd: number }
   | { type: 'buyClanUpgrade'; upgradeId: string }
+  | { type: 'resetClanResearch' }
   | { type: 'equipCosmetic'; cosmeticId: string }
   | { type: 'equipMessageFrame'; frameId: string }
   | { type: 'equipAvatar'; avatar: string }
@@ -1865,9 +1868,33 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Join a clan first',
         });
       }
+      const roleId = getPlayerClanRoleId(state);
+      if (roleId !== 'leader' && roleId !== 'deputy') {
+        return fail(state, 'locked', {
+          ru: 'Исследования могут выбирать только глава и заместители клана',
+          en: 'Only the clan leader and deputies can research upgrades',
+        });
+      }
       const upg = CLAN_UPGRADES.find((u) => u.id === cmd.upgradeId);
       if (!upg) return fail(state, 'invalid');
       if (state.clanUpgrades[upg.id]) return fail(state, 'already');
+
+      const activeCount = CLAN_UPGRADES.filter((u) => Boolean(state.clanUpgrades[u.id])).length;
+      if (activeCount >= CLAN_MAX_RESEARCH_NODES) {
+        return fail(state, 'limit', {
+          ru: `Лимит исследований исчерпан (${CLAN_MAX_RESEARCH_NODES}/${CLAN_MAX_RESEARCH_NODES} — макс. 3 полные ветки)`,
+          en: `Research cap reached (${CLAN_MAX_RESEARCH_NODES}/${CLAN_MAX_RESEARCH_NODES} — max 3 full branches)`,
+        });
+      }
+
+      if (upg.requiresId && !state.clanUpgrades[upg.requiresId]) {
+        const reqUpg = CLAN_UPGRADES.find((u) => u.id === upg.requiresId);
+        return fail(state, 'locked', {
+          ru: `Сначала изучи предыдущий шаг ветки: «${reqUpg?.ruName || ''}»`,
+          en: `Research the previous branch tier first: "${reqUpg?.enName || ''}"`,
+        });
+      }
+
       const clanLv = getClanLevelProgress(state.clanXp).current.level;
       if (clanLv < upg.minLevel) {
         return fail(state, 'locked', {
@@ -1884,11 +1911,40 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       return {
         ok: true,
         sfx: 'win',
-        msg: { ru: `${upg.icon} ${upg.ruName} активирован!`, en: `${upg.icon} ${upg.enName} activated!` },
+        msg: { ru: `${upg.icon} ${upg.ruName} изучено!`, en: `${upg.icon} ${upg.enName} researched!` },
         state: {
           ...state,
           clanTreasury: round2(state.clanTreasury - upg.costTreasury),
           clanUpgrades: { ...state.clanUpgrades, [upg.id]: true },
+        },
+      };
+    }
+
+    case 'resetClanResearch': {
+      if (!hasClan(state)) return fail(state, 'locked');
+      const roleId = getPlayerClanRoleId(state);
+      if (roleId !== 'leader' && roleId !== 'deputy') {
+        return fail(state, 'locked', {
+          ru: 'Сбросить древо исследований могут только глава и заместители',
+          en: 'Only the clan leader and deputies can reset research',
+        });
+      }
+      const ownedNodes = CLAN_UPGRADES.filter((u) => Boolean(state.clanUpgrades[u.id]));
+      if (ownedNodes.length === 0) return fail(state, 'invalid');
+      const refund = Math.round(
+        ownedNodes.reduce((sum, u) => sum + u.costTreasury, 0) * 0.5
+      );
+      return {
+        ok: true,
+        sfx: 'click',
+        msg: {
+          ru: `🔄 Древо сброшено (+$${refund} возвращено в казну)`,
+          en: `🔄 Research tree reset (+$${refund} refunded to treasury)`,
+        },
+        state: {
+          ...state,
+          clanTreasury: round2(state.clanTreasury + refund),
+          clanUpgrades: {},
         },
       };
     }

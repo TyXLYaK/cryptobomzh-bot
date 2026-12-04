@@ -576,7 +576,9 @@ async function postClanAction<T extends { ok?: boolean; error?: string }>(
 export async function updateClanRemote(payload: {
   motto?: string;
   icon?: string;
-}): Promise<{ ok: boolean; motto?: string; icon?: string; error?: string }> {
+  announcement?: string;
+  research?: string[];
+}): Promise<{ ok: boolean; motto?: string; icon?: string; roleLabels?: ClanRoleLabels; error?: string }> {
   return postClanAction('/clans/update', payload);
 }
 

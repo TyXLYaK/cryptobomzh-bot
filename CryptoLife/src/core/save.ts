@@ -586,6 +586,7 @@ export function hydrateState(
     seasonPeakPoints: Number(parsed.state.seasonPeakPoints) || 0,
     clanSubtab:
       parsed.state.clanSubtab === 'hq' ||
+      parsed.state.clanSubtab === 'research' ||
       parsed.state.clanSubtab === 'roster' ||
       parsed.state.clanSubtab === 'war' ||
       parsed.state.clanSubtab === 'browse'

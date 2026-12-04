@@ -32,6 +32,7 @@ import {
   formatUsd,
   getNetWorth,
   hasClan,
+  hasUnreadClanAnnouncement,
 } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
 
@@ -82,6 +83,13 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     playSfx,
   } = props;
 
+  const [, setAnnReadTick] = React.useState(0);
+  React.useEffect(() => {
+    const onRead = () => setAnnReadTick((n) => n + 1);
+    window.addEventListener('clan-announcement-read', onRead);
+    return () => window.removeEventListener('clan-announcement-read', onRead);
+  }, []);
+
   const t = I18N[state.lang];
   const mainNavItems: Array<{ id: MainNavId; label: string; icon: React.ReactNode }> = [
     { id: 'home', label: t.navHome, icon: <Home className="w-4 h-4" /> },
@@ -95,8 +103,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   ).length;
   const readyTotalCount = readyTasksCount + (canClaimStreakToday(state) ? 1 : 0);
   const inClan = hasClan(state);
+  const unreadClanAnn = inClan && hasUnreadClanAnnouncement(state);
   const hasClanAlert =
-    unlockedFeatures.clans && (pendingClanInvitesCount > 0 || (inClan && state.unreadClanChat));
+    unlockedFeatures.clans &&
+    (pendingClanInvitesCount > 0 || (inClan && (state.unreadClanChat || unreadClanAnn)));
   const hasMoreAlert = readyTotalCount > 0 || claimableReferralCount > 0 || hasClanAlert;
 
   const isMoreActive =
@@ -148,22 +158,32 @@ function useNavMenuElements(props: NavMenusSharedProps) {
             </div>
             <div className="text-[10px] text-slate-400 truncate">
               {unlockedFeatures.clans
-                ? inClan
+                ? unreadClanAnn
                   ? state.lang === 'en'
-                    ? 'Clan HQ · Roster · Syndicate Wars'
-                    : 'Штаб клана · Состав · Битва кланов'
-                  : state.lang === 'en'
-                    ? 'Join or found a syndicate'
-                    : 'Вступить в синдикат или создать свой'
+                    ? '📢 New clan announcement!'
+                    : '📢 Новое объявление для соклановцев!'
+                  : inClan
+                    ? state.lang === 'en'
+                      ? 'Clan HQ · Tech Tree · Roster · Wars'
+                      : 'Штаб · Наука · Состав · Битвы'
+                    : state.lang === 'en'
+                      ? 'Join or found a syndicate'
+                      : 'Вступить в синдикат или создать свой'
                 : state.lang === 'en'
                   ? 'Unlocks on Day 3 or $600 capital'
                   : 'Откроется на 3-й день или при капитале $600'}
             </div>
           </div>
         </div>
-        {(pendingClanInvitesCount > 0 || (inClan && state.unreadClanChat)) && (
-          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num shrink-0">
-            {pendingClanInvitesCount > 0 ? `+${pendingClanInvitesCount}` : 'NEW'}
+        {(pendingClanInvitesCount > 0 || unreadClanAnn || (inClan && state.unreadClanChat)) && (
+          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num shrink-0 animate-pulse">
+            {pendingClanInvitesCount > 0
+              ? `+${pendingClanInvitesCount}`
+              : unreadClanAnn
+                ? state.lang === 'en'
+                  ? '📢 NEW'
+                  : '📢 НОВОЕ'
+                : 'NEW'}
           </span>
         )}
       </button>

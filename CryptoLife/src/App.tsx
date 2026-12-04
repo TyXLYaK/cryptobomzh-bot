@@ -930,8 +930,18 @@ export default function App() {
   // Clan & Donate handlers
   const handleContributeClan = (amountUsd: number) =>
     dispatch({ type: 'contributeClan', amountUsd });
-  const handleBuyClanUpgrade = (upgradeId: string) =>
-    dispatch({ type: 'buyClanUpgrade', upgradeId });
+  const handleBuyClanUpgrade = (upgradeId: string) => {
+    const res = dispatch({ type: 'buyClanUpgrade', upgradeId });
+    if (res.ok) {
+      social.handleSyncClanResearch(res.state.clanUpgrades);
+    }
+  };
+  const handleResetClanResearch = () => {
+    const res = dispatch({ type: 'resetClanResearch' });
+    if (res.ok) {
+      social.handleSyncClanResearch(res.state.clanUpgrades);
+    }
+  };
   const handleEquipCosmetic = (cosmeticId: string) =>
     dispatch({ type: 'equipCosmetic', cosmeticId });
   const handleEquipMessageFrame = (frameId: string) =>
@@ -1640,11 +1650,14 @@ export default function App() {
                   onCreateSyndicate={social.handleCreateCustomSyndicate}
                   onContributeClan={handleContributeClan}
                   onBuyClanUpgrade={handleBuyClanUpgrade}
+                  onResetClanResearch={handleResetClanResearch}
                   onOpenClanChat={social.handleOpenClanChat}
                   onJumpToWhale={handleJumpToWhale}
                   onInspectPlayer={social.handleInspectPlayer}
                   onRespondClanInvite={social.handleRespondClanInvite}
                   onUpdateClanMotto={social.handleUpdateClanMotto}
+                  onUpdateClanAnnouncement={social.handleUpdateClanAnnouncement}
+                  onSendGlobalClanRecruitment={social.handleSendGlobalClanRecruitment}
                   onKickClanMember={social.handleKickClanMember}
                   onSetClanMemberRole={social.handleSetClanMemberRole}
                   onTransferClanLeader={social.handleTransferClanLeader}
@@ -2022,6 +2035,10 @@ export default function App() {
             onOpenClan={() => {
               if (state.activeSideJob) return;
               handleSwitchTab('clans');
+            }}
+            onJoinClanTagFromChat={(tag) => {
+              if (state.activeSideJob) return;
+              void social.handleJoinClanTagFromChat(tag);
             }}
             onInspectPlayer={social.handleInspectPlayer}
             onSelectDmPeer={(peer) => {

@@ -25,6 +25,11 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          const publicDownloads = path.resolve(import.meta.dirname, 'public/downloads');
+          const distDownloads = path.resolve(distDir, 'downloads');
+          if (fs.existsSync(distDir) && fs.existsSync(publicDownloads)) {
+            fs.cpSync(publicDownloads, distDownloads, {recursive: true, force: true});
+          }
         },
       },
       {
@@ -32,17 +37,26 @@ export default defineConfig(() => {
         configureServer(server) {
           server.middlewares.use('/downloads', (req, res, next) => {
             const urlPath = (req.url || '').split('?')[0];
+            const filePath = path.resolve(import.meta.dirname, 'public/downloads', urlPath.replace(/^\/+/, ''));
             res.setHeader('Access-Control-Allow-Origin', '*');
-            if (urlPath.endsWith('.txt')) {
-              res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-            } else if (urlPath.endsWith('.zip')) {
-              const filename = path.basename(urlPath).replace(/[^a-zA-Z0-9._-]/g, '') || 'cryptobomzh-github-ready.zip';
-              res.setHeader('Content-Type', 'application/zip');
-              res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-            } else if (urlPath.endsWith('.xml')) {
-              const filename = path.basename(urlPath).replace(/[^a-zA-Z0-9._-]/g, '') || 'download.xml';
-              res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-              res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+              if (urlPath.endsWith('.txt') || urlPath.endsWith('.html')) {
+                res.setHeader('Content-Type', urlPath.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8');
+                res.end(fs.readFileSync(filePath));
+                return;
+              } else if (urlPath.endsWith('.zip')) {
+                const filename = path.basename(filePath);
+                res.setHeader('Content-Type', 'application/zip');
+                res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+                res.end(fs.readFileSync(filePath));
+                return;
+              } else if (urlPath.endsWith('.xml')) {
+                const filename = path.basename(filePath);
+                res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+                res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+                res.end(fs.readFileSync(filePath));
+                return;
+              }
             }
             next();
           });

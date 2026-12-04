@@ -461,16 +461,28 @@ export function useSocialSync({
         const nextIcon = details.clanIcon || curSyn.icon;
         const nextRole = details.myRole || curSyn.role;
         const nextLabels = details.roleLabels ?? curSyn.roleLabels;
+        const remoteResearch = Array.isArray(nextLabels?.__research) ? nextLabels.__research : null;
+        const prevAnn = (curSyn.roleLabels?.__announcement || '').trim();
+        const nextAnn = (nextLabels?.__announcement || '').trim();
+        const prevAnnAt = curSyn.roleLabels?.__announcementAt || '';
+        const nextAnnAt = nextLabels?.__announcementAt || '';
+        const isFreshIncomingAnnouncement =
+          Boolean(nextAnn) && (nextAnn !== prevAnn || (nextAnnAt && nextAnnAt !== prevAnnAt));
         const changed =
           nextMotto !== curSyn.motto ||
           nextIcon !== curSyn.icon ||
           nextRole !== curSyn.role ||
           JSON.stringify(nextLabels || {}) !== JSON.stringify(curSyn.roleLabels || {});
-        if (changed) {
+        if (changed || remoteResearch) {
           updateAndSave((prev) => {
             if (!prev.customSyndicate || prev.customSyndicate.tag !== tag) return prev;
+            const nextClanUpgrades: Record<string, boolean> =
+              remoteResearch && remoteResearch.length > 0
+                ? Object.fromEntries(remoteResearch.map((id) => [id, true]))
+                : prev.clanUpgrades;
             return {
               ...prev,
+              clanUpgrades: nextClanUpgrades,
               customSyndicate: {
                 ...prev.customSyndicate,
                 motto: nextMotto,
@@ -481,10 +493,19 @@ export function useSocialSync({
               },
             };
           });
+          if (isFreshIncomingAnnouncement) {
+            playSfx('dm_notify');
+            const by = nextLabels?.__announcementBy ? ` (${nextLabels.__announcementBy})` : '';
+            notify(
+              stateRef.current.lang === 'en'
+                ? `📢 New clan announcement${by}: "${nextAnn.slice(0, 70)}"`
+                : `📢 Новое объявление клана${by}: «${nextAnn.slice(0, 70)}»`
+            );
+          }
         }
       }
     },
-    [notify, stateRef, updateAndSave]
+    [notify, playSfx, stateRef, updateAndSave]
   );
 
   // Sync clan roster on boot (detect kicks/role updates) and poll every 15s on Clans tab
@@ -1196,6 +1217,51 @@ export function useSocialSync({
     return true;
   };
 
+  const handleUpdateClanAnnouncement = async (announcementRaw: string): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !cur.customSyndicate) return false;
+    const cleanAnn = announcementRaw.trim().slice(0, 180);
+    let nextLabels: ClanRoleLabels = { ...(cur.customSyndicate.roleLabels || {}) };
+    if (cleanAnn) {
+      nextLabels.__announcement = cleanAnn;
+      nextLabels.__announcementBy = playerName;
+      nextLabels.__announcementAt = new Date().toISOString();
+    } else {
+      delete nextLabels.__announcement;
+      delete nextLabels.__announcementBy;
+      delete nextLabels.__announcementAt;
+    }
+    if (hasSession()) {
+      const res = await updateClanRemote({ announcement: cleanAnn });
+      if (!res.ok) {
+        playSfx('loss');
+        notify(
+          cur.lang === 'en'
+            ? 'Only the leader and deputies can post announcements.'
+            : 'Только глава и замы могут публиковать объявления клана.'
+        );
+        return false;
+      }
+      if (res.roleLabels) nextLabels = res.roleLabels;
+    }
+    playSfx('win');
+    updateAndSave((prev) =>
+      prev.customSyndicate
+        ? { ...prev, customSyndicate: { ...prev.customSyndicate, roleLabels: nextLabels } }
+        : prev
+    );
+    notify(
+      cleanAnn
+        ? cur.lang === 'en'
+          ? 'Clan announcement published!'
+          : 'Объявление для клана опубликовано!'
+        : cur.lang === 'en'
+          ? 'Clan announcement removed.'
+          : 'Объявление клана удалено.'
+    );
+    return true;
+  };
+
   const handleKickClanMember = async (targetUserId: string, nick: string): Promise<boolean> => {
     const cur = stateRef.current;
     if (!hasClan(cur) || !cur.customSyndicate || !hasSession()) return false;
@@ -1429,6 +1495,76 @@ export function useSocialSync({
     }
   };
 
+  const handleSyncClanResearch = (nextUpgrades: Record<string, boolean>) => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !cur.customSyndicate) return;
+    const researchIds = Object.keys(nextUpgrades).filter((k) => Boolean(nextUpgrades[k]));
+    updateAndSave((prev) => {
+      if (!prev.customSyndicate) return prev;
+      const nextLabels: ClanRoleLabels = { ...(prev.customSyndicate.roleLabels || {}) };
+      if (researchIds.length > 0) {
+        nextLabels.__research = researchIds;
+      } else {
+        delete nextLabels.__research;
+      }
+      return {
+        ...prev,
+        customSyndicate: {
+          ...prev.customSyndicate,
+          roleLabels: nextLabels,
+        },
+      };
+    });
+    if (hasSession()) {
+      void updateClanRemote({ research: researchIds });
+    }
+  };
+
+  const handleSendGlobalClanRecruitment = (customTextRaw: string): boolean => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !cur.customSyndicate) return false;
+    const tag = cur.customSyndicate.tag;
+    const name = cur.customSyndicate.name;
+    const cleanBody =
+      customTextRaw.replace(/\s+/g, ' ').trim().slice(0, 115) ||
+      (cur.lang === 'en'
+        ? `Join clan [${tag}] ${name}! Active research & daily tournaments!`
+        : `Набираем активных игроков в клан [${tag}] ${name}! Качаем науку и берём топ турнира!`);
+    const formatted = `📣 [${tag}] ${cleanBody}`;
+    handleSendChat(formatted, 'global');
+    notify(
+      cur.lang === 'en'
+        ? `📣 Clan recruitment posted to Global Chat!`
+        : `📣 Приглашение в клан [${tag}] отправлено в общий чат!`
+    );
+    return true;
+  };
+
+  const handleJoinClanTagFromChat = async (rawTag: string) => {
+    const cleanTag = rawTag.trim().toUpperCase().slice(0, 4);
+    if (!cleanTag) return;
+    const cur = stateRef.current;
+    updateAndSave((s) => ({ ...s, activeTab: 'clans', clanSubtab: 'browse' }));
+    if (hasClan(cur)) {
+      notify(
+        cur.lang === 'en'
+          ? 'You are already in a clan.'
+          : 'Ты уже состоишь в клане.'
+      );
+      return;
+    }
+    const existing = (liveClans || []).find((c) => c.tag.toUpperCase() === cleanTag);
+    await handleJoinSyndicate({
+      tag: cleanTag,
+      name: existing?.name || cleanTag,
+      icon: existing?.icon || '🚀',
+      motto: existing?.motto,
+      founderUserId: existing?.founderUserId,
+      founderName: existing?.founderName,
+      isFounder: false,
+    });
+  };
+
   const handleOpenClanChat = () => {
     playSfx('click');
     setChatChannel('clan');
@@ -1473,6 +1609,10 @@ export function useSocialSync({
     handleLeaveSyndicate,
     handleCreateCustomSyndicate,
     handleUpdateClanMotto,
+    handleUpdateClanAnnouncement,
+    handleSyncClanResearch,
+    handleSendGlobalClanRecruitment,
+    handleJoinClanTagFromChat,
     handleKickClanMember,
     handleSetClanMemberRole,
     handleTransferClanLeader,
