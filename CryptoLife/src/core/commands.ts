@@ -3042,4 +3042,5 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       };
     }
   }
+  return fail(state, 'invalid');
 }
