@@ -36,7 +36,6 @@ export const FEATURE_UNLOCK_ORDER: FeatureUnlockId[] = [
   'p2p',
   'limit_orders',
   'options',
-  'casino',
   'social',
   'listing',
   'futures',
@@ -207,45 +206,6 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     progressText: (s, nw) => ({
       ru: `Сделай 2 сделки (${s.stats.tradesCount}/2), доживи до 2 дня или набери $190 (сейчас $${Math.floor(nw)})`,
       en: `Make 2 trades (${s.stats.tradesCount}/2), reach Day 2, or hit $190 ($${Math.floor(nw)})`,
-    }),
-  },
-
-  casino: {
-    id: 'casino',
-    icon: '🎰',
-    accentClass: 'amber',
-    ruName: 'Казино: 5 игр с RTP 87%',
-    enName: 'Casino: 5 Games (87% RTP)',
-    ruBadge: 'В нижней панели',
-    enBadge: 'In bottom bar',
-    ruSummary:
-      'Подпольный игровой зал с 5 режимами: Слоты, Краш-ракета, Мины, Кубик (2D) и Колесо фортуны.',
-    enSummary:
-      'Underground arcade with 5 modes: Slots, live Crash, Mines, 6-sided Dice, and Fortune Wheel.',
-    ruSteps: [
-      'Нажми на кнопку «Казино» внизу, чтобы выбрать любую из 5 игр.',
-      'Выигрыш приносит кэш и снимает стресс, но при поражении нервы растут.',
-      'В Краше ставь за 5с до старта и жми «Забрать» до обвала; в Минах открывай безопасные клетки и вовремя забирай банк.',
-    ],
-    enSteps: [
-      'Tap Casino in the bottom bar to switch between any of the 5 games.',
-      'Wins award cash and reduce stress, while losses push stress up.',
-      'In Crash bet before launch and Cash Out early; in Mines cash out before hitting a bomb.',
-    ],
-    ruTip:
-      'Честный возврат (RTP) — 87%: на длинной дистанции казино всегда в плюсе. Играй только на свободные деньги, а не на аренду.',
-    enTip:
-      'RTP is 87%: the house always wins long-term. Only gamble spare cash — never your rent money.',
-    ruCta: 'Зайти в Казино',
-    enCta: 'Open Casino',
-    targetTab: 'casino',
-    check: (s, nw) =>
-      s.stats.tradesCount >= 3 ||
-      s.day >= 2 ||
-      nw >= 220,
-    progressText: (s, nw) => ({
-      ru: `Сделай 3 сделки (${s.stats.tradesCount}/3), доживи до 2 дня или набери $220 (сейчас $${Math.floor(nw)})`,
-      en: `Make 3 trades (${s.stats.tradesCount}/3), reach Day 2, or hit $220 ($${Math.floor(nw)})`,
     }),
   },
 
@@ -427,12 +387,12 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     enSummary:
       'Team up with real players: 20 clan levels, customizable roles, clan chat, and the race for Season Top-10 Clan rewards.',
     ruSteps: [
-      'Через меню «Клан» вступи в готовый клан или создай свой за $50 (выбери уникальную иконку, тег и девиз).',
+      'Нажми на кнопку «Клан» в нижней панели, чтобы вступить в готовый клан или создать свой за $50 (выбери уникальную иконку, тег и девиз).',
       'Развивай казну до 20 уровня, чтобы снижать комиссии и усиливать команду, и копи сезонные очки вместе с сокланами.',
       'Глава клана может переименовывать роли, а лидеры и замы — редактировать девиз и приглашать игроков через чат и профили.',
     ],
     enSteps: [
-      'Use the Clan menu to join an existing clan or found your own for $50 with a custom icon, tag, and motto.',
+      'Tap Clan in the bottom bar to join an existing clan or found your own for $50 with a custom icon, tag, and motto.',
       'Level up the treasury to 20 for team-wide perks and stack seasonal points together.',
       'Leaders can rename roles, while leaders & deputies can edit the motto and invite players from chat or profiles.',
     ],
@@ -467,7 +427,6 @@ export function getUnlockedFeatures(state: GameState, coins: Coin[]): Record<Fea
     p2p: FEATURE_UNLOCKS.p2p.check(state, nw),
     limit_orders: FEATURE_UNLOCKS.limit_orders.check(state, nw),
     options: FEATURE_UNLOCKS.options.check(state, nw),
-    casino: FEATURE_UNLOCKS.casino.check(state, nw),
     social: FEATURE_UNLOCKS.social.check(state, nw),
     listing: FEATURE_UNLOCKS.listing.check(state, nw),
     futures: FEATURE_UNLOCKS.futures.check(state, nw),

@@ -40,7 +40,6 @@ import {
   getNextStreakDay,
   getPlayerClanRoleId,
   getShopBonuses,
-  getSlotBetAmount,
   getSpotExecutionPrices,
   getSpotFeeRate,
   getStatusModifiers,
@@ -51,22 +50,19 @@ import {
   getUtcDateKey,
   hasClan,
   isUserOrderFillable,
-  pickSlotOutcome,
 } from '../utils/gameEngine';
 import type {
   Coin,
   CoinId,
   CopyTraderProfile,
   CustomSyndicate,
-  DiceFace,
   GameState,
   OptionDirection,
   OptionDurationSec,
   SideJobId,
   SpotSide,
-  WheelSectorId,
 } from '../types/game';
-import { BALANCE, calcDiceMultiplier, calcMinesMultiplier, WHEEL_SEGMENTS } from './balance';
+import { BALANCE } from './balance';
 import {
   DONATE_CONFIG,
   getDailyCashPacksUsed,
@@ -84,7 +80,7 @@ import {
   REFERRAL_CONFIG,
   REFERRAL_MILESTONES,
 } from './referral';
-import { createCounterRng, pickIndex, type Rng } from './rng';
+import { createCounterRng, type Rng } from './rng';
 import { rollP2pFillDelayMs } from './world';
 import {
   getListingMaxStake,
@@ -118,15 +114,6 @@ export type GameCommand =
   | { type: 'sideJob'; job: SideJobId; nowMs: number }
   | { type: 'sleep' }
   | { type: 'claimTask'; taskId: string }
-  | { type: 'slotsStart'; bet: number }
-  | { type: 'slotsSettle'; bet: number; mult: number }
-  | { type: 'minesStart'; bet: number; minesCount: number }
-  | { type: 'minesPick'; index: number }
-  | { type: 'minesCashout' }
-  | { type: 'diceStart'; bet: number; faces: DiceFace[] }
-  | { type: 'diceSettle'; bet: number; mult: number }
-  | { type: 'wheelStart'; bet: number; sector: WheelSectorId }
-  | { type: 'wheelSettle'; bet: number; mult: number }
   | { type: 'buyRiskyP2P'; offerId: string; amountUsd: number }
   | { type: 'resolveStreetEvent'; choice: 'a' | 'b' }
   | { type: 'spotTrade'; side: SpotSide; qty: number; nowMs: number }
@@ -175,7 +162,7 @@ export type GameCommand =
   | { type: 'stopCopyTrade'; nowMs: number }
   | { type: 'settleFinishedCopyTrade'; nowMs: number };
 
-export type CommandSfx = 'click' | 'loss' | 'trade' | 'win' | 'sleep' | 'spin';
+export type CommandSfx = 'click' | 'loss' | 'trade' | 'win' | 'sleep';
 
 export type CommandError =
   | 'noMoney'
@@ -192,38 +179,6 @@ export interface LocalizedText {
   en: string;
 }
 
-export interface SlotsStartData {
-  reels: [string, string, string];
-  mult: number;
-  bet: number;
-}
-
-export interface MinesResultData {
-  hitMine: boolean;
-  index: number;
-  mineIndices?: number[];
-  mult?: number;
-  payout?: number;
-  autoCashout?: boolean;
-}
-
-export interface DiceRollData {
-  roll: DiceFace;
-  won: boolean;
-  selectedFaces: DiceFace[];
-  mult: number;
-  bet: number;
-  payout: number;
-}
-
-export interface WheelStartData {
-  chosenSector: WheelSectorId;
-  landedSector: WheelSectorId;
-  segmentIndex: number;
-  mult: number;
-  bet: number;
-}
-
 export interface CommandContext {
   coins: Coin[];
   rng?: Rng;
@@ -235,11 +190,6 @@ export interface CommandResult {
   error?: CommandError;
   sfx?: CommandSfx;
   msg?: LocalizedText;
-  /** Extra payload for commands that need the UI to animate something. */
-  slots?: SlotsStartData;
-  mines?: MinesResultData;
-  dice?: DiceRollData;
-  wheel?: WheelStartData;
   /** RNG position before the command; with state.rngSeed it lets a server replay the outcome. */
   rngFrom?: number;
 }
@@ -290,9 +240,6 @@ export function applyCommand(state: GameState, cmd: GameCommand, ctx: CommandCon
 
 function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng: Rng): CommandResult {
   const allowedWhileBusy =
-    cmd.type === 'slotsSettle' ||
-    cmd.type === 'diceSettle' ||
-    cmd.type === 'wheelSettle' ||
     cmd.type === 'equipCosmetic' ||
     cmd.type === 'equipMessageFrame' ||
     cmd.type === 'equipAvatar' ||
@@ -563,24 +510,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Shift already in progress',
         });
       }
-      if (state.spinning) {
-        return fail(state, 'busy', {
-          ru: 'Дождись остановки слотов!',
-          en: 'Wait for slots to finish!',
-        });
-      }
-      if (state.crashBet && !state.crashBet.cashedOut) {
-        return fail(state, 'busy', {
-          ru: 'Сначала заверши раунд в Краше!',
-          en: 'Finish your active Crash round first!',
-        });
-      }
-      if (state.activeMines) {
-        return fail(state, 'busy', {
-          ru: 'Сначала заверши раунд в Минах!',
-          en: 'Finish your active Mines round first!',
-        });
-      }
       if (state.sleepSecLeft > 0) {
         return fail(state, 'busy', {
           ru: 'Сначала выспись!',
@@ -641,12 +570,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Finish your shift first!',
         });
       }
-      if (state.spinning || state.activeMines || (state.crashBet && !state.crashBet.cashedOut)) {
-        return fail(state, 'busy', {
-          ru: 'Сначала заверши игру в казино!',
-          en: 'Finish your active casino round first!',
-        });
-      }
       if (state.sleepSecLeft > 0 || state.sleptToday) {
         return { ok: false, state, error: 'already' };
       }
@@ -677,394 +600,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           focus: clampFocus(state, state.focus + task.rewardFocus),
           stress: clampStress(state, state.stress + task.rewardStress),
         },
-      };
-    }
-
-    case 'slotsStart': {
-      if (state.spinning) return { ok: false, state, error: 'busy' };
-      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
-      const bet = getSlotBetAmount(cmd.bet);
-      if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
-      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
-      if (state.focus < focusCost) {
-        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
-      }
-      const outcome = pickSlotOutcome(rng);
-      return {
-        ok: true,
-        sfx: 'spin',
-        slots: { reels: outcome.reels, mult: outcome.mult, bet },
-        state: {
-          ...state,
-          bet,
-          spinning: true,
-          focus: Math.max(0, state.focus - focusCost),
-          balance: round2(state.balance - bet),
-        },
-      };
-    }
-
-    case 'slotsSettle': {
-      if (!state.spinning) return fail(state, 'invalid');
-      const allowedMults = [0, ...BALANCE.slots.tiers.map((tier) => tier.mult)];
-      if (!Number.isFinite(cmd.mult) || !allowedMults.includes(cmd.mult)) {
-        return fail(state, 'invalid');
-      }
-      const bet = getSlotBetAmount(cmd.bet);
-      if (bet !== getSlotBetAmount(state.bet)) return fail(state, 'invalid');
-      if (cmd.mult > 0) {
-        const winAmt = round2(bet * cmd.mult);
-        const relief =
-          cmd.mult >= BALANCE.slots.bigWinMult ? BALANCE.slots.bigWinStressRelief : BALANCE.slots.winStressRelief;
-        const text = `+${usd(winAmt)} (x${cmd.mult})`;
-        return {
-          ok: true,
-          sfx: 'win',
-          msg: { ru: text, en: text },
-          state: {
-            ...state,
-            spinning: false,
-            balance: round2(state.balance + winAmt),
-            stress: clampStress(state, state.stress - relief),
-          },
-        };
-      }
-      const m = getStatusModifiers(state);
-      const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
-      const lossStress = Math.max(
-        BALANCE.slots.minLossStress,
-        Math.round((BALANCE.slots.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
-      );
-      const text = `-$${bet} · 🧠 +${lossStress}`;
-      return {
-        ok: true,
-        sfx: 'loss',
-        msg: { ru: text, en: text },
-        state: { ...state, spinning: false, stress: clampStress(state, state.stress + lossStress) },
-      };
-    }
-
-    case 'minesStart': {
-      if (state.spinning || state.activeMines) {
-        return fail(state, 'busy', {
-          ru: 'Сначала заверши текущий раунд!',
-          en: 'Finish the current round first!',
-        });
-      }
-      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
-      const bet = getSlotBetAmount(cmd.bet);
-      const validCounts = BALANCE.mines.validMinesCounts as readonly number[];
-      if (!validCounts.includes(cmd.minesCount)) return fail(state, 'invalid');
-      if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
-      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
-      if (state.focus < focusCost) {
-        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
-      }
-
-      const pool = Array.from({ length: BALANCE.mines.gridSize }, (_, idx) => idx);
-      for (let i = 0; i < cmd.minesCount; i++) {
-        const swapIdx = i + pickIndex(rng, pool.length - i);
-        const tmp = pool[i];
-        pool[i] = pool[swapIdx];
-        pool[swapIdx] = tmp;
-      }
-      const mineIndices = pool.slice(0, cmd.minesCount).sort((a, b) => a - b);
-
-      return {
-        ok: true,
-        sfx: 'click',
-        state: {
-          ...state,
-          bet,
-          focus: Math.max(0, state.focus - focusCost),
-          balance: round2(state.balance - bet),
-          activeMines: {
-            stake: bet,
-            minesCount: cmd.minesCount,
-            mineIndices,
-            revealedSafe: [],
-          },
-        },
-      };
-    }
-
-    case 'minesPick': {
-      const mines = state.activeMines;
-      if (!mines) return fail(state, 'invalid');
-      if (!Number.isInteger(cmd.index) || cmd.index < 0 || cmd.index >= BALANCE.mines.gridSize) {
-        return fail(state, 'invalid');
-      }
-      if (mines.revealedSafe.includes(cmd.index)) {
-        return fail(state, 'already');
-      }
-
-      if (mines.mineIndices.includes(cmd.index)) {
-        const m = getStatusModifiers(state);
-        const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
-        const lossStress = Math.max(
-          BALANCE.mines.minLossStress,
-          Math.round((BALANCE.mines.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
-        );
-        const text = `💥 -$${mines.stake} · 🧠 +${lossStress}`;
-        return {
-          ok: true,
-          sfx: 'loss',
-          msg: { ru: text, en: text },
-          mines: {
-            hitMine: true,
-            index: cmd.index,
-            mineIndices: mines.mineIndices,
-          },
-          state: {
-            ...state,
-            activeMines: null,
-            stress: clampStress(state, state.stress + lossStress),
-          },
-        };
-      }
-
-      const nextRevealed = [...mines.revealedSafe, cmd.index];
-      const mult = calcMinesMultiplier(nextRevealed.length, mines.minesCount);
-      const maxSafe = BALANCE.mines.gridSize - mines.minesCount;
-
-      if (nextRevealed.length >= maxSafe) {
-        const payout = round2(mines.stake * mult);
-        const relief =
-          mult >= BALANCE.mines.bigWinMult ? BALANCE.mines.bigWinStressRelief : BALANCE.mines.winStressRelief;
-        const text = `+${usd(payout)} (x${mult})`;
-        return {
-          ok: true,
-          sfx: 'win',
-          msg: { ru: text, en: text },
-          mines: {
-            hitMine: false,
-            index: cmd.index,
-            mineIndices: mines.mineIndices,
-            mult,
-            payout,
-            autoCashout: true,
-          },
-          state: {
-            ...state,
-            activeMines: null,
-            balance: round2(state.balance + payout),
-            stress: clampStress(state, state.stress - relief),
-          },
-        };
-      }
-
-      return {
-        ok: true,
-        sfx: 'trade',
-        mines: {
-          hitMine: false,
-          index: cmd.index,
-          mult,
-        },
-        state: {
-          ...state,
-          activeMines: {
-            ...mines,
-            revealedSafe: nextRevealed,
-          },
-        },
-      };
-    }
-
-    case 'minesCashout': {
-      const mines = state.activeMines;
-      if (!mines) return fail(state, 'invalid');
-      if (mines.revealedSafe.length < 1) {
-        return fail(state, 'locked', {
-          ru: 'Открой хотя бы 1 безопасную клетку!',
-          en: 'Reveal at least 1 safe tile first!',
-        });
-      }
-      const mult = calcMinesMultiplier(mines.revealedSafe.length, mines.minesCount);
-      const payout = round2(mines.stake * mult);
-      const relief =
-        mult >= BALANCE.mines.bigWinMult ? BALANCE.mines.bigWinStressRelief : BALANCE.mines.winStressRelief;
-      const text = `+${usd(payout)} (x${mult})`;
-      return {
-        ok: true,
-        sfx: 'win',
-        msg: { ru: text, en: text },
-        mines: {
-          hitMine: false,
-          index: -1,
-          mineIndices: mines.mineIndices,
-          mult,
-          payout,
-        },
-        state: {
-          ...state,
-          activeMines: null,
-          balance: round2(state.balance + payout),
-          stress: clampStress(state, state.stress - relief),
-        },
-      };
-    }
-
-    case 'diceStart': {
-      if (state.spinning) return fail(state, 'busy');
-      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
-      const bet = getSlotBetAmount(cmd.bet);
-      if (!Array.isArray(cmd.faces)) return fail(state, 'invalid');
-      const uniqueFaces: DiceFace[] = [];
-      for (const f of cmd.faces) {
-        if (!Number.isInteger(f) || f < 1 || f > 6) return fail(state, 'invalid');
-        const face = f as DiceFace;
-        if (uniqueFaces.includes(face)) return fail(state, 'invalid');
-        uniqueFaces.push(face);
-      }
-      uniqueFaces.sort((a, b) => a - b);
-      if (uniqueFaces.length < BALANCE.dice.minFaces || uniqueFaces.length > BALANCE.dice.maxFaces) {
-        return fail(state, 'invalid');
-      }
-      if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
-      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
-      if (state.focus < focusCost) {
-        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
-      }
-
-      const roll = (1 + pickIndex(rng, BALANCE.dice.faces.length)) as DiceFace;
-      const won = uniqueFaces.includes(roll);
-      const mult = won ? calcDiceMultiplier(uniqueFaces.length) : 0;
-      const payout = won ? round2(bet * mult) : 0;
-
-      return {
-        ok: true,
-        sfx: 'spin',
-        dice: { roll, won, selectedFaces: uniqueFaces, mult, bet, payout },
-        state: {
-          ...state,
-          bet,
-          spinning: true,
-          focus: Math.max(0, state.focus - focusCost),
-          balance: round2(state.balance - bet),
-        },
-      };
-    }
-
-    case 'diceSettle': {
-      if (!state.spinning) return fail(state, 'invalid');
-      const allowedMults = [
-        0,
-        ...Array.from(
-          { length: BALANCE.dice.maxFaces - BALANCE.dice.minFaces + 1 },
-          (_, i) => calcDiceMultiplier(BALANCE.dice.minFaces + i)
-        ),
-      ];
-      if (!Number.isFinite(cmd.mult) || !allowedMults.includes(cmd.mult)) {
-        return fail(state, 'invalid');
-      }
-      const bet = getSlotBetAmount(cmd.bet);
-      if (bet !== getSlotBetAmount(state.bet)) return fail(state, 'invalid');
-      if (cmd.mult > 0) {
-        const winAmt = round2(bet * cmd.mult);
-        const relief =
-          cmd.mult >= BALANCE.dice.bigWinMult ? BALANCE.dice.bigWinStressRelief : BALANCE.dice.winStressRelief;
-        const text = `+${usd(winAmt)} (x${cmd.mult})`;
-        return {
-          ok: true,
-          sfx: 'win',
-          msg: { ru: text, en: text },
-          state: {
-            ...state,
-            spinning: false,
-            balance: round2(state.balance + winAmt),
-            stress: clampStress(state, state.stress - relief),
-          },
-        };
-      }
-      const m = getStatusModifiers(state);
-      const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
-      const lossStress = Math.max(
-        BALANCE.dice.minLossStress,
-        Math.round((BALANCE.dice.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
-      );
-      const text = `-$${bet} · 🧠 +${lossStress}`;
-      return {
-        ok: true,
-        sfx: 'loss',
-        msg: { ru: text, en: text },
-        state: { ...state, spinning: false, stress: clampStress(state, state.stress + lossStress) },
-      };
-    }
-
-    case 'wheelStart': {
-      if (state.spinning) return fail(state, 'busy');
-      if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
-      const sectorDef = BALANCE.wheel.sectors.find((s) => s.id === cmd.sector);
-      if (!sectorDef) return fail(state, 'invalid');
-      const bet = getSlotBetAmount(cmd.bet);
-      if (state.balance < bet) return fail(state, 'noMoney', noMoneyMsg);
-      const focusCost = getActionFocusCost(state, BALANCE.focusCosts.casinoSpin);
-      if (state.focus < focusCost) {
-        return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
-      }
-
-      const segmentIndex = pickIndex(rng, WHEEL_SEGMENTS.length);
-      const landedSector = WHEEL_SEGMENTS[segmentIndex];
-      const mult = landedSector === cmd.sector ? sectorDef.mult : 0;
-
-      return {
-        ok: true,
-        sfx: 'spin',
-        wheel: {
-          chosenSector: cmd.sector,
-          landedSector,
-          segmentIndex,
-          mult,
-          bet,
-        },
-        state: {
-          ...state,
-          bet,
-          spinning: true,
-          focus: Math.max(0, state.focus - focusCost),
-          balance: round2(state.balance - bet),
-        },
-      };
-    }
-
-    case 'wheelSettle': {
-      if (!state.spinning) return fail(state, 'invalid');
-      const allowedMults: number[] = [0, ...BALANCE.wheel.sectors.map((s) => s.mult)];
-      if (!Number.isFinite(cmd.mult) || !allowedMults.includes(cmd.mult)) {
-        return fail(state, 'invalid');
-      }
-      const bet = getSlotBetAmount(cmd.bet);
-      if (bet !== getSlotBetAmount(state.bet)) return fail(state, 'invalid');
-      if (cmd.mult > 0) {
-        const winAmt = round2(bet * cmd.mult);
-        const relief =
-          cmd.mult >= BALANCE.wheel.bigWinMult ? BALANCE.wheel.bigWinStressRelief : BALANCE.wheel.winStressRelief;
-        const text = `+${usd(winAmt)} (x${cmd.mult})`;
-        return {
-          ok: true,
-          sfx: 'win',
-          msg: { ru: text, en: text },
-          state: {
-            ...state,
-            spinning: false,
-            balance: round2(state.balance + winAmt),
-            stress: clampStress(state, state.stress - relief),
-          },
-        };
-      }
-      const m = getStatusModifiers(state);
-      const shieldMult = state.upgrades.stress_shield ? 0.85 : 1;
-      const lossStress = Math.max(
-        BALANCE.wheel.minLossStress,
-        Math.round((BALANCE.wheel.minLossStress + m.casinoLossStress) * shieldMult * m.stressGainMult)
-      );
-      const text = `-$${bet} · 🧠 +${lossStress}`;
-      return {
-        ok: true,
-        sfx: 'loss',
-        msg: { ru: text, en: text },
-        state: { ...state, spinning: false, stress: clampStress(state, state.stress + lossStress) },
       };
     }
 

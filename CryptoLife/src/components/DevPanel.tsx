@@ -7,8 +7,7 @@ import {
   parseSave,
   restoreBackup,
 } from '../core/save';
-import { BALANCE } from '../core/balance';
-import { goalTable, sideJobTable, simulateSlots } from '../core/economySim';
+import { goalTable, sideJobTable } from '../core/economySim';
 import { clearEvents, getEvents, subscribeEvents, summarizeEvents } from '../core/eventLog';
 
 type DevTab = 'save' | 'economy' | 'events';
@@ -203,37 +202,11 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 function EconomySection() {
-  const [spins, setSpins] = useState(100000);
-  const [bet, setBet] = useState<number>(BALANCE.slots.defaultBet);
-  const [seed, setSeed] = useState(1);
-  const slots = useMemo(() => simulateSlots(spins, bet, seed), [spins, bet, seed]);
   const jobs = useMemo(() => sideJobTable(), []);
   const goals = useMemo(() => goalTable(), []);
-  const rtpOk = Math.abs(slots.measuredRtp - slots.configRtp) < 0.02;
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1 rounded-lg border border-white/10 bg-black/30 p-2">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Слоты: симуляция</div>
-        <div className="flex flex-wrap gap-1.5">
-          {[10000, 100000, 1000000].map((n) => (
-            <Btn key={n} onClick={() => setSpins(n)}>
-              {n.toLocaleString('ru-RU')} спинов{spins === n ? ' ✓' : ''}
-            </Btn>
-          ))}
-          <Btn onClick={() => setBet(bet === 25 ? 100 : 25)}>Ставка ${bet}</Btn>
-          <Btn onClick={() => setSeed((v) => v + 1)}>Новый seed ({seed})</Btn>
-        </div>
-        <Row label="RTP по конфигу" value={`${(slots.configRtp * 100).toFixed(1)}%`} />
-        <Row
-          label="RTP в симуляции"
-          value={<span className={rtpOk ? 'text-emerald-300' : 'text-amber-300'}>{(slots.measuredRtp * 100).toFixed(2)}%</span>}
-        />
-        <Row label="Доля выигрышных спинов" value={`${(slots.hitRate * 100).toFixed(1)}%`} />
-        <Row label="Максимальный множитель" value={`x${slots.biggestWinMult}`} />
-        <Row label="Худшая просадка" value={`$${slots.worstDrawdown.toLocaleString('ru-RU')}`} />
-      </div>
-
       <div className="flex flex-col gap-1.5 rounded-lg border border-white/10 bg-black/30 p-2">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Подработки (старт игры)</div>
         {jobs.map((j) => (

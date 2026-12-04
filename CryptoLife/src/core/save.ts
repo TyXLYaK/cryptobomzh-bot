@@ -123,7 +123,7 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
   return `${h1}.${h2}`;
 }
 
-const VALID_TABS = new Set(['home', 'market', 'p2p', 'casino', 'city', 'social', 'clans', 'donate', 'referral']);
+const VALID_TABS = new Set(['home', 'market', 'p2p', 'city', 'social', 'clans', 'donate', 'referral']);
 
 export function hydrateState(
   parsed: SavedBundle | null,
@@ -219,12 +219,42 @@ export function hydrateState(
         }
       : null;
 
+  const legacyRaw = parsed.state as Record<string, unknown>;
+  const rawLegacyCrash = legacyRaw.crashBet as { stake?: unknown; cashedOut?: unknown } | null | undefined;
+  const rawLegacyMines = legacyRaw.activeMines as { stake?: unknown } | null | undefined;
+  const legacyCrashRefund =
+    rawLegacyCrash &&
+    typeof rawLegacyCrash === 'object' &&
+    !rawLegacyCrash.cashedOut &&
+    Number.isFinite(Number(rawLegacyCrash.stake)) &&
+    Number(rawLegacyCrash.stake) > 0 &&
+    Number(rawLegacyCrash.stake) <= 100
+      ? Number(rawLegacyCrash.stake)
+      : 0;
+  const legacyMinesRefund =
+    rawLegacyMines &&
+    typeof rawLegacyMines === 'object' &&
+    Number.isFinite(Number(rawLegacyMines.stake)) &&
+    Number(rawLegacyMines.stake) > 0 &&
+    Number(rawLegacyMines.stake) <= 100
+      ? Number(rawLegacyMines.stake)
+      : 0;
+  const legacyCasinoRefund = Number((legacyCrashRefund + legacyMinesRefund).toFixed(2));
+
   const merged: GameState = {
     ...baseState,
     ...parsed.state,
     activeTab: migratedTab,
     citySubtab: migratedCitySubtab,
-    balance: Math.max(0, Number.isFinite(Number(parsed.state.balance)) ? Number(parsed.state.balance) : baseState.balance),
+    balance: Math.max(
+      0,
+      Number(
+        (
+          (Number.isFinite(Number(parsed.state.balance)) ? Number(parsed.state.balance) : baseState.balance) +
+          legacyCasinoRefund
+        ).toFixed(2)
+      )
+    ),
     debt: Math.max(0, Number.isFinite(Number(parsed.state.debt)) ? Number(parsed.state.debt) : baseState.debt),
     focus: Math.max(0, Math.min(300, Math.round(Number.isFinite(rawFocus) ? rawFocus : baseState.focus))),
     stress: Math.max(0, Math.min(300, Math.round(Number.isFinite(rawStress) ? rawStress : baseState.stress))),
@@ -258,59 +288,6 @@ export function hydrateState(
     unreadChat: false,
     newsAnalyzedIds: Array.isArray(parsed.state.newsAnalyzedIds) ? parsed.state.newsAnalyzedIds : [],
     newsHistory: Array.isArray(parsed.state.newsHistory) ? parsed.state.newsHistory : [],
-    crashHistory:
-      Array.isArray(parsed.state.crashHistory) && parsed.state.crashHistory.length
-        ? parsed.state.crashHistory
-        : baseState.crashHistory,
-    crashBetHistory: Array.isArray(parsed.state.crashBetHistory)
-      ? parsed.state.crashBetHistory.slice(0, 25)
-      : [],
-    casinoMode:
-      parsed.state.casinoMode === 'crash' ||
-      parsed.state.casinoMode === 'mines' ||
-      parsed.state.casinoMode === 'dice' ||
-      parsed.state.casinoMode === 'wheel'
-        ? parsed.state.casinoMode
-        : 'slots',
-    activeMines: (() => {
-      const raw = parsed.state.activeMines;
-      if (!raw || typeof raw !== 'object') return null;
-      const stake = Number(raw.stake);
-      const minesCount = Number(raw.minesCount);
-      if (
-        !Number.isFinite(stake) ||
-        stake < 10 ||
-        stake > 100 ||
-        ![4, 6, 10].includes(minesCount) ||
-        !Array.isArray(raw.mineIndices) ||
-        !Array.isArray(raw.revealedSafe)
-      ) {
-        return null;
-      }
-      const uniqueMines = Array.from(
-        new Set(
-          raw.mineIndices
-            .map((x) => Math.floor(Number(x)))
-            .filter((x) => Number.isInteger(x) && x >= 0 && x < 25)
-        )
-      );
-      if (uniqueMines.length !== minesCount) return null;
-      const mineSet = new Set(uniqueMines);
-      const uniqueSafe = Array.from(
-        new Set(
-          raw.revealedSafe
-            .map((x) => Math.floor(Number(x)))
-            .filter((x) => Number.isInteger(x) && x >= 0 && x < 25 && !mineSet.has(x))
-        )
-      );
-      if (uniqueSafe.length > 25 - minesCount) return null;
-      return {
-        stake: Number(stake.toFixed(2)),
-        minesCount,
-        mineIndices: uniqueMines,
-        revealedSafe: uniqueSafe,
-      };
-    })(),
     marketTradeTab:
       rawTab === 'p2p'
         ? 'p2p'
@@ -601,7 +578,7 @@ export function hydrateState(
     rngSeed: Number.isInteger(parsed.state.rngSeed) ? (parsed.state.rngSeed as number) : baseState.rngSeed,
     rngCounter: Number.isInteger(parsed.state.rngCounter) ? (parsed.state.rngCounter as number) : 0,
     seenFeatureTutorials: Array.isArray(parsed.state.seenFeatureTutorials)
-      ? parsed.state.seenFeatureTutorials
+      ? parsed.state.seenFeatureTutorials.filter((id) => (id as string) !== 'casino')
       : [],
     storySeenIds: Array.isArray(parsed.state.storySeenIds)
       ? parsed.state.storySeenIds.filter((x): x is string => typeof x === 'string')
@@ -617,8 +594,18 @@ export function hydrateState(
         : null,
     p2pTrust: sanitizeP2PTrust(parsed.state.p2pTrust),
     lastPassiveAtMs: nowMs,
-    spinning: false,
   };
+
+  const mergedAny = merged as unknown as Record<string, unknown>;
+  delete mergedAny.casinoMode;
+  delete mergedAny.activeMines;
+  delete mergedAny.crashBetAmount;
+  delete mergedAny.crashBet;
+  delete mergedAny.crashLastSettledRoundId;
+  delete mergedAny.crashHistory;
+  delete mergedAny.crashBetHistory;
+  delete mergedAny.bet;
+  delete mergedAny.spinning;
 
   if (!HOUSING.some((h) => h.id === merged.housingId)) merged.housingId = 'home_box';
   if (!CARS.some((c) => c.id === merged.carId)) merged.carId = 'car_none';
@@ -693,7 +680,6 @@ export function hydrateState(
     merged.marketTradeTab = 'spot';
   }
   if (
-    (merged.activeTab === 'casino' && !isFeatureUnlocked('casino', merged, mergedCoins)) ||
     (merged.activeTab === 'social' && !isFeatureUnlocked('social', merged, mergedCoins)) ||
     (merged.activeTab === 'clans' && !isFeatureUnlocked('clans', merged, mergedCoins))
   ) {
@@ -747,7 +733,7 @@ const MIGRATIONS: Record<number, (bundle: SavedBundle) => SavedBundle> = {
       },
     };
   },
-  // 3 -> 4: подпись целостности сейва + постепенное 10-этапное открытие функций для новичков
+  // 3 -> 4: подпись целостности сейва + постепенное 9-этапное открытие функций для новичков
   // (для опытных игроков после обучения уже открытые новые разделы не спамят повторными окнами).
   3: (bundle) => {
     const s = bundle.state || {};

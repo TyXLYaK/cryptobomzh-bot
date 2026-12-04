@@ -171,7 +171,6 @@ export function useSocialSync({
                       activeTab: stateRef.current.activeTab,
                       marketTradeTab: stateRef.current.marketTradeTab,
                       citySubtab: stateRef.current.citySubtab,
-                      casinoMode: stateRef.current.casinoMode,
                       socialSubtab: stateRef.current.socialSubtab,
                     }
               );
@@ -245,7 +244,6 @@ export function useSocialSync({
               activeTab: stateRef.current.activeTab,
               marketTradeTab: stateRef.current.marketTradeTab,
               citySubtab: stateRef.current.citySubtab,
-              casinoMode: stateRef.current.casinoMode,
               socialSubtab: stateRef.current.socialSubtab,
             };
         const syncedState =

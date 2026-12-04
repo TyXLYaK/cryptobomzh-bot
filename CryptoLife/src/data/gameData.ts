@@ -2236,11 +2236,6 @@ export type TourContextId =
   | 'market:listing'
   | 'market:copy'
   | 'market:p2p'
-  | 'casino:slots'
-  | 'casino:crash'
-  | 'casino:mines'
-  | 'casino:dice'
-  | 'casino:wheel'
   | 'city:shop'
   | 'city:bank'
   | 'city:jobs'
@@ -2410,106 +2405,6 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       tour: 'p2p-deals',
     },
   ],
-  'casino:slots': [
-    {
-      ruTitle: '1. Слоты (RTP 87%)',
-      enTitle: '1. Crypto Slots (87% RTP)',
-      ruBody:
-        'Выбери ставку ($10–$100) и крути барабаны: 3 одинаковых символа дают до x10. Помни, возврат 87% — играй только на свободный кэш.',
-      enBody:
-        'Choose $10–$100 and spin for up to x10 combos. RTP is 87% — play with spare cash only.',
-      tour: 'casino-spin',
-    },
-    {
-      ruTitle: '2. Энергия и стресс в казино',
-      enTitle: '2. Energy & Stress Rules',
-      ruBody:
-        'Проигрыши повышают стресс, а победы немного его снимают. Если стресс достиг максимума — отдохни или поспи.',
-      enBody:
-        'Losses raise stress while wins relieve a bit. If stress hits max, cool down or sleep.',
-      tour: 'header-stats',
-    },
-  ],
-  'casino:crash': [
-    {
-      ruTitle: '1. Живой график и история иксов',
-      enTitle: '1. Live Multiplier Curve',
-      ruBody:
-        'Ракета летит вверх, умножая ставку, но может обвалиться в любую секунду. Сверху видна лента прошлых обвалов.',
-      enBody:
-        'The rocket multiplies your bet in real time until a random crash point. Past multipliers are shown below.',
-      tour: 'casino-crash-graph',
-    },
-    {
-      ruTitle: '2. Поставь и успей «Забрать»',
-      enTitle: '2. Bet & Cash Out in Time',
-      ruBody:
-        'Сделай ставку в 5-секундное окно до взлёта и жми «Забрать» до краша, чтобы зафиксировать выигрыш.',
-      enBody:
-        'Place your bet during the 5s window and tap Cash Out before the crash to lock in your payout.',
-      tour: 'casino-crash',
-    },
-  ],
-  'casino:mines': [
-    {
-      ruTitle: '1. Поле 5×5 с алмазами и бомбами',
-      enTitle: '1. 5×5 Diamond & Mine Grid',
-      ruBody:
-        'Нажми «Начать Мины», затем открывай клетки с алмазами — каждый безопасный шаг растит множитель. Попадёшь на бомбу — ставка сгорит.',
-      enBody:
-        'Start a round and tap diamond tiles to grow your multiplier. Hitting a bomb ends the round.',
-      tour: 'casino-mines-grid',
-    },
-    {
-      ruTitle: '2. Забирай банк в любой момент',
-      enTitle: '2. Cash Out Anytime',
-      ruBody:
-        'После 1+ открытого алмаза кнопка внизу превращается в «Забрать» — не жадничай и фиксируй плюс!',
-      enBody:
-        'After 1+ safe tile, hit Cash Out anytime below to bank your winnings.',
-      tour: 'casino-mines-cta',
-    },
-  ],
-  'casino:dice': [
-    {
-      ruTitle: '1. Выбери от 1 до 5 граней кубика',
-      enTitle: '1. Pick 1 to 5 Die Faces',
-      ruBody:
-        'Отметь на поле те грани (или быстрые пресеты Чёт/Нечёт), на которых ты выиграешь: чем меньше граней — тем выше множитель.',
-      enBody:
-        'Select which faces win (or use quick presets like Even/Odd): fewer faces pay a higher multiplier.',
-      tour: 'casino-dice-faces',
-    },
-    {
-      ruTitle: '2. Бросай кубик',
-      enTitle: '2. Roll the Die',
-      ruBody:
-        'Выбери ставку и жми «Бросить кубик» — если выпадет одна из выбранных граней, выплата сразу зачислится на баланс.',
-      enBody:
-        'Set your stake and roll: landing on any picked face pays out immediately.',
-      tour: 'casino-dice-cta',
-    },
-  ],
-  'casino:wheel': [
-    {
-      ruTitle: '1. Выбери сектор (x2 – x10)',
-      enTitle: '1. Pick a Wheel Sector',
-      ruBody:
-        'Нажми на один из 4 цветных секторов с нужным шансом и множителем — от частых малых иксов до редкого джекпота.',
-      enBody:
-        'Select one of the 4 colored sectors based on your preferred win chance and multiplier.',
-      tour: 'casino-wheel-sectors',
-    },
-    {
-      ruTitle: '2. Крути колесо',
-      enTitle: '2. Spin the Wheel',
-      ruBody:
-        'Задай ставку и жми «Крутить колесо». Если стрелка остановится на твоём цвете — забираешь множитель!',
-      enBody:
-        'Set your bet and spin: land on your chosen color to claim the multiplier!',
-      tour: 'casino-wheel-cta',
-    },
-  ],
   'city:shop': [
     {
       ruTitle: '1. Тонус, Апгрейды, Жильё и Авто',
@@ -2651,7 +2546,6 @@ export const TAB_TOURS: Record<TabId, TourStep[]> = {
   home: CONTEXT_TOURS.home,
   market: CONTEXT_TOURS['market:spot'],
   p2p: CONTEXT_TOURS['market:p2p'],
-  casino: CONTEXT_TOURS['casino:slots'],
   city: CONTEXT_TOURS['city:shop'],
   social: CONTEXT_TOURS['social:top'],
   clans: CONTEXT_TOURS.clans,
@@ -2739,13 +2633,6 @@ export const GLOSSARY: GlossaryEntry[] = [
     enBody: 'Triggered at $1,800 bank debt (+5%/day). Wipes the current run while keeping eternal medals, frames & Stars purchases.',
   },
   {
-    id: 'rtp',
-    ruTerm: 'RTP',
-    enTerm: 'RTP',
-    ruBody: 'Средний возврат. 87% значит: на длинной дистанции казино оставляет себе 13%.',
-    enBody: 'Average return. 87% means the house keeps 13% over the long run.',
-  },
-  {
     id: 'escrow',
     ruTerm: 'Эскроу',
     enTerm: 'Escrow',
@@ -2831,20 +2718,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     marginLabel: 'Маржа ($)',
     openLong: 'LONG',
     openShort: 'SHORT',
-    casinoTitle: 'Подпольное казино',
-    casinoReady: 'Онлайн · средний возврат 87%',
-    casinoSpinning: 'Крутится...',
-    modeSlots: 'Слоты',
-    modeCrash: 'Краш',
-    modeMines: 'Мины',
-    modeDice: 'Кости',
-    modeWheel: 'Колесо',
-    spinBtn: 'ВРАЩАТЬ',
-    crashHistoryLabel: 'Дампы:',
-    crashDimTitle: 'Ожидание ставок',
-    crashSliderLabel: 'Ставка в краше',
-    crashQuickMax: 'МАКС $100',
-    slotRtpPill: 'RTP 87% · До x10',
     p2pTitle: 'P2P-обменник монет',
     p2pSubtitle: 'Эскроу-ордера с дневным лимитом объёма и автоматическим подбором контрагентов.',
     p2pScamWindowBtn: 'Рисковые P2P',
@@ -2888,7 +2761,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     chatTitle: 'Чат района',
     navHome: 'Дом',
     navMarket: 'Биржа',
-    navCasino: 'Казино',
     navP2P: 'Обмен',
     navCity: 'Город',
     navShop: 'Магазин',
@@ -2925,8 +2797,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     confirmYes: 'Подтвердить',
     confirmAllInTitle: 'Поставить всё?',
     confirmAllInBody: 'Ты задействуешь всю доступную сумму. Это высокий риск — можно потерять всё сразу.',
-    confirmBetTitle: 'Крупная ставка',
-    confirmBetBody: 'Казино в среднем в плюсе на длинной дистанции. Точно ставим?',
     glossaryTitle: 'Глоссарий терминов',
     emptyPortfolio: 'Портфель пуст',
     emptyPortfolioHint: 'Купи первую монету на Рынке',
@@ -3068,20 +2938,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     marginLabel: 'Margin ($)',
     openLong: 'LONG',
     openShort: 'SHORT',
-    casinoTitle: 'Backroom Casino',
-    casinoReady: 'Live · 87% average return',
-    casinoSpinning: 'Spinning...',
-    modeSlots: 'Slots',
-    modeCrash: 'Crash',
-    modeMines: 'Mines',
-    modeDice: 'Dice',
-    modeWheel: 'Wheel',
-    spinBtn: 'SPIN',
-    crashHistoryLabel: 'Crashes:',
-    crashDimTitle: 'Betting Window',
-    crashSliderLabel: 'Crash bet',
-    crashQuickMax: 'MAX $100',
-    slotRtpPill: 'RTP 87% · Up to x10',
     p2pTitle: 'Coin P2P Desk',
     p2pSubtitle: 'Escrow offers with daily volume caps and realistic order-book matching.',
     p2pScamWindowBtn: 'Risky P2P',
@@ -3125,7 +2981,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     chatTitle: 'District Chat',
     navHome: 'Home',
     navMarket: 'Exchange',
-    navCasino: 'Casino',
     navP2P: 'Trade',
     navCity: 'City',
     navShop: 'Shop',
@@ -3162,8 +3017,6 @@ export const I18N: Record<Lang, Record<string, string>> = {
     confirmYes: 'Confirm',
     confirmAllInTitle: 'Go all-in?',
     confirmAllInBody: 'You are about to use your entire available balance. High risk — you could lose it all at once.',
-    confirmBetTitle: 'Large bet',
-    confirmBetBody: 'The house wins long-term. Bet anyway?',
     glossaryTitle: 'Glossary',
     emptyPortfolio: 'Portfolio is empty',
     emptyPortfolioHint: 'Buy your first coin on the Market',

@@ -3,7 +3,6 @@ import {
   ANTI_CHEAT_BAN_THRESHOLD,
   sanitizeAndVerifySync,
 } from '../src/core/antiCheat';
-import { applyCommand } from '../src/core/commands';
 import { SAVE_VERSION, hydrateState, loadGame, parseSave, serializeSave } from '../src/core/save';
 import { STORAGE_KEY } from '../src/data/gameData';
 import { createInitialCoins, createInitialState } from '../src/utils/gameEngine';
@@ -108,50 +107,62 @@ describe('client save integrity signature & tampering fallback', () => {
 
     const hydrated = hydrateState(parsed.bundle);
     expect(hydrated.state.balance).toBe(540);
+    expect(hydrated.state.seenFeatureTutorials).not.toContain('casino');
   });
 });
 
-describe('casino bet-swap exploit blocking', () => {
-  test('blocks swapping bet between start and settle on slots, dice, and wheel', () => {
+describe('legacy casino save migration & anti-cheat compatibility', () => {
+  test('migrates legacy casino tab, refunds un-cashed crash/mines stakes once, and strips casino keys cleanly on sync', () => {
     const coins = createInitialCoins();
-    const base = { ...createInitialState(), balance: 500 };
+    const nowMs = 1_750_000_000_000;
 
-    // Slots: start with $10, attempt settle with $100 -> rejected
-    const slotStarted = applyCommand(base, { type: 'slotsStart', bet: 10 }, { coins });
-    expect(slotStarted.ok).toBe(true);
-    expect(slotStarted.state.bet).toBe(10);
-    const slotSwap = applyCommand(slotStarted.state, { type: 'slotsSettle', bet: 100, mult: 5 }, { coins });
-    expect(slotSwap.ok).toBe(false);
+    // Legacy save on activeTab='casino' with open un-cashed crash & mines stakes ($40 + $60 = $100)
+    const legacySave = {
+      version: 4,
+      state: {
+        activeTab: 'casino',
+        balance: 200,
+        day: 3,
+        stats: { tradesCount: 3, jobsDone: 1, p2pDealsCount: 0, futuresOpened: 0 },
+        crashBet: { roundId: 12, stake: 40, targetMult: 2, cashedOut: false },
+        activeMines: { stake: 60, minesCount: 4, mineIndices: [0, 1, 2, 3], revealedSafe: [4] },
+        bet: 25,
+        spinning: true,
+        casinoMode: 'mines',
+      },
+    };
 
-    // Dice: start with $10, attempt settle with $100 -> rejected
-    const diceStarted = applyCommand(
-      base,
-      { type: 'diceStart', bet: 10, faces: [1] },
-      { coins, rng: { next: () => 0.0, cursor: () => 1 } }
-    );
-    expect(diceStarted.ok).toBe(true);
-    expect(diceStarted.state.bet).toBe(10);
-    const diceSwap = applyCommand(
-      diceStarted.state,
-      { type: 'diceSettle', bet: 100, mult: diceStarted.dice!.mult },
-      { coins }
-    );
-    expect(diceSwap.ok).toBe(false);
+    const hydrated = hydrateState(legacySave);
+    expect(hydrated.state.activeTab).toBe('home');
+    expect(hydrated.state.balance).toBe(300);
+    expect('crashBet' in (hydrated.state as unknown as Record<string, unknown>)).toBe(false);
+    expect('activeMines' in (hydrated.state as unknown as Record<string, unknown>)).toBe(false);
+    expect('casinoMode' in (hydrated.state as unknown as Record<string, unknown>)).toBe(false);
+    expect('bet' in (hydrated.state as unknown as Record<string, unknown>)).toBe(false);
+    expect('spinning' in (hydrated.state as unknown as Record<string, unknown>)).toBe(false);
 
-    // Wheel: start with $10, attempt settle with $100 -> rejected
-    const wheelStarted = applyCommand(
-      base,
-      { type: 'wheelStart', bet: 10, sector: 'moon' },
-      { coins, rng: { next: () => 0.0, cursor: () => 1 } }
-    );
-    expect(wheelStarted.ok).toBe(true);
-    expect(wheelStarted.state.bet).toBe(10);
-    const wheelSwap = applyCommand(
-      wheelStarted.state,
-      { type: 'wheelSettle', bet: 100, mult: wheelStarted.wheel!.mult },
-      { coins }
-    );
-    expect(wheelSwap.ok).toBe(false);
+    // Server sync comparing migrated client state against an existing DB snapshot that still holds
+    // the legacy un-cashed casino stakes must strip legacy casino keys and pass without false wealth-injection flags
+    const synced = sanitizeAndVerifySync({
+      existingState: legacySave.state,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...hydrated.state,
+        casinoMode: 'slots',
+        bet: 15,
+      } as unknown as Record<string, unknown>,
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(synced.ok).toBe(true);
+    expect(synced.balance).toBe(300);
+    expect('crashBet' in synced.verifiedState).toBe(false);
+    expect('activeMines' in synced.verifiedState).toBe(false);
+    expect('casinoMode' in synced.verifiedState).toBe(false);
+    expect('bet' in synced.verifiedState).toBe(false);
+    expect('spinning' in synced.verifiedState).toBe(false);
   });
 });
 

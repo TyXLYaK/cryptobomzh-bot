@@ -260,12 +260,22 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     if (!violation) violation = reason;
   };
 
+  // Strip removed casino fields from incoming state so they never persist forward
+  // (legacy `existing` snapshots keep read-only accounting in getMetrics / hasAnyOpenExposure).
+  delete nextState.bet;
+  delete nextState.spinning;
+  delete nextState.casinoMode;
+  delete nextState.activeMines;
+  delete nextState.crashBetAmount;
+  delete nextState.crashBet;
+  delete nextState.crashLastSettledRoundId;
+  delete nextState.crashHistory;
+  delete nextState.crashBetHistory;
+
   // 1. Validate numeric sanity & coin price bounds before clamping
   const rawBalance = finiteOrNaN(nextState.balance);
   const rawDebt = nextState.debt === undefined ? 0 : finiteOrNaN(nextState.debt);
   const rawDay = nextState.day === undefined ? 1 : finiteOrNaN(nextState.day);
-  const rawBet = nextState.bet === undefined ? 10 : finiteOrNaN(nextState.bet);
-  const rawCrashBetAmt = nextState.crashBetAmount === undefined ? 10 : finiteOrNaN(nextState.crashBetAmount);
 
   if (
     !Number.isFinite(rawBalance) ||
@@ -275,13 +285,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     rawDebt < 0 ||
     rawDebt > 1_000_000_000 ||
     !Number.isFinite(rawDay) ||
-    rawDay < 1 ||
-    !Number.isFinite(rawBet) ||
-    rawBet < 1 ||
-    rawBet > 100 ||
-    !Number.isFinite(rawCrashBetAmt) ||
-    rawCrashBetAmt < 1 ||
-    rawCrashBetAmt > 100
+    rawDay < 1
   ) {
     flag('invalid_payload_values');
   }
@@ -610,22 +614,6 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     nextState.userP2pOrders = cleanP2p;
   }
 
-  const rawCrashBetObj = asObj(nextState.crashBet);
-  if (rawCrashBetObj) {
-    const st = finiteOrNaN(rawCrashBetObj.stake);
-    if (!Number.isFinite(st) || st <= 0 || st > 100) {
-      flag('invalid_payload_values');
-      nextState.crashBet = null;
-    }
-  }
-  const rawMinesObj = asObj(nextState.activeMines);
-  if (rawMinesObj) {
-    const st = finiteOrNaN(rawMinesObj.stake);
-    if (!Number.isFinite(st) || st <= 0 || st > 100) {
-      flag('invalid_payload_values');
-      nextState.activeMines = null;
-    }
-  }
   const rawOptObj = asObj(nextState.activeOption);
   if (rawOptObj) {
     const st = finiteOrNaN(rawOptObj.stake);

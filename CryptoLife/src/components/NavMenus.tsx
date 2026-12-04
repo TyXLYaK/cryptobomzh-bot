@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Home,
   TrendingUp,
-  Dices,
   Building2,
   Trophy,
   LayoutGrid,
@@ -36,7 +35,7 @@ import {
 } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
 
-export type NavMenuKey = 'home' | 'market' | 'city' | 'casino';
+export type NavMenuKey = 'home' | 'market' | 'city' | 'clans';
 type MainNavId = NavMenuKey;
 
 interface NavMenusSharedProps {
@@ -95,7 +94,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     { id: 'home', label: t.navHome, icon: <Home className="w-4 h-4" /> },
     { id: 'market', label: t.navMarket, icon: <TrendingUp className="w-4 h-4" /> },
     { id: 'city', label: t.navCity, icon: <Building2 className="w-4 h-4" /> },
-    { id: 'casino', label: t.navCasino, icon: <Dices className="w-4 h-4" /> },
+    { id: 'clans', label: t.navClan, icon: <Shield className="w-4 h-4" /> },
   ];
 
   const readyTasksCount = DAILY_TASKS.filter(
@@ -107,87 +106,18 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   const hasClanAlert =
     unlockedFeatures.clans &&
     (pendingClanInvitesCount > 0 || (inClan && (state.unreadClanChat || unreadClanAnn)));
-  const hasMoreAlert = readyTotalCount > 0 || claimableReferralCount > 0 || hasClanAlert;
+  const hasMoreAlert = readyTotalCount > 0 || claimableReferralCount > 0;
 
   const isMoreActive =
     moreMenuOpen ||
     settingsOpen ||
     supportOpen ||
-    state.activeTab === 'clans' ||
     state.activeTab === 'social' ||
     state.activeTab === 'referral' ||
     state.activeTab === 'donate';
 
   const moreMenuGrid = (
     <div className="grid grid-cols-2 gap-2">
-      {/* Featured Full-Width Top Slot: Clans */}
-      <button
-        type="button"
-        data-tour="nav-clans"
-        onClick={() => {
-          if (!unlockedFeatures.clans) {
-            onLockedFeature('clans');
-            return;
-          }
-          onSwitchTab('clans');
-        }}
-        className={`col-span-2 relative min-h-[62px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition active:scale-[0.98] ${
-          state.activeTab === 'clans'
-            ? 'bg-sky-500/20 border-sky-400/60 text-sky-100'
-            : unlockedFeatures.clans
-              ? 'bg-gradient-to-r from-sky-500/15 via-indigo-500/12 to-[#070a12] hover:from-sky-500/22 border-sky-500/40 text-slate-100'
-              : 'bg-[#070a12]/70 border-slate-800/70 text-slate-500'
-        }`}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
-            {unlockedFeatures.clans ? (
-              <Shield className="w-5 h-5 text-sky-300" />
-            ) : (
-              <Lock className="w-4 h-4 text-slate-500" />
-            )}
-          </div>
-          <div className="text-left min-w-0">
-            <div className="text-xs font-extrabold truncate flex items-center gap-1.5">
-              <span>{t.navClan}</span>
-              {inClan && state.customSyndicate?.tag && (
-                <span className="text-[10px] font-mono-num text-sky-300">
-                  [{state.customSyndicate.tag}]
-                </span>
-              )}
-            </div>
-            <div className="text-[10px] text-slate-400 truncate">
-              {unlockedFeatures.clans
-                ? unreadClanAnn
-                  ? state.lang === 'en'
-                    ? '📢 New clan announcement!'
-                    : '📢 Новое объявление для соклановцев!'
-                  : inClan
-                    ? state.lang === 'en'
-                      ? 'Clan HQ · Tech Tree · Roster · Wars'
-                      : 'Штаб · Наука · Состав · Битвы'
-                    : state.lang === 'en'
-                      ? 'Join or found a syndicate'
-                      : 'Вступить в синдикат или создать свой'
-                : state.lang === 'en'
-                  ? 'Unlocks on Day 3 or $600 capital'
-                  : 'Откроется на 3-й день или при капитале $600'}
-            </div>
-          </div>
-        </div>
-        {(pendingClanInvitesCount > 0 || unreadClanAnn || (inClan && state.unreadClanChat)) && (
-          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num shrink-0 animate-pulse">
-            {pendingClanInvitesCount > 0
-              ? `+${pendingClanInvitesCount}`
-              : unreadClanAnn
-                ? state.lang === 'en'
-                  ? '📢 NEW'
-                  : '📢 НОВОЕ'
-                : 'NEW'}
-          </span>
-        )}
-      </button>
-
       {/* Row 1: Social & Portfolio */}
       <button
         type="button"
@@ -350,7 +280,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     </div>
   );
 
-  return { t, mainNavItems, hasMoreAlert, isMoreActive, moreMenuGrid };
+  return { t, mainNavItems, hasClanAlert, hasMoreAlert, isMoreActive, moreMenuGrid };
 }
 
 export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
@@ -364,14 +294,14 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
     onLockedFeature,
     playSfx,
   } = props;
-  const { t, mainNavItems, hasMoreAlert, isMoreActive, moreMenuGrid } =
+  const { t, mainNavItems, hasClanAlert, hasMoreAlert, isMoreActive, moreMenuGrid } =
     useNavMenuElements(props);
 
   return (
     <nav className="relative z-20 hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
       {mainNavItems.map((item) => {
         const active = state.activeTab === item.id;
-        const locked = item.id === 'casino' && !unlockedFeatures.casino;
+        const locked = item.id === 'clans' && !unlockedFeatures.clans;
         const dotColor =
           item.id === 'market'
             ? state.activeListing
@@ -385,10 +315,8 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
                     : null
             : item.id === 'city' && state.activeSideJob
               ? 'bg-sky-400'
-              : item.id === 'casino' && (state.crashBet || state.activeMines)
-                ? state.crashBet
-                  ? 'bg-emerald-400'
-                  : 'bg-amber-400'
+              : item.id === 'clans' && hasClanAlert
+                ? 'bg-amber-400'
                 : null;
 
         return (
@@ -397,8 +325,8 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
               type="button"
               data-tour={`nav-${item.id}`}
               onClick={() => {
-                if (item.id === 'casino' && !unlockedFeatures.casino) {
-                  onLockedFeature('casino');
+                if (item.id === 'clans' && !unlockedFeatures.clans) {
+                  onLockedFeature('clans');
                   return;
                 }
                 setMoreMenuOpen(false);
@@ -470,7 +398,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
     onLockedFeature,
     playSfx,
   } = props;
-  const { t, mainNavItems, hasMoreAlert, isMoreActive, moreMenuGrid } =
+  const { t, mainNavItems, hasClanAlert, hasMoreAlert, isMoreActive, moreMenuGrid } =
     useNavMenuElements(props);
 
   return (
@@ -502,7 +430,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
           {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;
             const primary = item.id === 'home' || item.id === 'market';
-            const locked = item.id === 'casino' && !unlockedFeatures.casino;
+            const locked = item.id === 'clans' && !unlockedFeatures.clans;
             const dotColor =
               item.id === 'market'
                 ? state.activeListing
@@ -516,10 +444,8 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                         : null
                 : item.id === 'city' && state.activeSideJob
                   ? 'bg-sky-400'
-                  : item.id === 'casino' && (state.crashBet || state.activeMines)
-                    ? state.crashBet
-                      ? 'bg-emerald-400'
-                      : 'bg-amber-400'
+                  : item.id === 'clans' && hasClanAlert
+                    ? 'bg-amber-400'
                     : null;
 
             return (
@@ -528,8 +454,8 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                   type="button"
                   data-tour={`nav-${item.id}`}
                   onClick={() => {
-                    if (item.id === 'casino' && !unlockedFeatures.casino) {
-                      onLockedFeature('casino');
+                    if (item.id === 'clans' && !unlockedFeatures.clans) {
+                      onLockedFeature('clans');
                       return;
                     }
                     setMoreMenuOpen(false);

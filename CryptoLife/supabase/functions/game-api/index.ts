@@ -1318,6 +1318,16 @@ function sanitizeAndVerifySync(input: {
     if (!violation) violation = r;
   };
 
+  delete nextState.bet;
+  delete nextState.spinning;
+  delete nextState.casinoMode;
+  delete nextState.activeMines;
+  delete nextState.crashBetAmount;
+  delete nextState.crashBet;
+  delete nextState.crashLastSettledRoundId;
+  delete nextState.crashHistory;
+  delete nextState.crashBetHistory;
+
   const numOrNaN = (v: unknown) => {
     const n = Number(v);
     return Number.isFinite(n) ? n : Number.NaN;
@@ -1325,15 +1335,11 @@ function sanitizeAndVerifySync(input: {
   const rawBalance = numOrNaN(nextState.balance);
   const rawDebt = nextState.debt === undefined ? 0 : numOrNaN(nextState.debt);
   const rawDay = nextState.day === undefined ? 1 : numOrNaN(nextState.day);
-  const rawBet = nextState.bet === undefined ? 10 : numOrNaN(nextState.bet);
-  const rawCrashBet = nextState.crashBetAmount === undefined ? 10 : numOrNaN(nextState.crashBetAmount);
 
   if (
     !Number.isFinite(rawBalance) || rawBalance < 0 || rawBalance > 1_000_000_000 ||
     !Number.isFinite(rawDebt) || rawDebt < 0 || rawDebt > 1_000_000_000 ||
-    !Number.isFinite(rawDay) || rawDay < 1 ||
-    !Number.isFinite(rawBet) || rawBet < 1 || rawBet > 100 ||
-    !Number.isFinite(rawCrashBet) || rawCrashBet < 1 || rawCrashBet > 100
+    !Number.isFinite(rawDay) || rawDay < 1
   ) {
     flag('invalid_payload_values');
   }
@@ -1613,22 +1619,6 @@ function sanitizeAndVerifySync(input: {
     nextState.userP2pOrders = cleanP2p;
   }
 
-  const rawCrashBetObj = acObj(nextState.crashBet);
-  if (rawCrashBetObj) {
-    const st = numOrNaN(rawCrashBetObj.stake);
-    if (!Number.isFinite(st) || st <= 0 || st > 100) {
-      flag('invalid_payload_values');
-      nextState.crashBet = null;
-    }
-  }
-  const rawMinesObj = acObj(nextState.activeMines);
-  if (rawMinesObj) {
-    const st = numOrNaN(rawMinesObj.stake);
-    if (!Number.isFinite(st) || st <= 0 || st > 100) {
-      flag('invalid_payload_values');
-      nextState.activeMines = null;
-    }
-  }
   const rawOptObj = acObj(nextState.activeOption);
   if (rawOptObj) {
     const st = numOrNaN(rawOptObj.stake);

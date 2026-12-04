@@ -20,7 +20,7 @@ export type CoinId =
   | 'ARB'
   | 'SHIB'
   | 'WIF';
-export type TabId = 'home' | 'market' | 'p2p' | 'casino' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
+export type TabId = 'home' | 'market' | 'p2p' | 'city' | 'social' | 'clans' | 'donate' | 'referral';
 export type CitySubtab = 'shop' | 'money' | 'jobs';
 export type ClanSubtab = 'hq' | 'research' | 'roster' | 'war' | 'browse';
 export type ClanResearchBranchId = 'trading' | 'mind' | 'p2p' | 'whale' | 'hustle';
@@ -34,23 +34,12 @@ export type CopyTraderId = string;
 export type CopyTraderStyle = 'steady' | 'momentum' | 'degen';
 export type SpotOrderMode = 'market' | 'limit';
 export type ChartStyle = 'line' | 'candles';
-export type CasinoMode = 'slots' | 'crash' | 'mines' | 'dice' | 'wheel';
-export type DiceFace = 1 | 2 | 3 | 4 | 5 | 6;
-export type WheelSectorId = 'bull' | 'pump' | 'whale' | 'moon';
-
-export interface ActiveMinesGame {
-  stake: number;
-  minesCount: number;
-  mineIndices: number[];
-  revealedSafe: number[];
-}
 export type SpotSide = 'buy' | 'sell';
 export type FeatureUnlockId =
   | 'bank'
   | 'p2p'
   | 'limit_orders'
   | 'options'
-  | 'casino'
   | 'social'
   | 'listing'
   | 'futures'
@@ -481,27 +470,6 @@ export interface FuturesPosition {
   slPct: number | null;
 }
 
-export interface CrashBet {
-  roundId: number;
-  stake: number;
-  cashedOut: boolean;
-  cashoutMult: number;
-  payout: number;
-}
-
-export interface CrashBetHistoryEntry {
-  id: string;
-  roundId: number;
-  stake: number;
-  outcome: 'win' | 'loss';
-  cashoutMult: number | null;
-  crashPoint: number | null;
-  payout: number;
-  pnlUsd: number;
-  day: number;
-  time: string;
-}
-
 export interface ReferralInvitee {
   id: string;
   nick: string;
@@ -536,18 +504,6 @@ export interface ReferralState {
   totalClaimedInvitees: number;
   lastClaimAtMs: number;
   deviceFingerprint: string;
-}
-
-export interface CrashRoundState {
-  roundId: number;
-  phase: 'betting' | 'flying' | 'crashed';
-  phaseStartMs: number;
-  crashPoint: number;
-  flightMs: number;
-  flightElapsedMs: number;
-  multiplier: number;
-  secLeft: number;
-  progress: number;
 }
 
 export type ListingTier = 1 | 2 | 3;
@@ -709,13 +665,6 @@ export interface GameState {
   carId: string;
   clothingId: string;
   ownedClothingIds: string[];
-  casinoMode: CasinoMode;
-  activeMines: ActiveMinesGame | null;
-  crashBetAmount: number;
-  crashBet: CrashBet | null;
-  crashLastSettledRoundId: number;
-  crashHistory: number[];
-  crashBetHistory: CrashBetHistoryEntry[];
   listingStakeAmount: number;
   activeListing: ActiveListingPos | null;
   listingHistory: ListingHistoryEntry[];
@@ -732,8 +681,6 @@ export interface GameState {
   spotSide: SpotSide;
   spotQty: number;
   leverage: number;
-  bet: number;
-  spinning: boolean;
   sleptToday: boolean;
   sleepSecLeft: number;
   activeSideJob: ActiveSideJob | null;

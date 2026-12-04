@@ -7,13 +7,6 @@ import {
 
 import type { SideJobId } from '../types/game';
 
-export interface SlotTier {
-  /** Cumulative probability: the tier hits when roll < upTo. */
-  upTo: number;
-  symbols: readonly string[];
-  mult: number;
-}
-
 export interface SideJobBalance {
   timeCostSec: number;
   focusCost: number;
@@ -112,7 +105,6 @@ export const BALANCE = {
     p2pEscrow: 2,
     p2pRisky: 3,
     p2pOrder: 2,
-    casinoSpin: 2,
   },
   spot: {
     baseFeeRate: 0.004,
@@ -158,27 +150,6 @@ export const BALANCE = {
     loader: { timeCostSec: 28, focusCost: 21, stressGain: 11, payout: 39 } as SideJobBalance,
     qa_test: { timeCostSec: 35, focusCost: 25, stressGain: 14, payout: 49 } as SideJobBalance,
   },
-  slots: {
-    minBet: 10,
-    maxBet: 100,
-    defaultBet: 25,
-    spinDurationMs: 1450,
-    reelTickMs: 110,
-    minLossStress: 2,
-    winStressRelief: 3,
-    bigWinStressRelief: 5,
-    bigWinMult: 6,
-    /**
-     * Expected return per bet, summing to ~0.87 (see tiers):
-     * 1.5% * 10 + 3.5% * 6 + 6% * 4 + 10.8% * 2.5 = 0.87
-     */
-    tiers: [
-      { upTo: 0.015, symbols: ['💎'], mult: 10 },
-      { upTo: 0.05, symbols: ['🚀'], mult: 6 },
-      { upTo: 0.11, symbols: ['🍀'], mult: 4 },
-      { upTo: 0.218, symbols: ['🔔', '🍋', '🍒'], mult: 2.5 },
-    ] as SlotTier[],
-  },
   listing: {
     roundDurationMs: 150_000,
     subDurationMs: 60_000,
@@ -208,112 +179,7 @@ export const BALANCE = {
     entryFeeRate: 0.005,
     validStopLosses: [20, 35, 50] as const,
   },
-  mines: {
-    gridSize: 25,
-    minBet: 10,
-    maxBet: 100,
-    defaultBet: 25,
-    validMinesCounts: [4, 6, 10] as const,
-    defaultMinesCount: 4,
-    rtp: 0.87,
-    minLossStress: 2,
-    winStressRelief: 3,
-    bigWinStressRelief: 5,
-    bigWinMult: 4,
-  },
-  dice: {
-    minBet: 10,
-    maxBet: 100,
-    defaultBet: 25,
-    faces: [1, 2, 3, 4, 5, 6] as const,
-    minFaces: 1,
-    maxFaces: 5,
-    defaultFaces: [4, 5, 6] as const,
-    rollDurationMs: 900,
-    rtp: 0.87,
-    minLossStress: 2,
-    winStressRelief: 2,
-    bigWinStressRelief: 4,
-    bigWinMult: 4,
-  },
-  wheel: {
-    minBet: 10,
-    maxBet: 100,
-    defaultBet: 25,
-    spinDurationMs: 2600,
-    rtp: 0.87,
-    minLossStress: 2,
-    winStressRelief: 3,
-    bigWinStressRelief: 5,
-    bigWinMult: 5.8,
-    sectors: [
-      { id: 'bull' as const, count: 10, mult: 1.74, color: '#10b981', ruLabel: 'Бык', enLabel: 'Bull' },
-      { id: 'pump' as const, count: 6, mult: 2.9, color: '#38bdf8', ruLabel: 'Памп', enLabel: 'Pump' },
-      { id: 'whale' as const, count: 3, mult: 5.8, color: '#a855f7', ruLabel: 'Кит', enLabel: 'Whale' },
-      { id: 'moon' as const, count: 1, mult: 17.4, color: '#f59e0b', ruLabel: 'Луна', enLabel: 'Moon' },
-    ],
-  },
 } as const;
-
-export const WHEEL_SEGMENTS = [
-  'moon',
-  'bull',
-  'pump',
-  'bull',
-  'whale',
-  'bull',
-  'pump',
-  'bull',
-  'pump',
-  'bull',
-  'whale',
-  'bull',
-  'pump',
-  'bull',
-  'pump',
-  'bull',
-  'whale',
-  'bull',
-  'pump',
-  'bull',
-] as const;
-
-export function slotExpectedReturn(): number {
-  let prev = 0;
-  let ev = 0;
-  for (const tier of BALANCE.slots.tiers) {
-    ev += (tier.upTo - prev) * tier.mult;
-    prev = tier.upTo;
-  }
-  return ev;
-}
-
-export function calcMinesMultiplier(revealedCount: number, minesCount: number): number {
-  const safeRevealed = Math.max(0, Math.floor(revealedCount));
-  if (safeRevealed <= 0) return 1;
-  const total = BALANCE.mines.gridSize;
-  const mines = Math.max(1, Math.min(total - 1, Math.floor(minesCount)));
-  if (safeRevealed > total - mines) return 1;
-  let survivalProb = 1;
-  for (let i = 0; i < safeRevealed; i++) {
-    survivalProb *= (total - mines - i) / (total - i);
-  }
-  return Number((BALANCE.mines.rtp / survivalProb).toFixed(2));
-}
-
-export function calcDiceMultiplier(selectedCount: number): number {
-  const clamped = Math.max(
-    BALANCE.dice.minFaces,
-    Math.min(BALANCE.dice.maxFaces, Math.round(selectedCount))
-  );
-  return Number(((BALANCE.dice.rtp * BALANCE.dice.faces.length) / clamped).toFixed(2));
-}
-
-export function wheelExpectedReturn(sectorId: (typeof WHEEL_SEGMENTS)[number]): number {
-  const sec = BALANCE.wheel.sectors.find((s) => s.id === sectorId);
-  if (!sec) return 0;
-  return (sec.count / WHEEL_SEGMENTS.length) * sec.mult;
-}
 
 export interface PassiveTimers {
   focusRegenSec: number;

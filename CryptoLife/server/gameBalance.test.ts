@@ -1,18 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  CRASH_CONFIG,
   createInitialCoins,
   createInitialState,
   getBankLoanLimit,
   getClanResearchTotalSummary,
-  getCrashPointForRound,
   getMaxFocus,
   getMaxStress,
   getPassiveRecoveryConfig,
   getSeasonPoints,
   getSeasonRoiPct,
   getShopBonuses,
-  getSlotBetAmount,
   getSpotExecutionPrices,
   getSpotFeeRate,
   getStatusModifiers,
@@ -24,12 +21,8 @@ import { CARS, CLOTHES, CONSUMABLES, HOUSING, UPGRADES } from '../src/data/gameD
 import {
   applyOfflinePassiveRecovery,
   BALANCE,
-  calcDiceMultiplier,
-  calcMinesMultiplier,
   SIDE_JOB_IDS,
   stepPassiveFocusStress,
-  wheelExpectedReturn,
-  WHEEL_SEGMENTS,
 } from '../src/core/balance';
 import { evaluateAchievements } from '../src/core/achievements';
 import { applyCommand } from '../src/core/commands';
@@ -46,113 +39,6 @@ import { hydrateState } from '../src/core/save';
 import { stepPrices } from '../src/core/world';
 
 describe('game economy balance', () => {
-  test('crash cashout near 1.08x stays close to the configured 87% RTP', () => {
-    const rounds = 50_000;
-    let returned = 0;
-    let sawLowCrash = false;
-
-    for (let roundId = 1; roundId <= rounds; roundId++) {
-      const crashPoint = getCrashPointForRound(roundId);
-      if (crashPoint < 1.08) sawLowCrash = true;
-      if (crashPoint >= 1.08) returned += 1.08;
-    }
-
-    const measuredRtp = returned / rounds;
-    expect(CRASH_CONFIG.rtp).toBe(0.87);
-    expect(sawLowCrash).toBe(true);
-    expect(measuredRtp).toBeGreaterThan(0.85);
-    expect(measuredRtp).toBeLessThan(0.89);
-  });
-
-  test('mines keeps every first-step multiplier > 1.0x and exact ~87% EV at all steps', () => {
-    for (const minesCount of BALANCE.mines.validMinesCounts) {
-      expect(calcMinesMultiplier(1, minesCount)).toBeGreaterThan(1.0);
-      const maxSafe = BALANCE.mines.gridSize - minesCount;
-      let survivalProb = 1;
-      for (let k = 1; k <= maxSafe; k++) {
-        survivalProb *= (BALANCE.mines.gridSize - minesCount - (k - 1)) / (BALANCE.mines.gridSize - (k - 1));
-        const mult = calcMinesMultiplier(k, minesCount);
-        const ev = survivalProb * mult;
-        expect(ev).toBeGreaterThan(0.86);
-        expect(ev).toBeLessThan(0.88);
-      }
-    }
-  });
-
-  test('dice keeps 6-sided multipliers decreasing with more faces and 87% RTP across simulation', () => {
-    let prevMult = Infinity;
-    for (let count = BALANCE.dice.minFaces; count <= BALANCE.dice.maxFaces; count++) {
-      const mult = calcDiceMultiplier(count);
-      expect(mult).toBeGreaterThan(1.0);
-      expect(mult).toBeLessThan(prevMult);
-      prevMult = mult;
-      const ev = (count / BALANCE.dice.faces.length) * mult;
-      expect(ev).toBeGreaterThan(0.86);
-      expect(ev).toBeLessThan(0.88);
-    }
-
-    const coins = createInitialCoins();
-    const rolls = 18_000;
-    const bet = 25;
-    let state = { ...createInitialState(), balance: 1_000_000 };
-    let totalReturned = 0;
-
-    for (let i = 0; i < rolls; i++) {
-      const start = applyCommand(
-        state,
-        { type: 'diceStart', bet, faces: i % 2 === 0 ? [4, 5, 6] : [6] },
-        { coins }
-      );
-      expect(start.ok).toBe(true);
-      const settle = applyCommand(
-        start.state,
-        { type: 'diceSettle', bet, mult: start.dice!.mult },
-        { coins }
-      );
-      expect(settle.ok).toBe(true);
-      totalReturned += start.dice?.payout ?? 0;
-      state = { ...settle.state, focus: 100, stress: 10 };
-    }
-
-    const measuredRtp = totalReturned / (rolls * bet);
-    expect(measuredRtp).toBeGreaterThan(0.84);
-    expect(measuredRtp).toBeLessThan(0.90);
-  });
-
-  test('wheel maintains 87% EV across all sectors and spin simulation', () => {
-    expect(WHEEL_SEGMENTS.length).toBe(20);
-    for (const sec of BALANCE.wheel.sectors) {
-      const countInWheel = WHEEL_SEGMENTS.filter((id) => id === sec.id).length;
-      expect(countInWheel).toBe(sec.count);
-      expect(wheelExpectedReturn(sec.id)).toBeCloseTo(0.87, 6);
-    }
-
-    const coins = createInitialCoins();
-    const spins = 10_000;
-    const bet = 25;
-    let state = { ...createInitialState(), balance: 1_000_000 };
-    let totalReturned = 0;
-
-    for (let i = 0; i < spins; i++) {
-      const start = applyCommand(state, { type: 'wheelStart', bet, sector: 'bull' }, { coins });
-      expect(start.ok).toBe(true);
-      const settle = applyCommand(
-        start.state,
-        { type: 'wheelSettle', bet, mult: start.wheel!.mult },
-        { coins }
-      );
-      expect(settle.ok).toBe(true);
-      if (start.wheel!.mult > 0) {
-        totalReturned += Number((bet * start.wheel!.mult).toFixed(2));
-      }
-      state = { ...settle.state, focus: 100, stress: 10 };
-    }
-
-    const measuredRtp = totalReturned / (spins * bet);
-    expect(measuredRtp).toBeGreaterThan(0.84);
-    expect(measuredRtp).toBeLessThan(0.9);
-  });
-
   test('spot execution prices cannot create a flat-market buy/sell profit', () => {
     const price = 100;
     const { buyPrice, sellPrice } = getSpotExecutionPrices(price, 0.015);
@@ -172,13 +58,6 @@ describe('game economy balance', () => {
     expect(getStatusModifiers(upgradedState).spotSlipRate).toBeLessThan(
       getStatusModifiers(state).spotSlipRate
     );
-  });
-
-  test('slot bets stay within the supported $10-$100 range', () => {
-    expect(getSlotBetAmount(10)).toBe(10);
-    expect(getSlotBetAmount(100)).toBe(100);
-    expect(getSlotBetAmount(10_000)).toBe(100);
-    expect(getSlotBetAmount(Number.NaN)).toBe(25);
   });
 
   test('launchpad listing blind-hold return stays below 1.0x after 2% fee across 500 rounds', () => {
@@ -298,7 +177,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(worstMod.recoveryMult).toBe(0.6);
   });
 
-  test('active market & casino actions consume focus while exits/recovery stay unlocked at 0 focus', () => {
+  test('active market actions consume focus while exits/recovery stay unlocked at 0 focus', () => {
     const coins = createInitialCoins();
     const base = {
       ...createInitialState(),
@@ -358,7 +237,6 @@ describe('3-tier focus & stress mechanics across all markets', () => {
         { coins }
       ).error
     ).toBe('noFocus');
-    expect(applyCommand(exhausted, { type: 'slotsStart', bet: 25 }, { coins }).error).toBe('noFocus');
 
     // Selling spot & closing futures & buying food remain available even at 0 focus
     const spotSellAtZero = applyCommand(
@@ -553,10 +431,6 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       applyCommand(base, { type: 'createLimitOrder', side: 'buy', qty: 0.001, targetPrice: 50_000, nowMs }, { coins }),
       applyCommand(base, { type: 'borrow', amount: 50 }, { coins }),
       applyCommand({ ...base, balance: 100, holdings: {} }, { type: 'sideJob', job: 'courier', nowMs }, { coins }),
-      applyCommand(base, { type: 'slotsStart', bet: 25 }, { coins }),
-      applyCommand(base, { type: 'minesStart', bet: 25, minesCount: 3 }, { coins }),
-      applyCommand(base, { type: 'diceStart', bet: 25, faces: [6] }, { coins }),
-      applyCommand(base, { type: 'wheelStart', bet: 25, sector: 'bull' }, { coins }),
       applyCommand(base, { type: 'buyEscrowP2P', sellerId: 's1', amountUsd: 50 }, { coins }),
       applyCommand(base, { type: 'buyRiskyP2P', offerId: 'sc1', amountUsd: 50 }, { coins }),
       applyCommand(base, { type: 'openOption', coinId: 'BTC', direction: 'up', durationSec: 30, stake: 25, nowMs }, { coins }),
@@ -781,10 +655,14 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const coins = createInitialCoins();
     const at100Stress = { ...maxedState, focus: 120, stress: 100 };
     expect(getStatusModifiers(at100Stress).stressTier).toBe('tense'); // 100/150 = 66.7%
-    expect(applyCommand(at100Stress, { type: 'slotsStart', bet: 25 }, { coins }).ok).toBe(true);
+    expect(
+      applyCommand(at100Stress, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 }, { coins }).ok
+    ).toBe(true);
 
     const at150Stress = { ...maxedState, focus: 120, stress: 150 };
-    expect(applyCommand(at150Stress, { type: 'slotsStart', bet: 25 }, { coins }).error).toBe('maxStress');
+    expect(
+      applyCommand(at150Stress, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 }, { coins }).error
+    ).toBe('maxStress');
 
     // Passive & offline recovery respect dynamic maxFocus up to 150
     const offRec = applyOfflinePassiveRecovery(145, 20, 1200, undefined, 150, 150);

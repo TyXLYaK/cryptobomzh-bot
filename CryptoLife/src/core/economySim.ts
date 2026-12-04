@@ -1,46 +1,7 @@
 import { CARS, HOUSING, UPGRADES } from '../data/gameData';
-import { createInitialState, getShopBonuses, getStatusModifiers, pickSlotOutcome } from '../utils/gameEngine';
+import { createInitialState, getShopBonuses, getStatusModifiers } from '../utils/gameEngine';
 import type { GameState, SideJobId } from '../types/game';
-import { BALANCE, SIDE_JOB_IDS, slotExpectedReturn } from './balance';
-import { createSeededRng } from './rng';
-
-export interface SlotSimResult {
-  spins: number;
-  bet: number;
-  measuredRtp: number;
-  configRtp: number;
-  hitRate: number;
-  biggestWinMult: number;
-  worstDrawdown: number;
-}
-
-export function simulateSlots(spins: number, bet: number, seed = 1): SlotSimResult {
-  const rng = createSeededRng(seed);
-  let wagered = 0;
-  let returned = 0;
-  let hits = 0;
-  let biggest = 0;
-  let net = 0;
-  let worst = 0;
-  for (let i = 0; i < spins; i += 1) {
-    const { mult } = pickSlotOutcome(rng);
-    wagered += bet;
-    returned += bet * mult;
-    net += bet * mult - bet;
-    worst = Math.min(worst, net);
-    if (mult > 0) hits += 1;
-    biggest = Math.max(biggest, mult);
-  }
-  return {
-    spins,
-    bet,
-    measuredRtp: wagered > 0 ? returned / wagered : 0,
-    configRtp: slotExpectedReturn(),
-    hitRate: spins > 0 ? hits / spins : 0,
-    biggestWinMult: biggest,
-    worstDrawdown: Number(worst.toFixed(2)),
-  };
-}
+import { BALANCE, SIDE_JOB_IDS } from './balance';
 
 export interface SideJobRow {
   job: SideJobId;

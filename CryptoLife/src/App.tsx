@@ -39,7 +39,6 @@ import type {
   Coin,
   CoinId,
   CopyTraderProfile,
-  CrashBetHistoryEntry,
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
@@ -76,7 +75,6 @@ import {
 } from './utils/api';
 import type { P2PTrustSummary } from './core/p2pTrust';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
-import { useCasinoActions } from './hooks/useCasinoActions';
 import { useSocialSync } from './hooks/useSocialSync';
 import { HeaderBar } from './components/HeaderBar';
 import { EnergyDepletionModal } from './components/EnergyDepletionModal';
@@ -95,9 +93,6 @@ const ListingPanel = lazyRetry(() =>
 );
 const CopyTradePanel = lazyRetry(() =>
   import('./components/CopyTradePanel').then((m) => ({ default: m.CopyTradePanel }))
-);
-const CasinoPanel = lazyRetry(() =>
-  import('./components/CasinoPanel').then((m) => ({ default: m.CasinoPanel }))
 );
 const P2PPanel = lazyRetry(() =>
   import('./components/P2PPanel').then((m) => ({ default: m.P2PPanel }))
@@ -200,13 +195,6 @@ function resolveTourContext(s: GameState): TourContextId {
     if (s.marketTradeTab === 'copy') return 'market:copy';
     if (s.marketTradeTab === 'p2p') return 'market:p2p';
     return 'market:spot';
-  }
-  if (s.activeTab === 'casino') {
-    if (s.casinoMode === 'crash') return 'casino:crash';
-    if (s.casinoMode === 'mines') return 'casino:mines';
-    if (s.casinoMode === 'dice') return 'casino:dice';
-    if (s.casinoMode === 'wheel') return 'casino:wheel';
-    return 'casino:slots';
   }
   if (s.activeTab === 'city') {
     if (s.citySubtab === 'money') return 'city:bank';
@@ -519,20 +507,6 @@ export default function App() {
     spawnFloater,
   });
 
-  const casino = useCasinoActions({
-    stateRef,
-    coinsRef,
-    isCrashTabActive: state.activeTab === 'casino' && state.casinoMode === 'crash',
-    setState,
-    dispatch,
-    updateAndSave,
-    persist,
-    notify,
-    playSfx,
-    spawnFloater,
-    onMaxStress: triggerMaxStressEffect,
-  });
-
   useEffect(() => {
     const anyModal =
       Boolean(tourContext) ||
@@ -678,10 +652,6 @@ export default function App() {
         activeTab: 'market',
         marketTradeTab: 'p2p',
       }));
-      return;
-    }
-    if (tab === 'casino' && !unlockedFeatures.casino) {
-      handleLockedFeature('casino');
       return;
     }
     if (tab === 'social' && !unlockedFeatures.social) {
@@ -870,20 +840,6 @@ export default function App() {
         : isProfit
           ? `🚀 КриптоБомж · Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
           : `📉 КриптоБомж · Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
-    const res = await telegram.shareResult(text);
-    if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
-  };
-
-  const handleShareCrashBet = async (entry: CrashBetHistoryEntry) => {
-    const isWin = entry.outcome === 'win';
-    const text =
-      state.lang === 'en'
-        ? isWin
-          ? `🚀 CryptoBum Crash #${entry.roundId} · Bet $${entry.stake} → cashed out at ${(entry.cashoutMult ?? 1).toFixed(2)}x (+${formatUsd(entry.pnlUsd)} net, payout ${formatUsd(entry.payout)})!`
-          : `💥 CryptoBum Crash #${entry.roundId} · Bet $${entry.stake} crashed at ${(entry.crashPoint ?? 1).toFixed(2)}x (-${formatUsd(entry.stake)})!`
-        : isWin
-          ? `🚀 КриптоБомж Краш #${entry.roundId} · Ставка $${entry.stake} → забрал на ${(entry.cashoutMult ?? 1).toFixed(2)}x (чистыми +${formatUsd(entry.pnlUsd)}, выплата ${formatUsd(entry.payout)})!`
-          : `💥 КриптоБомж Краш #${entry.roundId} · Ставка $${entry.stake} сгорела на дампе ${(entry.crashPoint ?? 1).toFixed(2)}x (-${formatUsd(entry.stake)})!`;
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
@@ -1402,108 +1358,6 @@ export default function App() {
                       onShareTrade={handleShareTrade}
                     />
                   )}
-                </div>
-              )}
-
-              {state.activeTab === 'casino' && (
-                <div className="space-y-1.5 sm:space-y-2.5">
-                  {/* 1-tap Casino Game Switcher (5 Games) */}
-                  <div className="grid grid-cols-5 gap-1 rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1 sm:p-1.5">
-                    {([
-                      {
-                        key: 'slots' as const,
-                        icon: '🎰',
-                        label: state.lang === 'en' ? 'Slots' : 'Слоты',
-                        dot: null as string | null,
-                      },
-                      {
-                        key: 'crash' as const,
-                        icon: '🚀',
-                        label: state.lang === 'en' ? 'Crash' : 'Краш',
-                        dot: state.crashBet ? 'bg-emerald-400' : null,
-                      },
-                      {
-                        key: 'mines' as const,
-                        icon: '💣',
-                        label: state.lang === 'en' ? 'Mines' : 'Мины',
-                        dot: state.activeMines ? 'bg-amber-400' : null,
-                      },
-                      {
-                        key: 'dice' as const,
-                        icon: '🎲',
-                        label: state.lang === 'en' ? 'Dice' : 'Кубик',
-                        dot: null as string | null,
-                      },
-                      {
-                        key: 'wheel' as const,
-                        icon: '🎡',
-                        label: state.lang === 'en' ? 'Wheel' : 'Колесо',
-                        dot: null as string | null,
-                      },
-                    ]).map((g) => {
-                      const active = state.casinoMode === g.key;
-                      return (
-                        <button
-                          key={g.key}
-                          type="button"
-                          onClick={() => {
-                            if (state.casinoMode !== g.key) {
-                              playSfx('click');
-                              updateAndSave((s) => ({ ...s, casinoMode: g.key }));
-                            }
-                          }}
-                          className={`relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-extrabold transition ${
-                            active
-                              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                              : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
-                          }`}
-                        >
-                          <span className="text-sm sm:text-base leading-none">{g.icon}</span>
-                          <span className="truncate max-w-full">{g.label}</span>
-                          {g.dot && !active && (
-                            <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${g.dot}`} />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <CasinoPanel
-                    state={state}
-                    reels={casino.reels}
-                    reelWin={casino.reelWin}
-                    crashRound={casino.crashRound}
-                    lastMinesReveal={casino.lastMinesReveal}
-                    lastDiceRoll={casino.lastDiceRoll}
-                    diceHistory={casino.diceHistory}
-                    diceFace={casino.diceFace}
-                    diceRolling={casino.diceRolling}
-                    wheelRotationDeg={casino.wheelRotationDeg}
-                    wheelSelectedSector={casino.wheelSelectedSector}
-                    wheelResult={casino.wheelResult}
-                    onSetBet={(amt) => {
-                      playSfx('click');
-                      updateAndSave((s) => ({ ...s, bet: amt, crashBetAmount: Math.min(100, amt) }));
-                    }}
-                    onSpinSlots={casino.handleSpinSlots}
-                    onSetCrashBetAmount={(amt) => {
-                      if (
-                        casino.crashRound.phase !== 'betting' ||
-                        state.crashBet?.roundId === casino.crashRound.roundId
-                      ) {
-                        return;
-                      }
-                      updateAndSave((s) => ({ ...s, crashBetAmount: Math.max(1, Math.min(100, amt)) }));
-                    }}
-                    onCrashAction={casino.handleCrashAction}
-                    onShareCrashBet={handleShareCrashBet}
-                    onStartMines={casino.handleStartMines}
-                    onPickMine={casino.handlePickMine}
-                    onCashoutMines={casino.handleCashoutMines}
-                    onRollDice={casino.handleRollDice}
-                    onSelectWheelSector={casino.handleSelectWheelSector}
-                    onSpinWheel={casino.handleSpinWheel}
-                  />
                 </div>
               )}
 

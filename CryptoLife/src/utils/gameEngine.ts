@@ -28,7 +28,6 @@ import type {
   Coin,
   CoinId,
   CosmeticDef,
-  CrashRoundState,
   DailyEvent,
   FuturesPosition,
   GameState,
@@ -48,14 +47,6 @@ import { DEFAULT_P2P_TRUST, getP2PTrustProfile } from '../core/p2pTrust';
 import { createInitialReferralState } from '../core/referral';
 import { defaultRng, pickIndex, randomSeed, type Rng } from '../core/rng';
 import { PRICE_STEP_SCALE } from '../core/world';
-
-export const CRASH_CONFIG = {
-  rtp: 0.87,
-  minCrash: 1.0,
-  cap: 25.0,
-  betWindowSec: 5,
-  crashPauseSec: 2,
-};
 
 /** 24 hours (1 full day) cooldown before joining/founding a new clan after leaving one. */
 export const CLAN_REJOIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -116,13 +107,6 @@ export function createInitialState(): GameState {
     carId: 'car_none',
     clothingId: 'cloth_rags',
     ownedClothingIds: ['cloth_rags'],
-    casinoMode: 'slots',
-    activeMines: null,
-    crashBetAmount: 25,
-    crashBet: null,
-    crashLastSettledRoundId: 0,
-    crashHistory: [1.42, 2.85, 1.19, 4.12, 1.64],
-    crashBetHistory: [],
     listingStakeAmount: 25,
     activeListing: null,
     listingHistory: [],
@@ -139,8 +123,6 @@ export function createInitialState(): GameState {
     spotSide: 'buy',
     spotQty: 0,
     leverage: 10,
-    bet: 25,
-    spinning: false,
     sleptToday: false,
     sleepSecLeft: 0,
     activeSideJob: null,
@@ -219,135 +201,6 @@ export function seededRandom(seed: number): number {
   let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-}
-
-export function getCrashPointForRound(roundId: number): number {
-  const u = Math.max(seededRandom(roundId * 7919 + 104729), 1e-9);
-  const raw = CRASH_CONFIG.rtp / u;
-  const bounded = Math.max(CRASH_CONFIG.minCrash, Math.min(raw, CRASH_CONFIG.cap));
-  return Number((Math.floor(bounded * 100) / 100).toFixed(2));
-}
-
-export function calcMultiplierAtElapsedMs(elapsedMs: number): number {
-  if (elapsedMs <= 0) return 1.0;
-  const t = elapsedMs / 1000;
-  return Number(Math.max(1.0, 1.0 + 0.16 * t + 0.065 * Math.pow(t, 1.65)).toFixed(2));
-}
-
-export function getFlightDurationMs(crashPoint: number): number {
-  const target = Math.max(CRASH_CONFIG.minCrash, Number(crashPoint) || CRASH_CONFIG.minCrash);
-  let low = 0.06;
-  let high = 32.0;
-  for (let i = 0; i < 28; i++) {
-    const mid = (low + high) / 2;
-    if (1.0 + 0.16 * mid + 0.065 * Math.pow(mid, 1.65) < target) low = mid;
-    else high = mid;
-  }
-  return Math.round(((low + high) / 2) * 1000);
-}
-
-export function createCrashRound(roundId: number, nowMs: number): CrashRoundState {
-  const crashPoint = getCrashPointForRound(roundId);
-  return {
-    roundId,
-    phase: 'betting',
-    phaseStartMs: nowMs,
-    crashPoint,
-    flightMs: getFlightDurationMs(crashPoint),
-    flightElapsedMs: 0,
-    multiplier: 1.0,
-    secLeft: CRASH_CONFIG.betWindowSec,
-    progress: 0,
-  };
-}
-
-export function stepCrashRound(prev: CrashRoundState, nowMs: number): CrashRoundState {
-  const elapsedMs = Math.max(0, nowMs - prev.phaseStartMs);
-  if (prev.phase === 'betting') {
-    const betWindowMs = CRASH_CONFIG.betWindowSec * 1000;
-    if (elapsedMs < betWindowMs) {
-      return {
-        ...prev,
-        flightElapsedMs: 0,
-        multiplier: 1.0,
-        secLeft: Math.max(0.1, Number(((betWindowMs - elapsedMs) / 1000).toFixed(1))),
-        progress: 0,
-      };
-    }
-    return {
-      ...prev,
-      phase: 'flying',
-      phaseStartMs: prev.phaseStartMs + betWindowMs,
-      flightElapsedMs: 0,
-      multiplier: 1.0,
-      secLeft: 0,
-      progress: 0,
-    };
-  }
-
-  if (prev.phase === 'flying') {
-    if (elapsedMs < prev.flightMs) {
-      const mult = Math.min(prev.crashPoint, calcMultiplierAtElapsedMs(elapsedMs));
-      return {
-        ...prev,
-        flightElapsedMs: elapsedMs,
-        multiplier: Number(mult.toFixed(2)),
-        secLeft: 0,
-        progress: 0,
-      };
-    }
-    return {
-      ...prev,
-      phase: 'crashed',
-      phaseStartMs: prev.phaseStartMs + prev.flightMs,
-      flightElapsedMs: prev.flightMs,
-      multiplier: prev.crashPoint,
-      secLeft: CRASH_CONFIG.crashPauseSec,
-      progress: 0,
-    };
-  }
-
-  const pauseMs = CRASH_CONFIG.crashPauseSec * 1000;
-  if (elapsedMs < pauseMs) {
-    return {
-      ...prev,
-      multiplier: prev.crashPoint,
-      secLeft: Math.max(0.1, Number(((pauseMs - elapsedMs) / 1000).toFixed(1))),
-      progress: 0,
-    };
-  }
-
-  return createCrashRound(prev.roundId + 1, nowMs);
-}
-
-/**
- * Exact 87.0% RTP Slot Math:
- * 1.5% * 10  = 0.150
- * 3.5% * 6   = 0.210
- * 6.0% * 4   = 0.240
- * 10.8% * 2.5 = 0.270
- * Total EV   = 0.870 (87.0%)
- */
-export const SLOT_SYMBOLS = ['💎', '🚀', '🍀', '🔔', '🍋', '🍒'] as const;
-
-export function pickSlotOutcome(rng: Rng = defaultRng): { reels: [string, string, string]; mult: number } {
-  const r = rng.next();
-  for (const tier of BALANCE.slots.tiers) {
-    if (r < tier.upTo) {
-      const sym = tier.symbols[pickIndex(rng, tier.symbols.length)];
-      return { reels: [sym, sym, sym], mult: tier.mult };
-    }
-  }
-  const a = SLOT_SYMBOLS[pickIndex(rng, SLOT_SYMBOLS.length)];
-  let b = SLOT_SYMBOLS[pickIndex(rng, SLOT_SYMBOLS.length)];
-  const c = SLOT_SYMBOLS[pickIndex(rng, SLOT_SYMBOLS.length)];
-  if (a === b && b === c) b = a === '🍒' ? '🍋' : '🍒';
-  return { reels: [a, b, c], mult: 0 };
-}
-
-export function getSlotBetAmount(value: number): number {
-  const { minBet, maxBet, defaultBet } = BALANCE.slots;
-  return Number.isFinite(value) ? Math.round(Math.max(minBet, Math.min(maxBet, value))) : defaultBet;
 }
 
 export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<ShopBonus> {
@@ -753,11 +606,6 @@ export function getStatusModifiers(state: GameState) {
     return Math.round(add * sb.stressMult * stressGainMult);
   };
 
-  let casinoLossStress =
-    (isTilt ? 4 : isPanicked ? 2 : isTense ? 1 : 0) +
-    (isBurnout ? 3 : isDrained ? 2 : isTired ? 1 : 0);
-  if (hasStressShield && casinoLossStress > 0) casinoLossStress = Math.max(1, casinoLossStress - 1);
-
   return {
     focus,
     stress,
@@ -783,7 +631,6 @@ export function getStatusModifiers(state: GameState) {
     stressGainMult,
     recoveryMult,
     getFuturesOpenStress,
-    casinoLossStress,
     lowFocus: isTired || isDrained || isBurnout,
     exhaustedFocus: isBurnout,
     highStress: isPanicked || isTilt,
@@ -855,16 +702,13 @@ export function getGrossAssets(state: GameState, coins: Coin[], nowMs = Date.now
     const p = priceMap.get(ord.coinId) ?? 0;
     return sum + Math.max(0, Number(ord.lockedUsd) || 0) + Math.max(0, Number(ord.lockedCoinQty) || 0) * p;
   }, 0);
-  const crashVal =
-    state.crashBet && !state.crashBet.cashedOut ? Math.max(0, Number(state.crashBet.stake) || 0) : 0;
-  const minesVal = state.activeMines ? Math.max(0, Number(state.activeMines.stake) || 0) : 0;
   const listingVal = state.activeListing ? Math.max(0, Number(state.activeListing.investedUsd) || 0) : 0;
   const optionVal = state.activeOption ? Math.max(0, Number(state.activeOption.stake) || 0) : 0;
   const copyVal = state.activeCopy
     ? Math.max(0, computeCopySessionState(state.activeCopy, nowMs).payoutUsd)
     : 0;
   return Number(
-    (state.balance + coinsVal + futVal + limitVal + p2pVal + crashVal + minesVal + listingVal + optionVal + copyVal).toFixed(2)
+    (state.balance + coinsVal + futVal + limitVal + p2pVal + listingVal + optionVal + copyVal).toFixed(2)
   );
 }
 

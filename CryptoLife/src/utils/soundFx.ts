@@ -5,15 +5,9 @@ export type SoundKind =
   | 'trade'
   | 'win'
   | 'loss'
-  | 'spin'
   | 'sleep'
   | 'chat'
-  | 'dm_notify'
-  | 'crash_bet'
-  | 'crash_launch'
-  | 'crash_tick'
-  | 'crash_cashout'
-  | 'crash_dump';
+  | 'dm_notify';
 
 class SoundSynth {
   private ctx: AudioContext | null = null;
@@ -160,10 +154,10 @@ class SoundSynth {
     src.stop(t1 + 0.02);
   }
 
-  play(kind: SoundKind, enabled: boolean, extra: { mult?: number } = {}) {
-    if (kind === 'win' || kind === 'trade' || kind === 'crash_cashout') {
+  play(kind: SoundKind, enabled: boolean, _extra: { mult?: number } = {}) {
+    if (kind === 'win' || kind === 'trade') {
       telegram.haptic('success');
-    } else if (kind === 'loss' || kind === 'crash_dump') {
+    } else if (kind === 'loss') {
       telegram.haptic('error');
     } else {
       telegram.haptic('light');
@@ -186,9 +180,6 @@ class SoundSynth {
         });
       } else if (kind === 'loss') {
         this.playSynthVoice(ac, { freq: 175, endFreq: 92, duration: 0.22, peakGain: 0.07, filterFreq: 420, filterEndFreq: 170, q: 1.4 });
-      } else if (kind === 'spin') {
-        this.playSynthVoice(ac, { freq: 210 + Math.random() * 55, endFreq: 135, duration: 0.05, peakGain: 0.032, filterFreq: 780, filterEndFreq: 380, q: 1.2 });
-        this.playFilteredNoise(ac, { duration: 0.045, filterFreq: 1050 + Math.random() * 350, filterEndFreq: 620, q: 2.5, peakGain: 0.02 });
       } else if (kind === 'sleep') {
         [392.0, 329.63, 246.94].forEach((noteFreq, idx) => {
           this.playSynthVoice(ac, { freq: noteFreq, endFreq: noteFreq * 0.92, startOffset: idx * 0.14, duration: 0.52, peakGain: 0.04, filterFreq: 1080, filterEndFreq: 520, q: 0.8 });
@@ -200,22 +191,6 @@ class SoundSynth {
         this.playSynthVoice(ac, { freq: 493.88, endFreq: 523.25, startOffset: 0, duration: 0.07, type: 'triangle', peakGain: 0.045, filterFreq: 1650, filterEndFreq: 2100, q: 1.1 });
         this.playSynthVoice(ac, { freq: 739.99, endFreq: 783.99, startOffset: 0.068, duration: 0.075, type: 'triangle', peakGain: 0.048, filterFreq: 1900, filterEndFreq: 2400, q: 1.0 });
         this.playSynthVoice(ac, { freq: 987.77, endFreq: 1046.5, startOffset: 0.135, duration: 0.16, type: 'sine', peakGain: 0.042, filterFreq: 2200, filterEndFreq: 1500, q: 0.9 });
-      } else if (kind === 'crash_bet') {
-        this.playSynthVoice(ac, { freq: 340, endFreq: 560, duration: 0.09, type: 'triangle', peakGain: 0.052, filterFreq: 1600, filterEndFreq: 2100, q: 1.0 });
-        this.playSynthVoice(ac, { freq: 560, endFreq: 740, startOffset: 0.06, duration: 0.08, peakGain: 0.038, filterFreq: 2000, q: 0.9 });
-      } else if (kind === 'crash_launch') {
-        this.playSynthVoice(ac, { freq: 220, endFreq: 440, duration: 0.16, type: 'sawtooth', peakGain: 0.032, filterFreq: 1200, filterEndFreq: 2400, q: 1.4 });
-      } else if (kind === 'crash_tick') {
-        const mult = Math.max(1.0, Number(extra.mult || 1.0));
-        const baseFreq = Math.min(1250, 320 + (mult - 1.0) * 125);
-        this.playSynthVoice(ac, { freq: baseFreq, endFreq: baseFreq * 1.12, duration: 0.042, peakGain: 0.028, filterFreq: 2200, q: 1.0 });
-      } else if (kind === 'crash_cashout') {
-        [587.33, 783.99, 987.77, 1174.66].forEach((noteFreq, idx) => {
-          this.playSynthVoice(ac, { freq: noteFreq, endFreq: noteFreq * 1.02, startOffset: idx * 0.055, duration: 0.22, type: 'triangle', peakGain: 0.05, filterFreq: 2100, filterEndFreq: 2800, q: 0.9 });
-        });
-      } else if (kind === 'crash_dump') {
-        this.playSynthVoice(ac, { freq: 260, endFreq: 52, duration: 0.36, type: 'sawtooth', peakGain: 0.075, filterFreq: 1300, filterEndFreq: 180, q: 2.2 });
-        this.playFilteredNoise(ac, { duration: 0.24, filterFreq: 1500, filterEndFreq: 320, q: 1.4, peakGain: 0.045 });
       }
     } catch {
       // Ignore audio failures when autoplay is blocked

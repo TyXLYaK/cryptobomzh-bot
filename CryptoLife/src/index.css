@@ -51,36 +51,6 @@ body {
   animation: screenFade 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes reelBounce {
-  0% {
-    transform: translateY(-2px) scale(0.98);
-  }
-  100% {
-    transform: translateY(2px) scale(1.02);
-  }
-}
-
-.reel-spin {
-  animation: reelBounce 0.14s infinite alternate ease-in-out;
-}
-
-@keyframes winPulse {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.reel-win {
-  animation: winPulse 0.55s ease-out 2;
-  box-shadow: 0 0 22px rgba(16, 185, 129, 0.35);
-}
-
 @keyframes tourPulse {
   0%,
   100% {
@@ -149,75 +119,6 @@ body {
   animation: unlockPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes diceTumble2d {
-  0% {
-    transform: translateY(0) rotate(0deg) scale(1, 1);
-  }
-  18% {
-    transform: translateY(-20px) rotate(-18deg) scale(0.96, 1.06);
-  }
-  40% {
-    transform: translateY(-26px) rotate(16deg) scale(1.04, 0.96);
-  }
-  62% {
-    transform: translateY(-10px) rotate(-11deg) scale(0.98, 1.04);
-  }
-  82% {
-    transform: translateY(3px) rotate(5deg) scale(1.12, 0.88);
-  }
-  100% {
-    transform: translateY(0) rotate(0deg) scale(1, 1);
-  }
-}
-
-.dice-tumble-2d {
-  animation: diceTumble2d 900ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-@keyframes diceLandPop {
-  0% {
-    transform: scale(0.9);
-  }
-  45% {
-    transform: scale(1.09);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.dice-land-pop {
-  animation: diceLandPop 280ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes diceShadowPulse {
-  0% {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  35% {
-    transform: scale(0.62);
-    opacity: 0.22;
-  }
-  65% {
-    transform: scale(0.82);
-    opacity: 0.36;
-  }
-  82% {
-    transform: scale(1.1);
-    opacity: 0.68;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-}
-
-.dice-shadow-hopping {
-  animation: diceShadowPulse 900ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 @keyframes screenShake {
   0%,
   100% {
@@ -272,15 +173,10 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .screen-enter,
-  .reel-spin,
-  .reel-win,
   .tour-pulse,
   .float-delta,
   .stat-pop,
   .unlock-enter,
-  .dice-tumble-2d,
-  .dice-land-pop,
-  .dice-shadow-hopping,
   .screen-shake,
   .stress-fade-banner {
     animation: none !important;

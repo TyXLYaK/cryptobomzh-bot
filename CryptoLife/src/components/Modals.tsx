@@ -295,11 +295,6 @@ const CHEAT_SHEET_META: Record<
   'market:listing': { icon: '🚀', ruTitle: 'Рынок · Листинг', enTitle: 'Market · Launchpad' },
   'market:copy': { icon: '🪞', ruTitle: 'Рынок · Копитрейд', enTitle: 'Market · Copy Trade' },
   'market:p2p': { icon: '🤝', ruTitle: 'Рынок · P2P-обмен', enTitle: 'Market · P2P Desk' },
-  'casino:slots': { icon: '🎰', ruTitle: 'Казино · Слоты', enTitle: 'Casino · Slots' },
-  'casino:crash': { icon: '🚀', ruTitle: 'Казино · Краш', enTitle: 'Casino · Crash' },
-  'casino:mines': { icon: '💎', ruTitle: 'Казино · Мины', enTitle: 'Casino · Mines' },
-  'casino:dice': { icon: '🎲', ruTitle: 'Казино · Кости', enTitle: 'Casino · Dice' },
-  'casino:wheel': { icon: '🎡', ruTitle: 'Казино · Колесо', enTitle: 'Casino · Wheel' },
   'city:shop': { icon: '🛍️', ruTitle: 'Город · Магазин', enTitle: 'City · Shop' },
   'city:bank': { icon: '🏦', ruTitle: 'Город · Банк', enTitle: 'City · Bank' },
   'city:jobs': { icon: '🛵', ruTitle: 'Город · Подработки', enTitle: 'City · Side Jobs' },
@@ -418,19 +413,14 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
     lang === 'en'
       ? [
           {
-            title: '10-Stage Beginner Progression',
+            title: '9-Stage Beginner Progression',
             tone: 'text-emerald-300',
-            body: 'Start simple with Spot, Shop, and Side Jobs. Bank, P2P, Limit Orders, Options, Casino, Top, Listings, Futures, Copy Trade, and Clans unlock step-by-step with built-in guides.',
+            body: 'Start simple with Spot, Shop, and Side Jobs. Bank, P2P, Limit Orders, Options, Top, Listings, Futures, Copy Trade, and Clans unlock step-by-step with built-in guides.',
           },
           {
             title: 'Market (Spot, Limits, Options, Listing, Futures & Copy)',
             tone: 'text-emerald-300',
             body: 'Trade Spot (0.4% base fee) or set Limit Orders, predict 30s/60s Turbo Options, catch Launchpad Listings, open x2–x50 Futures, or mirror top leaders via Copy Trade.',
-          },
-          {
-            title: 'Casino: 5 Games (87% RTP)',
-            tone: 'text-fuchsia-300',
-            body: 'Slots, live Crash, Mines, 6-sided 2D Dice, and Fortune Wheel. All 5 run at 87% RTP — fun for spare cash, while market trading wins long-term.',
           },
           {
             title: 'P2P Exchange',
@@ -450,19 +440,14 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
         ]
       : [
           {
-            title: 'Пошаговое открытие (10 этапов)',
+            title: 'Пошаговое открытие (9 этапов)',
             tone: 'text-emerald-300',
-            body: 'Новички начинают только с базы: Спот, Магазин и Подработки. Далее по очереди открываются Банк, P2P, Лимитки, Опционы, Казино, Топ, Листинг, Фьючерсы, Копитрейд и Кланы.',
+            body: 'Новички начинают только с базы: Спот, Магазин и Подработки. Далее по очереди открываются Банк, P2P, Лимитки, Опционы, Топ, Листинг, Фьючерсы, Копитрейд и Кланы.',
           },
           {
             title: 'Рынок (Спот, Лимитки, Опционы, Листинг, Фьючерсы и Копитрейд)',
             tone: 'text-emerald-300',
             body: 'Покупай по рынку (от 0.4%) или ставь лимитки, играй на коротких Опционах 30с/60с, входи в Листинги токенов, открывай Фьючерсы до x50 и копируй сделки лидеров рейтинга.',
-          },
-          {
-            title: 'Казино: 5 игр (RTP 87%)',
-            tone: 'text-fuchsia-300',
-            body: 'Слоты, живой Краш, Мины, 2D-Кубик (выбор от 1 до 5 граней) и Колесо фортуны. Во всех играх возврат 87%: играй только на свободный кэш.',
           },
           {
             title: 'P2P-обменник',
@@ -2239,8 +2224,8 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
             {isEn
-              ? 'You are on the clock — trading, slots, and shopping are paused until the shift ends. Only chat is available.'
-              : 'Ты сейчас на смене — биржа, слоты и покупки недоступны до конца работы. Пока можно только общаться в чате.'}
+              ? 'You are on the clock — trading and shopping are paused until the shift ends. Only chat is available.'
+              : 'Ты сейчас на смене — биржа и покупки недоступны до конца работы. Пока можно только общаться в чате.'}
           </p>
         </div>
 
