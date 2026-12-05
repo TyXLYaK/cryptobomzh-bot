@@ -137,7 +137,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               type="button"
               onClick={() => setCategory(card.id)}
               aria-pressed={active}
-              className={`min-h-[78px] sm:min-h-[88px] rounded-2xl border p-1.5 sm:p-2.5 flex flex-col items-center justify-center gap-1 sm:gap-1.5 transition active:scale-[0.97] ${
+              className={`min-h-[82px] sm:min-h-[88px] rounded-2xl border px-1 py-1.5 sm:p-2.5 flex flex-col items-center justify-center gap-1 sm:gap-1.5 transition active:scale-[0.97] ${
                 active
                   ? card.activeCardCls
                   : 'bg-[#0c101b] border-slate-800/90 text-slate-300 hover:border-slate-700 hover:bg-slate-900/80'
@@ -150,7 +150,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               >
                 {card.icon}
               </div>
-              <span className="text-[10px] sm:text-xs font-extrabold leading-tight truncate max-w-full">
+              <span className="text-[10px] sm:text-xs font-extrabold leading-tight text-center">
                 {card.label}
               </span>
               <span
@@ -193,10 +193,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     {item.icon}
                   </div>
                   <div className="space-y-0.5">
-                    <div className="font-extrabold text-xs text-white leading-tight truncate">
+                    <div className="font-extrabold text-xs text-white leading-snug">
                       {en ? item.enName : item.ruName}
                     </div>
-                    <p className="text-[10px] text-slate-400 leading-snug line-clamp-2">
+                    <p className="text-[11px] text-slate-400 leading-snug">
                       {en ? item.enDesc : item.ruDesc}
                     </p>
                   </div>
@@ -210,7 +210,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     type="button"
                     data-tour="shop-buy"
                     onClick={() => onBuyConsumable(item.id)}
-                    className={`w-full min-h-[34px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                    className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                       canAfford
                         ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                         : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -294,10 +294,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       )}
                     </div>
                     <div className="space-y-0.5">
-                      <div className="font-extrabold text-xs text-white leading-tight">
+                      <div className="font-extrabold text-xs text-white leading-snug">
                         {en ? upg.enName : upg.ruName}
                       </div>
-                      <p className="text-[10px] text-slate-400 leading-snug line-clamp-2">
+                      <p className="text-[11px] text-slate-400 leading-snug">
                         {en ? upg.enDesc : upg.ruDesc}
                       </p>
                     </div>
@@ -309,7 +309,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       ))}
                     </div>
                     {owned ? (
-                      <div className="w-full min-h-[34px] px-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1">
+                      <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1">
                         <Check className="w-3.5 h-3.5 shrink-0" />
                         <span>{t.ownedBadge}</span>
                       </div>
@@ -318,7 +318,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         type="button"
                         data-tour="shop-buy"
                         onClick={() => onBuyUpgrade(upg.id)}
-                        className={`w-full min-h-[34px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                        className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                           canAfford
                             ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                             : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -451,7 +451,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyHousing(home.id)}
-                      className={`w-full min-h-[36px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
                           ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -463,10 +463,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onBuyHousing(home.id)}
-                      className="w-full min-h-[38px] px-2 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-500 text-[10px] font-bold flex items-center justify-center gap-1 truncate"
+                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
                     >
                       <Lock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">
+                      <span>
                         {prevHome
                           ? en
                             ? `Need: ${prevHome.enName}`
@@ -577,12 +577,12 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     ))}
                   </div>
                   {isCurrent ? (
-                    <div className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-900/90 border border-cyan-400/45 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/90 border border-cyan-400/45 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{en ? 'In Garage' : 'В гараже'}</span>
                     </div>
                   ) : isPassed ? (
-                    <div className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{en ? 'Passed Stage' : 'Пройдено'}</span>
                     </div>
@@ -591,7 +591,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyCar(car.id)}
-                      className={`w-full min-h-[36px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
                           ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -603,10 +603,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onBuyCar(car.id)}
-                      className="w-full min-h-[38px] px-2 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-500 text-[10px] font-bold flex items-center justify-center gap-1 truncate"
+                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
                     >
                       <Lock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">
+                      <span>
                         {prevCar
                           ? en
                             ? `Need: ${prevCar.enName}`
@@ -708,7 +708,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   </div>
 
                   {isEquipped ? (
-                    <div className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-900/90 border border-fuchsia-400/45 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/90 border border-fuchsia-400/45 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{en ? 'Equipped' : 'Надето'}</span>
                     </div>
@@ -716,7 +716,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onEquipClothing(cloth.id)}
-                      className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition active:scale-[0.97]"
+                      className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition active:scale-[0.97]"
                     >
                       {en ? 'Wear Outfit' : 'Надеть'}
                     </button>
@@ -725,7 +725,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyClothing(cloth.id)}
-                      className={`w-full min-h-[36px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
                           ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -737,10 +737,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onBuyClothing(cloth.id)}
-                      className="w-full min-h-[38px] px-2 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-500 text-[10px] font-bold flex items-center justify-center gap-1 truncate"
+                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
                     >
                       <Lock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">
+                      <span>
                         {prevCloth
                           ? en
                             ? `Need: ${prevCloth.enName}`

@@ -242,14 +242,14 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[40px] px-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[40px] px-1.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition leading-tight text-center ${
                 active
                   ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               {item.icon}
-              <span className="truncate">{item.label}</span>
+              <span>{item.label}</span>
             </button>
           );
         })}
@@ -331,11 +331,11 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                     </button>
 
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
+                      <div className="text-xs font-bold text-white leading-snug">
                         {isEn ? def.enTitle : def.ruTitle}
                       </div>
-                      <div className="flex items-center justify-between gap-1 text-[11px] font-mono-num">
-                        <span className={`font-semibold truncate ${rarityColor}`}>
+                      <div className="flex items-center justify-between gap-1 text-[11px] font-mono-num mt-0.5">
+                        <span className={`font-semibold leading-tight ${rarityColor}`}>
                           {isEn ? sku.enTag : sku.ruTag}
                         </span>
                         <span className="font-extrabold text-amber-300 shrink-0 whitespace-nowrap">
@@ -353,7 +353,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         setPreviewAvatarId(null);
                         onEquipAvatar(avatarId);
                       }}
-                      className={`w-full min-h-[36px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                      className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                         equipped
                           ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
                           : 'bg-slate-800 hover:bg-slate-700 text-white'
@@ -375,7 +375,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => onBuySku(sku)}
-                      className="w-full min-h-[36px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                      className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                     >
                       {busy ? (isEn ? 'Opening...' : 'Оплата...') : `${sku.stars} ⭐`}
                     </button>
@@ -394,28 +394,28 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
             <button
               type="button"
               onClick={() => setFramesSubtab('profile')}
-              className={`min-h-[36px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+              className={`min-h-[38px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 framesSubtab === 'profile'
                   ? 'bg-amber-500/20 border border-amber-400/45 text-amber-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
+              <span>
                 {isEn ? 'Profile' : 'Профиль'} ({ownedStarFramesCount}/{profileFrameSkus.length})
               </span>
             </button>
             <button
               type="button"
               onClick={() => setFramesSubtab('messages')}
-              className={`min-h-[36px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+              className={`min-h-[38px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 framesSubtab === 'messages'
                   ? 'bg-indigo-500/20 border border-indigo-400/45 text-indigo-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
+              <span>
                 {isEn ? 'Chat' : 'Чат'} ({ownedMessageFramesCount}/{messageFrameSkus.length})
               </span>
             </button>
@@ -468,7 +468,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         />
                       </div>
                       <div className="w-full min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
+                        <div className="text-xs font-bold text-white leading-snug">
                           {isEn ? sku.enTitle : sku.ruTitle}
                         </div>
                         <div className="flex items-center justify-center gap-1.5 text-[11px] font-mono-num mt-0.5">
@@ -489,7 +489,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                           setPreviewCosmeticId(null);
                           onEquipCosmetic(sku.cosmeticId!);
                         }}
-                        className={`w-full min-h-[36px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                        className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                           equipped
                             ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
                             : 'bg-slate-800 hover:bg-slate-700 text-white'
@@ -511,7 +511,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => onBuySku(sku)}
-                        className="w-full min-h-[36px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                        className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                       >
                         {busy ? (isEn ? 'Opening...' : 'Оплата...') : `${sku.stars} ⭐`}
                       </button>
@@ -600,8 +600,8 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         }
                         className="w-full text-left space-y-1.5 group"
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-white truncate">
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="text-xs font-bold text-white leading-snug">
                             {isEn ? sku.enTitle : sku.ruTitle}
                           </span>
                           <span className="text-[11px] font-extrabold font-mono-num text-amber-300 shrink-0">
@@ -634,7 +634,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                             setPreviewMessageFrameId(null);
                             onEquipMessageFrame(frameId);
                           }}
-                          className={`w-full min-h-[36px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                          className={`w-full min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                             equipped
                               ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
                               : 'bg-slate-800 hover:bg-slate-700 text-white'
@@ -656,7 +656,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={() => onBuySku(sku)}
-                          className="w-full min-h-[36px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
+                          className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                         >
                           {busy ? (isEn ? 'Opening...' : 'Оплата...') : `${sku.stars} ⭐`}
                         </button>
@@ -708,8 +708,8 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                   }`}
                 >
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white truncate">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-white leading-snug">
                         {sku.icon} {isEn ? sku.enTitle : sku.ruTitle}
                       </span>
                       <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
@@ -782,7 +782,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                   className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 flex flex-col justify-between gap-2"
                 >
                   <div className="space-y-1 text-center">
-                    <div className="text-xs font-bold text-white truncate">
+                    <div className="text-xs font-bold text-white leading-snug">
                       {sku.icon} {isEn ? sku.enTitle : sku.ruTitle}
                     </div>
                     <div className="flex items-baseline justify-center gap-1.5 font-mono-num">
@@ -801,7 +801,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                     type="button"
                     disabled={busy || capReached}
                     onClick={() => onBuySku(sku)}
-                    className="w-full min-h-[36px] rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 active:scale-[0.99] border border-emerald-400/45 text-emerald-100 text-xs font-extrabold font-mono-num transition disabled:opacity-45 whitespace-nowrap"
+                    className="w-full min-h-[38px] rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 active:scale-[0.99] border border-emerald-400/45 text-emerald-100 text-xs font-extrabold font-mono-num transition disabled:opacity-45 whitespace-nowrap"
                   >
                     {capReached
                       ? isEn

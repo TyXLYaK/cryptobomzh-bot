@@ -1,5 +1,41 @@
 @import "tailwindcss";
 
+@layer utilities {
+  /* Subtle, crisp window & card boundary definition on dark surfaces */
+  .border-slate-800 {
+    border-color: rgba(78, 98, 128, 0.58);
+  }
+  .border-slate-800\/90 {
+    border-color: rgba(78, 98, 128, 0.52);
+  }
+  .border-slate-800\/80 {
+    border-color: rgba(78, 98, 128, 0.45);
+  }
+  .border-slate-800\/70 {
+    border-color: rgba(78, 98, 128, 0.38);
+  }
+  .border-slate-700 {
+    border-color: rgba(102, 122, 152, 0.66);
+  }
+  .border-slate-700\/90 {
+    border-color: rgba(102, 122, 152, 0.6);
+  }
+  .border-slate-700\/80 {
+    border-color: rgba(102, 122, 152, 0.54);
+  }
+  .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]),
+  .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) {
+    border-color: rgba(78, 98, 128, 0.44);
+  }
+}
+
+@layer components {
+  .rounded-2xl.border[class*="bg-[#0c101b]"],
+  .rounded-3xl.border[class*="bg-[#0c101b]"] {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  }
+}
+
 :root {
   --tg-viewport-height: 100vh;
 }

@@ -587,11 +587,11 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
       )}
 
       {/* Chapter Filter Strip */}
-      <div className="grid grid-cols-6 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
         <button
           type="button"
           onClick={() => setFilter('all')}
-          className={`h-7 rounded-lg text-[10px] font-extrabold transition ${
+          className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
             filter === 'all'
               ? 'bg-emerald-500 text-slate-950'
               : 'text-slate-400 hover:text-slate-200'
@@ -606,7 +606,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
               key={ch.id}
               type="button"
               onClick={() => setFilter(ch.id)}
-              className={`h-7 rounded-lg text-[10px] font-extrabold transition truncate px-1 ${
+              className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
                 active
                   ? 'bg-emerald-500 text-slate-950'
                   : 'text-slate-400 hover:text-slate-200'

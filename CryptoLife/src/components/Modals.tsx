@@ -1763,13 +1763,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <button
               type="button"
               onClick={() => switchChannel('global')}
-              className={`relative min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+              className={`relative min-h-[38px] px-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition leading-tight text-center ${
                 channel === 'global'
                   ? 'bg-indigo-600/25 border border-indigo-400/45 text-indigo-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span className="truncate">{t.globalChatTab}</span>
+              <span>{t.globalChatTab}</span>
               {state.unreadChat && channel !== 'global' && (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
               )}
@@ -1777,7 +1777,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <button
               type="button"
               onClick={() => switchChannel('clan')}
-              className={`relative min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+              className={`relative min-h-[38px] px-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition leading-tight text-center ${
                 channel === 'clan'
                   ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1793,13 +1793,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             <button
               type="button"
               onClick={() => switchChannel('dm')}
-              className={`relative min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`relative min-h-[38px] px-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition leading-tight text-center ${
                 channel === 'dm'
                   ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span className="truncate">{isEn ? 'DMs' : 'Личные'}</span>
+              <span>{isEn ? 'DMs' : 'Личные'}</span>
               {dmUnreadCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.75)]">
                   {dmUnreadCount > 9 ? '9+' : dmUnreadCount}

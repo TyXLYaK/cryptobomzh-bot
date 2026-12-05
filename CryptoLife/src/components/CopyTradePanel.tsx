@@ -201,28 +201,28 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
           {/* Metrics Grid */}
           <div className="grid grid-cols-3 gap-2 font-mono-num">
             <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="text-[10px] text-slate-400 leading-tight">
                 {isEn ? 'Invested' : 'Вложено'}
               </div>
-              <div className="text-xs sm:text-sm font-bold text-slate-100 mt-0.5 truncate">
+              <div className="text-xs sm:text-sm font-bold text-slate-100 mt-0.5 tabular-nums">
                 {formatUsd(activePos.investedUsd)}
               </div>
             </div>
             <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="text-[10px] text-slate-400 leading-tight">
                 {isEn ? 'Equity' : 'Позиция'}
               </div>
-              <div className="text-xs sm:text-sm font-bold text-white mt-0.5 truncate">
+              <div className="text-xs sm:text-sm font-bold text-white mt-0.5 tabular-nums">
                 {formatUsd(activeComputed.currentEquityUsd)}
               </div>
               {activeComputed.profitShareUsd > 0 && (
-                <div className="text-[10px] text-amber-300 truncate">
+                <div className="text-[10px] text-amber-300 leading-tight">
                   -{formatUsd(activeComputed.profitShareUsd)} {isEn ? 'fee' : 'доля'}
                 </div>
               )}
             </div>
             <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="text-[10px] text-slate-400 leading-tight">
                 {isEn ? 'Net PnL' : 'Чистыми'}
               </div>
               <div
@@ -469,11 +469,11 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/70 font-mono-num text-[10px]">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-1 border-t border-slate-800/70 font-mono-num text-[10px]">
                         {previewTrades.map((tr, idx) => (
                           <span
                             key={`${trader.id}_${idx}_${tr.coinId}`}
-                            className={`truncate ${
+                            className={`whitespace-nowrap ${
                               tr.returnPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
                             }`}
                           >

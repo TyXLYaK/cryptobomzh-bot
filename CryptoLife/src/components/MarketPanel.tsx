@@ -527,7 +527,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
         {whale.isActive && (
           <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[11px]">
-            <span className="text-sky-200 truncate font-semibold">
+            <span className="text-sky-200 font-semibold leading-snug">
               🐋{' '}
               {state.lang === 'en'
                 ? `Whales: ${whale.coinId} (+10% PnL)`
@@ -706,14 +706,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           <button
             type="button"
             onClick={() => onSetMarketTab('spot')}
-            className={`h-7 sm:h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`min-h-[36px] rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
               effectiveMarketTab === 'spot'
                 ? 'bg-emerald-600/25 border border-emerald-400/50 text-emerald-100'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-            <span className="truncate" title={getGlossaryBody('spot', state.lang)}>
+            <span title={getGlossaryBody('spot', state.lang)}>
               {t.marketTabSpot}
             </span>
           </button>
@@ -726,7 +726,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               }
               onSetMarketTab('futures');
             }}
-            className={`h-7 sm:h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`min-h-[36px] rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
               effectiveMarketTab === 'futures'
                 ? 'bg-indigo-600/30 border border-indigo-400/50 text-indigo-100'
                 : futuresUnlocked
@@ -735,7 +735,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             }`}
           >
             {futuresUnlocked ? <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" /> : <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
-            <span className="truncate" title={getGlossaryBody('futures', state.lang)}>
+            <span title={getGlossaryBody('futures', state.lang)}>
               {t.marketTabFutures}
             </span>
           </button>
@@ -748,7 +748,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               }
               onSetMarketTab('options');
             }}
-            className={`relative h-7 sm:h-8 rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+            className={`relative min-h-[36px] rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
               effectiveMarketTab === 'options'
                 ? 'bg-amber-500/25 border border-amber-400/50 text-amber-100'
                 : optionsUnlocked
@@ -757,7 +757,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             }`}
           >
             {optionsUnlocked ? <Timer className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" /> : <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
-            <span className="truncate" title={getGlossaryBody('options', state.lang)}>
+            <span title={getGlossaryBody('options', state.lang)}>
               {t.marketTabOptions}
             </span>
             {optionsUnlocked && state.activeOption && (

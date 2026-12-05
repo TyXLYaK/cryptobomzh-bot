@@ -318,19 +318,19 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
           <div className="space-y-2">
             <div className="grid grid-cols-3 gap-2 font-mono-num">
               <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-                <div className="text-[10px] text-slate-400 truncate">
+                <div className="text-[10px] text-slate-400 leading-tight">
                   {isEn ? 'Live Price' : 'Текущая'}
                 </div>
-                <div className="text-xs sm:text-sm font-bold text-slate-100 mt-0.5 truncate">
+                <div className="text-xs sm:text-sm font-bold text-slate-100 mt-0.5 tabular-nums">
                   {formatUsdUnit(round.currentPrice)}
                 </div>
               </div>
               <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-                <div className="text-[10px] text-slate-400 truncate">
+                <div className="text-[10px] text-slate-400 leading-tight">
                   {isEn ? 'Multiplier' : 'Множитель'}
                 </div>
                 <div
-                  className={`text-xs sm:text-sm font-extrabold mt-0.5 truncate ${
+                  className={`text-xs sm:text-sm font-extrabold mt-0.5 tabular-nums ${
                     round.currentMult >= 1 ? 'text-emerald-400' : 'text-rose-400'
                   }`}
                 >
@@ -338,10 +338,10 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
                 </div>
               </div>
               <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 min-w-0">
-                <div className="text-[10px] text-slate-400 truncate">
+                <div className="text-[10px] text-slate-400 leading-tight">
                   {isEn ? 'Peak ATH' : 'Пик ATH'}
                 </div>
-                <div className="text-xs sm:text-sm font-bold text-amber-300 mt-0.5 truncate">
+                <div className="text-xs sm:text-sm font-bold text-amber-300 mt-0.5 tabular-nums">
                   x{round.athMult.toFixed(2)}
                 </div>
               </div>
@@ -486,25 +486,25 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
             <div className="space-y-3">
               <div className="grid grid-cols-3 gap-2 font-mono-num text-center">
                 <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2 min-w-0">
-                  <div className="text-[10px] text-slate-400 truncate">
+                  <div className="text-[10px] text-slate-400 leading-tight">
                     {isEn ? 'Invested' : 'Вложено'}
                   </div>
-                  <div className="text-xs font-bold text-slate-200 mt-0.5 truncate">
+                  <div className="text-xs font-bold text-slate-200 mt-0.5 tabular-nums">
                     {formatUsd(activePos.investedUsd)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2 min-w-0">
-                  <div className="text-[10px] text-slate-400 truncate">
+                  <div className="text-[10px] text-slate-400 leading-tight">
                     {isEn ? 'Position' : 'Оценка'}
                   </div>
-                  <div className="text-xs font-bold text-white mt-0.5 truncate">
+                  <div className="text-xs font-bold text-white mt-0.5 tabular-nums">
                     {formatUsd(livePosValue)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2 min-w-0">
-                  <div className="text-[10px] text-slate-400 truncate">PnL</div>
+                  <div className="text-[10px] text-slate-400 leading-tight">PnL</div>
                   <div
-                    className={`text-xs font-extrabold mt-0.5 truncate ${
+                    className={`text-xs font-extrabold mt-0.5 tabular-nums ${
                       livePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >

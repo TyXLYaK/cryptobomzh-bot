@@ -127,15 +127,15 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         type="button"
         data-tour="nav-minigames"
         onClick={() => onSwitchTab('minigames')}
-        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+        className={`relative min-h-[68px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
           state.activeTab === 'minigames'
             ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
             : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/30 text-slate-200'
         }`}
       >
-        <Gamepad2 className="w-5 h-5 text-indigo-300" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navMinigames}</span>
-        <span className="text-[10px] text-indigo-300/85 leading-none truncate max-w-full">
+        <Gamepad2 className="w-5 h-5 text-indigo-300 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">{t.navMinigames}</span>
+        <span className="text-[10px] text-indigo-300/85 leading-none text-center">
           {state.lang === 'en' ? 'Mafia · Ships' : 'Мафия · Бой'}
         </span>
         {waitingMinigamesCount > 0 && (
@@ -150,7 +150,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         type="button"
         data-tour="nav-social"
         onClick={() => onSwitchTab('social')}
-        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+        className={`relative min-h-[68px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
           state.activeTab === 'social'
             ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
             : unlockedFeatures.social
@@ -159,19 +159,19 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         }`}
       >
         {unlockedFeatures.social ? (
-          <Trophy className="w-5 h-5 text-amber-300" />
+          <Trophy className="w-5 h-5 text-amber-300 shrink-0" />
         ) : (
-          <Lock className="w-4 h-4 text-slate-500" />
+          <Lock className="w-4 h-4 text-slate-500 shrink-0" />
         )}
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navTop}</span>
-        <span className="text-[10px] text-slate-400 leading-none truncate max-w-full">
+        <span className="text-[11px] font-bold text-center leading-tight">{t.navTop}</span>
+        <span className="text-[10px] text-slate-400 leading-none text-center">
           {unlockedFeatures.social
             ? state.lang === 'en'
               ? 'Season · Medals'
               : 'Сезон · Медали'
             : state.lang === 'en'
-              ? '3 trades or $240'
-              : '3 сделки или $240'}
+              ? '3 trades / $240'
+              : '3 сделки / $240'}
         </span>
       </button>
 
@@ -182,10 +182,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenPortfolio();
         }}
-        className="min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+        className="min-h-[68px] px-1.5 py-2 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
       >
-        <Wallet className="w-5 h-5 text-emerald-400" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.portfolioBtn}</span>
+        <Wallet className="w-5 h-5 text-emerald-400 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">{t.portfolioBtn}</span>
         <span className="text-[10px] text-emerald-300 font-mono-num leading-none">
           {formatUsd(getNetWorth(state, coins), 0)}
         </span>
@@ -199,10 +199,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenDaily();
         }}
-        className="relative min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+        className="relative min-h-[68px] px-1.5 py-2 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
       >
-        <Target className="w-5 h-5 text-amber-300" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.tasksTab}</span>
+        <Target className="w-5 h-5 text-amber-300 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">{t.tasksTab}</span>
         {readyTotalCount > 0 && (
           <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none">
             !{readyTotalCount}
@@ -217,10 +217,10 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenRoadmap();
         }}
-        className="min-h-[64px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+        className="min-h-[68px] px-1.5 py-2 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
       >
-        <Compass className="w-5 h-5 text-emerald-400" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.roadmapTab}</span>
+        <Compass className="w-5 h-5 text-emerald-400 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">{t.roadmapTab}</span>
       </button>
 
       {/* Row 3: Growth & Stars */}
@@ -228,15 +228,15 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         type="button"
         data-tour="nav-referral"
         onClick={() => onSwitchTab('referral')}
-        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+        className={`relative min-h-[68px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
           state.activeTab === 'referral'
             ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
             : 'bg-[#070a12] hover:bg-slate-800/80 border-indigo-500/30 text-slate-200'
         }`}
       >
-        <Link2 className="w-5 h-5 text-indigo-300" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navReferral}</span>
-        <span className="text-[10px] text-indigo-300/85 font-mono-num leading-none truncate max-w-full">
+        <Link2 className="w-5 h-5 text-indigo-300 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">{t.navReferral}</span>
+        <span className="text-[10px] text-indigo-300/85 font-mono-num leading-none text-center">
           {state.lang === 'en'
             ? `+$${REFERRAL_CONFIG.inviterPerFriendCash} / friend`
             : `+$${REFERRAL_CONFIG.inviterPerFriendCash} / друг`}
@@ -252,15 +252,15 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         type="button"
         data-tour="nav-donate"
         onClick={() => onSwitchTab('donate')}
-        className={`relative min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+        className={`relative min-h-[68px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
           state.activeTab === 'donate'
             ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
             : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/30 text-slate-200'
         }`}
       >
-        <Star className="w-5 h-5 text-amber-300 fill-amber-300/25" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.navDonate}</span>
-        <span className="text-[10px] text-amber-300/85 leading-none truncate max-w-full">
+        <Star className="w-5 h-5 text-amber-300 fill-amber-300/25 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">{t.navDonate}</span>
+        <span className="text-[10px] text-amber-300/85 leading-none text-center">
           {state.lang === 'en' ? 'Avatars · Stars' : 'Аватарки · Stars'}
         </span>
       </button>
@@ -273,13 +273,13 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenSettings();
         }}
-        className="min-h-[60px] p-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+        className="min-h-[68px] px-1.5 py-2 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-95"
       >
-        <Settings className="w-5 h-5 text-slate-300" />
-        <span className="text-[11px] font-bold truncate max-w-full">
+        <Settings className="w-5 h-5 text-slate-300 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">
           {state.lang === 'en' ? 'Settings' : 'Настройки'}
         </span>
-        <span className="text-[10px] text-slate-400 leading-none truncate">
+        <span className="text-[10px] text-slate-400 leading-none text-center">
           {state.lang.toUpperCase()} · {state.soundEnabled ? '🔊' : '🔇'}
         </span>
       </button>
@@ -292,15 +292,15 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenSupport();
         }}
-        className={`min-h-[60px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+        className={`min-h-[68px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
           supportOpen
             ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
             : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-slate-200'
         }`}
       >
-        <LifeBuoy className="w-5 h-5 text-sky-300" />
-        <span className="text-[11px] font-bold truncate max-w-full">{t.supportTab}</span>
-        <span className="text-[10px] text-sky-300/85 leading-none truncate max-w-full">
+        <LifeBuoy className="w-5 h-5 text-sky-300 shrink-0" />
+        <span className="text-[11px] font-bold text-center leading-tight">{t.supportTab}</span>
+        <span className="text-[10px] text-sky-300/85 leading-none text-center">
           {state.lang === 'en' ? 'Bugs · Ideas' : 'Баги · Идеи'}
         </span>
       </button>

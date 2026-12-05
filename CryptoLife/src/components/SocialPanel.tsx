@@ -522,11 +522,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                     ? 'Season Clans'
                     : 'Топ кланов'}
               </span>
-              {usingLiveTop && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 shrink-0">
-                  LIVE
-                </span>
-              )}
             </div>
             <span className="text-[11px] text-amber-300/90 font-semibold font-mono-num flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Clock className="w-3 h-3" />
@@ -539,7 +534,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             <button
               type="button"
               onClick={() => setTopBoardMode('players')}
-              className={`min-h-[38px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`min-h-[40px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                 topBoardMode === 'players'
                   ? 'bg-amber-500/20 border border-amber-400/45 text-amber-100'
                   : 'text-slate-400 hover:text-slate-200'
@@ -557,7 +552,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             <button
               type="button"
               onClick={() => setTopBoardMode('clans')}
-              className={`min-h-[38px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`min-h-[40px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                 topBoardMode === 'clans'
                   ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1153,10 +1148,10 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                         {cos.icon}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
+                        <div className="text-xs font-bold text-white leading-snug">
                           {isEn ? cos.enTitle : cos.ruTitle}
                         </div>
-                        <div className="text-[11px] text-slate-400 leading-snug line-clamp-2">
+                        <div className="text-[11px] text-slate-400 leading-snug">
                           {isEn ? cos.enDesc : cos.ruDesc}
                         </div>
                       </div>

@@ -971,7 +971,7 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
           className="min-w-0 flex-1 text-left flex items-center gap-1.5 hover:opacity-90 transition"
         >
           <Home className="w-4 h-4 text-sky-400 shrink-0" />
-          <span className="text-xs sm:text-sm font-extrabold text-white truncate">
+          <span className="text-xs sm:text-sm font-extrabold text-white leading-tight">
             {currentHome.icon} {en ? currentHome.enName : currentHome.ruName}
           </span>
           <span className="text-[11px] font-mono-num font-bold text-sky-300 shrink-0">
@@ -1105,13 +1105,13 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
         <button
           type="button"
           onClick={() => onOpenShopCategory('clothes')}
-          className="px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0"
+          className="px-2 sm:px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0 flex flex-col justify-start"
         >
           <div className="flex items-center gap-1 text-[10px] text-slate-400">
             <Shirt className="w-3 h-3 text-fuchsia-300 shrink-0" />
-            <span className="truncate">{en ? 'Outfit' : 'Одежда'}</span>
+            <span>{en ? 'Outfit' : 'Одежда'}</span>
           </div>
-          <div className="text-[11px] font-bold text-slate-100 truncate mt-0.5">
+          <div className="text-[11px] font-bold text-slate-100 leading-snug mt-0.5 break-words">
             {currentCloth.icon} {en ? currentCloth.enName : currentCloth.ruName}
           </div>
         </button>
@@ -1119,13 +1119,13 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
         <button
           type="button"
           onClick={() => onOpenShopCategory('cars')}
-          className="px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0"
+          className="px-2 sm:px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0 flex flex-col justify-start"
         >
           <div className="flex items-center gap-1 text-[10px] text-slate-400">
             <Car className="w-3 h-3 text-emerald-300 shrink-0" />
-            <span className="truncate">{en ? 'Transport' : 'Транспорт'}</span>
+            <span>{en ? 'Transport' : 'Транспорт'}</span>
           </div>
-          <div className="text-[11px] font-bold text-slate-100 truncate mt-0.5">
+          <div className="text-[11px] font-bold text-slate-100 leading-snug mt-0.5 break-words">
             {currentCar.icon} {en ? currentCar.enName : currentCar.ruName}
           </div>
         </button>
@@ -1133,13 +1133,13 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
         <button
           type="button"
           onClick={() => onOpenShopCategory('upgrades')}
-          className="px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0"
+          className="px-2 sm:px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0 flex flex-col justify-start"
         >
           <div className="flex items-center gap-1 text-[10px] text-slate-400">
             <Wrench className="w-3 h-3 text-indigo-300 shrink-0" />
-            <span className="truncate">{en ? 'Setup' : 'Сетап'}</span>
+            <span>{en ? 'Setup' : 'Сетап'}</span>
           </div>
-          <div className="text-[11px] font-bold text-indigo-200 font-mono-num truncate mt-0.5">
+          <div className="text-[11px] font-bold text-indigo-200 font-mono-num leading-snug mt-0.5">
             {ownedUpgrades.length}/{UPGRADES.length}{' '}
             <span className="font-sans">
               {ownedUpgrades.slice(-2).map((u) => u.icon).join('')}

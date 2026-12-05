@@ -3008,7 +3008,7 @@ export const I18N: Record<Lang, Record<string, string>> = {
     clanSubBrowse: 'Сменить',
     clanContribLabel: 'Твой вклад',
     replayTutorialBtn: 'Пройти обучение заново',
-    supportTab: 'Техподдержка',
+    supportTab: 'Поддержка',
   },
   en: {
     appTitle: 'CryptoBum',

@@ -134,10 +134,10 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         <button
           type="button"
           onClick={onGoToExchange}
-          className="min-h-[54px] px-2.5 py-2 rounded-xl bg-gradient-to-br from-emerald-500/25 via-emerald-500/15 to-teal-500/20 hover:from-emerald-500/35 hover:to-teal-500/30 border border-emerald-400/60 text-emerald-100 shadow-[0_4px_16px_rgba(16,185,129,0.2)] flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
+          className="min-h-[56px] px-2 py-2 rounded-xl bg-gradient-to-br from-emerald-500/25 via-emerald-500/15 to-teal-500/20 hover:from-emerald-500/35 hover:to-teal-500/30 border border-emerald-400/60 text-emerald-100 shadow-[0_4px_16px_rgba(16,185,129,0.2)] flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
         >
           <TrendingUp className="w-4 h-4 text-emerald-300 shrink-0" />
-          <span className="text-[11px] sm:text-xs font-extrabold tracking-tight truncate max-w-full">
+          <span className="text-[11px] sm:text-xs font-extrabold tracking-tight text-center leading-tight">
             {en ? 'Exchange' : 'На Биржу'}
           </span>
         </button>
@@ -145,10 +145,10 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         <button
           type="button"
           onClick={onOpenDaily}
-          className="relative min-h-[54px] px-2.5 py-2 rounded-xl bg-[#0c101b] hover:bg-slate-900 border border-slate-800 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
+          className="relative min-h-[56px] px-2 py-2 rounded-xl bg-[#0c101b] hover:bg-slate-900 border border-slate-800 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
         >
           <Target className="w-4 h-4 text-sky-300 shrink-0" />
-          <span className="text-[11px] sm:text-xs font-bold truncate max-w-full">
+          <span className="text-[11px] sm:text-xs font-bold text-center leading-tight">
             {en ? 'Tasks' : 'Задачи'}
           </span>
           {readyTasksCount > 0 && (
@@ -161,10 +161,10 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         <button
           type="button"
           onClick={onOpenRoadmap}
-          className="min-h-[54px] px-2.5 py-2 rounded-xl bg-[#0c101b] hover:bg-slate-900 border border-slate-800 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
+          className="min-h-[56px] px-2 py-2 rounded-xl bg-[#0c101b] hover:bg-slate-900 border border-slate-800 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
         >
           <Compass className="w-4 h-4 text-amber-300 shrink-0" />
-          <span className="text-[11px] sm:text-xs font-bold truncate max-w-full">
+          <span className="text-[11px] sm:text-xs font-bold text-center leading-tight">
             {en ? "What's next?" : 'Что дальше?'}
           </span>
         </button>
@@ -203,7 +203,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                     </span>
                     <span className={`font-mono-num font-bold ${p.accentText}`}>{p.stepText}</span>
                   </div>
-                  <div className="text-xs font-extrabold text-white truncate">
+                  <div className="text-xs font-extrabold text-white leading-snug break-words">
                     {p.currentIcon} {p.currentName}
                   </div>
                 </div>
@@ -212,13 +212,13 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenShopCategory(p.id)}
-                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold flex items-center justify-between gap-1.5 transition active:scale-95 ${
+                    className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold flex items-center justify-between gap-2 transition active:scale-95 ${
                       canAffordNext
                         ? p.btnCls
                         : 'bg-slate-900/90 hover:bg-slate-800 border-slate-800 text-slate-400'
                     }`}
                   >
-                    <span className="truncate">
+                    <span className="text-left leading-tight break-words">
                       {en ? 'Next:' : 'След.:'} {p.nextItem.icon}{' '}
                       {en ? p.nextItem.enName : p.nextItem.ruName}
                     </span>
@@ -227,7 +227,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                     </span>
                   </button>
                 ) : (
-                  <div className="min-h-[38px] px-2.5 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold flex items-center justify-center">
+                  <div className="min-h-[40px] px-2.5 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold flex items-center justify-center text-center">
                     {en ? 'Max Tier Reached ✓' : 'Макс. уровень открыт ✓'}
                   </div>
                 )}

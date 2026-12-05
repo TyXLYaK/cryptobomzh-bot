@@ -1301,7 +1301,7 @@ export default function App() {
                         key={m.key}
                         type="button"
                         onClick={m.onClick}
-                        className={`flex items-center justify-center gap-1 py-1.5 sm:py-2 px-1.5 sm:px-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-extrabold transition ${
+                        className={`relative min-h-[44px] sm:min-h-[40px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1.5 px-1 sm:px-2 rounded-lg sm:rounded-xl text-[10.5px] sm:text-xs font-extrabold leading-tight transition ${
                           !m.unlocked
                             ? 'text-slate-500 bg-slate-900/50 border border-slate-800/70'
                             : m.active
@@ -1309,9 +1309,13 @@ export default function App() {
                               : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
                         }`}
                       >
-                        <span>{m.icon}</span>
-                        <span className="truncate">{m.label}</span>
-                        {!m.unlocked && <span className="text-[10px]">🔒</span>}
+                        <span className="text-sm sm:text-xs leading-none shrink-0">{m.icon}</span>
+                        <span className="text-center whitespace-nowrap">{m.label}</span>
+                        {!m.unlocked && (
+                          <span className="absolute top-1 right-1 sm:static text-[9px] sm:text-[10px] leading-none">
+                            🔒
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -1447,7 +1451,7 @@ export default function App() {
                         key={m.key}
                         type="button"
                         onClick={m.onClick}
-                        className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-extrabold transition ${
+                        className={`relative min-h-[44px] sm:min-h-[40px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1.5 px-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold leading-tight transition ${
                           !m.unlocked
                             ? 'text-slate-500 bg-slate-900/50 border border-slate-800/70'
                             : m.active
@@ -1455,9 +1459,13 @@ export default function App() {
                               : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
                         }`}
                       >
-                        <span>{m.icon}</span>
-                        <span className="truncate">{m.label}</span>
-                        {!m.unlocked && <span className="text-[10px]">🔒</span>}
+                        <span className="text-sm sm:text-xs leading-none shrink-0">{m.icon}</span>
+                        <span className="text-center whitespace-nowrap">{m.label}</span>
+                        {!m.unlocked && (
+                          <span className="absolute top-1 right-1.5 sm:static text-[9px] sm:text-[10px] leading-none">
+                            🔒
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>

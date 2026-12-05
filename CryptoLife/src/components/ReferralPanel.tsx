@@ -115,26 +115,26 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
 
         <div className="grid grid-cols-3 gap-2 font-mono-num">
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-2 text-center min-w-0">
-            <div className="text-[10px] text-slate-400 whitespace-nowrap truncate">
+            <div className="text-[10px] text-slate-400 leading-tight">
               {isEn ? 'Active' : 'Активных'}
             </div>
-            <div className="text-sm font-extrabold text-emerald-400 mt-0.5 whitespace-nowrap">
+            <div className="text-sm font-extrabold text-emerald-400 mt-0.5 tabular-nums">
               {qualifiedCount}
             </div>
           </div>
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-2 text-center min-w-0">
-            <div className="text-[10px] text-slate-400 whitespace-nowrap truncate">
+            <div className="text-[10px] text-slate-400 leading-tight">
               {isEn ? 'Daily cap' : 'Лимит/день'}
             </div>
-            <div className="text-sm font-extrabold text-sky-300 mt-0.5 whitespace-nowrap">
+            <div className="text-sm font-extrabold text-sky-300 mt-0.5 tabular-nums">
               {dailyClaimsUsed}/{REFERRAL_CONFIG.maxClaimsPerUtcDay}
             </div>
           </div>
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-2 text-center min-w-0">
-            <div className="text-[10px] text-slate-400 whitespace-nowrap truncate">
+            <div className="text-[10px] text-slate-400 leading-tight">
               {isEn ? 'Paid out' : 'Выплачено'}
             </div>
-            <div className="text-sm font-extrabold text-amber-300 mt-0.5 whitespace-nowrap">
+            <div className="text-sm font-extrabold text-amber-300 mt-0.5 tabular-nums">
               {refState.totalClaimedInvitees}/{REFERRAL_CONFIG.maxLifetimeClaims}
             </div>
           </div>
@@ -144,7 +144,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
       {/* Invitee Code Binding & Welcome Bonus Card */}
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-sm font-bold text-white min-w-0 truncate">
+          <div className="text-sm font-bold text-white min-w-0 leading-snug">
             {isEn ? 'Invited by a Friend?' : 'Пришёл по приглашению?'}
           </div>
           {refState.referredByCode && (
@@ -213,10 +213,10 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                     : 'bg-[#070a12] border-slate-800/80 text-slate-400'
                 }`}
               >
-                <div className="text-[10px] opacity-80 whitespace-nowrap truncate">
+                <div className="text-[10px] opacity-80 leading-tight">
                   {isEn ? 'Trades' : 'Сделки'}
                 </div>
-                <div className="font-bold whitespace-nowrap truncate">
+                <div className="font-bold tabular-nums">
                   {qualification.tradesCurrent}/{qualification.tradesTarget}
                 </div>
               </div>
@@ -227,10 +227,10 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                     : 'bg-[#070a12] border-slate-800/80 text-slate-400'
                 }`}
               >
-                <div className="text-[10px] opacity-80 whitespace-nowrap truncate">
+                <div className="text-[10px] opacity-80 leading-tight">
                   {isEn ? 'Day' : 'День'}
                 </div>
-                <div className="font-bold whitespace-nowrap truncate">
+                <div className="font-bold tabular-nums">
                   {qualification.dayCurrent}/{qualification.dayTarget}
                 </div>
               </div>
@@ -241,10 +241,10 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                     : 'bg-[#070a12] border-slate-800/80 text-slate-400'
                 }`}
               >
-                <div className="text-[10px] opacity-80 whitespace-nowrap truncate">
+                <div className="text-[10px] opacity-80 leading-tight">
                   {isEn ? 'Capital' : 'Капитал'}
                 </div>
-                <div className="font-bold whitespace-nowrap truncate">
+                <div className="font-bold tabular-nums">
                   ${qualification.netWorthCurrent}/${qualification.netWorthTarget}
                 </div>
               </div>
@@ -298,8 +298,8 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                 }`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-xs font-bold text-white truncate">
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                    <span className="text-xs font-bold text-white leading-snug">
                       {isEn ? ms.enTitle : ms.ruTitle}
                     </span>
                     <span className="text-[11px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">

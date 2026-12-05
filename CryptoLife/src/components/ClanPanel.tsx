@@ -1717,12 +1717,12 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
         inClan ? (
           <div className="space-y-2.5">
             {/* Compact Quotas Strip (no extra descriptions) */}
-            <div className="grid grid-cols-4 gap-1.5 text-center text-[11px] font-mono-num">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center text-[11px] font-mono-num">
               <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-2 py-1.5">
-                <div className="text-slate-400 text-[10px] truncate">
+                <div className="text-slate-400 text-[10px] leading-tight">
                   {getClanRoleLabel('leader', roleLabels, state.lang)}
                 </div>
-                <div className="font-bold text-amber-300">
+                <div className="font-bold text-amber-300 mt-0.5">
                   {getClanRoleIcon('leader', roleLabels)} 1/1
                 </div>
               </div>
@@ -1731,11 +1731,11 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   deputyCount >= deputyLimit ? 'border-amber-500/40' : 'border-slate-800/90'
                 }`}
               >
-                <div className="text-slate-400 text-[10px] truncate">
+                <div className="text-slate-400 text-[10px] leading-tight">
                   {getClanRoleLabel('deputy', roleLabels, state.lang)}
                 </div>
                 <div
-                  className={`font-bold ${
+                  className={`font-bold mt-0.5 ${
                     deputyCount >= deputyLimit ? 'text-amber-400' : 'text-sky-300'
                   }`}
                 >
@@ -1747,11 +1747,11 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   officerCount >= officerLimit ? 'border-amber-500/40' : 'border-slate-800/90'
                 }`}
               >
-                <div className="text-slate-400 text-[10px] truncate">
+                <div className="text-slate-400 text-[10px] leading-tight">
                   {getClanRoleLabel('officer', roleLabels, state.lang)}
                 </div>
                 <div
-                  className={`font-bold ${
+                  className={`font-bold mt-0.5 ${
                     officerCount >= officerLimit ? 'text-amber-400' : 'text-sky-300'
                   }`}
                 >
@@ -1759,10 +1759,10 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 </div>
               </div>
               <div className="rounded-xl bg-[#0c101b] border border-slate-800/90 px-2 py-1.5">
-                <div className="text-slate-400 text-[10px] truncate">
+                <div className="text-slate-400 text-[10px] leading-tight">
                   {isEn ? 'Members' : 'Состав'}
                 </div>
-                <div className="font-bold text-emerald-400">
+                <div className="font-bold text-emerald-400 mt-0.5">
                   👥 {clanRoster.length}/{maxMembers}
                 </div>
               </div>
@@ -2007,7 +2007,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xl shrink-0">🐋</span>
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-white truncate">{t.whalePanelTitle}</div>
+                  <div className="text-sm font-bold text-white leading-snug">{t.whalePanelTitle}</div>
                   <div className="text-[11px] font-mono-num text-sky-300">
                     {whale.isActive
                       ? isEn
@@ -2054,7 +2054,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-white truncate">{t.dailyTournamentTitle}</div>
+                <div className="text-sm font-bold text-white leading-snug">{t.dailyTournamentTitle}</div>
                 <div className="text-[11px] text-slate-400 mt-0.5">
                   {inClan ? (
                     <>

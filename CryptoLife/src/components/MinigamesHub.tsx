@@ -53,14 +53,14 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             if (activeGame !== 'mafia') playSfx('click');
             onSelectGame('mafia');
           }}
-          className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-center gap-2 transition active:scale-[0.98] ${
+          className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
             activeGame === 'mafia'
               ? 'bg-gradient-to-r from-rose-500/20 to-purple-500/20 border-rose-400/55 text-white'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
           }`}
         >
           <span className="text-base leading-none shrink-0">🎭</span>
-          <span className="text-xs font-extrabold truncate">
+          <span className="text-xs font-extrabold leading-tight text-center">
             {isEn ? 'Mafia' : 'Мафия'}
           </span>
           {waitingMafiaCount > 0 && (
@@ -76,14 +76,14 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             if (activeGame !== 'battleship') playSfx('click');
             onSelectGame('battleship');
           }}
-          className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-center gap-2 transition active:scale-[0.98] ${
+          className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
             activeGame === 'battleship'
               ? 'bg-gradient-to-r from-sky-500/20 to-indigo-500/20 border-sky-400/55 text-white'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
           }`}
         >
           <span className="text-base leading-none shrink-0">⚓</span>
-          <span className="text-xs font-extrabold truncate">
+          <span className="text-xs font-extrabold leading-tight text-center">
             {isEn ? 'Battleship' : 'Морской бой'}
           </span>
           {waitingBattleshipCount > 0 && (
