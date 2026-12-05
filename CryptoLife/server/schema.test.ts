@@ -461,5 +461,23 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(indexSource.includes(`'${id}'`)).toBe(true);
     }
   });
+
+  test('leaderboard supports >25 players, returns totalPlayers/myRank, and sync falls back cleanly', async () => {
+    const [indexSource, syncHookSource, serverSource] = await Promise.all([
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+    ]);
+
+    expect(syncHookSource.includes('fetchLeaderboard(season, 25)')).toBe(false);
+    expect(syncHookSource.includes('fetchLeaderboardSnapshot(season, 200)')).toBe(true);
+    expect(indexSource.includes('Math.min(500')).toBe(true);
+    expect(serverSource.includes('Math.min(500')).toBe(true);
+    expect(indexSource.includes('totalPlayers')).toBe(true);
+    expect(indexSource.includes('myRank')).toBe(true);
+    expect(indexSource.includes('myEntry')).toBe(true);
+    expect(indexSource.includes('coreProfileUpdate')).toBe(true);
+    expect(indexSource.includes('if (profileUpdErr)')).toBe(true);
+  });
 });
 

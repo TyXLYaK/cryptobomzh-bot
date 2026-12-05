@@ -500,7 +500,10 @@ export default function App() {
     ? sortedSeasonClans.findIndex((c) => c.tag.toUpperCase() === myClanTag.toUpperCase())
     : -1;
   seasonRanksRef.current = {
-    personalRank: myPersonalRankIdx >= 0 ? myPersonalRankIdx + 1 : undefined,
+    personalRank:
+      myPersonalRankIdx >= 0
+        ? myPersonalRankIdx + 1
+        : social.liveTopMeta?.myRank ?? undefined,
     clanRank: myClanRankIdx >= 0 ? myClanRankIdx + 1 : undefined,
   };
 
@@ -1522,6 +1525,7 @@ export default function App() {
                   playerName={playerName}
                   nowMs={nowMs}
                   liveTop={social.liveTop}
+                  liveTopMeta={social.liveTopMeta}
                   liveClans={social.liveClans}
                   onSetSubtab={(sub: SocialSubtab) => {
                     playSfx('click');

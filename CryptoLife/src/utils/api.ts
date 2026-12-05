@@ -27,6 +27,13 @@ export interface LeaderRow {
   lastSeenAt?: string | null;
 }
 
+export interface LeaderboardSnapshot {
+  rows: LeaderRow[];
+  totalPlayers: number;
+  myRank: number | null;
+  myEntry: LeaderRow | null;
+}
+
 export interface SyncPayload {
   state: unknown;
   coins: unknown;
@@ -159,45 +166,51 @@ export function setSyncViolationHandler(handler: ((info: SyncViolationInfo) => v
   syncViolationHandler = handler;
 }
 
+async function postSyncPayload(payload: SyncPayload): Promise<boolean> {
+  try {
+    const res = await fetch(endpoint('/sync'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 422 || res.status === 403) {
+      const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
+      if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
+        syncViolationHandler?.(data);
+      }
+      return false;
+    }
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        skippedStale?: boolean;
+        serverState?: Record<string, unknown> | null;
+        serverCoins?: unknown[] | null;
+      } | null;
+      if (data?.skippedStale && data.serverState && typeof data.serverState === 'object') {
+        syncViolationHandler?.({
+          error: 'admin_sync',
+          serverState: data.serverState,
+          serverCoins: Array.isArray(data.serverCoins) ? data.serverCoins : [],
+        });
+      }
+      return true;
+    }
+    return false;
+  } catch {
+    return false; // ignore network failure in local-first background sync
+  }
+}
+
 function flush(): void {
   if (!pending) return;
   const payload = pending;
   pending = null;
   lastFlushAt = Date.now();
-  void (async () => {
-    try {
-      const res = await fetch(endpoint('/sync'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(payload),
-      });
-      if (res.status === 422 || res.status === 403) {
-        const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
-        if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
-          syncViolationHandler?.(data);
-        }
-      } else if (res.ok) {
-        const data = (await res.json().catch(() => null)) as {
-          skippedStale?: boolean;
-          serverState?: Record<string, unknown> | null;
-          serverCoins?: unknown[] | null;
-        } | null;
-        if (data?.skippedStale && data.serverState && typeof data.serverState === 'object') {
-          syncViolationHandler?.({
-            error: 'admin_sync',
-            serverState: data.serverState,
-            serverCoins: Array.isArray(data.serverCoins) ? data.serverCoins : [],
-          });
-        }
-      }
-    } catch {
-      // ignore network failure in local-first background sync
-    }
-  })();
+  void postSyncPayload(payload);
 }
 
 /** Ставит свежий снимок в очередь; отправка не чаще раз в 5 секунд, всегда последний. */
@@ -222,10 +235,28 @@ export function queueSync(payload: SyncPayload, immediate = false): void {
   }, delay);
 }
 
-/** Топ игроков сезона с сервера. null — если сервер недоступен. */
-export async function fetchLeaderboard(season: number, limit = 50): Promise<LeaderRow[] | null> {
+/** Топ игроков сезона с сервера (со списком, общим числом игроков и позицией игрока). */
+export async function fetchLeaderboardSnapshot(
+  season: number,
+  limit = 200
+): Promise<LeaderboardSnapshot | null> {
   const res = await request(`/leaderboard?season=${season}&limit=${limit}`);
-  return res && Array.isArray(res.rows) ? (res.rows as LeaderRow[]) : null;
+  if (!res || !Array.isArray(res.rows)) return null;
+  const rows = res.rows as LeaderRow[];
+  const totalPlayers = Math.max(rows.length, Number(res.totalPlayers) || rows.length);
+  const myRank =
+    typeof res.myRank === 'number' && Number.isFinite(res.myRank) && res.myRank > 0
+      ? Math.trunc(res.myRank)
+      : null;
+  const myEntry =
+    res.myEntry && typeof res.myEntry === 'object' ? (res.myEntry as LeaderRow) : null;
+  return { rows, totalPlayers, myRank, myEntry };
+}
+
+/** Топ игроков сезона с сервера. null — если сервер недоступен. */
+export async function fetchLeaderboard(season: number, limit = 200): Promise<LeaderRow[] | null> {
+  const snap = await fetchLeaderboardSnapshot(season, limit);
+  return snap ? snap.rows : null;
 }
 
 /** Топ-трейдеры из рейтинга для копитрейдинга (реальные игроки + торговая сводка). */
@@ -788,27 +819,7 @@ export async function syncNow(payload: SyncPayload): Promise<boolean> {
     flushTimer = null;
   }
   lastFlushAt = Date.now();
-  try {
-    const res = await fetch(endpoint('/sync'), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (res.status === 422 || res.status === 403) {
-      const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
-      if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
-        syncViolationHandler?.(data);
-      }
-      return false;
-    }
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return postSyncPayload(payload);
 }
 
 export interface RemoteP2POrder {

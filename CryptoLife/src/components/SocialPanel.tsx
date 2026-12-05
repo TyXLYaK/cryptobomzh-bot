@@ -43,7 +43,7 @@ import {
   getSyndicateLeaderboard,
   hasClan,
 } from '../utils/gameEngine';
-import type { LeaderRow, RemoteClan } from '../utils/api';
+import type { LeaderboardSnapshot, LeaderRow, RemoteClan } from '../utils/api';
 import { AvatarDisplay } from './AvatarDisplay';
 
 interface SocialPanelProps {
@@ -52,6 +52,7 @@ interface SocialPanelProps {
   playerName: string;
   nowMs: number;
   liveTop?: LeaderRow[] | null;
+  liveTopMeta?: Omit<LeaderboardSnapshot, 'rows'> | null;
   liveClans?: RemoteClan[] | null;
   onSetSubtab: (tab: SocialSubtab) => void;
   onShare: () => void;
@@ -103,6 +104,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   playerName,
   nowMs,
   liveTop,
+  liveTopMeta,
   liveClans,
   onSetSubtab,
   onShare,
@@ -177,8 +179,16 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
         cosmeticId: r.cosmeticId,
         roiPct: r.roiPct,
       }));
-  const playerSeasonRank = topRows.findIndex((r) => r.isPlayer) + 1;
-  const myTopRow = topRows.find((r) => r.isPlayer) ?? null;
+  const idxInTopRows = topRows.findIndex((r) => r.isPlayer);
+  const playerSeasonRank =
+    idxInTopRows >= 0 ? idxInTopRows + 1 : usingLiveTop && liveTopMeta?.myRank ? liveTopMeta.myRank : 0;
+  const myTopRow =
+    (idxInTopRows >= 0 ? topRows[idxInTopRows] : null) ??
+    (usingLiveTop ? liveTopMeta?.myEntry ?? null : null);
+  const totalLivePlayers =
+    usingLiveTop && liveTopMeta?.totalPlayers
+      ? Math.max(topRows.length, liveTopMeta.totalPlayers)
+      : topRows.length;
 
   const localClanRows = getSyndicateLeaderboard(state, nowMs, seasonPoints);
   const rawClanRows: ClanRankRow[] =
@@ -643,15 +653,17 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                 )}
               </div>
 
-              {/* Pinned Own Row if outside Top-10 while collapsed */}
-              {!showFullPlayers && playerSeasonRank > 10 && myTopRow && (
-                <div className="pt-1 border-t border-slate-800/80 space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 px-1">
-                    {isEn ? 'Your position' : 'Твоя позиция'}
+              {/* Pinned Own Row if outside visible slice */}
+              {myTopRow &&
+                ((!showFullPlayers && playerSeasonRank > 10) ||
+                  (showFullPlayers && playerSeasonRank > topRows.length)) && (
+                  <div className="pt-1 border-t border-slate-800/80 space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 px-1">
+                      {isEn ? 'Your position' : 'Твоя позиция'}
+                    </div>
+                    {renderPlayerRow(myTopRow, playerSeasonRank)}
                   </div>
-                  {renderPlayerRow(myTopRow, playerSeasonRank)}
-                </div>
-              )}
+                )}
 
               {topRows.length > 10 && (
                 <button
@@ -663,9 +675,13 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                     ? isEn
                       ? 'Show Top-10 Only'
                       : 'Свернуть до Топ-10'
-                    : isEn
-                      ? `Show All Players (${topRows.length})`
-                      : `Показать всех игроков (${topRows.length})`}
+                    : totalLivePlayers > topRows.length
+                      ? isEn
+                        ? `Show Top-${topRows.length} (of ${totalLivePlayers})`
+                        : `Показать всех (${topRows.length} из ${totalLivePlayers})`
+                      : isEn
+                        ? `Show All Players (${topRows.length})`
+                        : `Показать всех игроков (${topRows.length})`}
                 </button>
               )}
             </>

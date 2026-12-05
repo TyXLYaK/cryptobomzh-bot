@@ -387,16 +387,19 @@ const server = Bun.serve({
           identity.startParam || (typeof body.startParam === 'string' ? body.startParam : '')
         );
 
+        const authSeasonNum =
+          Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
+
         const upsertPlayerRes = await db.query<{ is_banned: boolean; cheat_reason: string | null }>(
-          `insert into players (user_id, username, display_name, traffic_source)
-           values ($1, $2, $3, $4)
+          `insert into players (user_id, username, display_name, traffic_source, season_number)
+           values ($1, $2, $3, $4, $5)
            on conflict (user_id) do update set
              username = excluded.username,
              display_name = excluded.display_name,
              traffic_source = coalesce(nullif(players.traffic_source, ''), excluded.traffic_source),
              updated_at = now()
            returning is_banned, cheat_reason`,
-          [identity.id, identity.username, identity.displayName, incomingSource]
+          [identity.id, identity.username, identity.displayName, incomingSource, authSeasonNum]
         );
         if (upsertPlayerRes.rows[0]?.is_banned) {
           return sendJson(
@@ -645,13 +648,40 @@ const server = Bun.serve({
 
       // --- leaderboard ------------------------------------------------------
       if (path === '/api/leaderboard' && req.method === 'GET') {
-        const rawLimit = Number(url.searchParams.get('limit') || 50);
+        const rawLimit = Number(url.searchParams.get('limit') || 100);
         const rawSeason = Number(url.searchParams.get('season') || 1);
-        const limit = Math.min(100, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
+        const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100));
         const seasonNumber = Math.max(1, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1);
         const uid = authUserId(req);
 
-        const rows = await db.query<{
+        const [rowsRes, countRes] = await Promise.all([
+          db.query<{
+            user_id: string;
+            display_name: string;
+            avatar: string | null;
+            season_points: number;
+            net_worth: number;
+            league_id: string | null;
+            syndicate_tag: string | null;
+            updated_at: string;
+          }>(
+            `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at
+             from players
+             where season_number = $1 and score_verified = true and is_banned = false
+             order by season_points desc, net_worth desc, updated_at desc
+             limit $2`,
+            [seasonNumber, limit]
+          ),
+          db.query<{ cnt: string }>(
+            `select count(*)::text as cnt
+             from players
+             where season_number = $1 and score_verified = true and is_banned = false`,
+            [seasonNumber]
+          ),
+        ]);
+
+        const nowMs = Date.now();
+        const mapRow = (r: {
           user_id: string;
           display_name: string;
           avatar: string | null;
@@ -659,32 +689,69 @@ const server = Bun.serve({
           league_id: string | null;
           syndicate_tag: string | null;
           updated_at: string;
-        }>(
-          `select user_id, display_name, avatar, season_points, league_id, syndicate_tag, updated_at
-           from players
-           where season_number = $1 and score_verified = true and is_banned = false
-           order by season_points desc, updated_at asc
-           limit $2`,
-          [seasonNumber, limit]
-        );
+        }) => {
+          const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
+          return {
+            id: String(r.user_id),
+            nick: r.display_name,
+            avatar: r.avatar || '👤',
+            tag: r.syndicate_tag || '',
+            points: Number(r.season_points) || 0,
+            leagueId: r.league_id,
+            isPlayer: uid != null && String(r.user_id) === String(uid),
+            isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+            lastSeenAt: r.updated_at || null,
+          };
+        };
 
-        const nowMs = Date.now();
+        const mappedRows = rowsRes.rows.map(mapRow);
+        const idxInRows = mappedRows.findIndex((r) => r.isPlayer);
+        let myRank: number | null = idxInRows >= 0 ? idxInRows + 1 : null;
+        let myEntry: ReturnType<typeof mapRow> | null = idxInRows >= 0 ? mappedRows[idxInRows] : null;
+
+        if (myRank === null && uid != null) {
+          const meRes = await db.query<{
+            user_id: string;
+            display_name: string;
+            avatar: string | null;
+            season_points: number;
+            net_worth: number;
+            league_id: string | null;
+            syndicate_tag: string | null;
+            updated_at: string;
+            season_number: number;
+            is_banned: boolean;
+            score_verified: boolean;
+          }>(
+            `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at,
+                    season_number, is_banned, score_verified
+             from players where user_id = $1`,
+            [uid]
+          );
+          const meRow = meRes.rows[0];
+          if (meRow && !meRow.is_banned && meRow.score_verified && Number(meRow.season_number) === seasonNumber) {
+            const aheadRes = await db.query<{ cnt: string }>(
+              `select count(*)::text as cnt
+               from players
+               where season_number = $1 and score_verified = true and is_banned = false
+                 and (
+                   season_points > $2
+                   or (season_points = $2 and net_worth > $3)
+                 )`,
+              [seasonNumber, Number(meRow.season_points) || 0, Number(meRow.net_worth) || 0]
+            );
+            myRank = Math.max(mappedRows.length + 1, (Number(aheadRes.rows[0]?.cnt) || 0) + 1);
+            myEntry = mapRow(meRow);
+          }
+        }
+
+        const totalPlayers = Math.max(mappedRows.length, Number(countRes.rows[0]?.cnt) || mappedRows.length);
         return sendJson({
           season: seasonNumber,
-          rows: rows.rows.map((r) => {
-            const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
-            return {
-              id: String(r.user_id),
-              nick: r.display_name,
-              avatar: r.avatar || '👤',
-              tag: r.syndicate_tag || '',
-              points: Number(r.season_points) || 0,
-              leagueId: r.league_id,
-              isPlayer: uid != null && String(r.user_id) === String(uid),
-              isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
-              lastSeenAt: r.updated_at || null,
-            };
-          }),
+          totalPlayers,
+          rows: mappedRows,
+          myRank,
+          myEntry,
         });
       }
 

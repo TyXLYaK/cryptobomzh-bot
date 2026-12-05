@@ -2851,11 +2851,30 @@ Deno.serve(async (request) => {
       const identity = body && typeof body.initData === 'string' ? await validateInitData(body.initData) : null;
       if (!identity) return json({ error: 'invalid_init_data' }, 401, origin);
 
-      const { data: existingPlayer } = await db
+      const authSeasonNum =
+        Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
+
+      let existingPlayer: {
+        referral_code?: string | null;
+        is_banned?: boolean | null;
+        cheat_reason?: string | null;
+        traffic_source?: string | null;
+      } | null = null;
+      const { data: epFull, error: epErr } = await db
         .from('players')
         .select('referral_code, is_banned, cheat_reason, traffic_source')
         .eq('user_id', identity.id)
         .maybeSingle();
+      if (epErr) {
+        const { data: epBasic } = await db
+          .from('players')
+          .select('referral_code, is_banned, cheat_reason')
+          .eq('user_id', identity.id)
+          .maybeSingle();
+        existingPlayer = epBasic;
+      } else {
+        existingPlayer = epFull;
+      }
 
       if (existingPlayer?.is_banned) {
         return json(
@@ -2878,22 +2897,32 @@ Deno.serve(async (request) => {
           ? existingPlayer.referral_code
           : generateReferralCode(identity.id, 0);
 
-      let upsertError: { code?: string } | null = null;
+      let upsertError: { code?: string; message?: string } | null = null;
+      let includeTrafficSource = true;
       for (let attempt = 0; attempt < 6; attempt++) {
-        if (attempt > 0) referralCode = generateReferralCode(identity.id, attempt);
-        const { error } = await db.from('players').upsert(
-          {
-            user_id: identity.id,
-            username: identity.username || null,
-            display_name: identity.displayName,
-            referral_code: referralCode,
-            traffic_source: trafficSource,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
+        if (attempt > 0 && upsertError?.code === '23505') {
+          referralCode = generateReferralCode(identity.id, attempt);
+        }
+        const payload: Record<string, unknown> = {
+          user_id: identity.id,
+          username: identity.username || null,
+          display_name: identity.displayName,
+          referral_code: referralCode,
+          updated_at: new Date().toISOString(),
+        };
+        if (!existingPlayer) {
+          payload.season_number = authSeasonNum;
+        }
+        if (includeTrafficSource) {
+          payload.traffic_source = trafficSource;
+        }
+        const { error } = await db.from('players').upsert(payload, { onConflict: 'user_id' });
         upsertError = error;
         if (!error) break;
+        if (includeTrafficSource && error.code !== '23505') {
+          includeTrafficSource = false;
+          continue;
+        }
         if (error.code !== '23505') break;
       }
       if (upsertError) throw upsertError;
@@ -2926,7 +2955,7 @@ Deno.serve(async (request) => {
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
-      const [{ data: playerRow }, { data: existingSave }] = await Promise.all([
+      const [playerFullRes, { data: existingSave }] = await Promise.all([
         db
           .from('players')
           .select('is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code, first_trades_count')
@@ -2934,6 +2963,23 @@ Deno.serve(async (request) => {
           .maybeSingle(),
         db.from('saves').select('state, coins, updated_at').eq('user_id', userId).maybeSingle(),
       ]);
+
+      let playerRow: {
+        is_banned?: boolean | null;
+        cheat_strikes?: number | null;
+        cheat_reason?: string | null;
+        syndicate_tag?: string | null;
+        referral_code?: string | null;
+        first_trades_count?: number | null;
+      } | null = playerFullRes.data;
+      if (playerFullRes.error) {
+        const { data: playerBasic } = await db
+          .from('players')
+          .select('is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code')
+          .eq('user_id', userId)
+          .maybeSingle();
+        playerRow = playerBasic;
+      }
 
       if (playerRow?.is_banned) {
         return json(
@@ -3036,7 +3082,7 @@ Deno.serve(async (request) => {
       );
       if (error) throw error;
 
-      const profileUpdate: Record<string, unknown> = {
+      const coreProfileUpdate: Record<string, unknown> = {
         lang: verified.lang,
         balance: verified.balance,
         net_worth: verified.netWorth,
@@ -3045,19 +3091,34 @@ Deno.serve(async (request) => {
         league_id: verified.leagueId,
         syndicate_tag: verified.syndicateTag || null,
         score_verified: true,
+        last_verified_at: nowIso,
+        updated_at: nowIso,
+      };
+      if (verified.nick) coreProfileUpdate.display_name = verified.nick;
+      if (verified.avatar) coreProfileUpdate.avatar = verified.avatar;
+
+      const fullProfileUpdate: Record<string, unknown> = {
+        ...coreProfileUpdate,
         first_trades_count: Math.max(
           Math.max(0, Math.trunc(Number(playerRow?.first_trades_count) || 0)),
           Math.max(0, Math.trunc(Number(verified.tradesCount) || 0))
         ),
-        last_verified_at: nowIso,
-        updated_at: nowIso,
       };
-      if (verified.nick) profileUpdate.display_name = verified.nick;
-      if (verified.avatar) profileUpdate.avatar = verified.avatar;
       if (typeof snapshotState.tgNotificationsEnabled === 'boolean') {
-        profileUpdate.tg_notifications_enabled = snapshotState.tgNotificationsEnabled;
+        fullProfileUpdate.tg_notifications_enabled = snapshotState.tgNotificationsEnabled;
       }
-      await db.from('players').update(profileUpdate).eq('user_id', userId);
+
+      const { error: profileUpdErr } = await db
+        .from('players')
+        .update(fullProfileUpdate)
+        .eq('user_id', userId);
+      if (profileUpdErr) {
+        const { error: coreUpdErr } = await db
+          .from('players')
+          .update(coreProfileUpdate)
+          .eq('user_id', userId);
+        if (coreUpdErr) throw coreUpdErr;
+      }
 
       // Mark referral qualified if invitee crossed day >= 2, trades >= 3, grossAssets >= 150
       if (verified.day >= 2 && verified.tradesCount >= 3 && verified.grossAssets >= 150) {
@@ -3131,39 +3192,79 @@ Deno.serve(async (request) => {
     // --- Live season leaderboard --------------------------------------------
     if (action === 'leaderboard' && request.method === 'GET') {
       const rawSeason = Number(url.searchParams.get('season') || 1);
-      const rawLimit = Number(url.searchParams.get('limit') || 50);
+      const rawLimit = Number(url.searchParams.get('limit') || 100);
       const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
-      const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
-      const { data: scores, error } = await db
+      const limit = Math.max(1, Math.min(500, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100));
+      const { data: scores, error, count } = await db
         .from('players')
-        .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at')
+        .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at', {
+          count: 'exact',
+        })
         .eq('season_number', season)
         .eq('is_banned', false)
         .eq('score_verified', true)
         .order('season_points', { ascending: false })
         .order('net_worth', { ascending: false })
-        .order('updated_at', { ascending: true })
+        .order('updated_at', { ascending: false })
         .limit(limit);
       if (error) throw error;
 
       const nowMs = Date.now();
+      const mapRow = (score: {
+        user_id: number | string;
+        display_name?: string | null;
+        avatar?: string | null;
+        syndicate_tag?: string | null;
+        season_points?: number | null;
+        updated_at?: string | null;
+      }) => {
+        const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
+        const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+        return {
+          id: String(score.user_id),
+          nick: score.display_name || 'CryptoBum',
+          avatar: score.avatar || '👤',
+          tag: score.syndicate_tag || '',
+          points: Number(score.season_points || 0),
+          isPlayer: String(score.user_id) === String(userId),
+          isOnline,
+          lastSeenAt: score.updated_at || null,
+        };
+      };
+
+      const rows = (scores || []).map(mapRow);
+      const idxInRows = rows.findIndex((r) => r.isPlayer);
+      let myRank: number | null = idxInRows >= 0 ? idxInRows + 1 : null;
+      let myEntry: ReturnType<typeof mapRow> | null = idxInRows >= 0 ? rows[idxInRows] : null;
+
+      if (myRank === null) {
+        const { data: meRow } = await db
+          .from('players')
+          .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at, is_banned, score_verified')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (meRow && !meRow.is_banned && meRow.score_verified && Number(meRow.season_number) === season) {
+          const myPts = Number(meRow.season_points || 0);
+          const myNw = Number(meRow.net_worth || 0);
+          const { count: aheadCount } = await db
+            .from('players')
+            .select('user_id', { count: 'exact', head: true })
+            .eq('season_number', season)
+            .eq('is_banned', false)
+            .eq('score_verified', true)
+            .or(`season_points.gt.${myPts},and(season_points.eq.${myPts},net_worth.gt.${myNw})`);
+          myRank = Math.max(rows.length + 1, (Number(aheadCount) || 0) + 1);
+          myEntry = mapRow(meRow);
+        }
+      }
+
       return json(
         {
           season,
-          rows: (scores || []).map((score) => {
-            const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
-            const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
-            return {
-              id: String(score.user_id),
-              nick: score.display_name || 'CryptoBum',
-              avatar: score.avatar || '👤',
-              tag: score.syndicate_tag || '',
-              points: Number(score.season_points || 0),
-              isPlayer: String(score.user_id) === String(userId),
-              isOnline,
-              lastSeenAt: score.updated_at || null,
-            };
-          }),
+          totalPlayers: Math.max(rows.length, Number(count) || rows.length),
+          rows,
+          myRank,
+          myEntry,
         },
         200,
         origin
@@ -3626,12 +3727,23 @@ Deno.serve(async (request) => {
         return json({ error: 'invalid_player_id' }, 400, origin);
       }
 
-      const { data: player, error: pErr } = await db
+      let player: Record<string, unknown> | null = null;
+      const { data: playerFull, error: pErr } = await db
         .from('players')
         .select('user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, mafia_wins, mafia_games, battleship_wins, battleship_games, created_at, updated_at')
         .eq('user_id', targetId)
         .maybeSingle();
-      if (pErr) throw pErr;
+      if (pErr) {
+        const { data: playerBasic, error: pBasicErr } = await db
+          .from('players')
+          .select('user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, created_at, updated_at')
+          .eq('user_id', targetId)
+          .maybeSingle();
+        if (pBasicErr) throw pBasicErr;
+        player = playerBasic as Record<string, unknown> | null;
+      } else {
+        player = playerFull as Record<string, unknown> | null;
+      }
       if (!player) return json({ error: 'player_not_found' }, 404, origin);
 
       const { data: saveRow } = await db

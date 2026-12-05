@@ -26,7 +26,7 @@ import {
   fetchCopyTraders,
   fetchDmMessages,
   fetchDmThreads,
-  fetchLeaderboard,
+  fetchLeaderboardSnapshot,
   fetchPlayerProfile,
   fetchReferralStatus,
   fetchSavedState,
@@ -42,6 +42,7 @@ import {
   sendDirectMessage,
   setClanMemberRoleRemote,
   setSyncViolationHandler,
+  syncNow,
   transferClanLeaderRemote,
   updateClanRemote,
   updateClanRoleNamesRemote,
@@ -49,6 +50,7 @@ import {
   type SyncViolationInfo,
   type DmPeer,
   type DmThread,
+  type LeaderboardSnapshot,
   type LeaderRow,
   type PublicPlayerProfile,
   type RemoteClan,
@@ -113,6 +115,7 @@ export function useSocialSync({
   const [dmMessages, setDmMessages] = useState<RemoteDirectMessage[]>([]);
   const [dmLoading, setDmLoading] = useState(false);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
+  const [liveTopMeta, setLiveTopMeta] = useState<Omit<LeaderboardSnapshot, 'rows'> | null>(null);
   const [liveCopyTraders, setLiveCopyTraders] = useState<CopyTraderProfile[] | null>(null);
   const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
   const [liveClanRoster, setLiveClanRoster] = useState<RemoteClanMember[] | null>(null);
@@ -203,8 +206,15 @@ export function useSocialSync({
 
       const season = getSeasonClockState(Date.now()).seasonNumber;
       const serverRefCode = getServerReferralCode();
-      void fetchLeaderboard(season, 25).then((initialTop) => {
-        if (!authCancelled && initialTop) setLiveTop(initialTop);
+      void fetchLeaderboardSnapshot(season, 200).then((snap) => {
+        if (!authCancelled && snap) {
+          setLiveTop(snap.rows);
+          setLiveTopMeta({
+            totalPlayers: snap.totalPlayers,
+            myRank: snap.myRank,
+            myEntry: snap.myEntry,
+          });
+        }
       });
       const [remote] = await Promise.all([fetchSavedState(), cloudPromise]);
       if (authCancelled) return;
@@ -254,13 +264,28 @@ export function useSocialSync({
         setCoins(hydrated.coins);
         persist(syncedState, hydrated.coins);
       } else {
+        let stateToSync = stateRef.current;
         if (serverRefCode && stateRef.current.referral.myCode !== serverRefCode) {
+          stateToSync = {
+            ...stateRef.current,
+            referral: { ...stateRef.current.referral, myCode: serverRefCode },
+          };
           updateAndSave((s) => ({
             ...s,
             referral: { ...s.referral, myCode: serverRefCode },
           }));
-        } else {
-          queueSync(buildSyncPayload(stateRef.current, coinsRef.current));
+        }
+        const ok = await syncNow(buildSyncPayload(stateToSync, coinsRef.current));
+        if (ok && !authCancelled) {
+          const freshSnap = await fetchLeaderboardSnapshot(season, 200);
+          if (!authCancelled && freshSnap) {
+            setLiveTop(freshSnap.rows);
+            setLiveTopMeta({
+              totalPlayers: freshSnap.totalPlayers,
+              myRank: freshSnap.myRank,
+              myEntry: freshSnap.myEntry,
+            });
+          }
         }
       }
 
@@ -373,11 +398,18 @@ export function useSocialSync({
     const load = async (initial = false) => {
       if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const season = getSeasonClockState(Date.now()).seasonNumber;
-      const [rows, traders] = await Promise.all([
-        fetchLeaderboard(season, 25),
+      const [snap, traders] = await Promise.all([
+        fetchLeaderboardSnapshot(season, 200),
         viewingCopy ? fetchCopyTraders(season, 12) : Promise.resolve(null),
       ]);
-      if (!cancelled && rows) setLiveTop(rows);
+      if (!cancelled && snap) {
+        setLiveTop(snap.rows);
+        setLiveTopMeta({
+          totalPlayers: snap.totalPlayers,
+          myRank: snap.myRank,
+          myEntry: snap.myEntry,
+        });
+      }
       if (!cancelled && traders) setLiveCopyTraders(traders);
     };
     void load(true);
@@ -1582,6 +1614,7 @@ export function useSocialSync({
     setDmMessages,
     dmLoading,
     liveTop,
+    liveTopMeta,
     liveCopyTraders,
     liveClans,
     liveClanRoster,
