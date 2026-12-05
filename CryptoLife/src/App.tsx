@@ -622,13 +622,22 @@ export default function App() {
       ? getNextUnseenStoryChapter(state)
       : null;
 
-  const isTourSandbox =
-    (!state.tutorialDone &&
-      state.activeTab === 'market' &&
-      !storyModalOpen &&
-      !pendingUnlockId &&
-      !tourContext) ||
-    Boolean(tourContext);
+  const isTutorialOverlayOpen =
+    !state.tutorialDone &&
+    state.activeTab === 'market' &&
+    !storyModalOpen &&
+    !pendingUnlockId &&
+    !tourContext;
+
+  const isTourSandbox = isTutorialOverlayOpen || Boolean(tourContext);
+
+  const activeTutorialTourAttr = isTutorialOverlayOpen
+    ? TUTORIAL_CONTENT[Math.max(0, Math.min(TUTORIAL_STEPS - 1, state.tutorialStep))]?.tour || ''
+    : '';
+  const hideMobileHeaderForTour =
+    isTourSandbox && activeTutorialTourAttr !== 'header-stats';
+  const hideMobileNavForTour = isTourSandbox;
+  const tourChromeKey = `${hideMobileHeaderForTour ? '1' : '0'}:${hideMobileNavForTour ? '1' : '0'}`;
 
   const pendingStoryId = pendingStoryChapter?.id ?? null;
 
@@ -1266,6 +1275,7 @@ export default function App() {
     moreMenuOpen,
     settingsOpen,
     supportOpen,
+    hideMobileNav: hideMobileNavForTour,
     claimableReferralCount,
     pendingClanInvitesCount: social.clanInvites.length,
     waitingMinigamesCount: minigamesSummary.totalWaiting,
@@ -1329,13 +1339,18 @@ export default function App() {
         ))}
       </div>
 
-      <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-1.5 sm:pt-3 safe-pb space-y-1.5 sm:space-y-3">
+      <div
+        className={`max-w-6xl mx-auto px-2.5 sm:px-4 pt-1.5 sm:pt-3 space-y-1.5 sm:space-y-3 ${
+          hideMobileNavForTour ? 'pb-3 lg:pb-6' : 'safe-pb'
+        }`}
+      >
         <HeaderBar
           state={state}
           coins={coins}
           playerName={playerName}
           tgActive={telegram.isActive()}
           forceExpanded={false}
+          hiddenOnMobile={hideMobileHeaderForTour}
           unreadDmCount={social.dmUnreadCount}
           focusRegenSecLeft={focusRegenSecLeft}
           stressReliefSecLeft={stressReliefSecLeft}
@@ -1849,11 +1864,12 @@ export default function App() {
       {/* Lazy on-demand modals & overlays */}
       <LazyErrorBoundary lang={state.lang} compact>
         <Suspense fallback={null}>
-        {!state.tutorialDone && state.activeTab === 'market' && !storyModalOpen && !pendingUnlockId && !tourContext && (
+        {isTutorialOverlayOpen && (
           <SmartTourOverlay
             mode="tutorial"
             state={state}
             sandboxMode={isTourSandbox}
+            chromeHiddenKey={tourChromeKey}
             onQuickFirstBuy={handleQuickFirstBuy}
             onAdvanceTutorial={() => {
               playSfx('click');
@@ -1956,6 +1972,7 @@ export default function App() {
             state={state}
             contextId={tourContext}
             sandboxMode={isTourSandbox}
+            chromeHiddenKey={tourChromeKey}
             onOpenFullHelp={() => {
               playSfx('click');
               setTourContext(null);

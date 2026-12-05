@@ -31,6 +31,7 @@ interface HeaderBarProps {
   playerName: string;
   tgActive: boolean;
   forceExpanded?: boolean;
+  hiddenOnMobile?: boolean;
   unreadDmCount?: number;
   focusRegenSecLeft?: number;
   stressReliefSecLeft?: number;
@@ -56,6 +57,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   playerName,
   tgActive,
   forceExpanded = false,
+  hiddenOnMobile = false,
   unreadDmCount = 0,
   focusRegenSecLeft = 0,
   stressReliefSecLeft = 0,
@@ -181,7 +183,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       : 'Развернуть верхнюю панель';
 
   return (
-    <div className="sticky top-0 z-30 -mx-2.5 px-2.5 sm:-mx-4 sm:px-4 pt-1.5 sm:pt-2.5 pb-0.5 -mt-2 sm:-mt-3 bg-gradient-to-b from-[#070910] via-[#070910]/95 to-transparent">
+    <div
+      className={`${
+        hiddenOnMobile ? 'hidden lg:block ' : ''
+      }sticky top-0 z-30 -mx-2.5 px-2.5 sm:-mx-4 sm:px-4 pt-1.5 sm:pt-2.5 pb-0.5 -mt-2 sm:-mt-3 bg-gradient-to-b from-[#070910] via-[#070910]/95 to-transparent`}
+    >
       <header className="rounded-2xl bg-[#0c101b]/95 backdrop-blur-md border border-slate-800/90 px-2 py-1.5 sm:p-2.5 space-y-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
         {/* Row 1: Character + day/time + quick actions + expand toggle */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">

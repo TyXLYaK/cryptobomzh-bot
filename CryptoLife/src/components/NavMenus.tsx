@@ -47,6 +47,7 @@ interface NavMenusSharedProps {
   moreMenuOpen: boolean;
   settingsOpen: boolean;
   supportOpen?: boolean;
+  hideMobileNav?: boolean;
   claimableReferralCount: number;
   pendingClanInvitesCount?: number;
   waitingMinigamesCount?: number;
@@ -424,9 +425,12 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
     onSwitchTab,
     onLockedFeature,
     playSfx,
+    hideMobileNav = false,
   } = props;
   const { t, mainNavItems, hasClanAlert, hasMoreAlert, isMoreActive, moreMenuGrid } =
     useNavMenuElements(props);
+
+  if (hideMobileNav) return null;
 
   return (
     <>

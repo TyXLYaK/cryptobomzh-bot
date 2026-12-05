@@ -74,6 +74,7 @@ interface SmartTourOverlayProps {
   state: GameState;
   contextId?: TourContextId | null;
   sandboxMode?: boolean;
+  chromeHiddenKey?: string;
   onAdvanceTutorial?: () => void;
   onBackTutorial?: () => void;
   onSkipTutorial?: () => void;
@@ -144,7 +145,8 @@ function getSafeViewportBand() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const headerEl = document.querySelector('header');
-  const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
+  const headerRect = headerEl ? headerEl.getBoundingClientRect() : null;
+  const headerBottom = headerRect && headerRect.height > 0 ? headerRect.bottom : 0;
   const navEl = document.querySelector('nav.fixed.bottom-0');
   const navRect = navEl ? navEl.getBoundingClientRect() : null;
   const navTop = vw < 1024 && navRect && navRect.height > 0 ? navRect.top : vh;
@@ -166,6 +168,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
   state,
   contextId,
   sandboxMode = true,
+  chromeHiddenKey = '',
   onAdvanceTutorial,
   onBackTutorial,
   onSkipTutorial,
@@ -287,10 +290,10 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
     setHole((prev) => (sameHole(prev, nextHole) ? prev : nextHole));
 
     const safeSpan = Math.max(240, safeBottom - safeTop);
-    const minReadableH = Math.min(255, Math.max(205, Math.round(safeSpan * 0.48)));
-    const desiredMaxH = Math.min(395, Math.max(minReadableH, Math.round(safeSpan * 0.72)));
+    const minReadableH = Math.min(245, Math.max(195, Math.round(safeSpan * 0.42)));
+    const desiredMaxH = Math.min(410, Math.max(minReadableH, Math.round(safeSpan * 0.72)));
 
-    const gap = 10;
+    const gap = 8;
     const availBelow = Math.max(0, safeBottom - (nextHole.bottom + gap));
     const availAbove = Math.max(0, nextHole.top - gap - safeTop);
     const targetCenterX = nextHole.left + nextHole.width / 2;
@@ -329,8 +332,8 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
     }
 
     // Target fills most of a small mobile viewport: dock the tooltip cleanly inside safe bounds
-    // while keeping the highlighted interactive control uncovered and readable height >= 205px.
-    const dockMaxH = Math.min(320, Math.max(minReadableH, Math.round(safeSpan * 0.58)));
+    // while keeping the highlighted interactive control uncovered and generous readable height.
+    const dockMaxH = Math.min(350, Math.max(minReadableH, Math.round(safeSpan * 0.56)));
     const dockEffectiveH = Math.min(measuredH, dockMaxH);
     const midSafeY = safeTop + safeSpan * 0.52;
 
@@ -500,11 +503,11 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
     };
   }, [hasStep]);
 
-  // Keep spotlight aligned on resize/DOM transitions without periodic jumping
+  // Keep spotlight aligned on resize/DOM/chrome transitions without periodic jumping
   useEffect(() => {
     lockedScrollYRef.current = window.scrollY;
     measureRef.current();
-    let rafId = 0;
+    let rafId = window.requestAnimationFrame(() => measureRef.current());
     const schedule = () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() => measureRef.current());
@@ -514,7 +517,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', schedule);
     };
-  }, [hasStep, activeIdx, mode, contextId, stepTour, stepFallback]);
+  }, [hasStep, activeIdx, mode, contextId, stepTour, stepFallback, chromeHiddenKey]);
 
   // Strictly lock manual page scroll & keyboard page scroll during smart tour
   useEffect(() => {
@@ -751,10 +754,10 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
         )}
 
         {/* Header */}
-        <div className="px-3 py-2 rounded-t-2xl bg-gradient-to-r from-emerald-950/65 via-sky-950/35 to-[#0c101b] border-b border-emerald-500/25 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-t-2xl bg-gradient-to-r from-emerald-950/65 via-sky-950/35 to-[#0c101b] border-b border-emerald-500/25 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 flex items-center justify-center shrink-0">
-              <Sparkles className="w-3.5 h-3.5" />
+            <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 flex items-center justify-center shrink-0">
+              <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             </span>
             <span className="text-[11px] font-extrabold text-emerald-300 truncate">
               {headerBadge}
@@ -774,11 +777,11 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
 
         {/* Sandbox Notice Banner */}
         {sandboxMode && (
-          <div className="px-3 py-1 bg-amber-500/12 border-b border-amber-400/20 flex items-center gap-1.5 text-[10px] leading-tight font-bold text-amber-200 shrink-0">
+          <div className="px-2.5 sm:px-3 py-1 bg-amber-500/12 border-b border-amber-400/20 flex items-center gap-1.5 text-[10px] leading-tight font-bold text-amber-200 shrink-0">
             <GraduationCap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>
+            <span className="truncate">
               {en
-                ? 'Training sandbox · test funds only (real balance safe)'
+                ? 'Training sandbox · test funds (balance safe)'
                 : 'Учебный режим · тестовые деньги (баланс цел)'}
             </span>
           </div>
@@ -787,17 +790,19 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
         {/* Scrollable Content (internal card text scrolls cleanly without shrinking header/footer) */}
         <div
           ref={cardBodyRef}
-          className="flex-1 min-h-0 px-3 py-2 space-y-1.5 overflow-y-auto custom-scroll select-text"
+          className="flex-1 min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-2 space-y-1 sm:space-y-1.5 overflow-y-auto custom-scroll select-text"
         >
           <div className="text-xs sm:text-[13px] font-black text-white leading-snug">
             {step.title}
           </div>
 
-          <p className="text-[11px] sm:text-xs text-slate-200 leading-relaxed">{step.body}</p>
+          <p className="text-[11px] sm:text-xs text-slate-200 leading-snug sm:leading-relaxed">
+            {step.body}
+          </p>
 
           {step.what && (
             <div
-              className={`rounded-xl px-2.5 py-1.5 flex items-start gap-2 border ${
+              className={`rounded-xl px-2 sm:px-2.5 py-1 sm:py-1.5 flex items-start gap-1.5 sm:gap-2 border ${
                 actionRequired
                   ? 'bg-amber-950/35 border-amber-400/50'
                   : 'bg-emerald-950/35 border-emerald-400/40'
@@ -828,7 +833,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
           )}
 
           {step.why && (
-            <div className="rounded-xl bg-[#070a12] border border-slate-700/80 px-2.5 py-1.5 text-[11px] leading-snug text-slate-300">
+            <div className="rounded-xl bg-[#070a12] border border-slate-700/80 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] leading-snug text-slate-300">
               <span className="font-extrabold text-sky-300">
                 {en ? 'How it works: ' : 'Зачем: '}
               </span>
@@ -851,7 +856,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
                 onQuickFirstBuy();
                 window.setTimeout(() => handleNext(), 170);
               }}
-              className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center transition active:scale-[0.98] shadow-lg shadow-emerald-950/40"
+              className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center transition active:scale-[0.98] shadow-lg shadow-emerald-950/40"
             >
               {en
                 ? `Test Buy: ${state.selectedCoin} (25% Sandbox)`
@@ -861,7 +866,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
         </div>
 
         {/* Footer Controls */}
-        <div className="px-3 py-2 border-t border-slate-800/80 bg-[#070a12]/90 rounded-b-2xl flex items-center justify-between gap-2 shrink-0">
+        <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 border-t border-slate-800/80 bg-[#070a12]/90 rounded-b-2xl flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 min-w-0">
             {totalSteps > 1 && (
               <div className="flex items-center gap-1">
