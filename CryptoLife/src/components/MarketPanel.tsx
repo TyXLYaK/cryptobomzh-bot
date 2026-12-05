@@ -530,8 +530,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <span className="text-sky-200 truncate font-semibold">
               🐋{' '}
               {state.lang === 'en'
-                ? `${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+10% PnL)`
-                : `Киты: ${whale.coinId} ${whale.direction === 'pump' ? '▲' : '▼'} (+10% PnL)`}
+                ? `Whales: ${whale.coinId} (+10% PnL)`
+                : `Киты: ${whale.coinId} (+10% PnL)`}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>

@@ -184,6 +184,8 @@ export interface WhaleWaveState {
   coinId: CoinId;
   direction: 'pump' | 'dump';
   magnitudePct: number;
+  pulseIndex: number;
+  nextRerollSec: number;
 }
 
 export interface SeasonClockState {

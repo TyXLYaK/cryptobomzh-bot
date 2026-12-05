@@ -19,6 +19,9 @@ import {
   SIDE_JOB_MAX_GROSS_ASSETS,
   STARTING_BALANCE,
   UPGRADES,
+  WHALE_DURATION_SEC,
+  WHALE_FAIR_PRICES,
+  WHALE_REROLL_SEC,
 } from '../data/gameData';
 import type {
   CareerTier,
@@ -930,16 +933,51 @@ export function getSeasonClockState(nowMs = Date.now()): SeasonClockState {
 
 const WHALE_COINS: CoinId[] = INITIAL_COINS.map((c) => c.id);
 
-export function getWhaleWaveState(nowMs = Date.now()): WhaleWaveState {
+/**
+ * Computes probability [0.15..0.85] that whales pull `coinId` upward on the next 5s pulse.
+ * Uses smooth symmetric log-deviation from hidden standard fair price (`WHALE_FAIR_PRICES`):
+ * - current == fair -> 50% up / 50% down
+ * - BTC 55,000 vs 60,000 fair -> ~60% up / 40% down
+ * - BTC 55,300 vs 60,000 fair -> ~59% up / 41% down
+ */
+export function getWhaleUpProbability(coinId: CoinId, currentPrice: number): number {
+  const fairPrice = WHALE_FAIR_PRICES[coinId] || INITIAL_COINS.find((c) => c.id === coinId)?.price || 1;
+  const safePrice =
+    Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : fairPrice;
+  const logDeviation = Math.log(fairPrice / safePrice);
+  const prob = 0.5 + 0.35 * Math.tanh(3.4 * logDeviation);
+  return Math.max(0.15, Math.min(0.85, prob));
+}
+
+export function rollWhaleDirection(
+  coinId: CoinId,
+  currentPrice: number,
+  roll01: number
+): 'pump' | 'dump' {
+  const upProb = getWhaleUpProbability(coinId, currentPrice);
+  return roll01 < upProb ? 'pump' : 'dump';
+}
+
+export function getWhaleWaveState(nowMs = Date.now(), currentCoinPrice?: number): WhaleWaveState {
   const hourIndex = Math.floor(nowMs / 3600000);
   const secIntoHour = Math.floor((((nowMs % 3600000) + 3600000) % 3600000) / 1000);
-  // Active during the final 15 minutes (:45-:59) of every hour, synchronized globally
-  const activeStartSec = 2700;
+  // Active during the final 10 minutes (:50-:59) of every hour, synchronized globally
+  const activeStartSec = 3600 - WHALE_DURATION_SEC;
   const isActive = secIntoHour >= activeStartSec;
   const secLeft = isActive ? Math.max(0, 3600 - secIntoHour) : Math.max(0, activeStartSec - secIntoHour);
   const coinIdx = Math.floor(seededRandom(hourIndex * 313 + 17) * WHALE_COINS.length);
   const coinId = WHALE_COINS[coinIdx] || 'BTC';
-  const direction = seededRandom(hourIndex * 911 + 5) >= 0.42 ? 'pump' : 'dump';
+  const pulseIndex = Math.floor(nowMs / (WHALE_REROLL_SEC * 1000));
+  const nextRerollSec = WHALE_REROLL_SEC - (Math.floor(nowMs / 1000) % WHALE_REROLL_SEC);
+  const refPrice =
+    typeof currentCoinPrice === 'number' && Number.isFinite(currentCoinPrice) && currentCoinPrice > 0
+      ? currentCoinPrice
+      : WHALE_FAIR_PRICES[coinId];
+  const direction = rollWhaleDirection(
+    coinId,
+    refPrice,
+    seededRandom(hourIndex * 911 + pulseIndex * 37 + 5)
+  );
   const magnitudePct = Number((0.6 + seededRandom(hourIndex * 433 + 11) * 0.8).toFixed(1));
   return {
     hourIndex,
@@ -948,6 +986,8 @@ export function getWhaleWaveState(nowMs = Date.now()): WhaleWaveState {
     coinId,
     direction,
     magnitudePct,
+    pulseIndex,
+    nextRerollSec,
   };
 }
 

@@ -7,6 +7,7 @@ import type {
   ClanRoleDef,
   ClothingItem,
   Coin,
+  CoinId,
   ConsumableItem,
   CosmeticDef,
   DailyEvent,
@@ -61,6 +62,38 @@ export const INITIAL_COINS: Coin[] = [
   { id: 'SHIB', name: 'SHIB', full: 'Shiba Inu', icon: '🦊', price: 0.00024, prevPrice: 0.00024, vol: 0.044, history: [] },
   { id: 'WIF', name: 'WIF', full: 'dogwifhat', icon: '🧢', price: 2.4, prevPrice: 2.4, vol: 0.048, history: [] },
 ];
+
+/** Длительность часового ивента китов (последние 10 минут каждого часа: :50–:59). */
+export const WHALE_DURATION_SEC = 600;
+/** Интервал перерасчёта шанса направления китов (каждые 5 секунд). */
+export const WHALE_REROLL_SEC = 5;
+
+/**
+ * Скрытые стандартные средние цены монет для расчёта шанса направления китов.
+ * Не показываются игрокам — можно свободно править вручную для баланса.
+ */
+export const WHALE_FAIR_PRICES: Record<CoinId, number> = {
+  BTC: 60000,
+  ETH: 3100,
+  SOL: 145,
+  TON: 6.4,
+  PEPE: 0.0012,
+  BNB: 580,
+  XRP: 0.62,
+  DOGE: 0.16,
+  ADA: 0.48,
+  AVAX: 36,
+  LINK: 15.5,
+  DOT: 7.2,
+  TRX: 0.14,
+  LTC: 82,
+  NEAR: 5.8,
+  APT: 9.4,
+  SUI: 1.85,
+  ARB: 1.12,
+  SHIB: 0.00024,
+  WIF: 2.4,
+};
 
 export const NEWS_ITEMS: NewsItem[] = [
   {
@@ -2742,8 +2775,8 @@ export const GLOSSARY: GlossaryEntry[] = [
     id: 'whale',
     ruTerm: 'Движуха китов',
     enTerm: 'Whale wave',
-    ruBody: 'Часовая волна: крупные игроки качают цену в последние 15 минут каждого часа (+20% очков турнира дня).',
-    enBody: 'An hourly wave: big players move the price in the last 15 minutes of each hour (+20% tournament score).',
+    ruBody: 'Часовая волна: крупные игроки качают цену в последние 10 минут каждого часа (+10% очков турнира дня).',
+    enBody: 'An hourly wave: big players move the price in the last 10 minutes of each hour (+10% tournament score).',
   },
 ];
 
@@ -2925,8 +2958,8 @@ export const I18N: Record<Lang, Record<string, string>> = {
     whaleLiveLabel: 'Движуха китов',
     whaleNextLabel: 'Киты через',
     whalePanelTitle: 'Часовая движуха китов',
-    whalePanelActiveDesc: 'Волна активна для всех игроков: слегка повышенная волатильность и +10% бонус к очкам турнира дня по целевой монете.',
-    whalePanelWaitDesc: 'Каждый час (в последние 15 минут) на рынок заходят киты. Успей поймать импульс!',
+    whalePanelActiveDesc: 'Волна активна (10 мин): киты раскачивают целевую монету серией резких импульсов и дают +10% к очкам турнира дня.',
+    whalePanelWaitDesc: 'Каждый час (в последние 10 минут) на рынок заходят киты. Следи за графиком и лови импульс!',
     dailyTournamentTitle: 'Турнир дня синдикатов (PnL)',
     tournamentResetLabel: 'До финиша',
     yourSyndicateLabel: 'Твой синдикат',
@@ -3148,8 +3181,8 @@ export const I18N: Record<Lang, Record<string, string>> = {
     whaleLiveLabel: 'Whale Wave',
     whaleNextLabel: 'Whales in',
     whalePanelTitle: 'Hourly Whale Movement',
-    whalePanelActiveDesc: 'Live for all players right now: mild extra volatility and +10% Daily Tournament PnL bonus on the target coin.',
-    whalePanelWaitDesc: 'Every hour (last 15 minutes) whales hit the order books. Watch the countdown!',
+    whalePanelActiveDesc: 'Live for 10 min: whales shake the target coin with rapid waves and grant +10% Daily Tournament PnL bonus.',
+    whalePanelWaitDesc: 'Every hour (last 10 minutes) whales hit the order books. Watch the chart and catch the impulse!',
     dailyTournamentTitle: 'Daily Syndicate PnL Tournament',
     tournamentResetLabel: 'Resets in',
     yourSyndicateLabel: 'Your Syndicate',

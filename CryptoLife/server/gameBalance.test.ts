@@ -14,10 +14,20 @@ import {
   getSpotFeeRate,
   getStatusModifiers,
   getTournamentBonusMult,
+  getWhaleUpProbability,
   getWhaleWaveState,
+  rollWhaleDirection,
 } from '../src/utils/gameEngine';
 import { sanitizeAndVerifySync } from '../src/core/antiCheat';
-import { CARS, CLOTHES, CONSUMABLES, HOUSING, UPGRADES } from '../src/data/gameData';
+import {
+  CARS,
+  CLOTHES,
+  CONSUMABLES,
+  HOUSING,
+  INITIAL_COINS,
+  UPGRADES,
+  WHALE_FAIR_PRICES,
+} from '../src/data/gameData';
 import {
   applyOfflinePassiveRecovery,
   BALANCE,
@@ -357,13 +367,51 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(declinedClose.state.balance).toBeGreaterThan(drained.balance + 100);
   });
 
-  test('nerfed whale wave keeps drift gentle and PnL bonus modest', () => {
-    // Minute :50 inside an hour is guaranteed active (2700s..3599s)
-    const activeMs = 3_600_000 * 1000 + 3_000_000;
+  test('10-minute whale wave recalculates dynamic fair-price probabilities every 5s and keeps drift smooth', () => {
+    // Minute :49:59 is inactive; minute :50:00..:59:59 (10 min = 600s) is active
+    const hourBaseMs = 3_600_000 * 1000;
+    const beforeMs = hourBaseMs + 2_999_000; // :49:59
+    const activeMs = hourBaseMs + 3_000_000; // :50:00
+    const nextPulseMs = activeMs + 5_000; // :50:05
+
+    const beforeWhale = getWhaleWaveState(beforeMs);
+    expect(beforeWhale.isActive).toBe(false);
+    expect(beforeWhale.secLeft).toBe(1);
+
     const whale = getWhaleWaveState(activeMs);
     expect(whale.isActive).toBe(true);
-    expect(whale.magnitudePct).toBeGreaterThanOrEqual(0.6);
-    expect(whale.magnitudePct).toBeLessThanOrEqual(1.4);
+    expect(whale.secLeft).toBe(600);
+    expect(getWhaleWaveState(nextPulseMs).pulseIndex).toBe(whale.pulseIndex + 1);
+
+    // Every coin has a positive hidden fair price, with BTC = 60,000
+    expect(WHALE_FAIR_PRICES.BTC).toBe(60000);
+    for (const c of INITIAL_COINS) {
+      expect(WHALE_FAIR_PRICES[c.id]).toBeGreaterThan(0);
+    }
+
+    // Dynamic fair-price probability model:
+    // BTC at fair (60,000) -> 50%
+    expect(getWhaleUpProbability('BTC', 60000)).toBeCloseTo(0.5, 4);
+    // BTC at 55,000 -> ~60% up / 40% down
+    const p55000 = getWhaleUpProbability('BTC', 55000);
+    expect(p55000).toBeGreaterThanOrEqual(0.595);
+    expect(p55000).toBeLessThanOrEqual(0.61);
+    // BTC rises to 55,300 -> chance dips slightly (~59% up / 41% down)
+    const p55300 = getWhaleUpProbability('BTC', 55300);
+    expect(p55300).toBeLessThan(p55000);
+    expect(p55300).toBeGreaterThanOrEqual(0.585);
+    expect(p55300).toBeLessThanOrEqual(0.6);
+    // Above fair (66,000) -> bearish bias (< 42% up)
+    expect(getWhaleUpProbability('BTC', 66000)).toBeLessThan(0.42);
+    // Clamped safely within [0.15, 0.85] even at extreme prices
+    expect(getWhaleUpProbability('BTC', 1)).toBeCloseTo(0.85, 4);
+    expect(getWhaleUpProbability('BTC', 1_000_000)).toBeCloseTo(0.15, 4);
+    expect(getWhaleUpProbability('BTC', 1)).toBeLessThanOrEqual(0.85);
+    expect(getWhaleUpProbability('BTC', 1_000_000)).toBeGreaterThanOrEqual(0.15);
+
+    // Roll helper respects threshold cleanly
+    expect(rollWhaleDirection('BTC', 55000, p55000 - 0.001)).toBe('pump');
+    expect(rollWhaleDirection('BTC', 55000, p55000 + 0.001)).toBe('dump');
 
     const coins = createInitialCoins();
     const zeroRand = { next: () => 0.5 };
@@ -379,7 +427,8 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const btcBefore = coins.find((c) => c.id === 'BTC')!.price;
     const btcAfter = pumped.find((c) => c.id === 'BTC')!.price;
     const stepPct = Math.abs((btcAfter - btcBefore) / btcBefore);
-    // Nerfed drift (~0.000408 per 1s tick) stays well under 0.15% on a neutral tick
+    // Single 800ms tick whale drift stays smooth (<0.15% on a neutral tick)
+    expect(stepPct).toBeGreaterThan(0.0005);
     expect(stepPct).toBeLessThan(0.0015);
 
     const soloState = createInitialState();

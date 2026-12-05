@@ -39,6 +39,7 @@ import {
   getWhaleWaveState,
   hasClan,
   isUserOrderFillable,
+  rollWhaleDirection,
 } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
@@ -79,6 +80,12 @@ export function useSimulationLoop({
     futuresDrainSecLeft: 0,
   });
   const lastTickMsRef = useRef<number>(Date.now());
+  const whalePulseRef = useRef<{
+    hourIndex: number;
+    pulseIndex: number;
+    coinId: CoinId;
+    direction: 'pump' | 'dump';
+  } | null>(null);
   const energyWarningSecLeftRef = useRef(0);
   const [energyWarningSecLeft, setEnergyWarningSecLeft] = useState(0);
 
@@ -104,13 +111,42 @@ export function useSimulationLoop({
 
       const activeNews = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length];
       const whale = getWhaleWaveState(tickNowMs);
+      let activeWhaleDirection: 'pump' | 'dump' = whale.direction;
+      if (whale.isActive) {
+        const prevPulse = whalePulseRef.current;
+        if (
+          !prevPulse ||
+          prevPulse.hourIndex !== whale.hourIndex ||
+          prevPulse.pulseIndex !== whale.pulseIndex ||
+          prevPulse.coinId !== whale.coinId
+        ) {
+          const liveTarget = coinsRef.current.find((c) => c.id === whale.coinId);
+          const rolledDir = rollWhaleDirection(
+            whale.coinId,
+            liveTarget ? liveTarget.price : 0,
+            tickRng.next()
+          );
+          whalePulseRef.current = {
+            hourIndex: whale.hourIndex,
+            pulseIndex: whale.pulseIndex,
+            coinId: whale.coinId,
+            direction: rolledDir,
+          };
+          activeWhaleDirection = rolledDir;
+        } else {
+          activeWhaleDirection = prevPulse.direction;
+        }
+      } else if (whalePulseRef.current) {
+        whalePulseRef.current = null;
+      }
+
       const nextCoins = stepPrices(
         coinsRef.current,
         {
           walk: true,
           newsEffects: activeNews?.effects,
           newsChanged,
-          whale: { isActive: whale.isActive, coinId: whale.coinId, direction: whale.direction },
+          whale: { isActive: whale.isActive, coinId: whale.coinId, direction: activeWhaleDirection },
         },
         tickRng
       );

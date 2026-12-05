@@ -36,8 +36,8 @@ export function stepPrices(coins: Coin[], opts: PriceStepOptions, rng: Rng): Coi
     const newsEffect = opts.newsEffects?.[c.id] || 0;
     const impulse = opts.newsChanged ? newsEffect * 0.14 : newsEffect * 0.022 * scale;
     const isWhaleCoin = opts.whale.isActive && opts.whale.coinId === c.id;
-    const volMult = isWhaleCoin ? 1.12 : 1;
-    const whaleDrift = isWhaleCoin ? (opts.whale.direction === 'pump' ? 0.0012 : -0.0012) * scale : 0;
+    const volMult = isWhaleCoin ? 1.2 : 1;
+    const whaleDrift = isWhaleCoin ? (opts.whale.direction === 'pump' ? 0.0036 : -0.0036) * scale : 0;
 
     // Mean-reverting Ornstein-Uhlenbeck pull in log-price space prevents runaway inflation
     const safeCur = Math.max(floor * 0.5, c.price);

@@ -2009,7 +2009,13 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-white truncate">{t.whalePanelTitle}</div>
                   <div className="text-[11px] font-mono-num text-sky-300">
-                    {whale.coinId} · {whale.direction === 'pump' ? '▲ Pump' : '▼ Dump'} · ~{whale.magnitudePct}%
+                    {whale.isActive
+                      ? isEn
+                        ? `${whale.coinId} · Live · +10% PnL`
+                        : `${whale.coinId} · Активно · +10% PnL`
+                      : isEn
+                        ? `${whale.coinId} · 10 min`
+                        : `${whale.coinId} · 10 мин`}
                   </div>
                 </div>
               </div>
