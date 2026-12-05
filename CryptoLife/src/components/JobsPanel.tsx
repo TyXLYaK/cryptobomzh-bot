@@ -16,6 +16,7 @@ interface JobsPanelProps {
   state: GameState;
   coins: Coin[];
   nowMs: number;
+  tourSandboxActive?: boolean;
   onSideJob: (type: SideJobId) => void;
 }
 
@@ -23,6 +24,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
   state,
   coins,
   nowMs,
+  tourSandboxActive = false,
   onSideJob,
 }) => {
   const t = I18N[state.lang];
@@ -102,17 +104,19 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
               : `Закрыто выше $${SIDE_JOB_MAX_GROSS_ASSETS} · сейчас ${formatUsd(grossAssets, 0)}`}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" data-tour="bank-job">
-          {jobCards.map((card) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {jobCards.map((card, idx) => {
             const isRunningThis = activeJob?.job === card.id;
             const isOtherRunning = Boolean(activeJob && activeJob.job !== card.id);
-            const disabled = !jobsUnlocked || Boolean(activeJob) || state.sleepSecLeft > 0;
+            const disabled =
+              !tourSandboxActive && (!jobsUnlocked || Boolean(activeJob) || state.sleepSecLeft > 0);
             const payoutShown = isRunningThis && activeJob ? activeJob.payout : card.pay;
 
             return (
               <button
                 key={card.id}
                 type="button"
+                data-tour={idx === 0 ? 'bank-job' : undefined}
                 disabled={disabled}
                 onClick={() => onSideJob(card.id)}
                 className={`min-h-[76px] p-3.5 rounded-xl border text-left space-y-2 transition active:scale-[0.99] ${

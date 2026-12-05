@@ -75,6 +75,9 @@ interface MarketPanelProps {
   onSetOptionStake: (stake: number) => void;
   onSetOptionDuration: (dur: OptionDurationSec) => void;
   onShareTrade: (entry: TradeHistoryEntry) => void;
+  requestedSpotMode?: { mode: SpotOrderMode; seq: number } | null;
+  requestedTpSl?: { open: boolean; seq: number } | null;
+  tourSandboxActive?: boolean;
 }
 
 export const MarketPanel: React.FC<MarketPanelProps> = ({
@@ -100,6 +103,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   onSetOptionStake,
   onSetOptionDuration,
   onShareTrade,
+  requestedSpotMode,
+  requestedTpSl,
+  tourSandboxActive = false,
 }) => {
   const t = I18N[state.lang];
   const whale = getWhaleWaveState(nowMs);
@@ -122,6 +128,18 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     null
   );
 
+  useEffect(() => {
+    if (requestedSpotMode) {
+      setSpotOrderMode(requestedSpotMode.mode);
+    }
+  }, [requestedSpotMode]);
+
+  useEffect(() => {
+    if (requestedTpSl) {
+      setShowTpSl(requestedTpSl.open);
+    }
+  }, [requestedTpSl]);
+
   const activeCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
   const [limitPriceInput, setLimitPriceInput] = useState<string>(() => String(activeCoin.price));
 
@@ -142,14 +160,22 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const effectiveSpotMode: SpotOrderMode =
     limitOrdersUnlocked && spotOrderMode === 'limit' ? 'limit' : 'market';
   const isRookieMarket = state.stats.tradesCount === 0 && !state.tutorialDone;
-  const nextMarketUnlock = getNextLockedFeature(state, coins, ['limit_orders', 'options', 'futures']);
+  const nextMarketUnlock = getNextLockedFeature(state, coins, [
+    'limit_orders',
+    'options',
+    'p2p',
+    'listing',
+    'futures',
+    'copy',
+  ]);
 
   const currentNews = NEWS_ITEMS[state.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
   const newsUnlocked = state.newsAnalyzedIds.includes(currentNews.id);
 
   const m = getStatusModifiers(state);
   const sb = getShopBonuses(state, nowMs);
-  const netWorth = getNetWorth(state, coins);
+  const realNetWorth = getNetWorth(state, coins);
+  const netWorth = tourSandboxActive ? Math.max(realNetWorth, 1000) : realNetWorth;
   const allowedLeverages = getAvailableLeverages(state.day, netWorth);
   const spotFeeRate = getSpotFeeRate(state);
   const maxLimitOrders = getMaxLimitOrders(state);
@@ -171,7 +197,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         )
       : 0;
 
-  const availBalance = Math.floor(Math.max(0, state.balance) * 100) / 100;
+  const realAvailBalance = Math.floor(Math.max(0, state.balance) * 100) / 100;
+  const availBalance = tourSandboxActive ? Math.max(realAvailBalance, 1000) : realAvailBalance;
   const futLevCapRatio = state.leverage >= 50 ? 0.25 : state.leverage >= 25 ? 0.35 : 1;
   const maxFutMargin = Math.floor(availBalance * futLevCapRatio * 100) / 100;
   const minFutMargin = maxFutMargin >= 10 ? 10 : 0;
@@ -187,9 +214,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       ? (parsedLimitPrice > 0 ? parsedLimitPrice : activeCoin.price) * (1 + spotFeeRate)
       : execPrices.buyPrice;
 
+  const sandboxHeldQty =
+    tourSandboxActive && heldQty <= 0 && activeCoin.price > 0
+      ? Math.max(0, Number((250 / activeCoin.price).toFixed(6)))
+      : heldQty;
   const maxSpotQty =
     spotSide === 'sell'
-      ? Math.max(0, heldQty)
+      ? Math.max(0, sandboxHeldQty)
       : effectiveBuyPrice > 0
         ? Math.max(0, Math.floor((availBalance / effectiveBuyPrice) * 1e6) / 1e6)
         : 0;
@@ -513,6 +544,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </button>
           <button
             type="button"
+            data-tour="market-analyze"
             onClick={() => {
               onAnalyzeNews();
               setIsNewsExpanded(true);
@@ -603,7 +635,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
+                data-tour="market-coin-picker"
                 onClick={() => {
+                  if (tourSandboxActive) {
+                    const nextCoin = coins.find((c) => c.id !== activeCoin.id) || coins[0];
+                    if (nextCoin) onSelectCoin(nextCoin.id);
+                    return;
+                  }
                   setCoinSearch('');
                   setCoinPickerOpen(true);
                 }}
@@ -770,7 +808,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         {effectiveMarketTab === 'futures' ? (
           <div className="space-y-1.5">
             {/* Compact Margin Input + Presets on one row */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5" data-tour="market-futures-margin">
               <div className="relative w-[108px] sm:w-[126px] shrink-0">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
                   $
@@ -805,13 +843,17 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <button
                   type="button"
                   disabled={maxFutMargin < 10}
-                  onClick={() =>
+                  onClick={() => {
+                    if (tourSandboxActive) {
+                      setFutMargin(maxFutMargin);
+                      return;
+                    }
                     setConfirm({
                       title: t.confirmAllInTitle,
                       body: t.confirmAllInBody,
                       action: () => setFutMargin(maxFutMargin),
-                    })
-                  }
+                    });
+                  }}
                   className="h-7 sm:h-8 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-[11px] font-bold text-indigo-200 font-mono-num whitespace-nowrap disabled:opacity-40"
                 >
                   ALL
@@ -899,7 +941,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             </div>
 
             {(showTpSl || Boolean(tpInput) || Boolean(slInput)) && (
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5" data-tour="market-futures-tpsl">
                 <div className="flex items-center gap-1.5 rounded-lg bg-[#070a12] border border-slate-700/90 px-2 h-8">
                   <span className="text-[10px] font-bold text-emerald-400 shrink-0">TP%</span>
                   <input
@@ -1383,10 +1425,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </div>
 
               {limitOrdersUnlocked && (
-                <div
-                  className="flex items-center gap-0.5 p-0.5 rounded-xl bg-[#070a12] border border-slate-800/80 flex-[1_1_54%] min-w-0"
-                  data-tour="market-mode"
-                >
+                <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-[#070a12] border border-slate-800/80 flex-[1_1_54%] min-w-0">
                   <button
                     type="button"
                     onClick={() => setSpotOrderMode('market')}
@@ -1400,6 +1439,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   </button>
                   <button
                     type="button"
+                    data-tour="market-mode"
                     onClick={() => setSpotOrderMode('limit')}
                     className={`flex-1 h-7 px-1.5 rounded-lg text-[11px] font-bold font-mono-num transition whitespace-nowrap ${
                       effectiveSpotMode === 'limit'
@@ -1432,7 +1472,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             </div>
 
             {effectiveSpotMode === 'limit' && (
-              <div className="flex items-center gap-1 rounded-xl bg-[#070a12] border border-sky-500/30 px-2 py-1">
+              <div
+                data-tour="market-limit-price"
+                className="flex items-center gap-1 rounded-xl bg-[#070a12] border border-sky-500/30 px-2 py-1"
+              >
                 <span className="text-[10px] font-bold text-sky-300 shrink-0">
                   {state.lang === 'en' ? 'Target' : 'Цена'}
                 </span>
@@ -1484,7 +1527,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     type="button"
                     onClick={() => {
                       const next = Number((maxSpotQty * frac).toFixed(6));
-                      if (frac === 1) {
+                      if (frac === 1 && !tourSandboxActive) {
                         setConfirm({
                           title: t.confirmAllInTitle,
                           body: t.confirmAllInBody,
@@ -1526,10 +1569,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 type="button"
                 data-tour="market-confirm"
                 onClick={() => {
+                  const submitQty =
+                    tourSandboxActive && clampedSpotQty <= 0 && maxSpotQty > 0
+                      ? Number((maxSpotQty * 0.25).toFixed(6))
+                      : clampedSpotQty;
                   if (effectiveSpotMode === 'limit') {
-                    onCreateLimitOrder(spotSide, clampedSpotQty, parsedLimitPrice);
+                    onCreateLimitOrder(spotSide, submitQty, parsedLimitPrice);
                   } else {
-                    onSpotTrade(spotSide, clampedSpotQty);
+                    onSpotTrade(spotSide, submitQty);
                   }
                   setSpotQty(0);
                 }}

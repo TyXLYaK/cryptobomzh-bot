@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  FastForward,
   Lock,
   MapPin,
   Sparkles,
@@ -19,13 +21,21 @@ import {
   type StoryChoice,
   type StoryMood,
 } from '../data/storyData';
+import {
+  MOOD_EXPRESSION_FILTERS,
+  resolveStoryCompanionPortrait,
+  resolveStorySpeakerPortrait,
+  type StoryCharacterVisual,
+} from '../data/storyPortraits';
 import type { GameState } from '../types/game';
+import { StoryCharacterSprite } from './StoryCharacterSprite';
 
 interface StoryModalProps {
   open: boolean;
   state: GameState;
   initialChapter: StoryChapter | null;
   onMarkSeen: (storyId: string) => void;
+  onSkipAllStory?: () => void;
   onFinishToMarket?: (storyId: string) => void;
   onClose: () => void;
 }
@@ -82,6 +92,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
   state,
   initialChapter,
   onMarkSeen,
+  onSkipAllStory,
   onFinishToMarket,
   onClose,
 }) => {
@@ -91,12 +102,25 @@ export const StoryModal: React.FC<StoryModalProps> = ({
 
   const [activeChapter, setActiveChapter] = useState<StoryChapter | null>(initialChapter);
   const [slideIdx, setSlideIdx] = useState(0);
-  const [viewMode, setViewMode] = useState<'reader' | 'archive'>(initialChapter ? 'reader' : 'archive');
+  const [viewMode, setViewMode] = useState<'reader' | 'archive'>(
+    initialChapter ? 'reader' : 'archive'
+  );
   const [typedLen, setTypedLen] = useState(0);
   const [pickedChoices, setPickedChoices] = useState<Record<string, string>>({});
+  const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
+
+  // Smooth CSS crossfade buffer for transparent cutout character sprites (no video/GIF)
+  const [shownSpeaker, setShownSpeaker] = useState<StoryCharacterVisual | null>(null);
+  const [fadingSpeaker, setFadingSpeaker] = useState<StoryCharacterVisual | null>(null);
+  const typingTimerRef = useRef<number | null>(null);
+  const portraitFadeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSkipConfirmOpen(false);
+      return;
+    }
+    setSkipConfirmOpen(false);
     if (initialChapter) {
       setActiveChapter(initialChapter);
       setSlideIdx(0);
@@ -116,27 +140,78 @@ export const StoryModal: React.FC<StoryModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialChapter?.id]);
 
-  const chapter = activeChapter || unlockedChapters[unlockedChapters.length - 1] || STORY_CHAPTERS[0];
+  const chapter =
+    activeChapter || unlockedChapters[unlockedChapters.length - 1] || STORY_CHAPTERS[0];
   const slides = chapter.slides;
   const safeSlideIdx = Math.min(slideIdx, slides.length - 1);
   const currentSlide = slides[safeSlideIdx] || slides[0];
   const fullText = en ? currentSlide.textEn : currentSlide.textRu;
 
+  const targetSpeaker = resolveStorySpeakerPortrait(
+    currentSlide.speakerEn,
+    currentSlide.speakerRu,
+    currentSlide.mood,
+    chapter
+  );
+  const companionPortrait = resolveStoryCompanionPortrait(chapter, currentSlide);
+
+  // Smooth crossfade whenever character, outfit, or emotion changes
   useEffect(() => {
+    if (!open || viewMode !== 'reader') return;
+    if (!shownSpeaker) {
+      setShownSpeaker(targetSpeaker);
+      setFadingSpeaker(null);
+      return;
+    }
+    if (shownSpeaker.id === targetSpeaker.id) {
+      return;
+    }
+    setFadingSpeaker(shownSpeaker);
+    setShownSpeaker(targetSpeaker);
+    if (portraitFadeTimerRef.current) {
+      window.clearTimeout(portraitFadeTimerRef.current);
+    }
+    portraitFadeTimerRef.current = window.setTimeout(() => {
+      setFadingSpeaker(null);
+      portraitFadeTimerRef.current = null;
+    }, 360);
+    return () => {
+      if (portraitFadeTimerRef.current) {
+        window.clearTimeout(portraitFadeTimerRef.current);
+        portraitFadeTimerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, viewMode, targetSpeaker.id]);
+
+  // Controlled typewriter animation using ref so skip-typing works cleanly on single tap
+  useEffect(() => {
+    if (typingTimerRef.current) {
+      window.clearInterval(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
     if (!open || viewMode !== 'reader') return;
     setTypedLen(0);
     let idx = 0;
     const total = fullText.length;
-    const timer = window.setInterval(() => {
+    typingTimerRef.current = window.setInterval(() => {
       idx += 2;
       if (idx >= total) {
         setTypedLen(total);
-        window.clearInterval(timer);
+        if (typingTimerRef.current) {
+          window.clearInterval(typingTimerRef.current);
+          typingTimerRef.current = null;
+        }
       } else {
         setTypedLen(idx);
       }
-    }, 18);
-    return () => window.clearInterval(timer);
+    }, 16);
+    return () => {
+      if (typingTimerRef.current) {
+        window.clearInterval(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+    };
   }, [open, viewMode, chapter.id, safeSlideIdx, fullText]);
 
   if (!open) return null;
@@ -146,6 +221,8 @@ export const StoryModal: React.FC<StoryModalProps> = ({
   const displayedText = fullText.slice(0, typedLen);
   const art = getStageArt(chapter.backdropHomeId);
   const moodStyle = MOOD_META[currentSlide.mood] || MOOD_META.determined;
+  const moodExpr =
+    MOOD_EXPRESSION_FILTERS[currentSlide.mood] || MOOD_EXPRESSION_FILTERS.determined;
 
   const choiceKey = `${chapter.id}:${safeSlideIdx}`;
   const selectedChoiceId = pickedChoices[choiceKey] || null;
@@ -154,15 +231,23 @@ export const StoryModal: React.FC<StoryModalProps> = ({
   const needsOnboardingToMarket =
     chapter.id === 'story_intro' && !state.tutorialDone && Boolean(onFinishToMarket);
 
+  const skipTypingNow = () => {
+    if (typingTimerRef.current) {
+      window.clearInterval(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
+    setTypedLen(fullText.length);
+  };
+
   const handleTapDialogue = () => {
     if (isTyping) {
-      setTypedLen(fullText.length);
+      skipTypingNow();
     }
   };
 
   const handleNext = () => {
     if (isTyping) {
-      setTypedLen(fullText.length);
+      skipTypingNow();
       return;
     }
     setSlideIdx((i) => Math.min(slides.length - 1, i + 1));
@@ -177,21 +262,22 @@ export const StoryModal: React.FC<StoryModalProps> = ({
     onClose();
   };
 
+  const activePortrait = shownSpeaker || targetSpeaker;
   const locationText = en ? currentSlide.locationEn : currentSlide.locationRu;
   const sfxText = en ? currentSlide.sfxEn : currentSlide.sfxRu;
 
   return (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !skipConfirmOpen) {
           if (activeChapter) onMarkSeen(activeChapter.id);
           onClose();
         }
       }}
-      className="fixed inset-0 z-[95] bg-black/82 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[95] bg-black/84 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-lg max-h-[92vh] rounded-t-3xl sm:rounded-2xl bg-[#0b101c] border border-amber-400/45 shadow-2xl flex flex-col overflow-hidden screen-enter">
-        {/* Compact Story Header */}
+      <div className="relative w-full sm:max-w-lg max-h-[94vh] rounded-t-3xl sm:rounded-2xl bg-[#0b101c] border border-amber-400/55 shadow-2xl flex flex-col overflow-hidden screen-enter">
+        {/* Header with Chapters Toggle & Skip Story Warning Button */}
         <div className="px-3.5 py-2.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-7 h-7 rounded-xl bg-amber-500/20 border border-amber-400/45 text-amber-300 flex items-center justify-center shrink-0">
@@ -210,17 +296,27 @@ export const StoryModal: React.FC<StoryModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {viewMode === 'reader' && (
+              <button
+                type="button"
+                onClick={() => setSkipConfirmOpen(true)}
+                className="h-7 px-2 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/40 text-[10.5px] font-bold text-rose-200 flex items-center gap-1 transition whitespace-nowrap"
+              >
+                <FastForward className="w-3 h-3" />
+                <span>{en ? 'Skip' : 'Скип'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setViewMode((v) => (v === 'reader' ? 'archive' : 'reader'))}
-              className="h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 transition"
+              className="h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10.5px] font-bold text-slate-200 transition whitespace-nowrap"
             >
               {viewMode === 'reader'
                 ? en
-                  ? `Chapters (${unlockedChapters.length})`
+                  ? `Diary (${unlockedChapters.length})`
                   : `Главы (${unlockedChapters.length})`
                 : en
-                  ? 'Back to Scene'
+                  ? 'Scene'
                   : 'К сцене'}
             </button>
             <button
@@ -295,23 +391,75 @@ export const StoryModal: React.FC<StoryModalProps> = ({
           </div>
         ) : (
           <div className="p-3 sm:p-4 space-y-2.5 overflow-y-auto custom-scroll">
-            {/* Visual-Novel Stage Frame with Location + Comic SFX */}
+            {/* Living Visual-Novel Stage: Location + Dimmed Listener + Lit Active Speaker */}
             <div
               onClick={handleTapDialogue}
-              className={`relative h-36 sm:h-44 rounded-2xl overflow-hidden border border-slate-700/85 bg-gradient-to-br ${art.fallbackBg} select-none cursor-pointer`}
+              className={`relative h-48 sm:h-56 rounded-2xl overflow-hidden border border-slate-600/85 bg-gradient-to-br ${art.fallbackBg} select-none cursor-pointer`}
             >
+              {/* Location Background */}
               <img
                 src={art.src}
                 alt={en ? chapter.titleEn : chapter.titleRu}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center scale-[1.03] transition-transform duration-700"
+                className="w-full h-full object-cover object-center scale-[1.04] transition-transform duration-700"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#070a12] via-[#070a12]/35 to-[#070a12]/30" />
+              <div
+                className={`pointer-events-none absolute inset-0 bg-gradient-to-t ${activePortrait.auraClass} opacity-65 transition-all duration-500`}
+              />
+
+              {/* Dimmed Listening Companion Cutout (Opposite Side, zero box background) */}
+              {companionPortrait && (
+                <div
+                  key={`comp-${companionPortrait.character}`}
+                  className="pointer-events-none absolute right-2 sm:right-5 bottom-8 w-28 h-32 sm:w-32 sm:h-36 opacity-55 brightness-[0.68] saturate-75 scale-[0.86] origin-bottom transition-all duration-500 ease-out"
+                >
+                  <StoryCharacterSprite
+                    character={companionPortrait.character}
+                    mood={companionPortrait.mood}
+                    alexOutfit={companionPortrait.alexOutfit}
+                    flipHorizontal={companionPortrait.character === 'alex'}
+                    className="w-full h-full drop-shadow-[0_10px_18px_rgba(0,0,0,0.8)]"
+                  />
+                </div>
+              )}
+
+              {/* Previous Speaker Expression Crossfade-Out Layer (smooth PNG-like transition) */}
+              {fadingSpeaker && (
+                <div
+                  key={`fade-${fadingSpeaker.id}`}
+                  className="pointer-events-none absolute left-2 sm:left-5 bottom-8 w-32 h-36 sm:w-36 sm:h-40 opacity-0 scale-95 origin-bottom transition-all duration-300 ease-out"
+                >
+                  <StoryCharacterSprite
+                    character={fadingSpeaker.character}
+                    mood={fadingSpeaker.mood}
+                    alexOutfit={fadingSpeaker.alexOutfit}
+                    className="w-full h-full drop-shadow-[0_10px_20px_rgba(0,0,0,0.85)]"
+                  />
+                </div>
+              )}
+
+              {/* Highlighted Active Speaking Character Cutout (no rectangular border/card) */}
+              <div
+                key={`active-${activePortrait.id}`}
+                className="pointer-events-none absolute left-2 sm:left-5 bottom-8 w-32 h-36 sm:w-36 sm:h-40 origin-bottom transition-all duration-500 ease-out story-portrait-enter"
+              >
+                <div
+                  className="absolute inset-x-4 bottom-2 top-5 rounded-full blur-2xl opacity-55 pointer-events-none transition-all duration-500"
+                  style={{ background: activePortrait.glowColor }}
+                />
+                <StoryCharacterSprite
+                  character={activePortrait.character}
+                  mood={activePortrait.mood}
+                  alexOutfit={activePortrait.alexOutfit}
+                  className={`relative w-full h-full drop-shadow-[0_12px_22px_rgba(0,0,0,0.9)] transition-transform duration-500 ${activePortrait.scaleClass}`}
+                />
+              </div>
 
               {/* Top Overlay: Location + Floating Comic SFX */}
               <div className="absolute top-2 inset-x-2.5 flex items-start justify-between gap-2">
                 {locationText ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950/82 border border-slate-700/80 text-[10px] font-bold text-slate-200 backdrop-blur-sm max-w-[60%] truncate">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950/85 border border-slate-700/80 text-[10px] font-bold text-slate-200 backdrop-blur-sm max-w-[60%] truncate">
                     <MapPin className="w-3 h-3 text-amber-300 shrink-0" />
                     <span className="truncate">{locationText}</span>
                   </span>
@@ -333,11 +481,11 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                     <Sparkles className="w-3 h-3 shrink-0" />
                     <span className="truncate">{en ? chapter.badgeEn : chapter.badgeRu}</span>
                   </div>
-                  <h3 className="text-sm sm:text-base font-black text-white leading-tight truncate">
+                  <h3 className="text-sm sm:text-base font-black text-white leading-tight truncate drop-shadow">
                     {en ? chapter.titleEn : chapter.titleRu}
                   </h3>
                 </div>
-                <span className="px-2 py-0.5 rounded-lg bg-slate-950/85 border border-slate-700 text-[10px] font-mono-num font-bold text-slate-200 shrink-0">
+                <span className="px-2 py-0.5 rounded-lg bg-slate-950/88 border border-slate-700 text-[10px] font-mono-num font-bold text-slate-200 shrink-0">
                   {safeSlideIdx + 1}/{slides.length}
                 </span>
               </div>
@@ -365,33 +513,42 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               ))}
             </div>
 
-            {/* Visual-Novel Comic Dialogue Card (tap anywhere to reveal fast) */}
+            {/* Active Speaker Dialogue Box + Reliable Skip-Typing Control */}
             <div
               onClick={handleTapDialogue}
-              className={`rounded-2xl bg-gradient-to-br ${moodStyle.bg} border ${moodStyle.ring} p-3 space-y-2.5 cursor-pointer select-none transition-colors`}
+              className={`rounded-2xl bg-gradient-to-br ${moodStyle.bg} border ${moodStyle.ring} p-3 space-y-2.5 cursor-pointer select-none transition-all duration-300`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-slate-950/80 border border-slate-700/80 flex items-center justify-center text-2xl shrink-0 shadow-inner">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-8 h-8 rounded-xl bg-slate-950/85 border border-slate-700/80 flex items-center justify-center text-lg shrink-0">
                     {currentSlide.speakerAvatar}
-                  </div>
+                  </span>
                   <div className="min-w-0">
                     <div className={`text-xs sm:text-sm font-black truncate ${moodStyle.textAccent}`}>
                       {en ? currentSlide.speakerEn : currentSlide.speakerRu}
                     </div>
-                    <div className="text-[10px] text-slate-400 font-semibold">
-                      {en ? moodStyle.badgeEn : moodStyle.badgeRu}
+                    <div className="text-[10px] text-slate-400 font-semibold truncate">
+                      {en
+                        ? `${activePortrait.roleEn} · ${moodExpr.badgeEn}`
+                        : `${activePortrait.roleRu} · ${moodExpr.badgeRu}`}
                     </div>
                   </div>
                 </div>
                 {isTyping && (
-                  <span className="text-[10px] font-bold text-slate-400 shrink-0 animate-pulse">
-                    {en ? 'tap ▸▸' : 'тап ▸▸'}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      skipTypingNow();
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-slate-950/90 hover:bg-slate-800 border border-amber-400/50 text-[10.5px] font-extrabold text-amber-300 shrink-0 transition active:scale-95 whitespace-nowrap"
+                  >
+                    {en ? 'Skip typing ▸▸' : 'Показать сразу ▸▸'}
+                  </button>
                 )}
               </div>
 
-              <div className="rounded-xl bg-[#070a12]/85 border border-slate-800/90 px-3 py-2.5 min-h-[74px]">
+              <div className="rounded-xl bg-[#070a12]/88 border border-slate-700/80 px-3 py-2.5 min-h-[78px]">
                 <p className="text-xs sm:text-[13px] text-slate-100 leading-relaxed font-medium">
                   «{displayedText}
                   {isTyping && (
@@ -403,10 +560,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
 
               {/* Interactive Zero-Economy Flavor Choices */}
               {currentSlide.choices && currentSlide.choices.length > 0 && !isTyping && (
-                <div
-                  className="space-y-1.5 pt-0.5"
-                  onClick={(e) => e.stopPropagation()}
-                >
+                <div className="space-y-1.5 pt-0.5" onClick={(e) => e.stopPropagation()}>
                   {!selectedChoice ? (
                     <>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
@@ -463,7 +617,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                 type="button"
                 disabled={safeSlideIdx === 0}
                 onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
-                className="min-h-[42px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 flex items-center gap-1 disabled:opacity-40 transition"
+                className="min-h-[44px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1 disabled:opacity-40 transition"
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span>{en ? 'Back' : 'Назад'}</span>
@@ -473,13 +627,13 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg transition active:scale-[0.98]"
+                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg transition active:scale-[0.98]"
                 >
                   <span>
                     {isTyping
                       ? en
-                        ? 'Reveal'
-                        : 'Показать всё'
+                        ? 'Reveal text'
+                        : 'Дочитать сразу'
                       : en
                         ? 'Next'
                         : 'Дальше'}
@@ -493,20 +647,86 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                   className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-[0_8px_22px_rgba(16,185,129,0.3)] transition active:scale-[0.98]"
                 >
                   <TrendingUp className="w-4 h-4 shrink-0" />
-                  <span>
-                    {en ? 'Go to Exchange · Tutorial' : 'На Биржу — к обучению'}
-                  </span>
+                  <span>{en ? 'Go to Exchange · Guide' : 'На Биржу — к обучению'}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleFinishChapter}
-                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg transition active:scale-[0.98]"
+                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg transition active:scale-[0.98]"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{en ? 'Continue Journey' : 'Продолжить путь'}</span>
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Warning Confirmation Modal for Skipping Current Chapter or Whole Story */}
+        {skipConfirmOpen && (
+          <div
+            onClick={(e) => e.target === e.currentTarget && setSkipConfirmOpen(false)}
+            className="absolute inset-0 z-20 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4"
+            role="alertdialog"
+            aria-modal="true"
+          >
+            <div className="w-full max-w-sm rounded-2xl bg-[#0c101b] border border-rose-400/50 p-4 space-y-3 shadow-2xl unlock-enter">
+              <div className="flex items-start gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-300 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h4 className="text-sm font-extrabold text-white">
+                    {en ? 'Skip Story Cutscenes?' : 'Пропустить сюжет?'}
+                  </h4>
+                  <p className="text-xs text-slate-300 leading-relaxed mt-1">
+                    {en
+                      ? 'Story scenes explain your climb and crypto basics. Skipping hides popups, while every unlocked chapter stays readable anytime in the Diary.'
+                      : 'Сюжетные вставки знакомят с историей и основами биржи. Если пропустишь, всплывающие сцены не будут мешать, но все открытые главы всегда можно перечитать в «Дневнике» на Главной.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkipConfirmOpen(false);
+                    handleFinishChapter();
+                  }}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-extrabold transition"
+                >
+                  {needsOnboardingToMarket
+                    ? en
+                      ? 'Skip this scene → Go to Tutorial'
+                      : 'Пропустить главу → к обучению'
+                    : en
+                      ? 'Skip only this chapter'
+                      : 'Пропустить только эту главу'}
+                </button>
+
+                {onSkipAllStory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSkipConfirmOpen(false);
+                      onSkipAllStory();
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-rose-600/25 hover:bg-rose-600/35 border border-rose-400/55 text-rose-100 text-xs font-extrabold transition"
+                  >
+                    {en ? 'Skip ALL story popups' : 'Пропустить весь сюжет целиком'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setSkipConfirmOpen(false)}
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition"
+                >
+                  {en ? 'Keep reading' : 'Вернуться к сюжету'}
+                </button>
+              </div>
             </div>
           </div>
         )}

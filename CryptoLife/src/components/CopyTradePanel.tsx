@@ -366,7 +366,10 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
             </div>
 
             {topTraders.length === 0 ? (
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-4 text-center space-y-2.5">
+              <div
+                data-tour="copy-empty"
+                className="rounded-xl bg-[#070a12] border border-slate-800/80 p-4 text-center space-y-2.5"
+              >
                 <Trophy className="w-6 h-6 text-amber-300 mx-auto" />
                 <div className="text-xs font-bold text-slate-200">
                   {isEn
@@ -390,8 +393,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-tour="copy-leaders">
-                {topTraders.slice(0, 8).map((trader) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {topTraders.slice(0, 8).map((trader, idx) => {
                   const isSelected = selectedTrader?.id === trader.id;
                   const style = normalizeCopyStyle(trader.style);
                   const params = getCopyStyleParams(style);
@@ -407,6 +410,7 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                     <button
                       key={trader.id}
                       type="button"
+                      data-tour={idx === 0 ? 'copy-leaders' : undefined}
                       onClick={() => setSelectedTraderId(trader.id)}
                       className={`w-full text-left rounded-xl border p-3 transition active:scale-[0.99] space-y-2 ${
                         isSelected

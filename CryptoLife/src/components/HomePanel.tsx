@@ -127,12 +127,10 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       />
 
       {/* Primary Action Strip: Highlighted Exchange + Tasks + What's Next */}
-      <div
-        data-tour="home-cta"
-        className="grid grid-cols-3 gap-2"
-      >
+      <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
+          data-tour="home-cta"
           onClick={onGoToExchange}
           className="min-h-[56px] px-2 py-2 rounded-xl bg-gradient-to-br from-emerald-500/25 via-emerald-500/15 to-teal-500/20 hover:from-emerald-500/35 hover:to-teal-500/30 border border-emerald-400/60 text-emerald-100 shadow-[0_4px_16px_rgba(16,185,129,0.2)] flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
         >

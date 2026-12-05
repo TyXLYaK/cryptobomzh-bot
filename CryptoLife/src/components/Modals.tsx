@@ -192,7 +192,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
 interface FeatureUnlockModalProps {
   featureId: FeatureUnlockId | null;
   lang: 'ru' | 'en';
-  onDismiss: (goToFeature: boolean) => void;
+  onDismiss: (mode: 'skip' | 'open' | 'tour') => void;
 }
 
 export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
@@ -211,7 +211,7 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-amber-400/45 flex flex-col overflow-hidden shadow-2xl unlock-enter">
+      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-amber-400/55 flex flex-col overflow-hidden shadow-2xl unlock-enter">
         <div className="px-4 py-3.5 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-transparent border-b border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-2xl shrink-0">
@@ -228,7 +228,7 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => onDismiss(false)}
+            onClick={() => onDismiss('skip')}
             aria-label="Close"
             className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
           >
@@ -260,28 +260,41 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl bg-amber-950/25 border border-amber-500/30 px-3 py-2.5 space-y-0.5">
+          <div className="rounded-xl bg-amber-950/25 border border-amber-500/35 px-3 py-2.5 space-y-0.5">
             <div className="text-[11px] font-bold text-amber-300">
-              {en ? 'Pro tip' : 'Совет'}
+              {en ? 'Next step' : 'Следующий шаг'}
             </div>
             <p className="text-xs text-amber-100/90 leading-snug">{en ? def.enTip : def.ruTip}</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
+          <div className="space-y-2 pt-0.5">
             <button
               type="button"
-              onClick={() => onDismiss(false)}
-              className="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition"
+              onClick={() => onDismiss('tour')}
+              className="w-full min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-[0_8px_22px_rgba(16,185,129,0.28)] transition active:scale-[0.98]"
             >
-              {en ? 'Got it' : 'Понятно'}
+              <GraduationCap className="w-4 h-4 shrink-0" />
+              <span>
+                {en ? 'Start Smart Interactive Guide' : 'Перейти к подробному обучению'}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => onDismiss(true)}
-              className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-[0.98]"
-            >
-              {en ? def.enCta : def.ruCta} →
-            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onDismiss('skip')}
+                className="min-h-[42px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition"
+              >
+                {en ? 'Got it (Skip)' : 'Понятно'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onDismiss('open')}
+                className="min-h-[42px] px-3 rounded-xl bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/50 text-sky-100 text-xs font-bold transition active:scale-[0.98]"
+              >
+                {en ? def.enCta : def.ruCta} →
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -294,7 +307,8 @@ const CHEAT_SHEET_META: Record<
   { icon: string; ruTitle: string; enTitle: string }
 > = {
   home: { icon: '🏠', ruTitle: 'Дом и социальная лестница', enTitle: 'Home & Social Ladder' },
-  'market:spot': { icon: '📈', ruTitle: 'Рынок · Спот и Лимитки', enTitle: 'Market · Spot & Limits' },
+  'market:spot': { icon: '📈', ruTitle: 'Рынок · Спот', enTitle: 'Market · Spot' },
+  'market:limit': { icon: '🎯', ruTitle: 'Рынок · Лимитные ордера', enTitle: 'Market · Limit Orders' },
   'market:futures': { icon: '⚡', ruTitle: 'Рынок · Фьючерсы', enTitle: 'Market · Futures' },
   'market:options': { icon: '⏱️', ruTitle: 'Рынок · Опционы', enTitle: 'Market · Options' },
   'market:listing': { icon: '🚀', ruTitle: 'Рынок · Листинг', enTitle: 'Market · Launchpad' },

@@ -2234,50 +2234,76 @@ export interface TutorialContentItem {
   /** Concrete 1-sentence tactical hint shown in a highlighted strip. */
   ruAction: string;
   enAction: string;
+  /** Short "What to tap" instruction for SmartTourOverlay. */
+  ruWhat?: string;
+  enWhat?: string;
+  /** Short "Why & How it works" explanation for beginners. */
+  ruWhy?: string;
+  enWhy?: string;
   /** Tab the walkthrough should show while this step is on screen. */
   tab?: TabId;
   /** Optional city subtab to open automatically for this step. */
   citySubtab?: CitySubtab;
   /** Optional data-tour attribute to highlight and auto-scroll to. */
   tour?: string;
+  /** Optional fallback data-tour attribute if primary element is hidden in current sub-state. */
+  fallbackTour?: string;
+  /** True when the player must tap the highlighted control itself to advance; false for informational panels. */
+  requiresAction?: boolean;
 }
 
 export const TUTORIAL_CONTENT: TutorialContentItem[] = [
   {
-    ruTitle: '1/3 · Купи первую монету',
-    enTitle: '1/3 · Buy Your First Coin',
+    ruTitle: '1/3 · Купи первую монету без риска ликвидации',
+    enTitle: '1/3 · Buy Your First Coin (Zero Liquidation)',
     ruBody:
-      'Выбери 25% или 50% и нажми «Купить». На Споте нет ликвидации — монета останется в портфеле.',
+      'Выбери долю (начни с 25% или 50%, не вкладывай всё сразу) и нажми «Купить». Сейчас включён учебный счёт — реальные деньги не тратятся.',
     enBody:
-      'Tap 25% or 50% below and hit Buy. Spot has zero liquidation — your coins stay in your portfolio.',
-    ruAction: 'Нажми на сумму и кнопку «Купить» прямо сейчас (или «Дальше»).',
-    enAction: 'Pick a share and tap Buy right now (or tap Next).',
+      'Tap 25% or 50% (never risk all cash at once) and press Buy. Training sandbox mode is active — your real balance stays untouched.',
+    ruWhat: 'Нажми на 25% в подсвеченной полосе (или «Быстрый старт» ниже)',
+    enWhat: 'Tap 25% in the highlighted bar (or Quick Start below)',
+    ruWhy: 'Так работает обычная покупка: купил дешевле, подождал зелёную свечу — и продал дороже.',
+    enWhy: 'Spot works like buying gold: buy low, wait for a green rise, and sell higher.',
+    ruAction: 'Нажми 25% (или Быстрый старт) — это тестовая тренировка без траты баланса.',
+    enAction: 'Tap 25% (or Quick Start) — sandbox training does not spend real cash.',
     tab: 'market',
-    tour: 'market-spot-panel',
+    tour: 'market-pct',
+    fallbackTour: 'market-confirm',
+    requiresAction: true,
   },
   {
-    ruTitle: '2/3 · Как забрать прибыль',
-    enTitle: '2/3 · How to Lock In Profit',
+    ruTitle: '2/3 · Как фиксировать прибыль (0⚡ энергии)',
+    enTitle: '2/3 · Lock In Profit (Costs 0⚡ Energy)',
     ruBody:
-      'Когда цена на графике пойдёт выше входа, переключись на «Продать». Закрытие и продажа всегда стоят 0 энергии!',
+      'Когда цена на графике пойдёт выше твоей цены входа, переключи кнопку с «Купить» на «Продать». Закрытие и продажа всегда бесплатны по энергии!',
     enBody:
-      'When the chart moves above your entry, switch to Sell. Selling and closing positions always cost 0 energy!',
-    ruAction: 'Следи за ценой и продавай в плюс, не тратя весь кэш в одну монету.',
-    enAction: 'Watch the live chart and sell in green while keeping a cash reserve.',
+      'When live price rises above your entry, switch from Buy to Sell. Selling or closing trades always costs 0 energy!',
+    ruWhat: 'Нажми на переключатель «Купить / Продать» прямо над суммой',
+    enWhat: 'Tap the Buy / Sell toggle right above the amount field',
+    ruWhy: 'Прибыль считается реальной только после продажи. Оставляй запас кэша, чтобы докупить, если монета просядет.',
+    enWhy: 'Profit becomes real USD once you sell. Keep spare cash ready to average dips.',
+    ruAction: 'Попробуй переключить Buy / Sell прямо сейчас, чтобы перейти к следующему шагу.',
+    enAction: 'Tap the Buy / Sell toggle now to advance to the final step.',
     tab: 'market',
     tour: 'market-side',
+    requiresAction: true,
   },
   {
-    ruTitle: '3/3 · Энергия, сон и страховка',
-    enTitle: '3/3 · Energy, Sleep & Backup',
+    ruTitle: '3/3 · Энергия, Стресс и безопасная подработка',
+    enTitle: '3/3 · Energy, Stress & Risk-Free Jobs',
     ruBody:
-      'Сверху твои Энергия и Стресс: раз в день доступен бесплатный сон (10с). За кэшем без риска иди в «Город → Подработки». Остальные режимы откроются сами!',
+      'Следи за Энергией ⚡ и Стрессом 🧠 в шапке. Раз в день можно бесплатно поспать (10с), а если мало денег — иди в «Город → Подработки».',
     enBody:
-      'Watch Energy & Stress above, use the free 10s sleep once a day, and run City → Side Jobs for risk-free cash. New modes unlock as you trade!',
-    ruAction: 'Жми «Начать!» и делай капитал с коробки до пентхауса.',
-    enAction: 'Tap Start! and grow your $100 box into a penthouse.',
+      'Watch Energy ⚡ and Stress 🧠 in the top bar. Take a free 10s sleep once per game day, or visit City → Side Jobs for guaranteed cash.',
+    ruWhat: 'Полоски Энергии ⚡ и Стресса 🧠 + кнопка сна 🌙 в верхней панели',
+    enWhat: 'Energy ⚡ & Stress 🧠 meters + free Sleep 🌙 in the top bar',
+    ruWhy: 'При высоком стрессе дрожат руки и падают награды, а при 0 энергии нельзя открыть новую сделку. Накопи первые профиты — и переезжай из коробки!',
+    enWhy: 'High stress lowers rewards and 0 energy pauses new entries. Stack clean profits and move out of the box!',
+    ruAction: 'Жми «Начать!» — теперь Биржа твоя.',
+    enAction: 'Tap Start! — the exchange floor is yours.',
     tab: 'market',
     tour: 'header-stats',
+    requiresAction: false,
   },
 ];
 
@@ -2286,12 +2312,20 @@ export interface TourStep {
   enTitle: string;
   ruBody: string;
   enBody: string;
+  ruWhat?: string;
+  enWhat?: string;
+  ruWhy?: string;
+  enWhy?: string;
   tour: string;
+  fallbackTour?: string;
+  /** True when user must click the highlighted button/control; false when explaining an informational panel. */
+  requiresAction?: boolean;
 }
 
 export type TourContextId =
   | 'home'
   | 'market:spot'
+  | 'market:limit'
   | 'market:futures'
   | 'market:options'
   | 'market:listing'
@@ -2312,335 +2346,574 @@ export type TourContextId =
 export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
   home: [
     {
-      ruTitle: '1. Твоя сцена жизни',
-      enTitle: '1. Your Life Stage',
+      ruTitle: '1. Твоя сцена и состояние героя',
+      enTitle: '1. Live Life Stage & Mood',
       ruBody:
-        'На главной видны твоё текущее жильё, машина, одежда и настроение героя. Каждый новый шаг в магазине меняет сцену в реальном времени.',
+        'Здесь показаны твоё жильё, транспорт, одежда и настроение Лёхи. Каждая покупка в Магазине сразу меняет картинку и статус.',
       enBody:
-        'Your Home shows your current housing, car, outfit, and hero mood live. Every upgrade in the Shop transforms this scene.',
+        'See your current housing, car, outfit, and Alex’s live mood. Every Shop upgrade transforms this scene in real time.',
+      ruWhat: 'Карточка локации и кнопка «Дневник» для просмотра сюжетных глав',
+      enWhat: 'The main scene card & Story Diary button',
+      ruWhy: 'Лучшее жильё убирает штрафы коробки, ускоряет восстановление сил и открывает новые главы сюжета.',
+      enWhy: 'Better housing removes box penalties, speeds up recovery, and unlocks new Story chapters.',
       tour: 'home-scene',
+      requiresAction: false,
     },
     {
-      ruTitle: '2. Социальный лифт и сюжет',
-      enTitle: '2. Social Ladder & Story',
+      ruTitle: '2. Социальный лифт (Жильё, Авто, Одежда)',
+      enTitle: '2. Social Ladder Pillars',
       ruBody:
-        'Жильё, авто и прикид открываются строго по порядку — от коробки до пентхауса. Новые ступени открывают свежие главы «Дневника пути».',
+        'Вещи открываются строго по порядку — от коробки до пентхауса. Здесь виден прогресс каждого направления.',
       enBody:
-        'Housing, cars, and outfits unlock step by step from alley box to penthouse, triggering new Story Diary chapters as you rise.',
+        'Upgrades unlock sequentially from cardboard box to penthouse. Track your progress across all three pillars here.',
+      ruWhat: 'Три карточки прогресса под сценой',
+      enWhat: 'The three upgrade progress cards below the scene',
+      ruWhy: 'Статусный прикид и жильё повышают доход с подработок и дают больше слотов ордеров.',
+      enWhy: 'Higher lifestyle tiers boost side-job pay and expand order/credit limits.',
       tour: 'home-pillars',
+      requiresAction: false,
     },
     {
-      ruTitle: '3. Быстрый выход на биржу',
-      enTitle: '3. One-Tap to the Exchange',
+      ruTitle: '3. Выход на Биржу',
+      enTitle: '3. Jump Straight to Trading',
       ruBody:
-        'Нажми «На Биржу» на экране или в нижней панели, чтобы торговать на Спотe, Фьючерсах, Опционах и в P2P без лишних кликов.',
+        'Всё основное золото делается на торгах. Нажми эту кнопку, чтобы завершить обзор и перейти к графикам!',
       enBody:
-        'Tap Go to Exchange or the Exchange tab anytime to jump straight into Spot, Futures, Options, or P2P.',
+        'Trading drives your biggest growth. Tap this button now to finish the tour and jump straight to the exchange!',
+      ruWhat: 'Нажми зелёную кнопку «На Биржу»',
+      enWhat: 'Tap the green Go to Exchange button',
+      ruWhy: 'На Бирже режимы открываются постепенно — делай сделки на Споте, чтобы разблокировать новые инструменты.',
+      enWhy: 'Exchange modes unlock sequentially as you complete trades step by step.',
       tour: 'home-cta',
+      requiresAction: true,
     },
   ],
   'market:spot': [
     {
-      ruTitle: '1. График и выбор монеты',
-      enTitle: '1. Chart & Coin Picker',
+      ruTitle: '1. Выбор монеты',
+      enTitle: '1. Coin Selector',
       ruBody:
-        'Нажми на тикер (BTC/SOL/PEPE), чтобы выбрать любую из 20 монет. Кнопка «Разбор ($15)» над графиком подскажет, какая монета скоро пойдёт.',
+        'Нажми на подсвеченный тикер монеты — в обучении ты увидишь переключение пары без выхода с экрана.',
       enBody:
-        'Tap the coin badge to switch among 20 live pairs. Analyze ($15) above the chart reveals the next coin about to swing.',
-      tour: 'market-chart',
+        'Tap the highlighted coin badge to preview switching live crypto pairs.',
+      ruWhat: 'Нажми кнопку с тикером монеты и стрелкой ▼',
+      enWhat: 'Tap the coin badge button with ▼ next to the price',
+      ruWhy: 'Разные монеты движутся по-разному: BTC спокойнее, альткоины и мемы ходят быстрее.',
+      enWhy: 'Different coins have different volatility: BTC is steadier, altcoins & memes swing faster.',
+      tour: 'market-coin-picker',
+      fallbackTour: 'market-chart',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Спот и Лимитный ордер',
-      enTitle: '2. Spot & Limit Orders',
+      ruTitle: '2. Разбор новостей (учебные $15)',
+      enTitle: '2. News Intel (Sandbox $15)',
       ruBody:
-        '«Купить» добавляет монету и считает среднюю цену входа, а «Продать» всегда стоит 0 энергии. Когда откроется «Лимит», сможешь ставить авто-заявку на нужную цену.',
+        'Если сомневаешься, куда пойдёт рынок — кнопка «$15 / Разбор» раскроет подсказку. В обучении она сработает за тестовые деньги, реальный баланс не тронется!',
       enBody:
-        'Buy tracks your average entry and Sell always costs 0 energy. Once Limit unlocks, set auto-orders at your target price.',
-      tour: 'market-side',
+        'Not sure which coin moves next? Tap Analyze ($15) above the chart. During training this uses sandbox cash — your real balance is untouched!',
+      ruWhat: 'Нажми кнопку «$15» в строке новостей над графиком',
+      enWhat: 'Tap the $15 Analyze button in the news bar above the chart',
+      ruWhy: 'Новость заранее намекает на будущий рост или слив конкретной монеты.',
+      enWhy: 'News hints reveal which coin is about to pump or dip next.',
+      tour: 'market-analyze',
+      fallbackTour: 'market-chart',
+      requiresAction: true,
     },
     {
-      ruTitle: '3. Доля сделки и запас кэша',
-      enTitle: '3. Trade Size & Cash Reserve',
+      ruTitle: '3. Тестовая покупка / продажа',
+      enTitle: '3. Sandbox Buy / Sell',
       ruBody:
-        'Выбирай 25% / 50% / 75% и жми подтверждение. Не уходи на 100% в одну монету — держи запас кэша на аренду и докупку на откатах.',
+        'Нажми кнопку подтверждения сделки! Сейчас тренировка идёт на учебный счёт ($1,000), поэтому твой реальный баланс останется прежним.',
       enBody:
-        'Use 25% / 50% / 75% and confirm. Avoid 100% all-in — keep cash for weekly rent and dip buys.',
+        'Tap the trade confirm button! Training uses a sandbox test wallet ($1,000), so your real cash stays completely safe.',
+      ruWhat: 'Нажми подсвеченную кнопку «Купить / Продать»',
+      enWhat: 'Tap the highlighted Buy / Sell confirm button',
+      ruWhy: 'Покупай на откатах частями, чтобы всегда оставался кэш, и фиксируй прибыль, когда цена выше средней точки входа.',
+      enWhy: 'Buy dips in portions so you keep spare cash, then sell whenever price moves above your average entry.',
       tour: 'market-confirm',
+      fallbackTour: 'market-side',
+      requiresAction: true,
+    },
+  ],
+  'market:limit': [
+    {
+      ruTitle: '1. Переключение в Лимитный режим',
+      enTitle: '1. Switch Spot to Limit Mode',
+      ruBody:
+        'Лимитный ордер работает на автопилоте: тебе не нужно сидеть у экрана и ловить идеальную секунду.',
+      enBody:
+        'Limit Orders work on autopilot: no need to stare at the chart waiting for the perfect second.',
+      ruWhat: 'Нажми кнопку «Лимит» справа от «Купить / Продать»',
+      enWhat: 'Tap the Limit button next to Buy / Sell',
+      ruWhy: 'Позволяет заранее задать цену выгодной покупки на просадке или авто-продажи на пике.',
+      enWhy: 'Lets you set a bargain dip-buy price or automatic profit-taking price ahead of time.',
+      tour: 'market-mode',
+      fallbackTour: 'market-side',
+      requiresAction: true,
+    },
+    {
+      ruTitle: '2. Целевая цена (-5% / +5%)',
+      enTitle: '2. Target Price (-5% / +5%)',
+      ruBody:
+        'Нажми на быструю кнопку отступа (например, -2% / -5%), чтобы сразу выставить целевую цену для ордера.',
+      enBody:
+        'Tap any quick offset button (like -2% / -5%) to set your target execution price right away.',
+      ruWhat: 'Нажми на одну из кнопок -5% / -2% / +2% / +5%',
+      enWhat: 'Tap one of the -5% / -2% / +2% / +5% preset buttons',
+      ruWhy: 'На графике сразу появится пунктирная линия цели — как только курс её коснётся, сделка пройдёт сама.',
+      enWhy: 'A dashed line appears on the chart — as soon as live price touches it, your order fills automatically.',
+      tour: 'market-limit-price',
+      fallbackTour: 'market-mode',
+      requiresAction: true,
+    },
+    {
+      ruTitle: '3. Размещение тестовой авто-заявки',
+      enTitle: '3. Place Your Sandbox Limit Order',
+      ruBody:
+        'Нажми «Поставить лимитку»! Сейчас ордер проверится на учебных деньгах без списания реального баланса.',
+      enBody:
+        'Press Place Limit Order! During the guide it runs on test money without locking your real funds.',
+      ruWhat: 'Нажми кнопку «Поставить лимитку» внизу панели',
+      enWhat: 'Tap the Place Limit button at the bottom',
+      ruWhy: 'В реальной игре выставленная лимитка сразу продвинет тебя к открытию следующего режима — Быстрых опционов!',
+      enWhy: 'In live play, placing a Limit Order unlocks Turbo Options next!',
+      tour: 'market-confirm',
+      requiresAction: true,
     },
   ],
   'market:futures': [
     {
-      ruTitle: '1. Маржа и плечо x2–x50',
-      enTitle: '1. Margin & x2–x50 Leverage',
+      ruTitle: '1. Выбор учебного залога (Маржи)',
+      enTitle: '1. Choose Margin (Sandbox Stake)',
       ruBody:
-        'Выбери сумму залога (маржу) и плечо. Чем выше плечо, тем быстрее растёт прибыль, но ближе цена ликвидации и выше стресс.',
+        'Маржа — это сумма, которой ты рискуешь в сделке. Нажми на любой быстрый пресет суммы ($50 / $100), чтобы задать тестовый залог.',
       enBody:
-        'Pick your margin and leverage. Higher leverage multiplies gains faster, but tightens liquidation distance and adds stress.',
-      tour: 'market-futures-lev',
+        'Margin is the cash committed to a futures position. Tap a preset ($50 / $100) to select your sandbox margin.',
+      ruWhat: 'Нажми кнопку $50, $100 или ALL в подсвеченной строке',
+      enWhat: 'Tap a $50, $100, or ALL button in the highlighted row',
+      ruWhy: 'Даже если цена пойдёт резко против тебя, потерять можно только выделенную маржу.',
+      enWhy: 'Even in a worst-case move, your loss is capped at the margin you allocated.',
+      tour: 'market-futures-margin',
+      fallbackTour: 'market-futures-lev',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Авто-выход (TP / SL) и цена энергии',
-      enTitle: '2. Auto TP / SL & Active Drain',
+      ruTitle: '2. Плечо (x2–x50) и Защита TP/SL',
+      enTitle: '2. Leverage & TP / SL Safety',
       ruBody:
-        'Поставь TP% и SL%, чтобы позиция закрылась сама. Пока фьючерс открыт, каждые 20с уходит -5 энергии и +3 стресса.',
+        'Плечо умножает ход цены: при x2 изменение курса на +5% даст +10% прибыли. Для первых сделок выбирай x2–x5 и всегда задавай TP% / SL%!',
       enBody:
-        'Set TP% and SL% for auto-exit. While a futures trade is open, it drains -5 energy and adds +3 stress every 20s.',
+        'Leverage multiplies price moves: at x2, a +5% move means +10% profit. Start with x2–x5 and always fill TP% / SL%!',
+      ruWhat: 'Поля TP% (авто-профит) и SL% (стоп-лосс) для защиты сделки',
+      enWhat: 'TP% (auto-profit) and SL% (stop-loss) protection fields',
+      ruWhy: 'Высокое плечо ускоряет не только профит, но и ликвидацию. Пока фьючерс открыт, каждые 20с уходит -5⚡ и +3🧠.',
+      enWhy: 'Higher leverage brings liquidation closer. Open futures also drain -5⚡ energy & add +3🧠 stress every 20s.',
+      tour: 'market-futures-tpsl',
+      fallbackTour: 'market-futures-lev',
+      requiresAction: false,
+    },
+    {
+      ruTitle: '3. Пробный вход: LONG или SHORT',
+      enTitle: '3. Test Entry: LONG or SHORT',
+      ruBody:
+        'Жми LONG (на рост) или SHORT (на падение)! Сейчас сделка учебная — реальные баланс и энергия не потратятся.',
+      enBody:
+        'Tap LONG (price goes up) or SHORT (price drops)! Training uses sandbox funds — real cash and energy stay untouched.',
+      ruWhat: 'Нажми зелёную кнопку LONG или красную SHORT',
+      enWhat: 'Tap the green LONG or red SHORT button',
+      ruWhy: 'На фьючерсах можно зарабатывать даже на падающем рынке!',
+      enWhy: 'Futures let you profit even when crypto crashes!',
       tour: 'market-futures-cta',
+      requiresAction: true,
     },
   ],
   'market:options': [
     {
-      ruTitle: '1. Таймер 30с / 60с и ставка',
-      enTitle: '1. 30s / 60s Timer & Stake',
+      ruTitle: '1. Таймер прогноза (30s / 60s)',
+      enTitle: '1. Expiry Timer (30s / 60s)',
       ruBody:
-        'Выбери длительность прогноза (30с или 60с) и сумму ставки. Коэффициент выплаты обновляется в реальном времени.',
+        'Опционы — самый быстрый режим: выбери длительность раунда 30 или 60 секунд. Коэффициент выплаты виден заранее.',
       enBody:
-        'Pick 30s or 60s expiry and your stake. The payout multiplier updates live.',
+        'Fastest game on the market: tap 30s or 60s expiry timer. Payout multiplier is shown upfront.',
+      ruWhat: 'Нажми на кнопку 30s или 60s',
+      enWhat: 'Tap the 30s or 60s timer button',
+      ruWhy: 'Заранее знаешь точную сумму выигрыша (например, x1.82) и никогда не рискуешь больше одной ставки.',
+      enWhy: 'You know your exact payout upfront (e.g. x1.82) and never risk more than your single stake.',
       tour: 'market-options-dur',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Прогноз ВЫШЕ или НИЖЕ',
-      enTitle: '2. Predict HIGHER or LOWER',
+      ruTitle: '2. Учебный прогноз ВЫШЕ или НИЖЕ',
+      enTitle: '2. Sandbox Call HIGHER or LOWER',
       ruBody:
-        'Угадай, где окажется цена по истечении таймера: если в твою сторону — сразу забираешь фиксированный профит!',
+        'Угадай, окажется ли цена выше или ниже точки старта! Нажми любую кнопку — в обучении ставка делается на тестовые деньги.',
       enBody:
-        'Call whether price finishes above or below strike when time expires to win the fixed payout.',
+        'Predict if price finishes higher or lower! Tap either button — sandbox training uses test funds only.',
+      ruWhat: 'Нажми ▲ ВЫШЕ или ▼ НИЖЕ',
+      enWhat: 'Tap the ▲ HIGHER or ▼ LOWER button',
+      ruWhy: 'В реальной игре 1 раунд опциона открывает живой P2P-обменник!',
+      enWhy: 'In live play, finishing 1 quick option unlocks the player P2P Exchange next!',
       tour: 'market-options-cta',
+      fallbackTour: 'market-options-dur',
+      requiresAction: true,
     },
   ],
   'market:listing': [
     {
-      ruTitle: '1. Фаза подписки и торги токена',
-      enTitle: '1. Subscription & Launch Curve',
+      ruTitle: '1. Фаза подписки на новый токен',
+      enTitle: '1. Subscribe Before Launch',
       ruBody:
-        'На фазе подписки заходишь в новый токен до старта торгов. Когда откроются торги, цена летит вверх или резко откатывается.',
+        'На «Листинге» выходят новые токены. Зайди на этапе «Подписка», чтобы купить монету до старта торгов (доступно до 35% капитала).',
       enBody:
-        'Enter during Subscription to lock allocation before open, then ride the opening pump curve.',
+        'Fresh tokens launch here in rounds. Enter during Subscription to buy before trading opens (up to 35% of net worth).',
+      ruWhat: 'Карточка раунда листинга и таймер до старта',
+      enWhat: 'The Launchpad token card & countdown timer',
+      ruWhy: 'На старте торгов ранние покупатели часто ловят быстрый рост x1.5–x4+.',
+      enWhy: 'At launch open, early buyers often catch sharp x1.5–x4+ opening surges.',
       tour: 'listing-card',
+      requiresAction: false,
     },
     {
-      ruTitle: '2. Вовремя продай на волне',
-      enTitle: '2. Sell Into the Hype',
+      ruTitle: '2. Вовремя зафиксировать прибыль',
+      enTitle: '2. Sell Before Hype Cools',
       ruBody:
-        'Не жадничай: нажми «Продать» до окончания волны, чтобы забрать иксы, а не остаться в слитом токене.',
+        'Когда пойдут торги, смотри на множитель и вовремя жми «Продать», пока волна не откатилась назад!',
       enBody:
-        'Lock profits by selling before the launch hype cools off.',
+        'Once live trading ticks, watch the live multiplier and hit Sell before the wave drops back down!',
+      ruWhat: 'Блок суммы входа и кнопки участия / фиксации',
+      enWhat: 'The allocation selector & Enter / Sell action block',
+      ruWhy: 'Завершение 1 раунда Листинга открывает дорогу к Фьючерсам!',
+      enWhy: 'Completing 1 Launchpad round unlocks Futures next!',
       tour: 'listing-action',
+      requiresAction: false,
     },
   ],
   'market:copy': [
     {
-      ruTitle: '1. Выбор трейдера из Топа',
-      enTitle: '1. Pick a Leaderboard Trader',
+      ruTitle: '1. Выбор опытного трейдера из Топа',
+      enTitle: '1. Pick a Top Leaderboard Trader',
       ruBody:
-        'Выбирай реального игрока из рейтинга по его стилю, винрейту (WR) и проценту доли от чистой прибыли.',
+        'Здесь можно повторять сделки реальных сильных игроков. Нажми на карточку трейдера, чтобы посмотреть и выбрать его стратегию.',
       enBody:
-        'Choose a top player based on their trading style, win rate (WR), and profit-share rate.',
+        'Mirror real top-ranked players automatically. Tap a trader card to select their strategy.',
+      ruWhat: 'Нажми на подсвеченную карточку лидера',
+      enWhat: 'Tap the highlighted leaderboard trader card',
+      ruWhy: 'Ты не гадаешь график сам — стратегия лидера работает за тебя.',
+      enWhy: 'Instead of guessing candles manually, a proven trader’s pattern trades for you.',
       tour: 'copy-leaders',
+      fallbackTour: 'copy-empty',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Стоп-лосс и авто-серия (6 сделок)',
-      enTitle: '2. Stop-Loss & 6-Trade Session',
+      ruTitle: '2. Защита Стоп-лоссом',
+      enTitle: '2. Stop-Loss Guard',
       ruBody:
-        'Укажи стоп-лосс (авто-выход при минусе) и бюджет. Серия делает до 6 сделок по 30с; комиссия лидера берётся только с чистой прибыли.',
+        'Нажми на процент Стоп-лосса (-15%..-50%): если серия пойдёт в минус, бот сам остановится и спасёт остаток бюджета.',
       enBody:
-        'Set your Stop-Loss and budget. Sessions run up to 6 auto-trades (30s each); leader share is charged on net profit only.',
+        'Tap a Stop-Loss percentage (-15%..-50%): if a run dips to that limit, the bot auto-stops to protect capital.',
+      ruWhat: 'Нажми на кнопку Стоп-лосса (-15% / -25% / -50%)',
+      enWhat: 'Tap a Stop-Loss cap button (-15% / -25% / -50%)',
+      ruWhy: 'Доля лидера списывается только если серия завершилась в плюс! После первой серии откроются Кланы.',
+      enWhy: 'Profit share is charged ONLY if the session ends profitable! Finishing 1 session unlocks Clans.',
       tour: 'copy-controls',
+      fallbackTour: 'copy-empty',
+      requiresAction: true,
     },
   ],
   'market:p2p': [
     {
-      ruTitle: '1. Биржа ордеров, Сделки и Рейтинг',
-      enTitle: '1. Order Book, Live Deals & Trust',
+      ruTitle: '1. Вкладки P2P-обменника',
+      enTitle: '1. P2P Exchange Tabs',
       ruBody:
-        'Здесь торгуют только реальные игроки через безопасный эскроу: забирай чужие ордера в «Бирже» или создавай свой по нужной цене.',
+        'В P2P ордера создают живые игроки. Переключайся между «Биржей», «Моими ордерами» и «Рейтингом» доверия.',
       enBody:
-        'Swap directly with live players via escrow: take offers on the board or post your own custom price.',
+        'Every P2P offer is posted by real players. Switch between Board, My Orders, and Trust rating tabs.',
+      ruWhat: 'Нажми на любую вкладку («Биржа / Мои ордера / Рейтинг»)',
+      enWhat: 'Tap any tab (Board / My Orders / Trust)',
+      ruWhy: 'Можно купить монету чуть дешевле рынка или продать дороже желающим без проскальзывания.',
+      enWhy: 'Grab coins below market or sell above market rate with zero artificial slippage.',
       tour: 'p2p-tabs',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Доверие и лимиты сделок',
-      enTitle: '2. Trust Score & Limits',
+      ruTitle: '2. Безопасный Эскроу и доверие',
+      enTitle: '2. Safe Escrow & Trust Rating',
       ruBody:
-        'Хорошие отзывы после сделок поднимают твой лимит суммы и дают баффы. Профит с P2P не идёт в сезонный рейтинг ради честной гонки.',
+        'Сделка проходит мгновенно через гаранта-эскроу, а положительные отзывы повышают максимальный лимит суммы.',
       enBody:
-        'Positive deal reviews raise your max order limit and perks. P2P gains stay separate from seasonal points.',
+        'Escrow locks funds automatically so swaps never fail, while good reviews raise your maximum P2P order size.',
+      ruWhat: 'Лента активных ордеров и кнопки обмена',
+      enWhat: 'The live offer cards and Swap / Create controls',
+      ruWhy: 'Проведи 1 сделку или создай ордер, чтобы открыть Рейтинг, Сезон и Медали!',
+      enWhy: 'Complete 1 P2P swap or order to unlock Top Rankings, Season & Medals!',
       tour: 'p2p-deals',
+      fallbackTour: 'p2p-tabs',
+      requiresAction: false,
     },
   ],
   'city:shop': [
     {
-      ruTitle: '1. Тонус, Апгрейды, Жильё и Авто',
-      enTitle: '1. Tone, Upgrades, Housing & Cars',
+      ruTitle: '1. Отделы Магазина',
+      enTitle: '1. Shop Categories',
       ruBody:
-        'Переключай категории: «Тонус» сразу восполняет энергию и снимает стресс, а «Апгрейды» снижают комиссии, ускоряют восстановление и поднимают лимиты до 150 (с кланом до 220, с бустами до 300).',
+        '«Тонус» лечит силы, «Апгрейды» режут комиссии, а «Жильё» и «Авто» двигают сюжет. Нажми на любой отдел, чтобы переключиться.',
       enBody:
-        'Switch categories: Tone restores energy and calm immediately, while Upgrades cut fees, speed up recovery, and raise caps up to 150 (220 with clan, 300 with boosts).',
+        'Tone heals stats, Upgrades cut fees, and Housing & Cars advance your life tier. Tap any category card below.',
+      ruWhat: 'Нажми на любую карточку отдела («Тонус / Апгрейды / Жильё / Авто»)',
+      enWhat: 'Tap any category card (Tone / Upgrades / Housing / Cars / Style)',
+      ruWhy: 'Выбраться из коробки и купить базовый софт выгодно с первых же заработанных долларов.',
+      enWhy: 'Leaving the cardboard box and grabbing early upgrades saves huge fee costs as you grow.',
       tour: 'shop-tabs',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Зачем покупать Жильё и Авто',
-      enTitle: '2. Why Buy Housing & Cars',
+      ruTitle: '2. Тестовая покупка в Магазине',
+      enTitle: '2. Sandbox Shop Purchase',
       ruBody:
-        'Съезд из коробки убирает штрафы, добавляет слоты лимитных ордеров и расширяет кредитный лимит (раз в 7 дней списывается аренда).',
+        'Нажми на кнопку цены — сейчас сработает учебная покупка за тестовые деньги, реальный баланс и вещи не изменятся!',
       enBody:
-        'Moving up removes cardboard penalties, adds limit slots, and boosts loan capacity (weekly rent charges every 7 days).',
+        'Tap the price button — during this guide it performs a sandbox test purchase with zero real money spent!',
+      ruWhat: 'Нажми подсвеченную кнопку цены под товаром',
+      enWhat: 'Tap the highlighted price button on any item card',
+      ruWhy: 'Переезд в новое жильё открывает новые главы «Дневника пути» и расширяет кредитный лимит в Банке.',
+      enWhy: 'Moving into better housing unlocks new Story Diary chapters and expands Bank credit.',
       tour: 'shop-buy',
+      fallbackTour: 'shop-tabs',
+      requiresAction: true,
     },
   ],
   'city:bank': [
     {
-      ruTitle: '1. Кредит под +5% в игровой день',
-      enTitle: '1. Credit Line (+5%/Day)',
+      ruTitle: '1. Тестовый оборотный кредит',
+      enTitle: '1. Sandbox Liquidity Loan',
       ruBody:
-        'Банк даёт кэш под быструю сделку, но долг растёт на +5% каждый день. Гаси долг сразу после прибыли!',
+        'Если кэша не хватает под хорошую точку входа — Банк выдаёт кредит (+5%/день). Нажми «Взять» в учебном режиме: реальный долг не начислится!',
       enBody:
-        'Borrow extra liquidity for trades, but repay fast — unpaid debt compounds +5% per game day.',
+        'Short on cash for a dip? Borrow from the Bank at +5%/day. Tap Borrow now in sandbox mode — no real debt is added!',
+      ruWhat: 'Нажми подсвеченную кнопку «Взять»',
+      enWhat: 'Tap the highlighted Borrow button',
+      ruWhy: 'Бери кредит только под понятную сделку — не держи долг лишние дни.',
+      enWhy: 'Only borrow for clear setups — avoid letting debt sit idle across days.',
       tour: 'bank-loan',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Порог банкротства $1,800',
-      enTitle: '2. $1,800 Bankruptcy Limit',
+      ruTitle: '2. Погашение и риск банкротства ($1,800)',
+      enTitle: '2. Repay Fast & $1,800 Bankruptcy Cap',
       ruBody:
-        'Если долг дорастёт до $1,800 — текущий забег обнулится (останутся только вечные медали, рамки и покупки Stars).',
+        'Как только зафиксировал прибыль — сразу жми «Погасить долг». Если долг достигнет $1,800, забег сбросится.',
       enBody:
-        'Reaching $1,800 debt resets your run (keeping eternal medals, frames, and Stars items).',
+        'Right after taking profit, tap Repay Debt. Hitting $1,800 debt triggers bankruptcy and resets your current run.',
+      ruWhat: 'Блок погашения долга и счётчик лимита',
+      enWhat: 'The Debt Repayment panel and bankruptcy gauge',
+      ruWhy: 'При банкротстве сгорают только деньги и имущество забега; медали, рамки и покупки Stars остаются навсегда.',
+      enWhy: 'On bankruptcy, eternal medals, frames, and Stars items remain safe on your account.',
       tour: 'bank-repay',
+      requiresAction: false,
     },
   ],
   'city:jobs': [
     {
-      ruTitle: '1. 6 подработок с гарантированным доходом',
-      enTitle: '1. 6 Risk-Free Side Shifts',
+      ruTitle: '1. Тестовая смена без риска и расхода сил',
+      enTitle: '1. Sandbox Job Check (Zero Energy Cost)',
       ruBody:
-        'Открыты, пока общие активы ≤ $400. Каждая смена показывает длительность, награду в долларах и расход энергии и стресса — уйти в минус здесь нельзя.',
+        'Здесь нельзя уйти в минус: смены платят доллары при активах до $400. Нажми на смену сейчас — в обучении она пройдёт тестово, без траты энергии!',
       enBody:
-        'Open while gross assets ≤ $400. Every shift shows duration, USD payout, and energy/stress cost — zero chance of losing money.',
+        'Guaranteed fixed cash shifts while net assets are ≤ $400. Tap any shift now — sandbox training costs zero energy or wait time!',
+      ruWhat: 'Нажми на подсвеченную кнопку подработки',
+      enWhat: 'Tap the highlighted side-job button',
+      ruWhy: 'Идеальная подушка, если слил стартовый баланс на первых сделках или не хватает пары долларов на апгрейд.',
+      enWhy: 'Best safety net if early trades dipped or you need quick cash for an upgrade.',
       tour: 'bank-job',
+      requiresAction: true,
     },
   ],
   'social:top': [
     {
-      ruTitle: '1. Личный и клановый Топ сезона',
-      enTitle: '1. Live Player & Clan Rankings',
+      ruTitle: '1. Вкладки рейтинга и наград',
+      enTitle: '1. Rankings & Rewards Tabs',
       ruBody:
-        'Сравнивай свой капитал и сезонные очки с другими игроками и кланами. Нажми на игрока, чтобы открыть профиль или написать в личку.',
+        'Переключайся между живым рейтингом, прогрессом 21-дневного сезона и своей коллекцией медалей.',
       enBody:
-        'Track live player and clan standings. Tap any player to inspect their profile or send a DM.',
+        'Switch between live rankings, 21-day seasonal race progress, and your permanent medals gallery.',
+      ruWhat: 'Нажми на любую вкладку («Рейтинг / Сезон / Медали»)',
+      enWhat: 'Tap any tab (Rankings / Season / Medals)',
+      ruWhy: 'Нажав на любого игрока в таблице, можно открыть его профиль, пригласить в клан или написать в личку.',
+      enWhy: 'Tap any player row to inspect their profile, invite them to your clan, or start a DM.',
       tour: 'social-tabs',
+      requiresAction: true,
     },
     {
-      ruTitle: '2. Как пробиться в Топ-10',
-      enTitle: '2. Climbing Into Top-10',
+      ruTitle: '2. Награды за очки сезона',
+      enTitle: '2. Climbing the Top-10',
       ruBody:
-        'Заработай больше чистой прибыли за сезон (сделки на рынке, листинги, турнир дня) — лидеры получают эксклюзивные награды.',
+        'Сезонные очки приносит чистая прибыль с торгов, листингов и волн китов — обгоняй соперников в живой гонке!',
       enBody:
-        'Grow your seasonal net profit via trading, listings, and tournaments to earn exclusive Top-10 rewards.',
+        'Net profit from spot, futures, options, listings, and whale waves grows your seasonal score!',
+      ruWhat: 'Таблица участников рейтинга',
+      enWhat: 'The ranked player leaderboard list',
+      ruWhy: 'Попадание в Топ-10 сезона дарит уникальные вечные награды, которые нельзя купить.',
+      enWhy: 'Finishing inside Season Top-10 awards permanent exclusive badges & frames.',
       tour: 'social-content',
+      requiresAction: false,
     },
   ],
   'social:season': [
     {
-      ruTitle: '1. Сезон (21 день) и эксклюзив за Топ-10',
-      enTitle: '1. 21-Day Season & Top-10 Exclusives',
+      ruTitle: '1. Сезон 21 день и эксклюзивы Топ-10',
+      enTitle: '1. 21-Day Season & Exclusive Rewards',
       ruBody:
-        'Каждые 3 недели подводятся итоги: игроки и кланы из Топ-10 забирают уникальные рамки, медали и бонусы, которые нельзя купить.',
+        'Здесь видно таймер до конца сезона, твою текущую лигу и список призов для лучших 10 игроков и кланов.',
       enBody:
-        'Every 3 weeks, Top-10 players and clans earn exclusive frames, medals, and perks that cannot be bought.',
+        'See the season countdown, your active league tier, and exclusive prizes reserved for Top-10 players and clans.',
+      ruWhat: 'Счётчик сезона и таблица наград Топ-10',
+      enWhat: 'The season timer & Top-10 reward tiers',
+      ruWhy: 'Каждый новый сезон — равный старт за новыми уникальными рамками и титулами.',
+      enWhy: 'Every fresh 21-day cycle offers a clean shot at brand-new collector rewards.',
       tour: 'social-content',
+      requiresAction: false,
     },
   ],
   'social:medals': [
     {
-      ruTitle: '1. Вечные медали и рамки',
-      enTitle: '1. Eternal Medals & Frames',
+      ruTitle: '1. Твоя коллекция вечных медалей и рамок',
+      enTitle: '1. Eternal Medals & Profile Frames',
       ruBody:
-        'Медали и наградные рамки остаются навсегда даже после банкротства или нового сезона — надевай их прямо здесь.',
+        'Всё, что ты заслужил в забегах и сезонах, хранится здесь навсегда. Надевай заработанные рамки одним нажатием.',
       enBody:
-        'Earned medals and frames stay with your account permanently — equip them anytime right here.',
+        'Every medal and seasonal frame earned across runs stays permanently here. Equip unlocked frames with one tap.',
+      ruWhat: 'Сетка медалей и переключатель рамок',
+      enWhat: 'Your medals grid and frame selector',
+      ruWhy: 'Редкие рамки видны всем в общем чате, таблице рейтинга и дуэлях.',
+      enWhy: 'Equipped frames stand out across Global Chat, Leaderboards, and PvP lobbies.',
       tour: 'social-content',
+      requiresAction: false,
     },
   ],
   clans: [
     {
-      ruTitle: '1. Клан до 20 уровня и баффы',
-      enTitle: '1. 20-Level Clans & Treasury Buffs',
+      ruTitle: '1. Вступи в клан или создай свой за $50',
+      enTitle: '1. Join or Found a Clan ($50)',
       ruBody:
-        'Вступи в клан или создай свой за $50. Прокачка уровней снижает комиссии на рынке и даёт клановый чат + роли.',
+        'Кланы дают общий чат, казну, ветки пассивных бонусов и участие в сезонной гонке кланов.',
       enBody:
-        'Join a clan or found your own for $50. Leveling up unlocks lower trading fees, clan chat, and custom roles.',
+        'Clans unlock private squad chat, shared treasury, permanent fee-reduction buffs, and seasonal clan races.',
+      ruWhat: 'Список активных кланов и кнопки управления кланом',
+      enWhat: 'The active clans directory and Clan HQ controls',
+      ruWhy: 'Прокачанный клан режет комиссии на рынке и поднимает максимальный запас Энергии и Стресса до 220!',
+      enWhy: 'Clan research lowers trading fees and expands Energy/Stress caps up to 220!',
       tour: 'social-join',
+      requiresAction: false,
     },
     {
-      ruTitle: '2. Турнир дня и Топ-10 сезона',
-      enTitle: '2. Daily Whale Waves & Season Race',
+      ruTitle: '2. Казна, роли и Турнир дня',
+      enTitle: '2. Treasury Perks & Whale Battles',
       ruBody:
-        'Торгуй во время волн китов, зарабатывай очки для клана и выводи свой тег в Топ-10 сезона за эксклюзивными наградами.',
+        'Пополняй казну, открывай уровни до 20-го и торгуй на монете волны китов — очки идут в копилку твоего клана!',
       enBody:
-        'Score PnL during whale waves to boost your clan into the Season Top-10 for exclusive rewards.',
+        'Contribute to upgrade up to Lv.20 and trade Whale Wave coins to score points for your squad!',
+      ruWhat: 'Панель клана и прогресс исследований',
+      enWhat: 'Your clan HQ and research branch controls',
+      ruWhy: 'Сильные кланы из Топ-10 сезона делят призовой фонд рамок и бонусов.',
+      enWhy: 'Top-10 seasonal clans share exclusive seasonal frames & prestige.',
       tour: 'social-join',
+      requiresAction: false,
     },
   ],
   mafia: [
     {
-      ruTitle: '1. Комнаты 5–10 игроков и инвайты',
-      enTitle: '1. 5–10 Player Rooms & Invites',
+      ruTitle: '1. Столы 5–10 игроков и приглашения',
+      enTitle: '1. 5–10 Player Tables & Invites',
       ruBody:
-        'Создай открытую или закрытую комнату (можно с паролем) и позови игроков в общий чат, чат клана или по коду комнаты.',
+        'Присоединись к открытому столу или нажми «Создать стол», чтобы настроить комнату (можно с паролем) и позвать друзей в чат.',
       enBody:
-        'Create a public or private room (optional password) and invite players via Global Chat, Clan Chat, or room code.',
+        'Join any open room or tap Create Table to configure settings (optional password) and invite players via chat.',
+      ruWhat: 'Кнопка создания стола и список активных комнат',
+      enWhat: 'The Create Table button and live room list',
+      ruWhy: 'Быстрая партия с живыми игроками: отключай уведомления и блефуй, чтобы вычислить Скамеров и Китов!',
+      enWhy: 'Fast social deduction with real players — bluff, investigate, and spot the Scammers!',
       tour: 'mafia-lobby',
+      fallbackTour: 'mafia-table',
+      requiresAction: false,
     },
     {
-      ruTitle: '2. Роли, ночные ходы и обсуждения',
-      enTitle: '2. Roles, Night Moves & Debates',
+      ruTitle: '2. Ночные ходы и голосование',
+      enTitle: '2. Night Actions & Day Votes',
       ruBody:
-        'Скамеры и Кит-Дон общаются в секретном ночном чате. Белый Хакер проверяет игроков, Админ защищает от взлома, а ДДоСер блокирует ночные ходы.',
+        'Днём все обсуждают и голосуют. Ночью просыпаются роли: Белый Хакер проверяет, Админ защищает, ДДоСер блокирует, а Скамеры атакуют.',
       enBody:
-        'Scammers and Whale Don coordinate in secret night chat. White Hacker inspects suspects, Admin shields targets, and DDoSer blocks night abilities.',
+        'Discuss & vote during the day. At night, White Hacker inspects, Admin protects, DDoSer blocks, and Scammers strike.',
+      ruWhat: 'Поле стола и панель голосования / чата',
+      enWhat: 'The game table, vote actions & secret night chat',
+      ruWhy: 'За победы в Мафии идут отдельные боевые достижения и уважение в чате.',
+      enWhy: 'Wins grow your Mafia career stats and prestige.',
       tour: 'mafia-table',
+      fallbackTour: 'mafia-lobby',
+      requiresAction: false,
     },
   ],
   battleship: [
     {
-      ruTitle: '1. Расстановка флота 10×10',
-      enTitle: '1. 10×10 Fleet Placement',
+      ruTitle: '1. Дуэль с игроком или тренировка с Ботом',
+      enTitle: '1. 1v1 Duel or Quick Bot Practice',
       ruBody:
-        'Расставь классический флот (1×4, 2×3, 3×2, 4×1) вручную с поворотом или в один клик кнопкой «Случайно». Корабли не могут касаться друг друга даже углами.',
+        'Создай стол с паролем, позови соперника в чат или нажми «Играть с ботом» для мгновенного боя 10×10.',
       enBody:
-        'Deploy a classic fleet (1×4, 2×3, 3×2, 4×1) manually with rotation or 1-tap Random. Ships cannot touch each other, even diagonally.',
-      tour: 'battleship-setup',
+        'Create a custom room, invite an opponent in chat, or tap Play vs Bot for an instant 10×10 duel.',
+      ruWhat: 'Кнопки создания стола, боя с ботом и список дуэлей',
+      enWhat: 'Create Table, vs Bot button, and open duel rooms',
+      ruWhy: 'Перед выстрелами расставь флот 10×10 (можно в 1 клик кнопкой «Случайно») — корабли не должны касаться углами.',
+      enWhy: 'Deploy your 10×10 fleet (or 1-tap Randomize) — ships cannot touch even diagonally.',
+      tour: 'battleship-lobby',
+      fallbackTour: 'battleship-table',
+      requiresAction: false,
     },
     {
-      ruTitle: '2. Залпы, туман войны и реванш',
-      enTitle: '2. Salvos, Fog of War & Rematch',
+      ruTitle: '2. Стрельба и серия попаданий',
+      enTitle: '2. Salvo Chain & Auto-Clear',
       ruBody:
-        'Попадание даёт повторный выстрел, а вокруг потопленного корабля пустые клетки открываются автоматически. После боя можно сразу сыграть реванш в той же комнате.',
+        'Попадание даёт право на дополнительный выстрел подряд! Вокруг потопленного корабля пустые клетки открываются сами.',
       enBody:
-        'A hit grants an extra shot, and sinking a ship auto-clears its perimeter. Hit Rematch after the duel to play again in the same room.',
-      tour: 'battleship-board',
+        'Scoring a hit grants an immediate bonus shot! Sinking a ship automatically reveals empty water around it.',
+      ruWhat: 'Поле противника для залпов (или стол боя)',
+      enWhat: 'The enemy target grid during live combat',
+      ruWhy: 'После окончания боя оба игрока могут сразу нажать «Реванш» без выхода из комнаты.',
+      enWhy: 'Use Rematch right after any match to battle again in the same room.',
+      tour: 'battleship-table',
+      fallbackTour: 'battleship-bot',
+      requiresAction: false,
     },
   ],
   donate: [
     {
-      ruTitle: '1. Аватарки, рамки, бусты и пакеты',
-      enTitle: '1. Avatars, Frames, Boosts & Cash',
+      ruTitle: '1. Категории магазина Stars',
+      enTitle: '1. Stars Store Categories',
       ruBody:
-        'Примеряй коллекционные аватарки и рамки прямо в шапке, подключай бусты энергии и стресса или бери дневные пакеты за Telegram Stars.',
+        'Здесь можно примерить рамки и аватары, посмотреть бусты восстановления ⚡/🧠 или дневные пакеты кэша. Нажми на любую вкладку для переключения.',
       enBody:
-        'Preview collector avatars and frames in the header, activate energy and stress boosts, or grab daily-capped cash packs via Stars.',
+        'Preview collector frames & avatars live, check Energy/Stress boosts, or daily cash packs. Tap any category tab.',
+      ruWhat: 'Нажми на вкладку («Рамки / Бусты / Кэш / Аватары»)',
+      enWhat: 'Tap any category tab (Frames / Boosts / Cash / Avatars)',
+      ruWhy: 'Все купленные рамки и аватары остаются на аккаунте навсегда и переходят в новые сезоны.',
+      enWhy: 'Every unlocked avatar and frame stays on your account permanently across seasons.',
       tour: 'donate-tabs',
+      requiresAction: true,
     },
   ],
   referral: [
     {
-      ruTitle: '1. Приглашай друзей и забирай бонусы',
-      enTitle: '1. Invite Friends & Earn Milestones',
+      ruTitle: '1. Приглашай друзей и забирай награды',
+      enTitle: '1. Invite Friends & Claim Cash Milestones',
       ruBody:
-        'Скопируй код или ссылку. Когда друг сделает 3 сделки и дойдёт до Дня 2 и $150 капитала — вы оба получите кэш и прогресс наград.',
+        'Скопируй свой личный код или отправь ссылку в Telegram. Как только друг сделает 3 сделки, дойдёт до Дня 2 и $150 капитала — вы оба получите бонус!',
       enBody:
-        'Share your invite code/link. Once a friend reaches 3 trades, Day 2 & $150 capital, both earn cash & milestones.',
+        'Copy your invite code or share your Telegram link. Once your friend reaches 3 trades, Day 2 & $150 capital, both earn bonuses!',
+      ruWhat: 'Кнопки «Копировать ссылку» и «Привязать код»',
+      enWhat: 'Your invite code card & Share Link buttons',
+      ruWhy: 'Каждый активный друг открывает дополнительные награды в линейке вех ниже.',
+      enWhy: 'More active referrals unlock bigger milestone rewards along the ladder below.',
       tour: 'referral-code',
+      requiresAction: false,
     },
   ],
 };

@@ -11,23 +11,26 @@ import {
 
 interface MoneyPanelProps {
   state: GameState;
+  tourSandboxActive?: boolean;
   onBorrow: (amount: number) => void;
   onRepay: (amount: number) => void;
 }
 
 export const MoneyPanel: React.FC<MoneyPanelProps> = ({
   state,
+  tourSandboxActive = false,
   onBorrow,
   onRepay,
 }) => {
   const t = I18N[state.lang];
   const loanCap = getBankLoanLimit(state.housingId, state.p2pTrust);
-  const availLoan = getAvailableBankLoan(state.debt, state.housingId, state.p2pTrust);
+  const realAvailLoan = getAvailableBankLoan(state.debt, state.housingId, state.p2pTrust);
+  const availLoan = tourSandboxActive ? Math.max(realAvailLoan, 200) : realAvailLoan;
   const maxRepay = getMaxBankRepay(state.debt, state.balance);
   const [borrowAmt, setBorrowAmt] = useState<number>(() => Math.min(100, availLoan));
   const [repayAmt, setRepayAmt] = useState<number>(() => Math.min(100, maxRepay));
 
-  const clampedBorrow = Math.min(availLoan, Math.max(0, borrowAmt));
+  const clampedBorrow = Math.min(availLoan, Math.max(tourSandboxActive ? 50 : 0, borrowAmt));
   const clampedRepay = Math.min(maxRepay, Math.max(0, repayAmt));
 
   return (

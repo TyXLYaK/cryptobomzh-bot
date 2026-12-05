@@ -28,6 +28,7 @@ import {
 import {
   CLOUD_KEY,
   I18N,
+  NEWS_ITEMS,
   STORAGE_KEY,
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
@@ -47,6 +48,7 @@ import type {
   OptionDurationSec,
   SideJobId,
   SocialSubtab,
+  SpotOrderMode,
   SpotSide,
   TabId,
   TradeHistoryEntry,
@@ -87,7 +89,7 @@ import { PortfolioSidebar } from './components/PortfolioSidebar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import { HomePanel } from './components/HomePanel';
-import { getNextUnseenStoryChapter, type StoryChapter } from './data/storyData';
+import { getNextUnseenStoryChapter, STORY_CHAPTERS, type StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
 import type { P2PSubtab } from './components/P2PPanel';
 
@@ -133,14 +135,11 @@ const SupportModal = lazyRetry(() =>
 const PlayerProfileModal = lazyRetry(() =>
   import('./components/PlayerProfileModal').then((m) => ({ default: m.PlayerProfileModal }))
 );
-const TutorialModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.TutorialModal }))
+const SmartTourOverlay = lazyRetry(() =>
+  import('./components/SmartTourOverlay').then((m) => ({ default: m.SmartTourOverlay }))
 );
 const FeatureUnlockModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.FeatureUnlockModal }))
-);
-const TabTour = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.TabTour }))
 );
 const ProfileCardModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.ProfileCardModal }))
@@ -253,6 +252,14 @@ export default function App() {
   const [p2pSubtab, setP2PSubtab] = useState<P2PSubtab>('deals');
   const [shopJumpRequest, setShopJumpRequest] = useState<{
     category: ShopCategory;
+    seq: number;
+  } | null>(null);
+  const [requestedSpotMode, setRequestedSpotMode] = useState<{
+    mode: SpotOrderMode;
+    seq: number;
+  } | null>(null);
+  const [requestedTpSl, setRequestedTpSl] = useState<{
+    open: boolean;
     seq: number;
   } | null>(null);
   const [storyModalOpen, setStoryModalOpen] = useState(false);
@@ -615,6 +622,16 @@ export default function App() {
       ? getNextUnseenStoryChapter(state)
       : null;
 
+  const isTourSandbox =
+    (!state.tutorialDone &&
+      state.activeTab === 'market' &&
+      !storyModalOpen &&
+      !pendingUnlockId &&
+      !tourContext) ||
+    Boolean(tourContext);
+
+  const pendingStoryId = pendingStoryChapter?.id ?? null;
+
   useEffect(() => {
     if (
       pendingStoryChapter &&
@@ -624,10 +641,11 @@ export default function App() {
       lastAutoStoryIdRef.current = pendingStoryChapter.id;
       setManualStoryChapter(pendingStoryChapter);
       setStoryModalOpen(true);
-    } else if (!pendingStoryChapter) {
+    } else if (!pendingStoryId) {
       lastAutoStoryIdRef.current = null;
     }
-  }, [pendingStoryChapter, storyModalOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingStoryId, storyModalOpen]);
 
   useEffect(() => {
     if (pendingUnlockId && lastAnnouncedUnlockRef.current !== pendingUnlockId) {
@@ -668,17 +686,29 @@ export default function App() {
     notify(getFeatureUnlockHint(id, stateRef.current, coinsRef.current));
   };
 
-  const handleDismissFeatureUnlock = (goToFeature: boolean) => {
+  const launchSmartTour = (ctx: TourContextId) => {
+    if (ctx === 'market:limit') {
+      setRequestedSpotMode((prev) => ({ mode: 'limit', seq: (prev?.seq ?? 0) + 1 }));
+    } else if (ctx === 'market:spot') {
+      setRequestedSpotMode((prev) => ({ mode: 'market', seq: (prev?.seq ?? 0) + 1 }));
+    } else if (ctx === 'market:futures') {
+      setRequestedTpSl((prev) => ({ open: true, seq: (prev?.seq ?? 0) + 1 }));
+    }
+    setTourContext(ctx);
+  };
+
+  const handleDismissFeatureUnlock = (mode: 'skip' | 'open' | 'tour') => {
     if (!pendingUnlockId) return;
     const def = FEATURE_UNLOCKS[pendingUnlockId];
     playSfx('click');
     setMoreMenuOpen(false);
+    const shouldNavigate = mode === 'open' || mode === 'tour';
     updateAndSave((s) => ({
       ...s,
       seenFeatureTutorials: s.seenFeatureTutorials.includes(pendingUnlockId)
         ? s.seenFeatureTutorials
         : [...s.seenFeatureTutorials, pendingUnlockId],
-      ...(goToFeature
+      ...(shouldNavigate
         ? {
             activeTab: def.targetTab,
             ...(def.targetCitySubtab ? { citySubtab: def.targetCitySubtab } : {}),
@@ -686,6 +716,9 @@ export default function App() {
           }
         : {}),
     }));
+    if (mode === 'tour') {
+      window.setTimeout(() => launchSmartTour(def.tourContextId), 90);
+    }
   };
 
   const handleSwitchTab = (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => {
@@ -727,27 +760,93 @@ export default function App() {
     }));
   };
 
-  // Market & trading handlers
+  const notifySandbox = (ruText: string, enText: string) => {
+    playSfx('win');
+    telegram.haptic('light');
+    notify(stateRef.current.lang === 'en' ? enText : ruText);
+  };
+
+  // Market & trading handlers (when isTourSandbox is active, financial actions use virtual test funds only)
   const handleSetListingStake = (amount: number) =>
     updateAndSave((s) => ({ ...s, listingStakeAmount: Math.max(0, amount) }));
-  const handleEnterListing = (amount: number) =>
-    dispatch({ type: 'enterListing', stake: amount, nowMs: Date.now() });
-  const handleSellListing = () => dispatch({ type: 'sellListing', nowMs: Date.now() });
+  const handleEnterListing = (amount: number) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовая заявка на листинг ($${Math.round(amount)} учебного счёта) — баланс не тронут`,
+        `🎓 Sandbox launchpad entry ($${Math.round(amount)} test funds) — balance untouched`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'enterListing', stake: amount, nowMs: Date.now() });
+  };
+  const handleSellListing = () => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Тестовая фиксация листинга выполнена (баланс не тронут)',
+        '🎓 Sandbox launchpad sell complete (balance untouched)'
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'sellListing', nowMs: Date.now() });
+  };
   const handleSetCopyStake = (amount: number) =>
     updateAndSave((s) => ({ ...s, copyStakeAmount: Math.max(0, amount) }));
   const handleSetCopyStopLoss = (slPct: number) => {
     playSfx('click');
     updateAndSave((s) => ({ ...s, copyStopLossPct: slPct }));
   };
-  const handleStartCopyTrade = (trader: CopyTraderProfile, stake: number, stopLossPct: number) =>
-    dispatch({ type: 'startCopyTrade', trader, stake, stopLossPct, nowMs: Date.now() });
-  const handleStopCopyTrade = () => dispatch({ type: 'stopCopyTrade', nowMs: Date.now() });
-  const handleAnalyzeNews = () => dispatch({ type: 'analyzeNews' });
-  const handleSpotTrade = (side: SpotSide, qty: number) =>
-    dispatch({ type: 'spotTrade', side, qty, nowMs: Date.now() });
+  const handleStartCopyTrade = (trader: CopyTraderProfile, stake: number, stopLossPct: number) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовый запуск копитрейда за ${trader.nick} ($${Math.round(stake)} учебных) — баланс не тронут`,
+        `🎓 Sandbox copy-trade launch on ${trader.nick} ($${Math.round(stake)} test cash) — balance untouched`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'startCopyTrade', trader, stake, stopLossPct, nowMs: Date.now() });
+  };
+  const handleStopCopyTrade = () => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Тестовая остановка копитрейда (реальные средства не затронуты)',
+        '🎓 Sandbox copy-trade stopped (real funds untouched)'
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'stopCopyTrade', nowMs: Date.now() });
+  };
+  const handleAnalyzeNews = () => {
+    if (isTourSandbox) {
+      const nextNews = NEWS_ITEMS[stateRef.current.newsIndex % NEWS_ITEMS.length];
+      notifySandbox(
+        `🎓 Учебный разбор ($15 тестовых): ${nextNews?.impactRu || 'реальный баланс сохранён'}`,
+        `🎓 Sandbox news intel ($15 test cash): ${nextNews?.impactEn || 'real balance untouched'}`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'analyzeNews' });
+  };
+  const handleSpotTrade = (side: SpotSide, qty: number) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Учебная сделка: ${side === 'buy' ? 'покупка' : 'продажа'} ${qty} ${stateRef.current.selectedCoin} (на тестовые деньги)`,
+        `🎓 Sandbox trade: ${side === 'buy' ? 'bought' : 'sold'} ${qty} ${stateRef.current.selectedCoin} (test funds only)`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'spotTrade', side, qty, nowMs: Date.now() });
+  };
   const handleQuickFirstBuy = () => {
     const curCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
-    if (!curCoin || curCoin.price <= 0 || state.balance < 5) return;
+    if (!curCoin || curCoin.price <= 0) return;
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовая покупка ${curCoin.name} на учебные $25 выполнена! Реальный баланс не тронут.`,
+        `🎓 Sandbox test buy: $25 of ${curCoin.name} executed with test funds!`
+      );
+      return;
+    }
+    if (state.balance < 5) return;
     const spend = Math.max(5, Math.floor(state.balance * 0.25 * 100) / 100);
     const estBuyUnit = curCoin.price * 1.005;
     const qty = Number((spend / estBuyUnit).toFixed(6));
@@ -755,24 +854,67 @@ export default function App() {
       dispatch({ type: 'spotTrade', side: 'buy', qty, nowMs: Date.now() });
     }
   };
-  const handleCreateLimitOrder = (side: SpotSide, qty: number, targetPrice: number) =>
-    dispatch({ type: 'createLimitOrder', side, qty, targetPrice, nowMs: Date.now() });
-  const handleCancelLimitOrder = (orderId: string) =>
-    dispatch({ type: 'cancelLimitOrder', orderId });
+  const handleCreateLimitOrder = (side: SpotSide, qty: number, targetPrice: number) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовая лимитка ${side === 'buy' ? 'BUY' : 'SELL'} @ $${targetPrice} создана на учебный счёт!`,
+        `🎓 Sandbox limit order ${side === 'buy' ? 'BUY' : 'SELL'} @ $${targetPrice} placed (test funds)!`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'createLimitOrder', side, qty, targetPrice, nowMs: Date.now() });
+  };
+  const handleCancelLimitOrder = (orderId: string) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Тестовая отмена лимитки (учебный режим)',
+        '🎓 Sandbox limit cancel (training mode)'
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'cancelLimitOrder', orderId });
+  };
   const handleSetLeverage = (lev: number) => dispatch({ type: 'setLeverage', leverage: lev });
   const handleOpenFutures = (
     side: 'long' | 'short',
     margin: number,
     tpPct: number | null,
     slPct: number | null
-  ) => dispatch({ type: 'openFutures', side, margin, tpPct, slPct });
-  const handleCloseFutures = () => dispatch({ type: 'closeFutures', nowMs: Date.now() });
+  ) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовый фьючерс ${side.toUpperCase()} x${stateRef.current.leverage} ($${Math.round(margin)} учебного залога) — баланс не тронут!`,
+        `🎓 Sandbox ${side.toUpperCase()} x${stateRef.current.leverage} ($${Math.round(margin)} test margin) — real cash untouched!`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'openFutures', side, margin, tpPct, slPct });
+  };
+  const handleCloseFutures = () => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Тестовое закрытие фьючерса (реальные средства не тронуты)',
+        '🎓 Sandbox futures close (real funds untouched)'
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'closeFutures', nowMs: Date.now() });
+  };
   const handleOpenOption = (
     coinId: CoinId,
     direction: OptionDirection,
     durationSec: OptionDurationSec,
     stake: number
-  ) => dispatch({ type: 'openOption', coinId, direction, durationSec, stake, nowMs: Date.now() });
+  ) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовый опцион ${direction === 'up' ? '▲ ВЫШЕ' : '▼ НИЖЕ'} (${durationSec}s · $${Math.round(stake)} учебных) — баланс не тронут!`,
+        `🎓 Sandbox option ${direction === 'up' ? '▲ HIGHER' : '▼ LOWER'} (${durationSec}s · $${Math.round(stake)} test cash) — balance untouched!`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'openOption', coinId, direction, durationSec, stake, nowMs: Date.now() });
+  };
   const handleSetOptionStake = (amount: number) =>
     updateAndSave((s) => ({ ...s, optionStakeAmount: Math.max(0, amount) }));
   const handleSetOptionDuration = (dur: OptionDurationSec) => {
@@ -844,17 +986,55 @@ export default function App() {
     [updateAndSave]
   );
 
-  const handleBuyConsumable = (id: string) => dispatch({ type: 'buyConsumable', id });
-  const handleBuyUpgrade = (id: string) => dispatch({ type: 'buyUpgrade', id });
-  const handleBuyHousing = (id: string) => dispatch({ type: 'buyHousing', id });
-  const handleBuyCar = (id: string) => dispatch({ type: 'buyCar', id });
-  const handleBuyClothing = (id: string) => dispatch({ type: 'buyClothing', id });
-  const handleEquipClothing = (id: string) => dispatch({ type: 'equipClothing', id });
+  const sandboxShopNotify = () =>
+    notifySandbox(
+      '🎓 Тестовая покупка в Магазине выполнена на учебные деньги — реальный баланс не тронут!',
+      '🎓 Sandbox Shop purchase complete with test funds — real balance untouched!'
+    );
+
+  const handleBuyConsumable = (id: string) =>
+    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyConsumable', id });
+  const handleBuyUpgrade = (id: string) =>
+    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyUpgrade', id });
+  const handleBuyHousing = (id: string) =>
+    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyHousing', id });
+  const handleBuyCar = (id: string) =>
+    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyCar', id });
+  const handleBuyClothing = (id: string) =>
+    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyClothing', id });
+  const handleEquipClothing = (id: string) =>
+    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'equipClothing', id });
   const handleMarkStorySeen = (storyId: string) => dispatch({ type: 'markStorySeen', storyId });
-  const handleBorrow = (amt: number) => dispatch({ type: 'borrow', amount: amt });
-  const handleRepay = (amt: number) => dispatch({ type: 'repay', amount: amt });
-  const handleSideJob = (type: SideJobId) =>
+  const handleBorrow = (amt: number) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовый кредит $${Math.round(amt)} оформлен в учебном режиме — реальный долг не начислен!`,
+        `🎓 Sandbox loan $${Math.round(amt)} previewed — no real debt added!`
+      );
+      return;
+    }
+    dispatch({ type: 'borrow', amount: amt });
+  };
+  const handleRepay = (amt: number) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Тестовое погашение кредита проверено (реальный баланс не тронут)',
+        '🎓 Sandbox debt repayment previewed (real balance untouched)'
+      );
+      return;
+    }
+    dispatch({ type: 'repay', amount: amt });
+  };
+  const handleSideJob = (type: SideJobId) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Тестовая смена подработки проверена — энергия и время не потрачены!',
+        '🎓 Sandbox side-job shift checked — zero energy or time spent!'
+      );
+      return;
+    }
     dispatch({ type: 'sideJob', job: type, nowMs: Date.now() });
+  };
   const handleSleep = () => dispatch({ type: 'sleep' });
   const handleClaimTask = (taskId: string) => dispatch({ type: 'claimTask', taskId });
   const handleClaimStreak = () => dispatch({ type: 'claimStreak', nowMs: Date.now() });
@@ -1168,7 +1348,7 @@ export default function App() {
             playSfx('click');
             setMoreMenuOpen(false);
             setOpenNavMenu(null);
-            setTourContext(resolveTourContext(stateRef.current, activeMinigame));
+            launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
           }}
           onOpenChat={openChatRouting}
           onSleep={handleSleep}
@@ -1412,6 +1592,9 @@ export default function App() {
                       onSetOptionStake={handleSetOptionStake}
                       onSetOptionDuration={handleSetOptionDuration}
                       onShareTrade={handleShareTrade}
+                      requestedSpotMode={requestedSpotMode}
+                      requestedTpSl={requestedTpSl}
+                      tourSandboxActive={isTourSandbox}
                     />
                   )}
                 </div>
@@ -1486,11 +1669,13 @@ export default function App() {
                       state={state}
                       coins={coins}
                       nowMs={nowMs}
+                      tourSandboxActive={isTourSandbox}
                       onSideJob={handleSideJob}
                     />
                   ) : (
                     <MoneyPanel
                       state={state}
+                      tourSandboxActive={isTourSandbox}
                       onBorrow={handleBorrow}
                       onRepay={handleRepay}
                     />
@@ -1664,11 +1849,13 @@ export default function App() {
       {/* Lazy on-demand modals & overlays */}
       <LazyErrorBoundary lang={state.lang} compact>
         <Suspense fallback={null}>
-        {!state.tutorialDone && state.activeTab === 'market' && !storyModalOpen && (
-          <TutorialModal
+        {!state.tutorialDone && state.activeTab === 'market' && !storyModalOpen && !pendingUnlockId && !tourContext && (
+          <SmartTourOverlay
+            mode="tutorial"
             state={state}
+            sandboxMode={isTourSandbox}
             onQuickFirstBuy={handleQuickFirstBuy}
-            onAdvance={() => {
+            onAdvanceTutorial={() => {
               playSfx('click');
               if (state.tutorialStep >= TUTORIAL_STEPS - 1) {
                 updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
@@ -1688,7 +1875,7 @@ export default function App() {
                 }));
               }
             }}
-            onBack={() => {
+            onBackTutorial={() => {
               playSfx('click');
               const prevStep = Math.max(0, state.tutorialStep - 1);
               const prevCfg = TUTORIAL_CONTENT[prevStep];
@@ -1704,7 +1891,7 @@ export default function App() {
                 ...(prevCfg?.citySubtab ? { citySubtab: prevCfg.citySubtab } : {}),
               }));
             }}
-            onSkip={() => {
+            onSkipTutorial={() => {
               playSfx('click');
               updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
             }}
@@ -1717,6 +1904,23 @@ export default function App() {
             state={state}
             initialChapter={manualStoryChapter}
             onMarkSeen={handleMarkStorySeen}
+            onSkipAllStory={() => {
+              playSfx('click');
+              const allIds = STORY_CHAPTERS.map((ch) => ch.id);
+              setStoryModalOpen(false);
+              setManualStoryChapter(null);
+              updateAndSave((s) => ({
+                ...s,
+                storySeenIds: Array.from(new Set([...(s.storySeenIds || []), ...allIds])),
+                activeTab: s.tutorialDone ? s.activeTab : 'market',
+                ...(s.tutorialDone ? {} : { marketTradeTab: 'spot' as const }),
+              }));
+              notify(
+                state.lang === 'en'
+                  ? 'Story cutscenes skipped (unlocked chapters remain in the Diary)'
+                  : 'Сюжет пропущен (открытые главы всегда доступны в Дневнике)'
+              );
+            }}
             onFinishToMarket={(storyId) => {
               handleMarkStorySeen(storyId);
               playSfx('click');
@@ -1747,15 +1951,17 @@ export default function App() {
         )}
 
         {tourContext && (
-          <TabTour
+          <SmartTourOverlay
+            mode="tour"
             state={state}
             contextId={tourContext}
+            sandboxMode={isTourSandbox}
             onOpenFullHelp={() => {
               playSfx('click');
               setTourContext(null);
               setHelpOpen(true);
             }}
-            onClose={() => {
+            onCloseTour={() => {
               playSfx('click');
               setTourContext(null);
             }}

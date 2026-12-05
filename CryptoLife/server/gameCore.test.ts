@@ -358,12 +358,12 @@ describe('save hydration & migration hardening', () => {
     });
     expect(migratedFriends.state.activeTab).toBe('referral');
 
-    // Legacy activeTab='p2p' migrates into Market panel with marketTradeTab='p2p' when unlocked
+    // Legacy activeTab='p2p' migrates into Market panel with marketTradeTab='p2p' when unlocked (Stage 4 -> 6 trades)
     const migratedP2p = hydrateState({
       version: 3,
       state: {
         activeTab: 'p2p',
-        stats: { ...createInitialState().stats, tradesCount: 1 },
+        stats: { ...createInitialState().stats, tradesCount: 6 },
       },
     });
     expect(migratedP2p.state.activeTab).toBe('market');
@@ -926,14 +926,14 @@ describe('clan 20 levels, zero-overlap icons, 5 roles & custom chat message fram
 });
 
 describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => {
-  test('gates all 9 progressive stages at start and unlocks progressively by trades/day/net worth', () => {
+  test('gates all 9 progressive stages strictly sequentially and blocks windfall mass-unlocks', () => {
     const coins = createInitialCoins();
     const fresh = createInitialState();
     expect(FEATURE_UNLOCK_ORDER).toEqual([
       'bank',
-      'p2p',
       'limit_orders',
       'options',
+      'p2p',
       'social',
       'listing',
       'futures',
@@ -946,36 +946,59 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
       expect(atStart[key]).toBe(false);
     }
 
-    // After 1 spot trade -> bank & p2p unlock; higher features still locked
-    const afterOne = getUnlockedFeatures(
-      { ...fresh, balance: 105, stats: { ...fresh.stats, tradesCount: 1 } },
+    // Even a lucky $50,000 windfall on 1 single trade only unlocks Stage 1 (bank) — never the whole game
+    const windfallOneTrade = getUnlockedFeatures(
+      { ...fresh, balance: 50_000, day: 10, stats: { ...fresh.stats, tradesCount: 1 } },
       coins
     );
-    expect(afterOne.bank).toBe(true);
-    expect(afterOne.p2p).toBe(true);
-    expect(afterOne.limit_orders).toBe(false);
-    expect(afterOne.clans).toBe(false);
+    expect(windfallOneTrade.bank).toBe(true);
+    expect(windfallOneTrade.limit_orders).toBe(false);
+    expect(windfallOneTrade.futures).toBe(false);
+    expect(windfallOneTrade.clans).toBe(false);
 
-    // After 3 trades -> limit_orders, options, social also unlocked; copy/clans still locked
-    const afterThree = getUnlockedFeatures(
-      { ...fresh, balance: 110, stats: { ...fresh.stats, tradesCount: 3 } },
+    // Completing 2 spot trades unlocks limit_orders (Stage 2), but options (Stage 3) remains locked
+    const stageTwo = getUnlockedFeatures(
+      { ...fresh, balance: 120, stats: { ...fresh.stats, tradesCount: 2 } },
       coins
     );
-    expect(afterThree.limit_orders).toBe(true);
-    expect(afterThree.options).toBe(true);
-    expect(afterThree.social).toBe(true);
-    expect(afterThree.futures).toBe(false);
-    expect(afterThree.copy).toBe(false);
-    expect(afterThree.clans).toBe(false);
+    expect(stageTwo.bank).toBe(true);
+    expect(stageTwo.limit_orders).toBe(true);
+    expect(stageTwo.options).toBe(false);
 
-    // Day 4 -> everything unlocked
-    const dayFour = getUnlockedFeatures({ ...fresh, day: 4 }, coins);
+    // Hands-on mastery in limit orders unlocks options (Stage 3)
+    const stageThree = getUnlockedFeatures(
+      {
+        ...fresh,
+        stats: { ...fresh.stats, tradesCount: 2 },
+        spotLimitOrders: [
+          {
+            id: 'l1',
+            coinId: 'BTC',
+            side: 'buy',
+            qty: 0.001,
+            targetPrice: 50000,
+            lockedUsd: 50,
+            createdDay: 1,
+            createdAtMs: 1000,
+          },
+        ],
+      },
+      coins
+    );
+    expect(stageThree.options).toBe(true);
+    expect(stageThree.p2p).toBe(false);
+
+    // Full progressive chain via incremental trades opens all 9 stages by 18 trades
+    const allUnlocked = getUnlockedFeatures(
+      { ...fresh, stats: { ...fresh.stats, tradesCount: 18 } },
+      coins
+    );
     for (const key of FEATURE_UNLOCK_ORDER) {
-      expect(dayFour[key]).toBe(true);
+      expect(allUnlocked[key]).toBe(true);
     }
   });
 
-  test('provides 3 live beginner tutorial steps and context tours for all screens', () => {
+  test('provides 3 live beginner tutorial steps and context tours for all 19 screens', () => {
     expect(TUTORIAL_STEPS).toBe(3);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
@@ -985,7 +1008,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
       expect(item.enBody.length).toBeGreaterThan(20);
     }
     const contexts = Object.values(CONTEXT_TOURS);
-    expect(contexts.length).toBe(18);
+    expect(contexts.length).toBe(19);
     for (const steps of contexts) {
       expect(steps.length).toBeGreaterThan(0);
       for (const s of steps) {
