@@ -73,6 +73,10 @@ jobs:
           VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
           VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
         run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in GitHub Actions Variables/Secrets! Add them under Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
           node -e '
             const fs = require("fs");
             const p = "./public/version.json";

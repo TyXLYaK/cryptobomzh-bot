@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Lock, Mail, RefreshCw, Send, User, X } from 'lucide-react';
 import {
   buildGoogleOAuthUrl,
-  isGoogleOAuthEnabled,
+  checkGoogleOAuthStatus,
+  isBackendConfigured,
   loginWebAccount,
   pollTelegramLinkAuth,
   registerWebAccount,
@@ -53,11 +54,21 @@ function translateWebAuthError(code: string | undefined, lang: 'ru' | 'en'): str
         : 'Сессия Google устарела, попробуй войти снова.';
     case 'email_not_verified':
       return en ? 'Google email is not verified.' : 'Почта Google не подтверждена.';
+    case 'server_not_configured':
+      return en
+        ? 'This APK build is missing server settings (VITE_SUPABASE_URL). Rebuild APK with GitHub Variables/Secrets.'
+        : 'В эту сборку APK не переданы настройки сервера (VITE_SUPABASE_URL в GitHub Actions). Пересобери APK после добавления переменных.';
     case 'network_error':
-      return en ? 'Server unreachable right now.' : 'Нет связи с сервером.';
+      return en ? 'Server unreachable right now.' : 'Нет связи с сервером. Проверь интернет или VPN.';
     default:
       return en ? 'Sign in failed. Please try again.' : 'Не удалось войти. Попробуй ещё раз.';
   }
+}
+
+function buildTelegramAppDeepLink(botUrl: string): string | null {
+  const m = /^https:\/\/t\.me\/([A-Za-z0-9_]{3,64})\?start=([A-Za-z0-9_-]{1,80})$/.exec(botUrl.trim());
+  if (!m) return null;
+  return `tg://resolve?domain=${encodeURIComponent(m[1])}&start=${encodeURIComponent(m[2])}`;
 }
 
 const GoogleLogo: React.FC = () => (
@@ -179,6 +190,10 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     if (busy) return;
     setErrorMsg(null);
     setInfoMsg(null);
+    if (isNativeApp() && !isBackendConfigured()) {
+      setErrorMsg(translateWebAuthError('server_not_configured', lang));
+      return;
+    }
     setBusy('tg');
     try {
       const res = await startTelegramLinkAuth(startParam);
@@ -197,10 +212,22 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     if (busy) return;
     setErrorMsg(null);
     setInfoMsg(null);
+    if (isNativeApp() && !isBackendConfigured()) {
+      setErrorMsg(translateWebAuthError('server_not_configured', lang));
+      return;
+    }
     setBusy('google');
     try {
-      const enabled = await isGoogleOAuthEnabled();
-      if (!enabled) {
+      const googleStatus = await checkGoogleOAuthStatus();
+      if (googleStatus === 'not_configured') {
+        setErrorMsg(translateWebAuthError('server_not_configured', lang));
+        return;
+      }
+      if (googleStatus === 'network_error') {
+        setErrorMsg(translateWebAuthError('network_error', lang));
+        return;
+      }
+      if (googleStatus === 'disabled') {
         setEmailOpen(true);
         setInfoMsg(
           en
@@ -226,6 +253,10 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     if (busy) return;
     setErrorMsg(null);
     setInfoMsg(null);
+    if (isNativeApp() && !isBackendConfigured()) {
+      setErrorMsg(translateWebAuthError('server_not_configured', lang));
+      return;
+    }
     setBusy('email');
     try {
       const res =
@@ -313,6 +344,17 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                   <span>{en ? 'Check' : 'Проверить'}</span>
                 </button>
               </div>
+              {(() => {
+                const tgAppUrl = buildTelegramAppDeepLink(tgPending.botUrl);
+                return tgAppUrl ? (
+                  <a
+                    href={tgAppUrl}
+                    className="block w-full py-1 text-center text-[11px] font-semibold text-sky-300 hover:text-sky-200 underline underline-offset-2"
+                  >
+                    {en ? 'Open directly in Telegram app' : 'Не открылся? Запустить приложение Telegram напрямую'}
+                  </a>
+                ) : null;
+              })()}
               <button
                 type="button"
                 onClick={() => {

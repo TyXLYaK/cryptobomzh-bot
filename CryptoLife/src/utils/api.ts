@@ -362,20 +362,33 @@ export async function pollTelegramLinkAuth(code: string): Promise<TelegramLinkPo
   }
 }
 
-export async function isGoogleOAuthEnabled(): Promise<boolean> {
-  if (!SUPABASE_URL) return false;
+export type GoogleOAuthStatus = 'enabled' | 'disabled' | 'not_configured' | 'network_error';
+
+export function isBackendConfigured(): boolean {
+  return Boolean(SUPABASE_URL);
+}
+
+export async function checkGoogleOAuthStatus(): Promise<GoogleOAuthStatus> {
+  if (!SUPABASE_URL) return 'not_configured';
   try {
     const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
       headers: {
         ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
       },
     });
-    if (!res.ok) return false;
+    if (!res.ok) return 'network_error';
     const data = (await res.json().catch(() => null)) as { external?: { google?: unknown } } | null;
-    return data?.external?.google === true;
+    if (!data || typeof data.external !== 'object' || data.external === null) {
+      return 'network_error';
+    }
+    return data.external.google === true ? 'enabled' : 'disabled';
   } catch {
-    return false;
+    return 'network_error';
   }
+}
+
+export async function isGoogleOAuthEnabled(): Promise<boolean> {
+  return (await checkGoogleOAuthStatus()) === 'enabled';
 }
 
 export function buildGoogleOAuthUrl(redirectTo: string): string {
