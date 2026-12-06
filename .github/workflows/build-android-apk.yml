@@ -98,9 +98,11 @@ jobs:
           fi
           ICON_SRC="public/downloads/cryptobum_square_icon.png"
           if [ -f "$ICON_SRC" ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
             for d in android/app/src/main/res/mipmap-*; do
               if [ -d "$d" ]; then
                 cp "$ICON_SRC" "$d/ic_launcher.png"
+                cp "$ICON_SRC" "$d/ic_launcher_foreground.png"
                 cp "$ICON_SRC" "$d/ic_launcher_round.png"
               fi
             done
