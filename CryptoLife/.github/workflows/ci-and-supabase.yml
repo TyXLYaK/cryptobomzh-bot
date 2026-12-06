@@ -1,0 +1,63 @@
+name: CI & Supabase Edge Functions Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect project root
+        id: root
+        run: |
+          if [ -f "CryptoLife/package.json" ]; then
+            echo "dir=CryptoLife" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun install
+      - name: Typecheck
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun run lint
+      - name: Run server & schema tests
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun test server
+      - name: Build production frontend
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun run build
+
+  deploy-supabase-functions:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ENABLE_SUPABASE_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect project root
+        id: root
+        run: |
+          if [ -f "CryptoLife/package.json" ]; then
+            echo "dir=CryptoLife" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Deploy game-api & telegram-webhook (Verify JWT OFF)
+        working-directory: ${{ steps.root.outputs.dir }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          supabase functions deploy game-api --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt
+          supabase functions deploy telegram-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt

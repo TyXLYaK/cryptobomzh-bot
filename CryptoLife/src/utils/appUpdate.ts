@@ -1,0 +1,106 @@
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
+
+export const CURRENT_APP_VERSION = (import.meta.env.VITE_APP_VERSION || '1.2.0').trim();
+
+export interface ApkUpdateInfo {
+  version: string;
+  apkUrl: string;
+  notesRu?: string;
+  notesEn?: string;
+}
+
+export function isNativeApp(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+export function isNativeAndroidApk(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
+}
+
+function parseVersionParts(raw: string): number[] {
+  return String(raw || '')
+    .replace(/^v/i, '')
+    .split(/[.-]/)
+    .map((p) => {
+      const n = Number.parseInt(p, 10);
+      return Number.isFinite(n) ? n : 0;
+    });
+}
+
+export function compareVersions(a: string, b: string): number {
+  const pa = parseVersionParts(a);
+  const pb = parseVersionParts(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!url) return;
+  try {
+    if (isNativeApp()) {
+      await Browser.open({ url });
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } catch {
+    window.location.assign(url);
+  }
+}
+
+export async function checkForApkUpdate(): Promise<ApkUpdateInfo | null> {
+  if (!isNativeApp()) return null;
+  const webBase = (import.meta.env.VITE_WEB_APP_URL || '').trim().replace(/\/+$/, '');
+  const versionManifestUrl =
+    (import.meta.env.VITE_APK_VERSION_URL || '').trim() ||
+    (webBase ? `${webBase}/version.json` : '');
+  if (!versionManifestUrl) return null;
+
+  try {
+    const res = await fetch(`${versionManifestUrl}${versionManifestUrl.includes('?') ? '&' : '?'}t=${Date.now()}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as Partial<ApkUpdateInfo> | null;
+    const remoteVer = typeof data?.version === 'string' ? data.version.trim() : '';
+    const apkUrl =
+      (typeof data?.apkUrl === 'string' && data.apkUrl.trim()) ||
+      (import.meta.env.VITE_APK_DOWNLOAD_URL || '').trim();
+    if (!remoteVer || !apkUrl) return null;
+    if (compareVersions(remoteVer, CURRENT_APP_VERSION) > 0) {
+      return {
+        version: remoteVer,
+        apkUrl,
+        notesRu: typeof data?.notesRu === 'string' ? data.notesRu : undefined,
+        notesEn: typeof data?.notesEn === 'string' ? data.notesEn : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
