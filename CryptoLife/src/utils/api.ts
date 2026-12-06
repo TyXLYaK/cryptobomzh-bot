@@ -58,6 +58,7 @@ let serverReferralCode: string | null = null;
 let authUserId: number | null = null;
 let authEmail: string | null = null;
 let authDisplayName: string | null = null;
+let authProvider: 'telegram' | 'google' | 'email' | null = null;
 let authIsAdmin = false;
 let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
@@ -91,6 +92,10 @@ export function getAuthDisplayName(): string | null {
   return authDisplayName;
 }
 
+export function getAuthProvider(): 'telegram' | 'google' | 'email' | null {
+  return authProvider;
+}
+
 export function getIsAdmin(): boolean {
   return authIsAdmin;
 }
@@ -104,6 +109,7 @@ export function clearSession(): void {
   authUserId = null;
   authEmail = null;
   authDisplayName = null;
+  authProvider = null;
   authIsAdmin = false;
   serverReferralCode = null;
   pending = null;
@@ -168,6 +174,7 @@ export async function auth(initData: string, displayName?: string, startParam?: 
     authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
     authDisplayName = typeof u?.displayName === 'string' && u.displayName ? u.displayName : null;
     authEmail = typeof u?.email === 'string' && u.email ? u.email : null;
+    authProvider = 'telegram';
     authIsAdmin = Boolean(res.isAdmin);
     if (typeof res.referralCode === 'string' && res.referralCode) {
       serverReferralCode = res.referralCode;
@@ -184,7 +191,10 @@ export interface WebAuthResult {
   reason?: string;
 }
 
-function applyWebAuthResponse(res: Record<string, unknown>): boolean {
+function applyWebAuthResponse(
+  res: Record<string, unknown>,
+  provider: 'telegram' | 'google' | 'email' = 'email'
+): boolean {
   if (!res.token) return false;
   token = String(res.token);
   serverMode = (res.mode as 'dev' | 'prod') ?? null;
@@ -193,6 +203,7 @@ function applyWebAuthResponse(res: Record<string, unknown>): boolean {
   authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
   authDisplayName = typeof u?.displayName === 'string' && u.displayName ? u.displayName : null;
   authEmail = typeof u?.email === 'string' && u.email ? u.email : null;
+  authProvider = provider;
   authIsAdmin = Boolean(res.isAdmin);
   if (typeof res.referralCode === 'string' && res.referralCode) {
     serverReferralCode = res.referralCode;
@@ -262,10 +273,149 @@ export async function loginWebAccount(params: {
         reason: typeof res.reason === 'string' ? res.reason : undefined,
       };
     }
-    if (!rawRes.ok || !res || !applyWebAuthResponse(res)) {
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res, 'email')) {
       return {
         ok: false,
         error: typeof res?.error === 'string' ? res.error : 'login_failed',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface TelegramLinkStartResult {
+  ok: boolean;
+  code?: string;
+  botUrl?: string;
+  error?: string;
+}
+
+export async function startTelegramLinkAuth(startParam?: string): Promise<TelegramLinkStartResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/telegram-link/start'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({ startParam: startParam || '' }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!rawRes.ok || !res?.ok || typeof res.code !== 'string' || typeof res.botUrl !== 'string') {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'tg_link_failed',
+      };
+    }
+    return { ok: true, code: res.code, botUrl: res.botUrl };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface TelegramLinkPollResult {
+  ok: boolean;
+  status: 'pending' | 'approved' | 'expired' | 'error';
+  error?: string;
+  reason?: string;
+}
+
+export async function pollTelegramLinkAuth(code: string): Promise<TelegramLinkPollResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/telegram-link/poll'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({ code }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return {
+        ok: false,
+        status: 'error',
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : undefined,
+      };
+    }
+    const status = res?.status;
+    if (status === 'approved' && res && applyWebAuthResponse(res, 'telegram')) {
+      return { ok: true, status: 'approved' };
+    }
+    if (status === 'pending') return { ok: true, status: 'pending' };
+    if (status === 'expired') return { ok: false, status: 'expired' };
+    return {
+      ok: false,
+      status: 'error',
+      error: typeof res?.error === 'string' ? res.error : 'poll_failed',
+    };
+  } catch {
+    return { ok: false, status: 'error', error: 'network_error' };
+  }
+}
+
+export async function isGoogleOAuthEnabled(): Promise<boolean> {
+  if (!SUPABASE_URL) return false;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+      headers: {
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+    });
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => null)) as { external?: { google?: unknown } } | null;
+    return data?.external?.google === true;
+  } catch {
+    return false;
+  }
+}
+
+export function buildGoogleOAuthUrl(redirectTo: string): string {
+  if (!SUPABASE_URL) return '';
+  return `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
+}
+
+export async function loginWithGoogleAccessToken(
+  accessToken: string,
+  startParam?: string
+): Promise<WebAuthResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/google'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({
+        accessToken,
+        startParam: startParam || '',
+      }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return {
+        ok: false,
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : undefined,
+      };
+    }
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res, 'google')) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'google_login_failed',
       };
     }
     return { ok: true };

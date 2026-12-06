@@ -81,6 +81,10 @@ const apkPaddleMigrationUrl = new URL(
   '../supabase/migrations/202612050015_apk_auth_and_paddle.sql',
   import.meta.url
 );
+const tgAuthLinksMigrationUrl = new URL(
+  '../supabase/migrations/202612060016_telegram_auth_links.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -102,12 +106,17 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(battleshipMigrationUrl, 'utf8'));
       await db.exec(await readFile(minigamesNotifMigrationUrl, 'utf8'));
       await db.exec(await readFile(apkPaddleMigrationUrl, 'utf8'));
+      await db.exec(await readFile(tgAuthLinksMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'web_accounts')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'web_accounts', 'telegram_auth_links')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('telegram_auth_links.code_hash')).toBe(true);
+      expect(names.has('telegram_auth_links.status')).toBe(true);
+      expect(names.has('telegram_auth_links.tg_user_id')).toBe(true);
+      expect(names.has('telegram_auth_links.expires_at')).toBe(true);
       expect(names.has('web_accounts.user_id')).toBe(true);
       expect(names.has('web_accounts.email')).toBe(true);
       expect(names.has('web_accounts.password_hash')).toBe(true);
@@ -183,6 +192,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         anon_invites: boolean;
         anon_dm: boolean;
         anon_support: boolean;
+        anon_tg_links: boolean;
         service_saves: boolean;
         service_stars: boolean;
         service_refs: boolean;
@@ -190,6 +200,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         service_invites: boolean;
         service_dm: boolean;
         service_support: boolean;
+        service_tg_links: boolean;
       }>(
         `select has_table_privilege('anon', 'public.saves', 'SELECT') as anon_saves,
                 has_table_privilege('anon', 'public.star_purchases', 'SELECT') as anon_stars,
@@ -198,13 +209,15 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
                 has_table_privilege('anon', 'public.clan_invites', 'SELECT') as anon_invites,
                 has_table_privilege('anon', 'public.direct_messages', 'SELECT') as anon_dm,
                 has_table_privilege('anon', 'public.support_tickets', 'SELECT') as anon_support,
+                has_table_privilege('anon', 'public.telegram_auth_links', 'SELECT') as anon_tg_links,
                 has_table_privilege('service_role', 'public.saves', 'SELECT') as service_saves,
                 has_table_privilege('service_role', 'public.star_purchases', 'INSERT') as service_stars,
                 has_table_privilege('service_role', 'public.referrals', 'INSERT') as service_refs,
                 has_table_privilege('service_role', 'public.clans', 'INSERT') as service_clans,
                 has_table_privilege('service_role', 'public.clan_invites', 'INSERT') as service_invites,
                 has_table_privilege('service_role', 'public.direct_messages', 'INSERT') as service_dm,
-                has_table_privilege('service_role', 'public.support_tickets', 'INSERT') as service_support`
+                has_table_privilege('service_role', 'public.support_tickets', 'INSERT') as service_support,
+                has_table_privilege('service_role', 'public.telegram_auth_links', 'INSERT') as service_tg_links`
       );
       expect(grants.rows[0]?.anon_saves).toBe(false);
       expect(grants.rows[0]?.anon_stars).toBe(false);
@@ -213,6 +226,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(grants.rows[0]?.anon_invites).toBe(false);
       expect(grants.rows[0]?.anon_dm).toBe(false);
       expect(grants.rows[0]?.anon_support).toBe(false);
+      expect(grants.rows[0]?.anon_tg_links).toBe(false);
       expect(grants.rows[0]?.service_saves).toBe(true);
       expect(grants.rows[0]?.service_stars).toBe(true);
       expect(grants.rows[0]?.service_refs).toBe(true);
@@ -220,6 +234,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(grants.rows[0]?.service_invites).toBe(true);
       expect(grants.rows[0]?.service_dm).toBe(true);
       expect(grants.rows[0]?.service_support).toBe(true);
+      expect(grants.rows[0]?.service_tg_links).toBe(true);
 
       // Constraint check: self-referral must be rejected by Postgres
       await db.query(`insert into public.players (user_id, referral_code) values (1001, 'CB-AAA111')`);
@@ -593,6 +608,19 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         data: { id: 'txn_x', status: 'draft', custom_data: { userId: 1, skuId: 'sku_cash_small' } },
       })
     ).toEqual({ kind: 'ignore' });
+  });
+
+  test('Edge Functions implement Telegram deep-link auth and Google OAuth token verification', async () => {
+    const [gameApiSrc, webhookSrc] = await Promise.all([
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
+    ]);
+    expect(gameApiSrc.includes("action === 'auth/telegram-link/start'")).toBe(true);
+    expect(gameApiSrc.includes("action === 'auth/telegram-link/poll'")).toBe(true);
+    expect(gameApiSrc.includes("action === 'auth/google'")).toBe(true);
+    expect(gameApiSrc.includes("startArg.startsWith('auth_')")).toBe(true);
+    expect(webhookSrc.includes("startArg.startsWith('auth_')")).toBe(true);
+    expect(webhookSrc.includes("from('telegram_auth_links')")).toBe(true);
   });
 });
 

@@ -78,6 +78,7 @@ import {
   getAuthUserId,
   getIsAdmin,
   hasSession,
+  loginWithGoogleAccessToken,
   queueSync,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
@@ -85,8 +86,10 @@ import {
 } from './utils/api';
 import {
   checkForApkUpdate,
+  extractOAuthAccessTokenFromUrl,
   isNativeAndroidApk,
   openExternalUrl,
+  subscribeNativeOAuthCallback,
   type ApkUpdateInfo,
 } from './utils/appUpdate';
 import { openPaddleCheckout } from './utils/paddlePay';
@@ -515,6 +518,73 @@ export default function App() {
     notify,
     playSfx,
   });
+
+  useEffect(() => {
+    if (telegram.isActive()) return;
+    let cancelled = false;
+
+    const handleGoogleAccessToken = async (accessToken: string) => {
+      const startParam =
+        extractIncomingTrafficSource(telegram.getStartParam()) ||
+        stateRef.current.referral.referredByCode ||
+        undefined;
+      const res = await loginWithGoogleAccessToken(accessToken, startParam);
+      if (cancelled) return;
+      if (res.ok) {
+        try {
+          sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
+        } catch {
+          // ignore
+        }
+        await social.hydrateAfterAuth('login');
+        if (cancelled) return;
+        setWebAuthOpen(false);
+        playSfx('win');
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Signed in with Google!'
+            : 'Вход через Google выполнен!'
+        );
+      } else {
+        setWebAuthOpen(true);
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Google sign in failed. Try again.'
+            : 'Не удалось войти через Google. Попробуй снова.'
+        );
+      }
+    };
+
+    const urlToken = extractOAuthAccessTokenFromUrl(window.location.href);
+    if (urlToken) {
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      } catch {
+        // ignore
+      }
+      void handleGoogleAccessToken(urlToken);
+    } else if (!hasSession()) {
+      let skipped = false;
+      try {
+        skipped = sessionStorage.getItem('cryptobomzh_skip_auth_prompt') === '1';
+      } catch {
+        skipped = false;
+      }
+      if (!skipped) {
+        setWebAuthOpen(true);
+      }
+    }
+
+    const unsubscribeNativeOAuth = subscribeNativeOAuthCallback((tokenFromAppUrl) => {
+      void handleGoogleAccessToken(tokenFromAppUrl);
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribeNativeOAuth();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   backButtonStateRef.current = {
     portfolioOpen,
@@ -2357,6 +2427,11 @@ export default function App() {
               undefined
             }
             onSuccess={async (mode) => {
+              try {
+                sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
+              } catch {
+                // ignore
+              }
               await social.hydrateAfterAuth(mode);
               playSfx('win');
               notify(
@@ -2375,6 +2450,11 @@ export default function App() {
               }
             }}
             onClose={() => {
+              try {
+                sessionStorage.setItem('cryptobomzh_skip_auth_prompt', '1');
+              } catch {
+                // ignore
+              }
               setWebAuthOpen(false);
               setPendingPaddleSku(null);
             }}

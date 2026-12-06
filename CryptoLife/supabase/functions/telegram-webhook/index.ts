@@ -579,6 +579,12 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+async function sha256HexWebhook(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'GET') {
     return json({ ok: true, service: 'telegram-webhook' });
@@ -734,6 +740,53 @@ Deno.serve(async (request) => {
   const chatId = Number((message?.chat as Record<string, unknown> | undefined)?.id);
   if (text.startsWith('/start') && Number.isSafeInteger(chatId) && chatId > 0) {
     const startArg = text.slice('/start'.length).trim();
+
+    if (startArg.startsWith('auth_')) {
+      const rawCode = startArg.slice('auth_'.length).trim();
+      const from = message?.from as Record<string, unknown> | undefined;
+      const tgUserId = Number(from?.id);
+      if (/^[A-Za-z0-9_-]{16,64}$/.test(rawCode) && Number.isSafeInteger(tgUserId) && tgUserId > 0) {
+        const codeHash = await sha256HexWebhook(rawCode);
+        const tgUsername = typeof from?.username === 'string' ? from.username.trim().slice(0, 64) : '';
+        const tgDisplayName =
+          [from?.first_name, from?.last_name]
+            .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+            .join(' ')
+            .trim()
+            .slice(0, 64) ||
+          tgUsername ||
+          'Player';
+        const nowIso = new Date().toISOString();
+        const { data: approvedRows, error: approveErr } = await db
+          .from('telegram_auth_links')
+          .update({
+            status: 'approved',
+            tg_user_id: tgUserId,
+            tg_username: tgUsername || null,
+            tg_display_name: tgDisplayName,
+          })
+          .eq('code_hash', codeHash)
+          .eq('status', 'pending')
+          .gt('expires_at', nowIso)
+          .select('code_hash');
+
+        if (!approveErr && Array.isArray(approvedRows) && approvedRows.length > 0) {
+          await callTelegramApi('sendMessage', {
+            chat_id: chatId,
+            text:
+              '✅ Вход в «КриптоБомж» подтверждён!\n\n' +
+              'Вернись в приложение — твой аккаунт подключится автоматически.',
+          });
+        } else {
+          await callTelegramApi('sendMessage', {
+            chat_id: chatId,
+            text: '⚠️ Ссылка для входа устарела или уже использована. Запроси новую в приложении.',
+          });
+        }
+      }
+      return json({ ok: true });
+    }
+
     const refCode = normalizeReferralCode(startArg);
     const targetBase = miniAppUrl || allowedOrigins[0] || '';
     const launchUrl =

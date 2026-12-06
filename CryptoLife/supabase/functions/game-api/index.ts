@@ -2098,6 +2098,138 @@ function sanitizeWebDisplayName(raw: unknown, emailFallback: string): string {
   return local.length >= 2 ? local : 'CryptoBum';
 }
 
+async function sha256HexString(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+function generateAuthLinkCode(): string {
+  const raw = crypto.getRandomValues(new Uint8Array(24));
+  let binary = '';
+  for (const b of raw) binary += String.fromCharCode(b);
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+let cachedBotUsername = (Deno.env.get('TELEGRAM_BOT_USERNAME') || '').trim().replace(/^@/, '');
+
+async function resolveTelegramBotUsername(): Promise<string> {
+  if (cachedBotUsername) return cachedBotUsername;
+  if (!botToken) return '';
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
+    if (res.ok) {
+      const data = (await res.json()) as { ok?: boolean; result?: { username?: string } };
+      const name = typeof data?.result?.username === 'string' ? data.result.username.trim().replace(/^@/, '') : '';
+      if (name) {
+        cachedBotUsername = name;
+        return name;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+async function issueTelegramPlayerSession(
+  identity: Identity,
+  startParamFallback = ''
+): Promise<{
+  ok: true;
+  token: string;
+  user: Identity;
+  referralCode: string;
+  isAdmin: boolean;
+  mode: 'prod';
+} | {
+  ok: false;
+  banned: true;
+  reason: string;
+}> {
+  const authSeasonNum =
+    Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
+
+  let existingPlayer: {
+    referral_code?: string | null;
+    is_banned?: boolean | null;
+    cheat_reason?: string | null;
+    traffic_source?: string | null;
+  } | null = null;
+  const { data: epFull, error: epErr } = await db
+    .from('players')
+    .select('referral_code, is_banned, cheat_reason, traffic_source')
+    .eq('user_id', identity.id)
+    .maybeSingle();
+  if (epErr) {
+    const { data: epBasic } = await db
+      .from('players')
+      .select('referral_code, is_banned, cheat_reason')
+      .eq('user_id', identity.id)
+      .maybeSingle();
+    existingPlayer = epBasic;
+  } else {
+    existingPlayer = epFull;
+  }
+
+  if (existingPlayer?.is_banned) {
+    return {
+      ok: false,
+      banned: true,
+      reason: existingPlayer.cheat_reason || 'integrity_violation',
+    };
+  }
+
+  const incomingSource = normalizeTrafficSourceTag(identity.startParam || startParamFallback);
+  const trafficSource =
+    typeof existingPlayer?.traffic_source === 'string' && existingPlayer.traffic_source
+      ? existingPlayer.traffic_source
+      : incomingSource;
+
+  let referralCode =
+    typeof existingPlayer?.referral_code === 'string' && existingPlayer.referral_code
+      ? existingPlayer.referral_code
+      : generateReferralCode(identity.id, 0);
+
+  let upsertError: { code?: string; message?: string } | null = null;
+  let includeTrafficSource = true;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt > 0 && upsertError?.code === '23505') {
+      referralCode = generateReferralCode(identity.id, attempt);
+    }
+    const payload: Record<string, unknown> = {
+      user_id: identity.id,
+      username: identity.username || null,
+      display_name: identity.displayName,
+      referral_code: referralCode,
+      updated_at: new Date().toISOString(),
+    };
+    if (!existingPlayer) {
+      payload.season_number = authSeasonNum;
+    }
+    if (includeTrafficSource) {
+      payload.traffic_source = trafficSource;
+    }
+    const { error } = await db.from('players').upsert(payload, { onConflict: 'user_id' });
+    upsertError = error;
+    if (!error) break;
+    if (includeTrafficSource && error.code !== '23505') {
+      includeTrafficSource = false;
+      continue;
+    }
+    if (error.code !== '23505') break;
+  }
+  if (upsertError) throw upsertError;
+
+  return {
+    ok: true,
+    token: await issueSession(identity.id),
+    user: identity,
+    referralCode,
+    isAdmin: isAdminUser(identity.id),
+    mode: 'prod',
+  };
+}
+
 async function hashWebPassword(password: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -3160,6 +3292,53 @@ Deno.serve(async (request) => {
       const chatId = Number((message?.chat as Record<string, unknown> | undefined)?.id);
       if (text.startsWith('/start') && Number.isSafeInteger(chatId) && chatId > 0) {
         const startArg = text.slice('/start'.length).trim();
+
+        if (startArg.startsWith('auth_')) {
+          const rawCode = startArg.slice('auth_'.length).trim();
+          const from = message?.from as Record<string, unknown> | undefined;
+          const tgUserId = Number(from?.id);
+          if (/^[A-Za-z0-9_-]{16,64}$/.test(rawCode) && Number.isSafeInteger(tgUserId) && tgUserId > 0) {
+            const codeHash = await sha256HexString(rawCode);
+            const tgUsername = typeof from?.username === 'string' ? from.username.trim().slice(0, 64) : '';
+            const tgDisplayName =
+              [from?.first_name, from?.last_name]
+                .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+                .join(' ')
+                .trim()
+                .slice(0, 64) ||
+              tgUsername ||
+              'Player';
+            const nowIso = new Date().toISOString();
+            const { data: approvedRows, error: approveErr } = await db
+              .from('telegram_auth_links')
+              .update({
+                status: 'approved',
+                tg_user_id: tgUserId,
+                tg_username: tgUsername || null,
+                tg_display_name: tgDisplayName,
+              })
+              .eq('code_hash', codeHash)
+              .eq('status', 'pending')
+              .gt('expires_at', nowIso)
+              .select('code_hash');
+
+            if (!approveErr && Array.isArray(approvedRows) && approvedRows.length > 0) {
+              await callTelegramApi('sendMessage', {
+                chat_id: chatId,
+                text:
+                  '✅ Вход в «КриптоБомж» подтверждён!\n\n' +
+                  'Вернись в приложение — твой аккаунт подключится автоматически.',
+              });
+            } else {
+              await callTelegramApi('sendMessage', {
+                chat_id: chatId,
+                text: '⚠️ Ссылка для входа устарела или уже использована. Запроси новую в приложении.',
+              });
+            }
+          }
+          return json({ ok: true }, 200, origin);
+        }
+
         const refCode = normalizeReferralCode(startArg);
         const targetBase = miniAppUrl || allowedOrigins[0] || '';
         const launchUrl =
@@ -3418,6 +3597,254 @@ Deno.serve(async (request) => {
           user: { id: accUid, username: '', displayName, email },
           referralCode,
           isAdmin: isAdminUser(accUid),
+          mode: 'prod',
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Telegram bot deep-link login (for Android APK & external Web) -----
+    if (action === 'auth/telegram-link/start' && request.method === 'POST') {
+      const body = (await readBody(request, 4_000)) || {};
+      const botUsername = await resolveTelegramBotUsername();
+      if (!botUsername) {
+        return json({ ok: false, error: 'bot_username_unavailable' }, 503, origin);
+      }
+
+      const code = generateAuthLinkCode();
+      const codeHash = await sha256HexString(code);
+      const startParam = typeof body.startParam === 'string' ? body.startParam.trim().slice(0, 80) : '';
+      const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+
+      const { error: insErr } = await db.from('telegram_auth_links').insert({
+        code_hash: codeHash,
+        status: 'pending',
+        start_param: startParam,
+        expires_at: expiresAt,
+      });
+      if (insErr) {
+        return json({ ok: false, error: 'tg_link_not_migrated' }, 503, origin);
+      }
+
+      return json(
+        {
+          ok: true,
+          code,
+          botUrl: `https://t.me/${botUsername}?start=auth_${code}`,
+          expiresInSec: 600,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'auth/telegram-link/poll' && request.method === 'POST') {
+      const body = await readBody(request, 4_000);
+      const code = typeof body?.code === 'string' ? body.code.trim() : '';
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) {
+        return json({ ok: false, status: 'expired', error: 'invalid_code' }, 400, origin);
+      }
+
+      const codeHash = await sha256HexString(code);
+      const { data: linkRow, error: linkErr } = await db
+        .from('telegram_auth_links')
+        .select('code_hash, status, tg_user_id, tg_username, tg_display_name, start_param, expires_at')
+        .eq('code_hash', codeHash)
+        .maybeSingle();
+
+      if (linkErr) {
+        return json({ ok: false, status: 'error', error: 'tg_link_not_migrated' }, 503, origin);
+      }
+
+      const nowMs = Date.now();
+      const expMs = linkRow?.expires_at ? Date.parse(String(linkRow.expires_at)) || 0 : 0;
+      if (!linkRow || linkRow.status === 'consumed' || expMs <= nowMs) {
+        return json({ ok: false, status: 'expired' }, 200, origin);
+      }
+
+      if (linkRow.status === 'pending') {
+        return json({ ok: true, status: 'pending' }, 200, origin);
+      }
+
+      const { data: consumedRows, error: consumeErr } = await db
+        .from('telegram_auth_links')
+        .update({ status: 'consumed' })
+        .eq('code_hash', codeHash)
+        .eq('status', 'approved')
+        .select('tg_user_id, tg_username, tg_display_name, start_param');
+
+      const consumed = !consumeErr && Array.isArray(consumedRows) ? consumedRows[0] : null;
+      const tgUid = Number(consumed?.tg_user_id);
+      if (!consumed || !Number.isSafeInteger(tgUid) || tgUid <= 0) {
+        return json({ ok: false, status: 'expired' }, 200, origin);
+      }
+
+      const identity: Identity = {
+        id: tgUid,
+        username: typeof consumed.tg_username === 'string' ? consumed.tg_username.slice(0, 64) : '',
+        displayName:
+          typeof consumed.tg_display_name === 'string' && consumed.tg_display_name.trim()
+            ? consumed.tg_display_name.trim().slice(0, 128)
+            : typeof consumed.tg_username === 'string' && consumed.tg_username
+              ? consumed.tg_username.slice(0, 64)
+              : 'CryptoBum',
+        ...(typeof consumed.start_param === 'string' && consumed.start_param
+          ? { startParam: consumed.start_param.slice(0, 80) }
+          : {}),
+      };
+
+      const sessionRes = await issueTelegramPlayerSession(identity);
+      if (!sessionRes.ok) {
+        return json({ error: 'account_banned', reason: sessionRes.reason }, 403, origin);
+      }
+
+      return json(
+        {
+          ok: true,
+          status: 'approved',
+          token: sessionRes.token,
+          user: sessionRes.user,
+          referralCode: sessionRes.referralCode,
+          isAdmin: sessionRes.isAdmin,
+          mode: sessionRes.mode,
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Google OAuth Sign In (via Supabase Auth verified user token) ------
+    if (action === 'auth/google' && request.method === 'POST') {
+      const body = await readBody(request, 12_000);
+      const accessToken = typeof body?.accessToken === 'string' ? body.accessToken.trim() : '';
+      if (!accessToken || accessToken.length > 8_000) {
+        return json({ ok: false, error: 'google_token_invalid' }, 400, origin);
+      }
+
+      const authRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      if (!authRes.ok) {
+        return json({ ok: false, error: 'google_token_invalid' }, 401, origin);
+      }
+
+      const supaUser = (await authRes.json().catch(() => null)) as {
+        id?: unknown;
+        email?: unknown;
+        email_confirmed_at?: unknown;
+        confirmed_at?: unknown;
+        user_metadata?: { full_name?: unknown; name?: unknown };
+      } | null;
+      const email = normalizeWebEmail(supaUser?.email);
+      const subId = typeof supaUser?.id === 'string' ? supaUser.id.trim().slice(0, 64) : '';
+      if (!isValidWebEmail(email) || !subId) {
+        return json({ ok: false, error: 'invalid_email' }, 400, origin);
+      }
+      if (!supaUser?.email_confirmed_at && !supaUser?.confirmed_at) {
+        return json({ ok: false, error: 'email_not_verified' }, 403, origin);
+      }
+
+      const { data: existingAcc, error: accCheckErr } = await db
+        .from('web_accounts')
+        .select('user_id, email')
+        .eq('email', email)
+        .maybeSingle();
+      if (accCheckErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+
+      const rawMetaName = supaUser?.user_metadata?.full_name || supaUser?.user_metadata?.name;
+      const nowIso = new Date().toISOString();
+
+      if (existingAcc) {
+        const accUid = Number(existingAcc.user_id);
+        const { data: playerRow } = await db
+          .from('players')
+          .select('display_name, referral_code, is_banned, cheat_reason')
+          .eq('user_id', accUid)
+          .maybeSingle();
+        if (playerRow?.is_banned) {
+          return json(
+            { error: 'account_banned', reason: playerRow.cheat_reason || 'integrity_violation' },
+            403,
+            origin
+          );
+        }
+
+        const referralCode =
+          typeof playerRow?.referral_code === 'string' && playerRow.referral_code
+            ? playerRow.referral_code
+            : generateReferralCode(accUid, 0);
+        const displayName =
+          typeof playerRow?.display_name === 'string' && playerRow.display_name
+            ? playerRow.display_name
+            : sanitizeWebDisplayName(rawMetaName, email);
+
+        await db.from('web_accounts').update({ last_login_at: nowIso }).eq('user_id', accUid);
+
+        return json(
+          {
+            ok: true,
+            token: await issueSession(accUid),
+            user: { id: accUid, username: '', displayName, email },
+            referralCode,
+            isAdmin: isAdminUser(accUid),
+            mode: 'prod',
+          },
+          200,
+          origin
+        );
+      }
+
+      let newUserId = 0;
+      const { data: rpcId, error: rpcErr } = await db.rpc('allocate_web_user_id');
+      if (!rpcErr && Number.isSafeInteger(Number(rpcId)) && Number(rpcId) > 0) {
+        newUserId = Number(rpcId);
+      } else {
+        const randBytes = crypto.getRandomValues(new Uint32Array(1));
+        newUserId = 9_000_000_000_000 + (randBytes[0] % 400_000_000) + 1;
+      }
+
+      const displayName = sanitizeWebDisplayName(rawMetaName, email);
+      const authSeasonNum =
+        Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
+      const incomingSource = normalizeTrafficSourceTag(
+        typeof body?.startParam === 'string' ? body.startParam : ''
+      );
+      const referralCode = generateReferralCode(newUserId, 0);
+
+      const { error: playerInsErr } = await db.from('players').insert({
+        user_id: newUserId,
+        username: null,
+        display_name: displayName,
+        referral_code: referralCode,
+        season_number: authSeasonNum,
+        traffic_source: incomingSource,
+        updated_at: nowIso,
+      });
+      if (playerInsErr) throw playerInsErr;
+
+      const { error: accInsErr } = await db.from('web_accounts').insert({
+        user_id: newUserId,
+        email,
+        password_hash: `oauth:google:${subId}`,
+        created_at: nowIso,
+        last_login_at: nowIso,
+      });
+      if (accInsErr) {
+        await db.from('players').delete().eq('user_id', newUserId);
+        throw accInsErr;
+      }
+
+      return json(
+        {
+          ok: true,
+          token: await issueSession(newUserId),
+          user: { id: newUserId, username: '', displayName, email },
+          referralCode,
+          isAdmin: isAdminUser(newUserId),
           mode: 'prod',
         },
         200,

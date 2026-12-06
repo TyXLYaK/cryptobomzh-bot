@@ -1,6 +1,8 @@
+import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 
+export const APK_OAUTH_REDIRECT_URL = 'com.cryptobomzh.game://auth-callback';
 export const CURRENT_APP_VERSION = (import.meta.env.VITE_APP_VERSION || '1.2.0').trim();
 
 export interface ApkUpdateInfo {
@@ -70,6 +72,61 @@ export async function openExternalUrl(url: string): Promise<void> {
   } catch {
     window.location.assign(url);
   }
+}
+
+export async function openOAuthUrl(url: string): Promise<void> {
+  if (!url) return;
+  try {
+    if (isNativeApp()) {
+      await Browser.open({ url });
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+  window.location.assign(url);
+}
+
+export function extractOAuthAccessTokenFromUrl(rawUrl: string): string | null {
+  if (!rawUrl || (!rawUrl.includes('access_token=') && !rawUrl.includes('error='))) return null;
+  try {
+    const hashIdx = rawUrl.indexOf('#');
+    const queryIdx = rawUrl.indexOf('?');
+    const fragment = hashIdx >= 0 ? rawUrl.slice(hashIdx + 1) : '';
+    const query =
+      queryIdx >= 0 ? rawUrl.slice(queryIdx + 1, hashIdx > queryIdx ? hashIdx : undefined) : '';
+    const params = new URLSearchParams(fragment || query);
+    const accessToken = params.get('access_token');
+    return accessToken && accessToken.length >= 20 ? accessToken : null;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeNativeOAuthCallback(
+  onAccessToken: (accessToken: string) => void
+): () => void {
+  if (!isNativeApp()) return () => {};
+  let removed = false;
+  let listenerHandle: { remove: () => Promise<void> } | null = null;
+  void App.addListener('appUrlOpen', ({ url }) => {
+    const token = extractOAuthAccessTokenFromUrl(url || '');
+    if (!token) return;
+    void Browser.close().catch(() => {});
+    onAccessToken(token);
+  }).then((handle) => {
+    if (removed) {
+      void handle.remove();
+    } else {
+      listenerHandle = handle;
+    }
+  });
+  return () => {
+    removed = true;
+    if (listenerHandle) {
+      void listenerHandle.remove();
+    }
+  };
 }
 
 export async function checkForApkUpdate(): Promise<ApkUpdateInfo | null> {

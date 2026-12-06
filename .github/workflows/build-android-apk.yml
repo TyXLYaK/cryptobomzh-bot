@@ -96,11 +96,32 @@ jobs:
             sed -i -E "s/versionCode [0-9]+/versionCode ${{ steps.meta.outputs.version_code }}/" "$GRADLE_FILE"
             sed -i -E "s/versionName \"[^\"]+\"/versionName \"${{ steps.meta.outputs.version_name }}\"/" "$GRADLE_FILE"
           fi
+          MANIFEST_FILE="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST_FILE" ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "android/app/src/main/AndroidManifest.xml";
+              let xml = fs.readFileSync(p, "utf8");
+              if (!xml.includes("com.cryptobomzh.game")) {
+                const filter =
+                  "            <intent-filter>\n" +
+                  "                <action android:name=\"android.intent.action.VIEW\" />\n" +
+                  "                <category android:name=\"android.intent.category.DEFAULT\" />\n" +
+                  "                <category android:name=\"android.intent.category.BROWSABLE\" />\n" +
+                  "                <data android:scheme=\"com.cryptobomzh.game\" android:host=\"auth-callback\" />\n" +
+                  "            </intent-filter>\n        </activity>";
+                xml = xml.replace("</activity>", filter);
+                fs.writeFileSync(p, xml);
+              }
+            '
+          fi
           ICON_SRC="public/downloads/cryptobum_square_icon.png"
           if [ -f "$ICON_SRC" ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
             for d in android/app/src/main/res/mipmap-*; do
               if [ -d "$d" ]; then
                 cp "$ICON_SRC" "$d/ic_launcher.png"
+                cp "$ICON_SRC" "$d/ic_launcher_foreground.png"
                 cp "$ICON_SRC" "$d/ic_launcher_round.png"
               fi
             done
