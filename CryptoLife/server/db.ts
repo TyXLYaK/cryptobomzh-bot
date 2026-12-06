@@ -252,6 +252,19 @@ const SCHEMA_INDEX = `
     on battleship_messages (room_id, id desc);
 `;
 
+const SCHEMA_WEB_ACCOUNTS = `
+  create sequence if not exists web_user_id_seq start with 9000000000001 increment by 1;
+  create table if not exists web_accounts (
+    user_id       bigint primary key references players(user_id) on delete cascade,
+    email         text not null unique,
+    password_hash text not null,
+    created_at    timestamptz not null default now(),
+    last_login_at timestamptz not null default now()
+  );
+  create index if not exists web_accounts_email_idx
+    on web_accounts (lower(email));
+`;
+
 export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_PLAYERS);
   await db.exec(`alter table players add column if not exists score_verified boolean not null default false;`);
@@ -267,8 +280,12 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists mafia_games integer not null default 0;`);
   await db.exec(`alter table players add column if not exists battleship_wins integer not null default 0;`);
   await db.exec(`alter table players add column if not exists battleship_games integer not null default 0;`);
+  await db.exec(SCHEMA_WEB_ACCOUNTS);
   await db.exec(SCHEMA_SAVES);
   await db.exec(SCHEMA_STAR_PURCHASES);
+  await db.exec(`alter table star_purchases add column if not exists provider text not null default 'telegram_stars';`);
+  await db.exec(`alter table star_purchases add column if not exists currency text not null default 'XTR';`);
+  await db.exec(`alter table star_purchases add column if not exists amount_cents integer;`);
   await db.exec(SCHEMA_CHAT_MESSAGES);
   await db.exec(`alter table chat_messages add column if not exists message_frame_id text not null default 'msg_default';`);
   await db.exec(SCHEMA_CLANS);

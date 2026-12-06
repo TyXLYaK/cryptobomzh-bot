@@ -39,6 +39,8 @@ import {
   Bell,
   BellOff,
   Gamepad2,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -953,11 +955,15 @@ interface SettingsModalProps {
   state: GameState;
   tgActive: boolean;
   authUserId?: number | null;
+  authEmail?: string | null;
+  hasOnlineSession?: boolean;
   isAdmin?: boolean;
   onClose: () => void;
   onToggleSound: () => void;
   onToggleLang: () => void;
   onToggleTgNotifications?: () => void;
+  onOpenWebAuth?: () => void;
+  onSignOutWeb?: () => void;
   onOpenHelp: () => void;
   onReplayTutorial?: () => void;
   onOpenAdmin?: () => void;
@@ -969,11 +975,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   state,
   tgActive,
   authUserId,
+  authEmail,
+  hasOnlineSession,
   isAdmin,
   onClose,
   onToggleSound,
   onToggleLang,
   onToggleTgNotifications,
+  onOpenWebAuth,
+  onSignOutWeb,
   onOpenHelp,
   onReplayTutorial,
   onOpenAdmin,
@@ -1012,14 +1022,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
             <div className="flex items-center justify-between gap-2 text-xs text-slate-400 px-0.5">
-              <span>
+              <span className="truncate">
                 {tgActive
                   ? state.lang === 'en'
                     ? 'Telegram Mini App connected'
                     : 'Telegram Mini App подключён'
-                  : state.lang === 'en'
-                    ? 'Browser mode · Local save active'
-                    : 'Режим браузера · Локальное сохранение'}
+                  : hasOnlineSession
+                    ? authEmail || (state.lang === 'en' ? 'Cloud account connected' : 'Онлайн-аккаунт подключён')
+                    : state.lang === 'en'
+                      ? 'Offline mode · Local save active'
+                      : 'Офлайн-режим · Локальное сохранение'}
               </span>
               {authUserId && (
                 <button
@@ -1028,12 +1040,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     void navigator.clipboard?.writeText(String(authUserId)).catch(() => {});
                   }}
                   title={state.lang === 'en' ? 'Copy ID' : 'Скопировать ID'}
-                  className="px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 font-mono-num text-[11px] text-slate-200 transition"
+                  className="px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 font-mono-num text-[11px] text-slate-200 transition shrink-0"
                 >
                   ID {authUserId}
                 </button>
               )}
             </div>
+
+            {!tgActive && (onOpenWebAuth || onSignOutWeb) && (
+              hasOnlineSession ? (
+                onSignOutWeb && (
+                  <button
+                    type="button"
+                    onClick={onSignOutWeb}
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-slate-900/90 border border-emerald-500/35 hover:border-rose-400/50 flex items-center justify-between gap-2 text-xs transition"
+                  >
+                    <span className="text-emerald-300 font-semibold truncate">
+                      {authEmail || (state.lang === 'en' ? 'Online session' : 'Онлайн-сессия')}
+                    </span>
+                    <span className="flex items-center gap-1 text-slate-300 font-bold shrink-0">
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>{state.lang === 'en' ? 'Sign Out' : 'Выйти'}</span>
+                    </span>
+                  </button>
+                )
+              ) : (
+                onOpenWebAuth && (
+                  <button
+                    type="button"
+                    onClick={onOpenWebAuth}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 flex items-center justify-between gap-2 text-xs text-emerald-200 font-bold transition"
+                  >
+                    <span className="flex items-center gap-2">
+                      <LogIn className="w-4 h-4 text-emerald-300" />
+                      <span>
+                        {state.lang === 'en'
+                          ? 'Sign In / Create Cloud Account'
+                          : 'Войти / Создать онлайн-аккаунт'}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-emerald-300" />
+                  </button>
+                )
+              )
+            )}
 
             <div className="space-y-2">
               <button

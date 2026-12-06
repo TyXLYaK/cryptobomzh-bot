@@ -3,6 +3,18 @@ import { db, initSchema } from './db';
 import { assertAuthConfig, DEV_MODE, signToken, validateInitData, verifyToken } from './auth';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 import {
+  extractPaddleTransactionCredit,
+  hashWebPassword,
+  isValidWebEmail,
+  isValidWebPassword,
+  normalizeWebEmail,
+  parsePaddlePriceMap,
+  resolvePaddleEnv,
+  sanitizeWebDisplayName,
+  verifyPaddleWebhookSignature,
+  verifyWebPassword,
+} from './webAuthAndPaddle';
+import {
   getCopyStyleParams,
   getTraderPreviewTrades,
   normalizeFavCoins,
@@ -183,6 +195,11 @@ const PORT = Number(process.env.PORT || 8787);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+const PADDLE_API_KEY = (process.env.PADDLE_API_KEY || '').trim();
+const PADDLE_WEBHOOK_SECRET = (process.env.PADDLE_WEBHOOK_SECRET || '').trim();
+const PADDLE_ENV = resolvePaddleEnv(PADDLE_API_KEY, process.env.PADDLE_ENV);
+const PADDLE_CHECKOUT_URL = (process.env.PADDLE_CHECKOUT_URL || '').trim().replace(/\/+$/, '');
+const PADDLE_PRICE_MAP_RAW = (process.env.PADDLE_PRICE_MAP_JSON || '').trim();
 const SUPPORT_EMAIL_TO = (process.env.SUPPORT_EMAIL_TO || 'novellvisual@gmail.com').trim();
 const SUPPORT_EMAIL_FROM = (
   process.env.SUPPORT_EMAIL_FROM || 'CryptoBomzh Support <onboarding@resend.dev>'
@@ -198,8 +215,17 @@ const isAdminUser = (uid: number | null): boolean => {
 };
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
+const CAPACITOR_APP_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+]);
+function isProdOriginAllowed(origin: string | null): boolean {
+  if (!origin) return true;
+  return ALLOWED_ORIGINS.includes(origin) || CAPACITOR_APP_ORIGINS.has(origin);
+}
 
 const DEV_SUPPORT_COOLDOWN_MS = 180_000;
 const DEV_SUPPORT_CATEGORIES = new Set(['bug', 'idea', 'partner', 'report']);
@@ -299,7 +325,7 @@ function corsHeaders(origin: string | null): Record<string, string> {
     ? isLocalDevOrigin && origin
       ? origin
       : 'http://localhost:3000'
-    : origin && ALLOWED_ORIGINS.includes(origin)
+    : origin && isProdOriginAllowed(origin)
       ? origin
       : 'null';
   return {
@@ -339,6 +365,23 @@ async function readJson(req: Request, maxBytes: number): Promise<Record<string, 
 assertAuthConfig();
 await initSchema();
 
+const webLoginFailures = new Map<string, number[]>();
+function isLocalWebLoginLimited(email: string, nowMs = Date.now()): boolean {
+  const prev = webLoginFailures.get(email);
+  if (!prev || prev.length === 0) return false;
+  const recent = prev.filter((ts) => nowMs - ts < 300_000);
+  if (recent.length !== prev.length) {
+    if (recent.length === 0) webLoginFailures.delete(email);
+    else webLoginFailures.set(email, recent);
+  }
+  return recent.length >= 8;
+}
+function recordLocalWebLoginFailure(email: string, nowMs = Date.now()): void {
+  const prev = (webLoginFailures.get(email) || []).filter((ts) => nowMs - ts < 300_000);
+  prev.push(nowMs);
+  webLoginFailures.set(email, prev);
+}
+
 const server = Bun.serve({
   port: PORT,
   hostname: '0.0.0.0',
@@ -348,7 +391,7 @@ const server = Bun.serve({
     const origin = req.headers.get('origin');
     const sendJson = (data: unknown, status = 200) => json(data, status, origin);
 
-    if (IS_PRODUCTION && origin && !ALLOWED_ORIGINS.includes(origin)) {
+    if (IS_PRODUCTION && origin && !isProdOriginAllowed(origin)) {
       return sendJson({ error: 'origin_not_allowed' }, 403);
     }
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) });
@@ -356,7 +399,13 @@ const server = Bun.serve({
     try {
       // --- health -----------------------------------------------------------
       if (path === '/api/health') {
-        return sendJson({ ok: true, mode: DEV_MODE ? 'dev' : 'prod' });
+        return sendJson({
+          ok: true,
+          mode: DEV_MODE ? 'dev' : 'prod',
+          paymentsEnabled: Boolean(BOT_TOKEN && !DEV_MODE),
+          paddleEnabled: Boolean(PADDLE_API_KEY && PADDLE_WEBHOOK_SECRET),
+          paddleEnv: PADDLE_ENV,
+        });
       }
 
       // --- auth -------------------------------------------------------------
@@ -415,6 +464,106 @@ const server = Bun.serve({
           token: signToken(identity.id),
           user: identity,
           isAdmin: isAdminUser(identity.id),
+          mode: DEV_MODE ? 'dev' : 'prod',
+        });
+      }
+
+      if (path === '/api/auth/register' && req.method === 'POST') {
+        const body = await readJson(req, 8_000);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const email = normalizeWebEmail(body.email);
+        if (!isValidWebEmail(email)) return sendJson({ ok: false, error: 'invalid_email' }, 400);
+        if (!isValidWebPassword(body.password)) return sendJson({ ok: false, error: 'weak_password' }, 400);
+
+        const existingAcc = await db.query<{ user_id: string }>(
+          `select user_id from web_accounts where email = $1`,
+          [email]
+        );
+        if (existingAcc.rows.length > 0) return sendJson({ ok: false, error: 'email_taken' }, 409);
+
+        const seqRes = await db.query<{ id: string }>(`select nextval('web_user_id_seq')::text as id`);
+        const newUserId = Number(seqRes.rows[0]?.id || 0);
+        const displayName = sanitizeWebDisplayName(body.displayName, email);
+        const incomingSource = normalizeTrafficSourceTag(
+          typeof body.startParam === 'string' ? body.startParam : ''
+        );
+        const authSeasonNum =
+          Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
+        const passwordHash = await hashWebPassword(body.password);
+
+        await db.query(
+          `insert into players (user_id, username, display_name, traffic_source, season_number)
+           values ($1, null, $2, $3, $4)`,
+          [newUserId, displayName, incomingSource, authSeasonNum]
+        );
+        try {
+          await db.query(
+            `insert into web_accounts (user_id, email, password_hash) values ($1, $2, $3)`,
+            [newUserId, email, passwordHash]
+          );
+        } catch (err) {
+          await db.query(`delete from players where user_id = $1`, [newUserId]);
+          throw err;
+        }
+
+        return sendJson({
+          ok: true,
+          token: signToken(newUserId),
+          user: { id: newUserId, username: '', displayName, email },
+          isAdmin: isAdminUser(newUserId),
+          mode: DEV_MODE ? 'dev' : 'prod',
+        });
+      }
+
+      if (path === '/api/auth/login' && req.method === 'POST') {
+        const body = await readJson(req, 8_000);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const email = normalizeWebEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!isValidWebEmail(email) || !password || password.length > 128) {
+          return sendJson({ ok: false, error: 'invalid_credentials' }, 401);
+        }
+        if (isLocalWebLoginLimited(email)) {
+          return sendJson({ ok: false, error: 'too_many_attempts' }, 429);
+        }
+
+        const accRes = await db.query<{
+          user_id: string;
+          email: string;
+          password_hash: string;
+          display_name: string;
+          referral_code: string | null;
+          is_banned: boolean;
+          cheat_reason: string | null;
+        }>(
+          `select w.user_id::text, w.email, w.password_hash, p.display_name, p.referral_code, p.is_banned, p.cheat_reason
+           from web_accounts w
+           join players p on p.user_id = w.user_id
+           where w.email = $1`,
+          [email]
+        );
+        const row = accRes.rows[0];
+        if (!row || !(await verifyWebPassword(password, row.password_hash))) {
+          recordLocalWebLoginFailure(email);
+          return sendJson({ ok: false, error: 'invalid_credentials' }, 401);
+        }
+        if (row.is_banned) {
+          return sendJson(
+            { error: 'account_banned', reason: row.cheat_reason || 'integrity_violation' },
+            403
+          );
+        }
+        const uid = Number(row.user_id);
+        await db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid]);
+
+        return sendJson({
+          ok: true,
+          token: signToken(uid),
+          user: { id: uid, username: '', displayName: row.display_name, email: row.email },
+          ...(row.referral_code ? { referralCode: row.referral_code } : {}),
+          isAdmin: isAdminUser(uid),
           mode: DEV_MODE ? 'dev' : 'prod',
         });
       }
@@ -873,10 +1022,12 @@ const server = Bun.serve({
         return sendJson({ season: seasonNumber, traders });
       }
 
-      // --- telegram stars catalog -------------------------------------------
+      // --- telegram stars & paddle usd catalog ------------------------------
       if (path === '/api/stars/catalog' && req.method === 'GET') {
         return sendJson({
           paymentsEnabled: Boolean(BOT_TOKEN && !DEV_MODE),
+          paddleEnabled: Boolean(PADDLE_API_KEY && PADDLE_WEBHOOK_SECRET),
+          paddleEnv: PADDLE_ENV,
           items: DONATE_CATALOG,
         });
       }
@@ -1067,6 +1218,197 @@ const server = Bun.serve({
           }
         }
 
+        return sendJson({ ok: true });
+      }
+
+      // --- paddle billing checkout creation ---------------------------------
+      if (path === '/api/paddle/create-checkout' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const banRes = await db.query<{ is_banned: boolean }>(
+          `select is_banned from players where user_id = $1`,
+          [uid]
+        );
+        if (banRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+        if (!PADDLE_API_KEY || !PADDLE_WEBHOOK_SECRET) {
+          return sendJson({ ok: false, error: 'paddle_not_configured' }, 503);
+        }
+
+        const body = await readJson(req, 4_000);
+        const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
+        const sku = getDonateSku(skuId);
+        if (!sku) return sendJson({ ok: false, error: 'invalid_sku' }, 400);
+
+        const saveRes = await db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+          `select state, coins from saves where user_id = $1`,
+          [uid]
+        );
+        const existing = saveRes.rows[0];
+        const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+        const dryRun = applyCommand(
+          hydrated.state,
+          {
+            type: 'applyVerifiedStarPurchase',
+            skuId: sku.id,
+            chargeId: `paddle_check_${Date.now()}`,
+            nowMs: Date.now(),
+          },
+          { coins: hydrated.coins }
+        );
+        if (!dryRun.ok) {
+          return sendJson({ ok: false, error: dryRun.msg?.ru || 'sku_not_eligible' }, 400);
+        }
+
+        const apiBase =
+          PADDLE_ENV === 'production' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
+        const priceMap = parsePaddlePriceMap(PADDLE_PRICE_MAP_RAW);
+        const mappedPriceId = priceMap[sku.id];
+        const itemPayload = mappedPriceId
+          ? { quantity: 1, price_id: mappedPriceId }
+          : {
+              quantity: 1,
+              price: {
+                description: sku.enDesc || sku.ruDesc,
+                name: sku.enTitle || sku.ruTitle,
+                unit_price: {
+                  amount: String(sku.usdCents),
+                  currency_code: 'USD',
+                },
+                tax_mode: 'account_setting',
+                product: {
+                  name: `CryptoBomzh: ${sku.enTitle || sku.ruTitle}`,
+                  tax_category: 'standard',
+                  description: sku.enDesc || sku.ruDesc,
+                  type: 'custom',
+                },
+              },
+            };
+
+        const txPayload: Record<string, unknown> = {
+          items: [itemPayload],
+          collection_mode: 'automatic',
+          custom_data: {
+            userId: String(uid),
+            skuId: sku.id,
+            source: 'paddle',
+          },
+          ...(PADDLE_CHECKOUT_URL ? { checkout: { url: PADDLE_CHECKOUT_URL } } : {}),
+        };
+
+        const paddleRes = await fetch(`${apiBase}/transactions`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${PADDLE_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(txPayload),
+        });
+        const paddleData = (await paddleRes.json().catch(() => null)) as {
+          data?: { id?: string; checkout?: { url?: string | null } | null };
+        } | null;
+        if (!paddleRes.ok || !paddleData?.data?.id) {
+          return sendJson({ ok: false, error: 'paddle_checkout_failed' }, 502);
+        }
+
+        return sendJson({
+          ok: true,
+          transactionId: String(paddleData.data.id),
+          checkoutUrl:
+            typeof paddleData.data.checkout?.url === 'string' ? paddleData.data.checkout.url : '',
+          env: PADDLE_ENV,
+          amountUsdCents: sku.usdCents,
+        });
+      }
+
+      // --- paddle billing webhook (HMAC-SHA256 verified) --------------------
+      if (path === '/api/paddle/webhook' && req.method === 'POST') {
+        if (!PADDLE_WEBHOOK_SECRET) {
+          return sendJson({ ok: false, error: 'paddle_not_configured' }, 503);
+        }
+        const declaredSize = Number(req.headers.get('content-length') || 0);
+        if (declaredSize > 128_000) return sendJson({ error: 'payload_too_large' }, 413);
+        const rawBody = await req.text();
+        if (new TextEncoder().encode(rawBody).byteLength > 128_000) {
+          return sendJson({ error: 'payload_too_large' }, 413);
+        }
+        const sigOk = await verifyPaddleWebhookSignature(
+          req.headers.get('paddle-signature'),
+          rawBody,
+          PADDLE_WEBHOOK_SECRET
+        );
+        if (!sigOk) {
+          return sendJson({ ok: false, error: 'invalid_paddle_signature' }, 403);
+        }
+
+        let eventBody: Record<string, unknown> | null = null;
+        try {
+          const parsed = JSON.parse(rawBody);
+          eventBody =
+            parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+              ? (parsed as Record<string, unknown>)
+              : null;
+        } catch {
+          return sendJson({ ok: false, error: 'invalid_json' }, 400);
+        }
+        if (!eventBody) return sendJson({ ok: false, error: 'invalid_json' }, 400);
+
+        const extracted = extractPaddleTransactionCredit(eventBody);
+        if (extracted.kind === 'ignore') return sendJson({ ok: true, ignored: true });
+
+        const sku = getDonateSku(extracted.skuId);
+        if (!sku) return sendJson({ ok: true, ignored: true, reason: 'unknown_sku' });
+        if (
+          extracted.currency === 'USD' &&
+          extracted.paidMinorUnits !== null &&
+          extracted.paidMinorUnits < sku.usdCents
+        ) {
+          return sendJson({ ok: false, error: 'underpaid_transaction' }, 400);
+        }
+
+        const chargeId = `paddle_${extracted.transactionId}`;
+        await db.query(`insert into players (user_id) values ($1) on conflict (user_id) do nothing`, [
+          extracted.userId,
+        ]);
+        const inserted = await db.query<{ charge_id: string }>(
+          `insert into star_purchases (charge_id, user_id, sku_id, stars_amount, provider, currency, amount_cents)
+           values ($1, $2, $3, $4, 'paddle', $5, $6)
+           on conflict (charge_id) do nothing
+           returning charge_id`,
+          [chargeId, extracted.userId, sku.id, sku.stars, extracted.currency.slice(0, 8), sku.usdCents]
+        );
+        if (inserted.rows.length > 0) {
+          const saveRes = await db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+            `select state, coins from saves where user_id = $1`,
+            [extracted.userId]
+          );
+          const existing = saveRes.rows[0];
+          const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+          const applied = applyCommand(
+            hydrated.state,
+            {
+              type: 'applyVerifiedStarPurchase',
+              skuId: sku.id,
+              chargeId,
+              nowMs: Date.now(),
+            },
+            { coins: hydrated.coins }
+          );
+          if (applied.ok) {
+            const coinsSnapshot = hydrated.coins.map((c) => ({
+              id: c.id,
+              price: c.price,
+              prevPrice: c.prevPrice,
+              history: c.history,
+            }));
+            await db.query(
+              `insert into saves (user_id, state, coins, updated_at)
+               values ($1, $2::jsonb, $3::jsonb, now())
+               on conflict (user_id) do update set
+                 state = excluded.state, coins = excluded.coins, updated_at = now()`,
+              [extracted.userId, JSON.stringify(applied.state), JSON.stringify(coinsSnapshot)]
+            );
+          }
+        }
         return sendJson({ ok: true });
       }
 

@@ -16,6 +16,7 @@ import {
   REFERRAL_CONFIG,
 } from './core/referral';
 import { getListingRoundState } from './core/listing';
+import { extractIncomingTrafficSource } from './core/attribution';
 import { buildSyncPayload, evaluateAchievements } from './core/achievements';
 import type { DonateSkuDef } from './core/donate';
 import {
@@ -68,9 +69,12 @@ import { soundFx, type SoundKind } from './utils/soundFx';
 import { telegram } from './utils/telegram';
 import {
   bindReferralRemote,
+  createPaddleCheckout,
   createStarsInvoice,
   fetchMinigamesSummary,
   fetchSavedState,
+  getAuthDisplayName,
+  getAuthEmail,
   getAuthUserId,
   getIsAdmin,
   hasSession,
@@ -79,6 +83,13 @@ import {
   type MinigamesSummaryResponse,
   type P2PMutationResponse,
 } from './utils/api';
+import {
+  checkForApkUpdate,
+  isNativeAndroidApk,
+  openExternalUrl,
+  type ApkUpdateInfo,
+} from './utils/appUpdate';
+import { openPaddleCheckout } from './utils/paddlePay';
 import type { P2PTrustSummary } from './core/p2pTrust';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
@@ -180,6 +191,9 @@ const StoryModal = lazyRetry(() =>
 const MinigamesHub = lazyRetry(() =>
   import('./components/MinigamesHub').then((m) => ({ default: m.MinigamesHub }))
 );
+const WebAuthModal = lazyRetry(() =>
+  import('./components/WebAuthModal').then((m) => ({ default: m.WebAuthModal }))
+);
 
 const TabSkeleton: React.FC = () => (
   <div className="min-h-[320px] rounded-2xl bg-[#0c101b] border border-slate-800/80 p-4 space-y-3 animate-pulse">
@@ -265,6 +279,11 @@ export default function App() {
   const [storyModalOpen, setStoryModalOpen] = useState(false);
   const [manualStoryChapter, setManualStoryChapter] = useState<StoryChapter | null>(null);
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
+  const [webAuthOpen, setWebAuthOpen] = useState(false);
+  const [webAuthMode, setWebAuthMode] = useState<'login' | 'register'>('login');
+  const [pendingPaddleSku, setPendingPaddleSku] = useState<DonateSkuDef | null>(null);
+  const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [apkUpdateDismissed, setApkUpdateDismissed] = useState(false);
   const [tourContext, setTourContext] = useState<TourContextId | null>(null);
   const [floaters, setFloaters] = useState<
     Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
@@ -316,7 +335,9 @@ export default function App() {
   }, []);
 
   const playerName =
-    telegram.getUserInfo()?.displayName || (state.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
+    telegram.getUserInfo()?.displayName ||
+    getAuthDisplayName() ||
+    (state.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
 
   const [stressShakeSeq, setStressShakeSeq] = useState(0);
   const [stressShaking, setStressShaking] = useState(false);
@@ -328,6 +349,17 @@ export default function App() {
     return () => {
       if (stressShakeTimerRef.current) window.clearTimeout(stressShakeTimerRef.current);
       if (stressBannerTimerRef.current) window.clearTimeout(stressBannerTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isNativeAndroidApk()) return;
+    let cancelled = false;
+    void checkForApkUpdate().then((info) => {
+      if (!cancelled && info) setApkUpdate(info);
+    });
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -351,6 +383,7 @@ export default function App() {
       const prev = stateRef.current;
       const pName =
         telegram.getUserInfo()?.displayName ||
+        getAuthDisplayName() ||
         (prev.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
       const updated = evaluateAchievements(
         updater(prev),
@@ -434,6 +467,7 @@ export default function App() {
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
+    webAuthOpen,
     actionSheetOpen: false,
     inspectedOpen: false,
   });
@@ -451,7 +485,10 @@ export default function App() {
       const m = backButtonStateRef.current;
       if (m.inspectedOpen) social.setInspectedTarget(null);
       else if (m.actionSheetOpen) social.setActionSheetTarget(null);
-      else if (m.storyModalOpen) {
+      else if (m.webAuthOpen) {
+        setWebAuthOpen(false);
+        setPendingPaddleSku(null);
+      } else if (m.storyModalOpen) {
         setStoryModalOpen(false);
         setManualStoryChapter(null);
       } else if (m.navMenuOpen) setOpenNavMenu(null);
@@ -493,6 +530,7 @@ export default function App() {
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
+    webAuthOpen,
     actionSheetOpen: Boolean(social.actionSheetTarget),
     inspectedOpen: Boolean(social.inspectedTarget),
   };
@@ -1143,9 +1181,175 @@ export default function App() {
     dispatch({ type: 'equipMessageFrame', frameId });
   const handleSelectAvatar = (avatar: string) => dispatch({ type: 'equipAvatar', avatar });
 
+  const pollRemotePurchaseDelivery = useCallback(
+    async (prevSpent: number, successEn: string, successRu: string): Promise<boolean> => {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const remote = await fetchSavedState();
+        const remoteDonate = (remote?.state as { donate?: { totalStarsSpent?: number } } | undefined)
+          ?.donate;
+        const nextSpent = Number(remoteDonate?.totalStarsSpent || 0);
+        if (remote?.state && nextSpent > prevSpent) {
+          const hydrated = hydrateState({
+            state: remote.state as Partial<GameState>,
+            coins: remote.coins,
+          });
+          setState(hydrated.state);
+          setCoins(hydrated.coins);
+          persist(hydrated.state, hydrated.coins);
+          playSfx('win');
+          notify(stateRef.current.lang === 'en' ? successEn : successRu);
+          return true;
+        }
+        await new Promise((r) => window.setTimeout(r, 1200));
+      }
+      return false;
+    },
+    [notify, persist, playSfx]
+  );
+
+  const pendingPaddleTxnHandledRef = useRef(false);
+  useEffect(() => {
+    if (!social.sessionReady || pendingPaddleTxnHandledRef.current || typeof window === 'undefined') {
+      return;
+    }
+    const qs = new URLSearchParams(window.location.search);
+    const ptxn = qs.get('_ptxn');
+    if (!ptxn) return;
+    pendingPaddleTxnHandledRef.current = true;
+    try {
+      qs.delete('_ptxn');
+      const nextQs = qs.toString();
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`
+      );
+    } catch {
+      // ignore URL cleanup issues
+    }
+    const env = (import.meta.env.VITE_PADDLE_ENV || '').trim().toLowerCase() === 'production'
+      ? 'production'
+      : 'sandbox';
+    const prevSpent = stateRef.current.donate.totalStarsSpent;
+    void openPaddleCheckout({ transactionId: ptxn, env }).then(async (outcome) => {
+      if (outcome === 'completed' || outcome === 'external') {
+        await pollRemotePurchaseDelivery(
+          prevSpent,
+          'Payment received! Item unlocked on your account.',
+          'Оплата прошла! Покупка начислена на аккаунт.'
+        );
+      }
+    });
+  }, [pollRemotePurchaseDelivery, social.sessionReady]);
+
+  const startPaddlePurchase = useCallback(
+    async (sku: DonateSkuDef) => {
+      setBusyDonateSkuId(sku.id);
+      try {
+        const res = await createPaddleCheckout(sku.id);
+        if (!res.ok || !res.transactionId) {
+          const err = res.error;
+          if (err === 'already_owned') {
+            notify(stateRef.current.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
+          } else if (err === 'cash_pack_daily_limit') {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Daily cash pack limit reached.'
+                : 'Дневной лимит наборов кэша исчерпан.'
+            );
+          } else if (err === 'paddle_not_configured') {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'International card checkout (Paddle) is not configured on the server yet.'
+                : 'Оплата через Paddle пока не подключена в секретах сервера.'
+            );
+          } else {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Could not start Paddle checkout. Try again.'
+                : 'Не удалось открыть оплату Paddle. Попробуй ещё раз.'
+            );
+          }
+          return;
+        }
+
+        const outcome = await openPaddleCheckout({
+          transactionId: res.transactionId,
+          checkoutUrl: res.checkoutUrl,
+          env: res.env ?? 'sandbox',
+        });
+
+        if (outcome === 'unavailable') {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Configure VITE_PADDLE_CLIENT_TOKEN or PADDLE_CHECKOUT_URL to open checkout.'
+              : 'Для открытия формы оплаты укажи VITE_PADDLE_CLIENT_TOKEN или PADDLE_CHECKOUT_URL.'
+          );
+          return;
+        }
+
+        if (outcome === 'closed') {
+          notify(stateRef.current.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
+          return;
+        }
+
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Checking payment status and crediting reward...'
+            : 'Проверяем оплату и начисляем покупку...'
+        );
+        const credited = await pollRemotePurchaseDelivery(
+          stateRef.current.donate.totalStarsSpent,
+          'Paddle payment confirmed! Item credited.',
+          'Оплата через Paddle подтверждена! Покупка начислена.'
+        );
+        if (!credited && outcome === 'external') {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'If payment succeeded, your item will appear automatically in a few seconds.'
+              : 'Если оплата завершилась успешно, награда появится автоматически через пару секунд.'
+          );
+        }
+      } finally {
+        setBusyDonateSkuId(null);
+      }
+    },
+    [notify, pollRemotePurchaseDelivery]
+  );
+
+  const paddleClientEnabled = Boolean((import.meta.env.VITE_PADDLE_CLIENT_TOKEN || '').trim());
+  const telegramBotUsername = String(import.meta.env?.VITE_TELEGRAM_BOT_USERNAME || '')
+    .trim()
+    .replace(/^@/, '');
+
   const handleBuyDonateSku = async (sku: DonateSkuDef) => {
     if (busyDonateSkuId) return;
     playSfx('click');
+
+    if (!telegram.isActive()) {
+      if (!paddleClientEnabled) {
+        notify(
+          state.lang === 'en'
+            ? `Open the game in Telegram to unlock items for ${sku.stars} ⭐ Stars.`
+            : `Открой игру в Telegram, чтобы приобрести предмет за ${sku.stars} ⭐.`
+        );
+        return;
+      }
+      if (!social.sessionReady) {
+        setPendingPaddleSku(sku);
+        setWebAuthMode('register');
+        setWebAuthOpen(true);
+        notify(
+          state.lang === 'en'
+            ? 'Sign in or register to link your purchase to the cloud server.'
+            : 'Войди или создай онлайн-аккаунт, чтобы покупка сохранилась на сервере.'
+        );
+        return;
+      }
+      await startPaddlePurchase(sku);
+      return;
+    }
+
     setBusyDonateSkuId(sku.id);
     try {
       const res = await createStarsInvoice(sku.id);
@@ -1157,27 +1361,11 @@ export default function App() {
               ? 'Payment received! Syncing your Telegram Stars reward...'
               : 'Оплата прошла! Синхронизируем покупку с сервером...'
           );
-          const prevSpent = stateRef.current.donate.totalStarsSpent;
-          for (let attempt = 0; attempt < 5; attempt++) {
-            const remote = await fetchSavedState();
-            const remoteDonate = (remote?.state as { donate?: { totalStarsSpent?: number } } | undefined)?.donate;
-            if (remote?.state && (Number(remoteDonate?.totalStarsSpent || 0) > prevSpent || attempt === 4)) {
-              const hydrated = hydrateState({ state: remote.state as Partial<GameState>, coins: remote.coins });
-              setState(hydrated.state);
-              setCoins(hydrated.coins);
-              persist(hydrated.state, hydrated.coins);
-              if (Number(remoteDonate?.totalStarsSpent || 0) > prevSpent) {
-                playSfx('win');
-                notify(
-                  state.lang === 'en'
-                    ? 'Telegram Stars purchase credited!'
-                    : 'Покупка за Telegram Stars успешно начислена!'
-                );
-                break;
-              }
-            }
-            await new Promise((r) => window.setTimeout(r, 800));
-          }
+          await pollRemotePurchaseDelivery(
+            stateRef.current.donate.totalStarsSpent,
+            'Telegram Stars purchase credited!',
+            'Покупка за Telegram Stars успешно начислена!'
+          );
         } else if (payStatus === 'cancelled') {
           notify(state.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
         } else if (payStatus === 'unsupported') {
@@ -1385,6 +1573,40 @@ export default function App() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-3 items-start">
           <main className="lg:col-span-8 space-y-1.5 sm:space-y-3">
             <DesktopNavStrip {...navSharedProps} />
+
+            {apkUpdate && !apkUpdateDismissed && (
+              <div className="rounded-2xl bg-emerald-950/60 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-extrabold text-emerald-200 truncate">
+                    {state.lang === 'en'
+                      ? `Update available: v${apkUpdate.version}`
+                      : `Доступно обновление: v${apkUpdate.version}`}
+                  </div>
+                  {(apkUpdate.notesRu || apkUpdate.notesEn) && (
+                    <div className="text-[11px] text-slate-300 truncate">
+                      {state.lang === 'en' ? apkUpdate.notesEn || apkUpdate.notesRu : apkUpdate.notesRu || apkUpdate.notesEn}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void openExternalUrl(apkUpdate.apkUrl)}
+                    className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px]"
+                  >
+                    {state.lang === 'en' ? 'Download APK' : 'Скачать APK'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setApkUpdateDismissed(true)}
+                    className="w-7 h-7 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white text-xs font-bold"
+                    aria-label="Close"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
 
             <StreetEventBadge
               state={state}
@@ -1704,6 +1926,18 @@ export default function App() {
                   playerName={playerName}
                   nowMs={nowMs}
                   busySkuId={busyDonateSkuId}
+                  paymentRail={telegram.isActive() || !paddleClientEnabled ? 'stars' : 'paddle'}
+                  externalStarsOnly={!telegram.isActive() && !paddleClientEnabled}
+                  sessionReady={social.sessionReady}
+                  onRequestAuth={() => {
+                    setWebAuthMode('register');
+                    setWebAuthOpen(true);
+                  }}
+                  onOpenTelegramBot={
+                    telegramBotUsername
+                      ? () => void openExternalUrl(`https://t.me/${telegramBotUsername}`)
+                      : undefined
+                  }
                   onBuySku={handleBuyDonateSku}
                   onEquipCosmetic={handleEquipCosmetic}
                   onEquipMessageFrame={handleEquipMessageFrame}
@@ -2025,6 +2259,8 @@ export default function App() {
             state={state}
             tgActive={telegram.isActive()}
             authUserId={getAuthUserId() ?? telegram.getUserInfo()?.id ?? null}
+            authEmail={getAuthEmail()}
+            hasOnlineSession={social.sessionReady}
             isAdmin={social.sessionReady && getIsAdmin()}
             onClose={() => setSettingsOpen(false)}
             onToggleSound={() => {
@@ -2052,6 +2288,22 @@ export default function App() {
                   : state.lang === 'en'
                     ? 'Telegram bot alerts muted'
                     : 'Уведомления в Telegram отключены'
+              );
+            }}
+            onOpenWebAuth={() => {
+              playSfx('click');
+              setSettingsOpen(false);
+              setWebAuthMode('login');
+              setWebAuthOpen(true);
+            }}
+            onSignOutWeb={() => {
+              playSfx('click');
+              social.resetSessionState();
+              setSettingsOpen(false);
+              notify(
+                state.lang === 'en'
+                  ? 'Signed out from online account'
+                  : 'Вы вышли из онлайн-аккаунта'
               );
             }}
             onOpenHelp={() => {
@@ -2090,6 +2342,41 @@ export default function App() {
                   ? 'Local save reset to Day 1'
                   : 'Локальный прогресс сброшен до Дня 1'
               );
+            }}
+          />
+        )}
+
+        {webAuthOpen && (
+          <WebAuthModal
+            open={webAuthOpen}
+            lang={state.lang}
+            defaultMode={webAuthMode}
+            startParam={
+              extractIncomingTrafficSource(telegram.getStartParam()) ||
+              state.referral.referredByCode ||
+              undefined
+            }
+            onSuccess={async (mode) => {
+              await social.hydrateAfterAuth(mode);
+              playSfx('win');
+              notify(
+                mode === 'register'
+                  ? state.lang === 'en'
+                    ? 'Online account created!'
+                    : 'Онлайн-аккаунт создан!'
+                  : state.lang === 'en'
+                    ? 'Signed in and cloud save synced!'
+                    : 'Вход выполнен, облачный сейв синхронизирован!'
+              );
+              if (pendingPaddleSku) {
+                const sku = pendingPaddleSku;
+                setPendingPaddleSku(null);
+                void startPaddlePurchase(sku);
+              }
+            }}
+            onClose={() => {
+              setWebAuthOpen(false);
+              setPendingPaddleSku(null);
             }}
           />
         )}

@@ -21,6 +21,7 @@ export interface DonateSkuDef {
   id: string;
   category: DonateCategory;
   stars: number;
+  usdCents: number;
   icon: string;
   ruTitle: string;
   enTitle: string;
@@ -43,6 +44,24 @@ export interface DonateSkuDef {
   /** Cash packs */
   cashAmount?: number;
   bonusPct?: number;
+}
+
+export function starsToUsdCents(stars: number): number {
+  const s = Math.max(1, Math.round(Number(stars) || 0));
+  if (s <= 45) return 99;
+  if (s <= 65) return 149;
+  if (s <= 95) return 199;
+  if (s <= 125) return 249;
+  if (s <= 160) return 299;
+  if (s <= 195) return 399;
+  if (s <= 240) return 499;
+  if (s <= 295) return 599;
+  if (s <= 390) return 799;
+  return 999;
+}
+
+export function formatUsdCents(cents: number): string {
+  return `$${(Math.max(0, Math.round(Number(cents) || 0)) / 100).toFixed(2)}`;
 }
 
 export const DONATE_CONFIG = {
@@ -305,7 +324,9 @@ const RARITY_TAG_EN: Record<AvatarRarity, string> = {
   mythic: 'Mythic',
 };
 
-const AVATAR_SKUS: DonateSkuDef[] = PREMIUM_AVATARS.map((av) => ({
+type RawDonateSkuDef = Omit<DonateSkuDef, 'usdCents'>;
+
+const AVATAR_SKUS: RawDonateSkuDef[] = PREMIUM_AVATARS.map((av) => ({
   id: `sku_${av.id}`,
   category: 'avatars',
   stars: av.stars,
@@ -321,7 +342,7 @@ const AVATAR_SKUS: DonateSkuDef[] = PREMIUM_AVATARS.map((av) => ({
   previewAccentClass: av.accentClass,
 }));
 
-export const DONATE_CATALOG: DonateSkuDef[] = [
+const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
   // --- TAB 1: EXCLUSIVE AVATARS (Stars-only) ---
   ...AVATAR_SKUS,
 
@@ -718,6 +739,11 @@ export const DONATE_CATALOG: DonateSkuDef[] = [
     bonusPct: 20,
   },
 ];
+
+export const DONATE_CATALOG: DonateSkuDef[] = RAW_DONATE_CATALOG.map((sku) => ({
+  ...sku,
+  usdCents: starsToUsdCents(sku.stars),
+}));
 
 export const DONATE_SKU_MAP: Record<string, DonateSkuDef> = Object.fromEntries(
   DONATE_CATALOG.map((sku) => [sku.id, sku])

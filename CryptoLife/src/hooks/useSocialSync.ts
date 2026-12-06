@@ -18,6 +18,7 @@ import type { PlayerActionTarget } from '../components/Modals';
 import {
   auth,
   bindReferralRemote,
+  clearSession,
   createClanRemote,
   fetchChatMessages,
   fetchClanInvites,
@@ -151,63 +152,19 @@ export function useSocialSync({
   const chatChannelRef = useRef(chatChannel);
   chatChannelRef.current = chatChannel;
 
-  // Telegram Init, Auth & CloudStorage Hydration
-  useEffect(() => {
-    telegram.init(() => {
-      onTelegramBackRef.current();
-    });
-
-    const cloudPromise = telegram.loadCloud(CLOUD_KEY).then((cloudRaw) => {
-      if (cloudRaw) {
-        try {
-          const localRaw = localStorage.getItem(STORAGE_KEY);
-          if (!localRaw) {
-            const stayedOnStartScreen =
-              stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
-            const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
-            if (hydrated) {
-              setState(
-                stayedOnStartScreen
-                  ? hydrated.state
-                  : {
-                      ...hydrated.state,
-                      activeTab: stateRef.current.activeTab,
-                      marketTradeTab: stateRef.current.marketTradeTab,
-                      citySubtab: stateRef.current.citySubtab,
-                      socialSubtab: stateRef.current.socialSubtab,
-                    }
-              );
-              setCoins(hydrated.coins);
-            }
-          }
-        } catch {
-          // Ignore invalid cloud snapshot
-        }
-      }
-    });
-
-    let authCancelled = false;
-    void (async () => {
-      const retryDelays = [0, 1500, 3000, 5000, 8000];
-      let authenticated = hasSession();
-      for (let i = 0; i < retryDelays.length && !authenticated && !authCancelled; i++) {
-        if (retryDelays[i] > 0) {
-          await new Promise((r) => window.setTimeout(r, retryDelays[i]));
-          if (authCancelled) return;
-        }
-        authenticated = await auth(
-          telegram.getInitData(),
-          telegram.getUserInfo()?.displayName,
-          extractIncomingTrafficSource(telegram.getStartParam())
-        );
-      }
-      if (authCancelled || (!authenticated && !hasSession())) return;
+  const hydrateAfterAuth = useCallback(
+    async (
+      mode: 'login' | 'register' | 'auto' = 'auto',
+      cloudPromise: Promise<void> = Promise.resolve(),
+      isCancelled: () => boolean = () => false
+    ) => {
+      if (isCancelled() || !hasSession()) return;
       setSessionReady(true);
 
       const season = getSeasonClockState(Date.now()).seasonNumber;
       const serverRefCode = getServerReferralCode();
       void fetchLeaderboardSnapshot(season, 200).then((snap) => {
-        if (!authCancelled && snap) {
+        if (!isCancelled() && snap) {
           setLiveTop(snap.rows);
           setLiveTopMeta({
             totalPlayers: snap.totalPlayers,
@@ -217,7 +174,7 @@ export function useSocialSync({
         }
       });
       const [remote] = await Promise.all([fetchSavedState(), cloudPromise]);
-      if (authCancelled) return;
+      if (isCancelled()) return;
 
       let localSavedAtMs = 0;
       try {
@@ -232,7 +189,15 @@ export function useSocialSync({
         Number((remote?.state as Record<string, unknown> | undefined)?.adminRevision) || 0
       );
       const localAdminRev = Math.floor(Number(stateRef.current.adminRevision) || 0);
-      if (remote && (remoteSavedAtMs > localSavedAtMs || remoteAdminRev > localAdminRev)) {
+      const localUntouched =
+        stateRef.current.stats.tradesCount === 0 && !stateRef.current.tutorialDone;
+      const shouldAdoptRemote =
+        Boolean(remote) &&
+        (remoteSavedAtMs > localSavedAtMs ||
+          remoteAdminRev > localAdminRev ||
+          (mode === 'login' && localUntouched));
+
+      if (remote && shouldAdoptRemote) {
         const remoteParsed = parseSave(
           JSON.stringify({
             version: (remote as { version?: number }).version,
@@ -276,9 +241,9 @@ export function useSocialSync({
           }));
         }
         const ok = await syncNow(buildSyncPayload(stateToSync, coinsRef.current));
-        if (ok && !authCancelled) {
+        if (ok && !isCancelled()) {
           const freshSnap = await fetchLeaderboardSnapshot(season, 200);
-          if (!authCancelled && freshSnap) {
+          if (!isCancelled() && freshSnap) {
             setLiveTop(freshSnap.rows);
             setLiveTopMeta({
               totalPlayers: freshSnap.totalPlayers,
@@ -292,6 +257,76 @@ export function useSocialSync({
       if (stateRef.current.referral.referredByCode) {
         void bindReferralRemote(stateRef.current.referral.referredByCode);
       }
+    },
+    [coinsRef, persist, setCoins, setState, stateRef, updateAndSave]
+  );
+
+  const resetSessionState = useCallback(() => {
+    clearSession();
+    setSessionReady(false);
+    setLiveClanRoster(null);
+    setClanCapacityInfo(null);
+    setClanInvites([]);
+    setDmThreads([]);
+    setDmUnreadCount(0);
+    setActiveDmPeer(null);
+    setDmMessages([]);
+  }, []);
+
+  // Telegram Init, Auth & CloudStorage Hydration
+  useEffect(() => {
+    telegram.init(() => {
+      onTelegramBackRef.current();
+    });
+
+    const cloudPromise = telegram.loadCloud(CLOUD_KEY).then((cloudRaw) => {
+      if (cloudRaw) {
+        try {
+          const localRaw = localStorage.getItem(STORAGE_KEY);
+          if (!localRaw) {
+            const stayedOnStartScreen =
+              stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
+            const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
+            if (hydrated) {
+              setState(
+                stayedOnStartScreen
+                  ? hydrated.state
+                  : {
+                      ...hydrated.state,
+                      activeTab: stateRef.current.activeTab,
+                      marketTradeTab: stateRef.current.marketTradeTab,
+                      citySubtab: stateRef.current.citySubtab,
+                      socialSubtab: stateRef.current.socialSubtab,
+                    }
+              );
+              setCoins(hydrated.coins);
+            }
+          }
+        } catch {
+          // Ignore invalid cloud snapshot
+        }
+      }
+    });
+
+    let authCancelled = false;
+    void (async () => {
+      const initData = telegram.getInitData();
+      // Only retry auth backoff inside Telegram; outside Telegram, probe once for local DEV_AUTH=1.
+      const retryDelays = initData ? [0, 1500, 3000, 5000, 8000] : [0];
+      let authenticated = hasSession();
+      for (let i = 0; i < retryDelays.length && !authenticated && !authCancelled; i++) {
+        if (retryDelays[i] > 0) {
+          await new Promise((r) => window.setTimeout(r, retryDelays[i]));
+          if (authCancelled) return;
+        }
+        authenticated = await auth(
+          initData,
+          telegram.getUserInfo()?.displayName,
+          extractIncomingTrafficSource(telegram.getStartParam())
+        );
+      }
+      if (authCancelled || (!authenticated && !hasSession())) return;
+      await hydrateAfterAuth('auto', cloudPromise, () => authCancelled);
     })();
 
     const handleSyncViolation = (info: SyncViolationInfo) => {
@@ -1651,5 +1686,7 @@ export function useSocialSync({
     handleInviteToClan,
     handleRespondClanInvite,
     handleOpenClanChat,
+    hydrateAfterAuth,
+    resetSessionState,
   };
 }

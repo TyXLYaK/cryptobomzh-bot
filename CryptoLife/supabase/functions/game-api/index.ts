@@ -12,6 +12,7 @@ interface ServerStarSku {
   id: string;
   category: StarSkuCategory;
   stars: number;
+  usdCents: number;
   ruTitle: string;
   ruDesc: string;
   avatarId?: string;
@@ -24,7 +25,21 @@ interface ServerStarSku {
 
 const MAX_CASH_PACKS_PER_UTC_DAY = 3;
 
-const SERVER_STAR_CATALOG: ServerStarSku[] = [
+function starsToUsdCents(stars: number): number {
+  const s = Math.max(1, Math.round(Number(stars) || 0));
+  if (s <= 45) return 99;
+  if (s <= 65) return 149;
+  if (s <= 95) return 199;
+  if (s <= 125) return 249;
+  if (s <= 160) return 299;
+  if (s <= 195) return 399;
+  if (s <= 240) return 499;
+  if (s <= 295) return 599;
+  if (s <= 390) return 799;
+  return 999;
+}
+
+const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
   // Exclusive Collector Avatars
   {
     id: 'sku_av_star_street_hacker',
@@ -369,6 +384,11 @@ const SERVER_STAR_CATALOG: ServerStarSku[] = [
   },
 ];
 
+const SERVER_STAR_CATALOG: ServerStarSku[] = RAW_SERVER_STAR_CATALOG.map((item) => ({
+  ...item,
+  usdCents: starsToUsdCents(item.stars),
+}));
+
 const SERVER_STAR_MAP: Record<string, ServerStarSku> = Object.fromEntries(
   SERVER_STAR_CATALOG.map((item) => [item.id, item])
 );
@@ -531,6 +551,19 @@ const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN') || '';
 const webhookSecret = Deno.env.get('TELEGRAM_WEBHOOK_SECRET') || '';
 const sessionSecret = Deno.env.get('SESSION_SECRET') || '';
 const miniAppUrl = (Deno.env.get('MINI_APP_URL') || '').trim().replace(/\/+$/, '');
+const paddleApiKey = (Deno.env.get('PADDLE_API_KEY') || '').trim();
+const paddleWebhookSecret = (Deno.env.get('PADDLE_WEBHOOK_SECRET') || '').trim();
+const paddleEnvRaw = (Deno.env.get('PADDLE_ENV') || '').trim().toLowerCase();
+const paddleEnv: 'sandbox' | 'production' =
+  paddleEnvRaw === 'production' || paddleEnvRaw === 'live'
+    ? 'production'
+    : paddleEnvRaw === 'sandbox'
+      ? 'sandbox'
+      : paddleApiKey.startsWith('pdl_live_')
+        ? 'production'
+        : 'sandbox';
+const paddleCheckoutUrl = (Deno.env.get('PADDLE_CHECKOUT_URL') || '').trim().replace(/\/+$/, '');
+const paddlePriceMapRaw = (Deno.env.get('PADDLE_PRICE_MAP_JSON') || '').trim();
 const supportEmailBase = (Deno.env.get('SUPPORT_EMAIL_TO') || 'novellvisual@gmail.com').trim();
 const supportEmailFrom = (
   Deno.env.get('SUPPORT_EMAIL_FROM') || 'CryptoBomzh Support <onboarding@resend.dev>'
@@ -1816,6 +1849,18 @@ const allowedOrigins = (Deno.env.get('ALLOWED_ORIGINS') || '')
   .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
+const CAPACITOR_APP_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+]);
+
+function isOriginAllowed(origin: string | null): boolean {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  return CAPACITOR_APP_ORIGINS.has(origin);
+}
+
 const maxInitDataAgeSec = 60 * 60 * 24;
 const maxBodyBytes = 256_000;
 const encoder = new TextEncoder();
@@ -1863,7 +1908,7 @@ function normalizeReferralCode(raw: string): string {
 }
 
 function corsHeaders(origin: string | null): HeadersInit {
-  const permitted = origin && allowedOrigins.includes(origin) ? origin : 'null';
+  const permitted = origin && isOriginAllowed(origin) ? origin : 'null';
   return {
     'Access-Control-Allow-Origin': permitted,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -2004,6 +2049,173 @@ async function readBody(request: Request, limit = maxBodyBytes): Promise<Record<
   } catch {
     return null;
   }
+}
+
+const WEB_PBKDF2_ITERATIONS = 120_000;
+const webLoginFailures = new Map<string, number[]>();
+
+function isWebLoginRateLimited(email: string, nowMs = Date.now()): boolean {
+  const prev = webLoginFailures.get(email);
+  if (!prev || prev.length === 0) return false;
+  const recent = prev.filter((ts) => nowMs - ts < 300_000);
+  if (recent.length !== prev.length) {
+    if (recent.length === 0) webLoginFailures.delete(email);
+    else webLoginFailures.set(email, recent);
+  }
+  return recent.length >= 8;
+}
+
+function recordWebLoginFailure(email: string, nowMs = Date.now()): void {
+  const prev = (webLoginFailures.get(email) || []).filter((ts) => nowMs - ts < 300_000);
+  prev.push(nowMs);
+  webLoginFailures.set(email, prev);
+}
+
+function normalizeWebEmail(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toLowerCase().slice(0, 120);
+}
+
+function isValidWebEmail(email: string): boolean {
+  return Boolean(email && email.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email));
+}
+
+function isValidWebPassword(password: unknown): password is string {
+  return typeof password === 'string' && password.length >= 8 && password.length <= 128;
+}
+
+function sanitizeWebDisplayName(raw: unknown, emailFallback: string): string {
+  const cleaned =
+    typeof raw === 'string'
+      ? raw
+          .replace(/[\u0000-\u001F\u007F]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 32)
+      : '';
+  if (cleaned.length >= 2) return cleaned;
+  const local = emailFallback.split('@')[0]?.replace(/[^a-zA-Z0-9а-яА-ЯёЁ _-]/g, '').trim().slice(0, 20) || '';
+  return local.length >= 2 ? local : 'CryptoBum';
+}
+
+async function hashWebPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: WEB_PBKDF2_ITERATIONS },
+    key,
+    256
+  );
+  return `pbkdf2_sha256$${WEB_PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(bits))}`;
+}
+
+async function verifyWebPassword(password: string, storedHash: string): Promise<boolean> {
+  if (!password || !storedHash) return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isFinite(iterations) || iterations < 10_000 || iterations > 1_000_000) return false;
+  const salt = hexToBytes(parts[2]);
+  const expected = hexToBytes(parts[3]);
+  if (!salt || !expected || salt.length < 8 || expected.length !== 32) return false;
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+    key,
+    256
+  );
+  return constantTimeEqual(new Uint8Array(bits), expected);
+}
+
+async function verifyPaddleWebhookSignature(
+  signatureHeader: string | null,
+  rawBody: string,
+  secret: string,
+  nowSec = Math.floor(Date.now() / 1000),
+  maxToleranceSec = 300
+): Promise<boolean> {
+  if (!signatureHeader || !secret) return false;
+  let tsRaw = '';
+  const signatures: string[] = [];
+  for (const segment of signatureHeader.split(';')) {
+    const trimmed = segment.trim();
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const k = trimmed.slice(0, eq).trim();
+    const v = trimmed.slice(eq + 1).trim();
+    if (k === 'ts' && !tsRaw) tsRaw = v;
+    else if (k === 'h1' && v) signatures.push(v);
+  }
+  if (!tsRaw || signatures.length === 0 || !/^\d+$/.test(tsRaw)) return false;
+  const ts = Number(tsRaw);
+  if (!Number.isFinite(ts) || Math.abs(nowSec - ts) > maxToleranceSec) return false;
+  const expected = await hmac(encoder.encode(secret), `${tsRaw}:${rawBody}`);
+  for (const h1 of signatures) {
+    const provided = hexToBytes(h1);
+    if (provided && constantTimeEqual(expected, provided)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parsePaddlePriceMap(rawJson: string): Record<string, string> {
+  if (!rawJson) return {};
+  try {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v.trim().startsWith('pri_')) {
+        out[k] = v.trim();
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function extractPaddleTransactionCredit(
+  eventBody: Record<string, unknown>
+):
+  | {
+      kind: 'credit';
+      transactionId: string;
+      userId: number;
+      skuId: string;
+      currency: string;
+      paidMinorUnits: number | null;
+    }
+  | { kind: 'ignore' } {
+  if (eventBody.event_type !== 'transaction.completed') return { kind: 'ignore' };
+  const tx = eventBody.data;
+  if (!tx || typeof tx !== 'object' || Array.isArray(tx)) return { kind: 'ignore' };
+  const txRec = tx as Record<string, unknown>;
+  if (txRec.status !== 'completed') return { kind: 'ignore' };
+  const transactionId = typeof txRec.id === 'string' ? txRec.id.trim() : '';
+  const custom =
+    txRec.custom_data && typeof txRec.custom_data === 'object' && !Array.isArray(txRec.custom_data)
+      ? (txRec.custom_data as Record<string, unknown>)
+      : {};
+  const skuId = typeof custom.skuId === 'string' ? custom.skuId.trim() : '';
+  const userId = Number(custom.userId);
+  if (!transactionId || !skuId || !Number.isSafeInteger(userId) || userId <= 0) {
+    return { kind: 'ignore' };
+  }
+  const currency = typeof txRec.currency_code === 'string' ? txRec.currency_code.trim().toUpperCase() : 'USD';
+  const details =
+    txRec.details && typeof txRec.details === 'object' && !Array.isArray(txRec.details)
+      ? (txRec.details as Record<string, unknown>)
+      : null;
+  const totals =
+    details?.totals && typeof details.totals === 'object' && !Array.isArray(details.totals)
+      ? (details.totals as Record<string, unknown>)
+      : null;
+  const rawAmt = totals?.subtotal ?? totals?.total ?? null;
+  const paidNum = rawAmt !== null && rawAmt !== undefined ? Number(rawAmt) : NaN;
+  const paidMinorUnits = Number.isFinite(paidNum) ? Math.round(paidNum) : null;
+  return { kind: 'credit', transactionId, userId, skuId, currency, paidMinorUnits };
 }
 
 function resolveAction(url: URL): string {
@@ -2643,7 +2855,7 @@ Deno.serve(async (request) => {
   const origin = request.headers.get('origin');
   const headers = corsHeaders(origin);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-  if (origin && !allowedOrigins.includes(origin)) return json({ error: 'origin_not_allowed' }, 403, origin);
+  if (origin && !isOriginAllowed(origin)) return json({ error: 'origin_not_allowed' }, 403, origin);
 
   const url = new URL(request.url);
   const action = resolveAction(url);
@@ -2656,22 +2868,150 @@ Deno.serve(async (request) => {
           ok: true,
           mode: 'prod',
           paymentsEnabled: Boolean(botToken && webhookSecret),
+          paddleEnabled: Boolean(paddleApiKey && paddleWebhookSecret),
+          paddleEnv,
         },
         200,
         origin
       );
     }
 
-    // --- Telegram Stars catalog (public read) -------------------------------
+    // --- Telegram Stars & Paddle USD catalog (public read) ------------------
     if (action === 'stars/catalog' && request.method === 'GET') {
       return json(
         {
           paymentsEnabled: Boolean(botToken && webhookSecret),
+          paddleEnabled: Boolean(paddleApiKey && paddleWebhookSecret),
+          paddleEnv,
           items: SERVER_STAR_CATALOG,
         },
         200,
         origin
       );
+    }
+
+    // --- Paddle Billing Webhook (HMAC-SHA256 verified) ----------------------
+    if (action === 'paddle/webhook' && request.method === 'POST') {
+      if (!paddleWebhookSecret) {
+        return json({ ok: false, error: 'paddle_not_configured' }, 503, origin);
+      }
+      const declaredSize = Number(request.headers.get('content-length') || 0);
+      if (declaredSize > 128_000) return json({ error: 'payload_too_large' }, 413, origin);
+      const rawBody = await request.text();
+      if (encoder.encode(rawBody).byteLength > 128_000) {
+        return json({ error: 'payload_too_large' }, 413, origin);
+      }
+
+      const sigOk = await verifyPaddleWebhookSignature(
+        request.headers.get('paddle-signature'),
+        rawBody,
+        paddleWebhookSecret
+      );
+      if (!sigOk) {
+        return json({ ok: false, error: 'invalid_paddle_signature' }, 403, origin);
+      }
+
+      let eventBody: Record<string, unknown> | null = null;
+      try {
+        const parsed = JSON.parse(rawBody);
+        eventBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : null;
+      } catch {
+        return json({ ok: false, error: 'invalid_json' }, 400, origin);
+      }
+      if (!eventBody) return json({ ok: false, error: 'invalid_json' }, 400, origin);
+
+      const extracted = extractPaddleTransactionCredit(eventBody);
+      if (extracted.kind === 'ignore') {
+        return json({ ok: true, ignored: true }, 200, origin);
+      }
+
+      const sku = getServerStarSku(extracted.skuId);
+      if (!sku) {
+        return json({ ok: true, ignored: true, reason: 'unknown_sku' }, 200, origin);
+      }
+      if (
+        extracted.currency === 'USD' &&
+        extracted.paidMinorUnits !== null &&
+        extracted.paidMinorUnits < sku.usdCents
+      ) {
+        return json({ ok: false, error: 'underpaid_transaction' }, 400, origin);
+      }
+
+      const chargeId = `paddle_${extracted.transactionId}`;
+      await db.from('players').upsert(
+        {
+          user_id: extracted.userId,
+          referral_code: generateReferralCode(extracted.userId),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id', ignoreDuplicates: true }
+      );
+
+      let insertedCharge: unknown[] | null = null;
+      let chargeErr: { message?: string } | null = null;
+      const fullInsert = await db
+        .from('star_purchases')
+        .upsert(
+          {
+            charge_id: chargeId,
+            user_id: extracted.userId,
+            sku_id: sku.id,
+            stars_amount: sku.stars,
+            provider: 'paddle',
+            currency: extracted.currency.slice(0, 8),
+            amount_cents: sku.usdCents,
+          },
+          { onConflict: 'charge_id', ignoreDuplicates: true }
+        )
+        .select('charge_id');
+      if (fullInsert.error) {
+        const legacyInsert = await db
+          .from('star_purchases')
+          .upsert(
+            {
+              charge_id: chargeId,
+              user_id: extracted.userId,
+              sku_id: sku.id,
+              stars_amount: sku.stars,
+            },
+            { onConflict: 'charge_id', ignoreDuplicates: true }
+          )
+          .select('charge_id');
+        insertedCharge = legacyInsert.data;
+        chargeErr = legacyInsert.error;
+      } else {
+        insertedCharge = fullInsert.data;
+        chargeErr = null;
+      }
+
+      if (!chargeErr && Array.isArray(insertedCharge) && insertedCharge.length > 0) {
+        const { data: saveRow } = await db
+          .from('saves')
+          .select('state, coins')
+          .eq('user_id', extracted.userId)
+          .maybeSingle();
+        const applied = applyStarPurchaseToSnapshot(
+          (saveRow?.state as Record<string, unknown> | null) ?? null,
+          sku,
+          chargeId,
+          Date.now()
+        );
+        if (applied.ok) {
+          await db.from('saves').upsert(
+            {
+              user_id: extracted.userId,
+              state: applied.state,
+              coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'user_id' }
+          );
+        }
+      }
+
+      return json({ ok: true }, 200, origin);
     }
 
     // --- Telegram Bot Webhook (/start, pre_checkout_query, successful_payment)
@@ -2933,6 +3273,151 @@ Deno.serve(async (request) => {
           user: identity,
           referralCode,
           isAdmin: isAdminUser(identity.id),
+          mode: 'prod',
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Web / Android APK Email + Password Registration --------------------
+    if (action === 'auth/register' && request.method === 'POST') {
+      const body = await readBody(request, 8_000);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const email = normalizeWebEmail(body.email);
+      if (!isValidWebEmail(email)) return json({ ok: false, error: 'invalid_email' }, 400, origin);
+      if (!isValidWebPassword(body.password)) {
+        return json({ ok: false, error: 'weak_password' }, 400, origin);
+      }
+
+      const { data: existingAcc, error: accCheckErr } = await db
+        .from('web_accounts')
+        .select('user_id')
+        .eq('email', email)
+        .maybeSingle();
+      if (accCheckErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+      if (existingAcc) return json({ ok: false, error: 'email_taken' }, 409, origin);
+
+      let newUserId = 0;
+      const { data: rpcId, error: rpcErr } = await db.rpc('allocate_web_user_id');
+      if (!rpcErr && Number.isSafeInteger(Number(rpcId)) && Number(rpcId) > 0) {
+        newUserId = Number(rpcId);
+      } else {
+        const randBytes = crypto.getRandomValues(new Uint32Array(1));
+        newUserId = 9_000_000_000_000 + (randBytes[0] % 400_000_000) + 1;
+      }
+
+      const displayName = sanitizeWebDisplayName(body.displayName, email);
+      const authSeasonNum =
+        Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
+      const incomingSource = normalizeTrafficSourceTag(
+        typeof body.startParam === 'string' ? body.startParam : ''
+      );
+      const referralCode = generateReferralCode(newUserId, 0);
+      const passwordHash = await hashWebPassword(body.password);
+      const nowIso = new Date().toISOString();
+
+      const { error: playerInsErr } = await db.from('players').insert({
+        user_id: newUserId,
+        username: null,
+        display_name: displayName,
+        referral_code: referralCode,
+        season_number: authSeasonNum,
+        traffic_source: incomingSource,
+        updated_at: nowIso,
+      });
+      if (playerInsErr) throw playerInsErr;
+
+      const { error: accInsErr } = await db.from('web_accounts').insert({
+        user_id: newUserId,
+        email,
+        password_hash: passwordHash,
+        created_at: nowIso,
+        last_login_at: nowIso,
+      });
+      if (accInsErr) {
+        await db.from('players').delete().eq('user_id', newUserId);
+        if (accInsErr.code === '23505') {
+          return json({ ok: false, error: 'email_taken' }, 409, origin);
+        }
+        throw accInsErr;
+      }
+
+      return json(
+        {
+          ok: true,
+          token: await issueSession(newUserId),
+          user: { id: newUserId, username: '', displayName, email },
+          referralCode,
+          isAdmin: isAdminUser(newUserId),
+          mode: 'prod',
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Web / Android APK Email + Password Sign In -------------------------
+    if (action === 'auth/login' && request.method === 'POST') {
+      const body = await readBody(request, 8_000);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const email = normalizeWebEmail(body.email);
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!isValidWebEmail(email) || !password || password.length > 128) {
+        return json({ ok: false, error: 'invalid_credentials' }, 401, origin);
+      }
+      if (isWebLoginRateLimited(email)) {
+        return json({ ok: false, error: 'too_many_attempts' }, 429, origin);
+      }
+
+      const { data: accRow, error: accErr } = await db
+        .from('web_accounts')
+        .select('user_id, email, password_hash')
+        .eq('email', email)
+        .maybeSingle();
+      if (accErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+      if (!accRow || !(await verifyWebPassword(password, String(accRow.password_hash || '')))) {
+        recordWebLoginFailure(email);
+        return json({ ok: false, error: 'invalid_credentials' }, 401, origin);
+      }
+
+      const accUid = Number(accRow.user_id);
+      const { data: playerRow } = await db
+        .from('players')
+        .select('display_name, referral_code, is_banned, cheat_reason')
+        .eq('user_id', accUid)
+        .maybeSingle();
+      if (playerRow?.is_banned) {
+        return json(
+          { error: 'account_banned', reason: playerRow.cheat_reason || 'integrity_violation' },
+          403,
+          origin
+        );
+      }
+
+      const referralCode =
+        typeof playerRow?.referral_code === 'string' && playerRow.referral_code
+          ? playerRow.referral_code
+          : generateReferralCode(accUid, 0);
+      const displayName =
+        typeof playerRow?.display_name === 'string' && playerRow.display_name
+          ? playerRow.display_name
+          : sanitizeWebDisplayName('', email);
+
+      await db
+        .from('web_accounts')
+        .update({ last_login_at: new Date().toISOString() })
+        .eq('user_id', accUid);
+
+      return json(
+        {
+          ok: true,
+          token: await issueSession(accUid),
+          user: { id: accUid, username: '', displayName, email },
+          referralCode,
+          isAdmin: isAdminUser(accUid),
           mode: 'prod',
         },
         200,
@@ -3454,6 +3939,111 @@ Deno.serve(async (request) => {
       }
 
       return json({ ok: true, invoiceUrl: tgData.result }, 200, origin);
+    }
+
+    // --- Paddle Billing international USD checkout creation -----------------
+    if (action === 'paddle/create-checkout' && request.method === 'POST') {
+      if (!paddleApiKey || !paddleWebhookSecret) {
+        return json({ ok: false, error: 'paddle_not_configured' }, 503, origin);
+      }
+      const { data: banCheck } = await db
+        .from('players')
+        .select('is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (banCheck?.is_banned) {
+        return json({ ok: false, error: 'account_banned' }, 403, origin);
+      }
+
+      const body = await readBody(request, 4_000);
+      const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
+      const sku = getServerStarSku(skuId);
+      if (!sku) return json({ ok: false, error: 'invalid_sku' }, 400, origin);
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const dryRun = applyStarPurchaseToSnapshot(
+        (saveRow?.state as Record<string, unknown> | null) ?? null,
+        sku,
+        `paddle_check_${Date.now()}`,
+        Date.now()
+      );
+      if (!dryRun.ok) {
+        return json({ ok: false, error: dryRun.error || 'sku_not_eligible' }, 400, origin);
+      }
+
+      const apiBase =
+        paddleEnv === 'production' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
+      const priceMap = parsePaddlePriceMap(paddlePriceMapRaw);
+      const mappedPriceId = priceMap[sku.id];
+      const itemPayload = mappedPriceId
+        ? { quantity: 1, price_id: mappedPriceId }
+        : {
+            quantity: 1,
+            price: {
+              description: sku.ruDesc,
+              name: sku.ruTitle,
+              unit_price: {
+                amount: String(sku.usdCents),
+                currency_code: 'USD',
+              },
+              tax_mode: 'account_setting',
+              product: {
+                name: `CryptoBomzh: ${sku.ruTitle}`,
+                tax_category: 'standard',
+                description: sku.ruDesc,
+                type: 'custom',
+              },
+            },
+          };
+
+      const targetCheckoutBase =
+        paddleCheckoutUrl ||
+        (miniAppUrl.startsWith('https://') ? miniAppUrl : '') ||
+        (allowedOrigins[0]?.startsWith('https://') ? allowedOrigins[0] : '');
+
+      const txPayload: Record<string, unknown> = {
+        items: [itemPayload],
+        collection_mode: 'automatic',
+        custom_data: {
+          userId: String(userId),
+          skuId: sku.id,
+          source: 'paddle',
+        },
+        ...(targetCheckoutBase ? { checkout: { url: targetCheckoutBase } } : {}),
+      };
+
+      const paddleRes = await fetch(`${apiBase}/transactions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${paddleApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(txPayload),
+      });
+      const paddleData = (await paddleRes.json().catch(() => null)) as {
+        data?: { id?: string; checkout?: { url?: string | null } | null };
+      } | null;
+
+      if (!paddleRes.ok || !paddleData?.data?.id) {
+        return json({ ok: false, error: 'paddle_checkout_failed' }, 502, origin);
+      }
+
+      return json(
+        {
+          ok: true,
+          transactionId: String(paddleData.data.id),
+          checkoutUrl:
+            typeof paddleData.data.checkout?.url === 'string' ? paddleData.data.checkout.url : '',
+          env: paddleEnv,
+          amountUsdCents: sku.usdCents,
+        },
+        200,
+        origin
+      );
     }
 
     // --- Server-backed Referrals: bind inviter code -------------------------

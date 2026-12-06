@@ -93,3 +93,45 @@ VITE_TELEGRAM_BOT_USERNAME=<username_бота_без_собачки>
 > **Важно:** никогда не добавляй `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `SESSION_SECRET` или `SUPABASE_SERVICE_ROLE_KEY` в переменные с префиксом `VITE_`. Они живут только в секретах Supabase Edge Function.
 
 Собери (`npm run build`) и выложи `dist/` на хостинг с HTTPS, затем проверь, что этот же HTTPS-адрес указан в `ALLOWED_ORIGINS`, `MINI_APP_URL` и в `@BotFather`.
+
+---
+
+## Шаг 6. Международная оплата через Paddle (Web и Android APK)
+
+Игроки в Telegram платят через Telegram Stars (`⭐`), а игроки с Web/Android APK — картой (Visa / Mastercard), Apple Pay или Google Pay в долларах (USD) через **Paddle Billing**:
+
+1. Зарегистрируйся на [paddle.com](https://www.paddle.com) (для теста сначала можно включить **Sandbox** на [sandbox-vendors.paddle.com](https://sandbox-vendors.paddle.com)).
+2. В разделе **Developer Tools → Authentication** создай:
+   - **API Key** (`PADDLE_API_KEY`, для сервера — **не** добавляй префикс `VITE_`).
+   - **Client-side token** (`VITE_PADDLE_CLIENT_TOKEN`, используется на фронтенде для Overlay Checkout).
+3. В разделе **Developer Tools → Notifications** создай Webhook endpoint:
+   - **URL:** `https://<project-ref>.supabase.co/functions/v1/game-api?action=paddle/webhook`
+   - **Событие:** отметь `transaction.completed`.
+   - Скопируй **Webhook Secret Key** (`PADDLE_WEBHOOK_SECRET`).
+4. (По желанию) Создай в Paddle продукты/цены (`pri_...`) для каждого SKU из каталога и передай JSON-карту `{"sku_av_star_golden_bull":"pri_..."}` в `PADDLE_PRICE_MAP_JSON`. Если карта не задана, сервер передаст в Paddle inline USD-цену из каталога.
+5. Задай секреты Supabase:
+   ```sh
+   supabase secrets set PADDLE_API_KEY="<pdl_...>"
+   supabase secrets set PADDLE_WEBHOOK_SECRET="<pdl_ntfset_...>"
+   supabase secrets set PADDLE_ENV="sandbox" # или "production"
+   supabase secrets set PADDLE_CHECKOUT_URL="https://<твой-домен-игры>"
+   ```
+
+---
+
+## Шаг 7. Автосборка Android APK (Capacitor + GitHub Actions)
+
+В репозитории уже настроен Capacitor (`capacitor.config.ts`) и workflow `.github/workflows/build-android-apk.yml`.
+Android APK подключается к **тому же самому** Supabase-серверу, что и Telegram Mini App (общий лидерборд, кланы, P2P и чат):
+
+1. В настройках GitHub-репозитория (`Settings → Secrets and variables → Actions`) добавь:
+   - `VITE_SUPABASE_URL` = `https://<project-ref>.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` = `<anon_public_key>`
+   - `VITE_PADDLE_CLIENT_TOKEN` = `<paddle_client_token>` (опционально для Web/Overlay)
+   - `VITE_PADDLE_ENV` = `sandbox` или `production`
+   - `VITE_WEB_APP_URL` = `https://<твой-домен-игры>` (чтобы работали редиректы оплаты и проверка обновлений `version.json`)
+   - *(опционально для release-подписи)* `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+2. При каждом `git push` в `main` (или ручном запуске **Actions → Build Android APK → Run workflow**) GitHub автоматически:
+   - соберёт `dist/`,
+   - сгенерирует Android-проект через Capacitor и соберёт `CryptoBomzh.apk`,
+   - опубликует файл в **GitHub Releases (Latest)** — игрокам внутри APK будет приходить уведомление о выходе новой версии.

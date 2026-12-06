@@ -3,7 +3,9 @@ import {
   Banknote,
   Check,
   Clock,
+  CreditCard,
   Eye,
+  LogIn,
   MessageSquare,
   RotateCcw,
   Sparkles,
@@ -15,6 +17,7 @@ import type { AvatarRarity, DonateTab, GameState } from '../types/game';
 import {
   DONATE_CATALOG,
   DONATE_CONFIG,
+  formatUsdCents,
   getBoostRemainingMs,
   getDailyCashPacksUsed,
   getPremiumAvatar,
@@ -38,6 +41,11 @@ interface DonatePanelProps {
   playerName: string;
   nowMs: number;
   busySkuId: string | null;
+  paymentRail?: 'stars' | 'paddle';
+  externalStarsOnly?: boolean;
+  sessionReady?: boolean;
+  onRequestAuth?: () => void;
+  onOpenTelegramBot?: () => void;
   onBuySku: (sku: DonateSkuDef) => void;
   onEquipCosmetic: (cosmeticId: string) => void;
   onEquipMessageFrame: (frameId: string) => void;
@@ -65,6 +73,11 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   playerName,
   nowMs,
   busySkuId,
+  paymentRail = 'stars',
+  externalStarsOnly = false,
+  sessionReady = true,
+  onRequestAuth,
+  onOpenTelegramBot,
   onBuySku,
   onEquipCosmetic,
   onEquipMessageFrame,
@@ -78,6 +91,9 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   const [previewMessageFrameId, setPreviewMessageFrameId] = useState<string | null>(null);
 
   const isEn = state.lang === 'en';
+  const isPaddle = paymentRail === 'paddle';
+  const formatPriceLabel = (sku: DonateSkuDef) =>
+    isPaddle ? formatUsdCents(sku.usdCents) : `${sku.stars} ⭐`;
   const syndicate = getPlayerSyndicateInfo(state);
   const inClan = hasClan(state);
 
@@ -223,12 +239,65 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
             <RotateCcw className="w-3 h-3" />
             <span>{isEn ? 'Reset' : 'Сброс'}</span>
           </button>
+        ) : isPaddle ? (
+          <span className="text-xs font-extrabold font-mono-num text-emerald-300 shrink-0 whitespace-nowrap flex items-center gap-1">
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>USD</span>
+          </span>
         ) : (
           <span className="text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
             ⭐ Stars
           </span>
         )}
       </div>
+
+      {isPaddle ? (
+        <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/25 px-3 py-2 flex items-center justify-between gap-2.5 text-[11px]">
+          {!sessionReady && onRequestAuth ? (
+            <>
+              <span className="text-slate-300 leading-snug">
+                {isEn
+                  ? 'Sign in to sync purchases and pay via Card, Apple Pay or Google Pay.'
+                  : 'Войдите в аккаунт для облачной привязки покупок (Карта / Apple Pay / Google Pay).'}
+              </span>
+              <button
+                type="button"
+                onClick={onRequestAuth}
+                className="min-h-[32px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] flex items-center gap-1 shrink-0 transition"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Sign In' : 'Войти'}</span>
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center gap-2 text-slate-300">
+              <CreditCard className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span>
+                {isEn
+                  ? 'International checkout via Paddle: Visa / Mastercard, Apple Pay, Google Pay (USD).'
+                  : 'Международная оплата через Paddle: Visa / Mastercard, Apple Pay, Google Pay (USD).'}
+              </span>
+            </div>
+          )}
+        </div>
+      ) : externalStarsOnly ? (
+        <div className="rounded-2xl bg-[#0c101b] border border-amber-400/25 px-3 py-2 flex items-center justify-between gap-2.5 text-[11px]">
+          <span className="text-slate-300 leading-snug">
+            {isEn
+              ? 'Purchases use Telegram Stars (⭐) inside the Telegram Mini App.'
+              : 'Покупки за ⭐ Stars оформляются внутри Telegram-версии игры.'}
+          </span>
+          {onOpenTelegramBot && (
+            <button
+              type="button"
+              onClick={onOpenTelegramBot}
+              className="min-h-[32px] px-3 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 font-extrabold text-[11px] shrink-0 transition whitespace-nowrap"
+            >
+              {isEn ? 'Open Telegram' : 'Открыть в TG'}
+            </button>
+          )}
+        </div>
+      ) : null}
 
       {/* 4-Tab Segmented Switcher */}
       <div
@@ -339,7 +408,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                           {isEn ? sku.enTag : sku.ruTag}
                         </span>
                         <span className="font-extrabold text-amber-300 shrink-0 whitespace-nowrap">
-                          {sku.stars} ⭐
+                          {formatPriceLabel(sku)}
                         </span>
                       </div>
                     </div>
@@ -377,7 +446,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                       onClick={() => onBuySku(sku)}
                       className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                     >
-                      {busy ? (isEn ? 'Opening...' : 'Оплата...') : `${sku.stars} ⭐`}
+                      {busy ? (isEn ? 'Opening...' : 'Оплата...') : formatPriceLabel(sku)}
                     </button>
                   )}
                 </div>
@@ -476,7 +545,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                             {isEn ? sku.enTag : sku.ruTag}
                           </span>
                           <span className="text-slate-600" aria-hidden="true">·</span>
-                          <span className="font-extrabold text-amber-300">{sku.stars} ⭐</span>
+                          <span className="font-extrabold text-amber-300">{formatPriceLabel(sku)}</span>
                         </div>
                       </div>
                     </button>
@@ -513,7 +582,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         onClick={() => onBuySku(sku)}
                         className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                       >
-                        {busy ? (isEn ? 'Opening...' : 'Оплата...') : `${sku.stars} ⭐`}
+                        {busy ? (isEn ? 'Opening...' : 'Оплата...') : formatPriceLabel(sku)}
                       </button>
                     )}
                   </div>
@@ -605,7 +674,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                             {isEn ? sku.enTitle : sku.ruTitle}
                           </span>
                           <span className="text-[11px] font-extrabold font-mono-num text-amber-300 shrink-0">
-                            {sku.stars} ⭐
+                            {formatPriceLabel(sku)}
                           </span>
                         </div>
                         <div
@@ -658,7 +727,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                           onClick={() => onBuySku(sku)}
                           className="w-full min-h-[38px] rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-[0.99] border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num transition disabled:opacity-50 whitespace-nowrap"
                         >
-                          {busy ? (isEn ? 'Opening...' : 'Оплата...') : `${sku.stars} ⭐`}
+                          {busy ? (isEn ? 'Opening...' : 'Оплата...') : formatPriceLabel(sku)}
                         </button>
                       )}
                     </div>
@@ -747,9 +816,9 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         : 'Оплата...'
                       : active
                         ? isEn
-                          ? `Extend · ${sku.stars} ⭐`
-                          : `Продлить · ${sku.stars} ⭐`
-                        : `${sku.stars} ⭐`}
+                          ? `Extend · ${formatPriceLabel(sku)}`
+                          : `Продлить · ${formatPriceLabel(sku)}`
+                        : formatPriceLabel(sku)}
                   </button>
                 </div>
               );
@@ -811,7 +880,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         ? isEn
                           ? 'Opening...'
                           : 'Оплата...'
-                        : `${sku.stars} ⭐`}
+                        : formatPriceLabel(sku)}
                   </button>
                 </div>
               );

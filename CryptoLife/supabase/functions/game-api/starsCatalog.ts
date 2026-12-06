@@ -14,6 +14,7 @@ export interface ServerStarSku {
   id: string;
   category: StarSkuCategory;
   stars: number;
+  usdCents: number;
   ruTitle: string;
   ruDesc: string;
   avatarId?: string;
@@ -26,7 +27,21 @@ export interface ServerStarSku {
 
 export const MAX_CASH_PACKS_PER_UTC_DAY = 3;
 
-export const SERVER_STAR_CATALOG: ServerStarSku[] = [
+export function starsToUsdCents(stars: number): number {
+  const s = Math.max(1, Math.round(Number(stars) || 0));
+  if (s <= 45) return 99;
+  if (s <= 65) return 149;
+  if (s <= 95) return 199;
+  if (s <= 125) return 249;
+  if (s <= 160) return 299;
+  if (s <= 195) return 399;
+  if (s <= 240) return 499;
+  if (s <= 295) return 599;
+  if (s <= 390) return 799;
+  return 999;
+}
+
+const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
   // Exclusive Collector Avatars
   {
     id: 'sku_av_star_street_hacker',
@@ -370,6 +385,11 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     cashAmount: 2600,
   },
 ];
+
+export const SERVER_STAR_CATALOG: ServerStarSku[] = RAW_SERVER_STAR_CATALOG.map((item) => ({
+  ...item,
+  usdCents: starsToUsdCents(item.stars),
+}));
 
 export const SERVER_STAR_MAP: Record<string, ServerStarSku> = Object.fromEntries(
   SERVER_STAR_CATALOG.map((item) => [item.id, item])

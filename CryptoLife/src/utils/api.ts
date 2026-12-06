@@ -56,6 +56,8 @@ try {
 let serverMode: 'dev' | 'prod' | null = null;
 let serverReferralCode: string | null = null;
 let authUserId: number | null = null;
+let authEmail: string | null = null;
+let authDisplayName: string | null = null;
 let authIsAdmin = false;
 let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
@@ -81,12 +83,34 @@ export function getAuthUserId(): number | null {
   return authUserId;
 }
 
+export function getAuthEmail(): string | null {
+  return authEmail;
+}
+
+export function getAuthDisplayName(): string | null {
+  return authDisplayName;
+}
+
 export function getIsAdmin(): boolean {
   return authIsAdmin;
 }
 
 export function hasSession(): boolean {
   return token != null;
+}
+
+export function clearSession(): void {
+  token = null;
+  authUserId = null;
+  authEmail = null;
+  authDisplayName = null;
+  authIsAdmin = false;
+  serverReferralCode = null;
+  pending = null;
+  if (flushTimer !== null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<any | null> {
@@ -139,8 +163,11 @@ export async function auth(initData: string, displayName?: string, startParam?: 
     if (!rawRes.ok || !res?.token) return false;
     token = String(res.token);
     serverMode = (res.mode as 'dev' | 'prod') ?? null;
-    const uid = Number((res.user as { id?: unknown } | undefined)?.id);
+    const u = res.user as { id?: unknown; displayName?: unknown; email?: unknown } | undefined;
+    const uid = Number(u?.id);
     authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
+    authDisplayName = typeof u?.displayName === 'string' && u.displayName ? u.displayName : null;
+    authEmail = typeof u?.email === 'string' && u.email ? u.email : null;
     authIsAdmin = Boolean(res.isAdmin);
     if (typeof res.referralCode === 'string' && res.referralCode) {
       serverReferralCode = res.referralCode;
@@ -148,6 +175,102 @@ export async function auth(initData: string, displayName?: string, startParam?: 
     return true;
   } catch {
     return false;
+  }
+}
+
+export interface WebAuthResult {
+  ok: boolean;
+  error?: string;
+  reason?: string;
+}
+
+function applyWebAuthResponse(res: Record<string, unknown>): boolean {
+  if (!res.token) return false;
+  token = String(res.token);
+  serverMode = (res.mode as 'dev' | 'prod') ?? null;
+  const u = res.user as { id?: unknown; displayName?: unknown; email?: unknown } | undefined;
+  const uid = Number(u?.id);
+  authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
+  authDisplayName = typeof u?.displayName === 'string' && u.displayName ? u.displayName : null;
+  authEmail = typeof u?.email === 'string' && u.email ? u.email : null;
+  authIsAdmin = Boolean(res.isAdmin);
+  if (typeof res.referralCode === 'string' && res.referralCode) {
+    serverReferralCode = res.referralCode;
+  }
+  return true;
+}
+
+export async function registerWebAccount(params: {
+  email: string;
+  password: string;
+  displayName?: string;
+  startParam?: string;
+}): Promise<WebAuthResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/register'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({
+        email: params.email,
+        password: params.password,
+        displayName: params.displayName || '',
+        startParam: params.startParam || '',
+      }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res)) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'register_failed',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function loginWebAccount(params: {
+  email: string;
+  password: string;
+}): Promise<WebAuthResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/login'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({
+        email: params.email,
+        password: params.password,
+      }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return {
+        ok: false,
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : undefined,
+      };
+    }
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res)) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'login_failed',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'network_error' };
   }
 }
 
@@ -328,6 +451,44 @@ export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceRes
     return { ok: false, error: data?.error || 'stars_not_configured' };
   } catch {
     return { ok: false, error: 'stars_not_configured' };
+  }
+}
+
+export interface PaddleCheckoutResponse {
+  ok: boolean;
+  transactionId?: string;
+  checkoutUrl?: string;
+  env?: 'sandbox' | 'production';
+  amountUsdCents?: number;
+  error?: string;
+}
+
+/** Creates an authenticated Paddle Billing checkout transaction for USD card/Apple Pay/Google Pay. */
+export async function createPaddleCheckout(skuId: string): Promise<PaddleCheckoutResponse> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await fetch(endpoint('/paddle/create-checkout'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ skuId }),
+    });
+    const data = (await res.json().catch(() => null)) as PaddleCheckoutResponse | null;
+    if (res.ok && data?.ok && data.transactionId) {
+      return {
+        ok: true,
+        transactionId: String(data.transactionId),
+        checkoutUrl: typeof data.checkoutUrl === 'string' ? data.checkoutUrl : '',
+        env: data.env === 'production' ? 'production' : 'sandbox',
+        amountUsdCents: Number(data.amountUsdCents) || 0,
+      };
+    }
+    return { ok: false, error: data?.error || 'paddle_not_configured' };
+  } catch {
+    return { ok: false, error: 'paddle_not_configured' };
   }
 }
 

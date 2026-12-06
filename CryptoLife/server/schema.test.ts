@@ -8,6 +8,17 @@ import {
   MAX_CASH_PACKS_PER_UTC_DAY,
   SERVER_STAR_CATALOG,
 } from '../supabase/functions/game-api/starsCatalog';
+import {
+  extractPaddleTransactionCredit,
+  hashWebPassword,
+  isValidWebEmail,
+  isValidWebPassword,
+  normalizeWebEmail,
+  parsePaddlePriceMap,
+  sanitizeWebDisplayName,
+  verifyPaddleWebhookSignature,
+  verifyWebPassword,
+} from './webAuthAndPaddle';
 
 const coreMigrationUrl = new URL(
   '../supabase/migrations/202611290001_online_game_core.sql',
@@ -66,6 +77,10 @@ const minigamesNotifMigrationUrl = new URL(
   '../supabase/migrations/202612040014_minigames_stats_and_notifications.sql',
   import.meta.url
 );
+const apkPaddleMigrationUrl = new URL(
+  '../supabase/migrations/202612050015_apk_auth_and_paddle.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -86,12 +101,19 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(mafiaMigrationUrl, 'utf8'));
       await db.exec(await readFile(battleshipMigrationUrl, 'utf8'));
       await db.exec(await readFile(minigamesNotifMigrationUrl, 'utf8'));
+      await db.exec(await readFile(apkPaddleMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'web_accounts')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('web_accounts.user_id')).toBe(true);
+      expect(names.has('web_accounts.email')).toBe(true);
+      expect(names.has('web_accounts.password_hash')).toBe(true);
+      expect(names.has('star_purchases.provider')).toBe(true);
+      expect(names.has('star_purchases.currency')).toBe(true);
+      expect(names.has('star_purchases.amount_cents')).toBe(true);
       expect(names.has('battleship_rooms.code')).toBe(true);
       expect(names.has('battleship_rooms.password_hash')).toBe(true);
       expect(names.has('battleship_rooms.host_user_id')).toBe(true);
@@ -327,6 +349,23 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         selfDuelBlocked = true;
       }
       expect(selfDuelBlocked).toBe(true);
+
+      // Verify web_accounts locks anon/authenticated out, allows service_role, and allocates >= 9T IDs
+      const webGrants = await db.query<{
+        anon_web: boolean;
+        auth_web: boolean;
+        service_web: boolean;
+        next_web_id: string;
+      }>(
+        `select has_table_privilege('anon', 'public.web_accounts', 'SELECT') as anon_web,
+                has_table_privilege('authenticated', 'public.web_accounts', 'SELECT') as auth_web,
+                has_table_privilege('service_role', 'public.web_accounts', 'INSERT') as service_web,
+                public.allocate_web_user_id()::text as next_web_id`
+      );
+      expect(webGrants.rows[0]?.anon_web).toBe(false);
+      expect(webGrants.rows[0]?.auth_web).toBe(false);
+      expect(webGrants.rows[0]?.service_web).toBe(true);
+      expect(Number(webGrants.rows[0]?.next_web_id)).toBeGreaterThanOrEqual(9000000000001);
     } finally {
       await db.close();
     }
@@ -369,6 +408,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes('tg_notifications_enabled')).toBe(true);
     expect(indexSource.includes("'minigames/summary'")).toBe(true);
     expect(indexSource.includes("'settings/notifications'")).toBe(true);
+    expect(indexSource.includes("'auth/register'")).toBe(true);
+    expect(indexSource.includes("'auth/login'")).toBe(true);
+    expect(indexSource.includes("'paddle/create-checkout'")).toBe(true);
+    expect(indexSource.includes("'paddle/webhook'")).toBe(true);
+    expect(indexSource.includes('CAPACITOR_APP_ORIGINS')).toBe(true);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
 
@@ -378,6 +422,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(serverSku).not.toBeNull();
       expect(serverSku?.category).toBe(clientSku.category);
       expect(serverSku?.stars).toBe(clientSku.stars);
+      expect(serverSku?.usdCents).toBe(clientSku.usdCents);
+      expect(clientSku.usdCents).toBeGreaterThanOrEqual(99);
       expect(serverSku?.avatarId).toBe(clientSku.avatarId);
       expect(serverSku?.cosmeticId).toBe(clientSku.cosmeticId);
       expect(serverSku?.messageFrameId).toBe(clientSku.messageFrameId);
@@ -478,6 +524,75 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes('myEntry')).toBe(true);
     expect(indexSource.includes('coreProfileUpdate')).toBe(true);
     expect(indexSource.includes('if (profileUpdErr)')).toBe(true);
+  });
+
+  test('Web password hashing and Paddle Billing HMAC-SHA256 webhook verification', async () => {
+    expect(normalizeWebEmail(' Player@Example.COM ')).toBe('player@example.com');
+    expect(isValidWebEmail('player@example.com')).toBe(true);
+    expect(isValidWebEmail('invalid-email')).toBe(false);
+    expect(isValidWebPassword('short')).toBe(false);
+    expect(isValidWebPassword('strongpass123')).toBe(true);
+    expect(sanitizeWebDisplayName('  Alice\u0007Crypto  ', 'bob@example.com')).toBe('Alice Crypto');
+    expect(sanitizeWebDisplayName('', 'alex@example.com')).toBe('alex');
+
+    const stored = await hashWebPassword('my-secret-password');
+    expect(stored.startsWith('pbkdf2_sha256$')).toBe(true);
+    expect(await verifyWebPassword('my-secret-password', stored)).toBe(true);
+    expect(await verifyWebPassword('wrong-password', stored)).toBe(false);
+    expect(await verifyWebPassword('my-secret-password', 'bad-format')).toBe(false);
+
+    const priceMap = parsePaddlePriceMap('{"sku_vip":"pri_123","bad":"not_a_price"}');
+    expect(priceMap).toEqual({ sku_vip: 'pri_123' });
+
+    const webhookSecret = 'pdl_ntfset_test_secret_key_12345';
+    const rawBody = JSON.stringify({
+      event_type: 'transaction.completed',
+      data: {
+        id: 'txn_01j123456',
+        status: 'completed',
+        currency_code: 'USD',
+        custom_data: { userId: 9000000000007, skuId: 'sku_cash_small' },
+        details: { totals: { subtotal: '199' } },
+      },
+    });
+    const nowSec = 1_765_000_000;
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(webhookSecret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sigBytes = new Uint8Array(
+      await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${nowSec}:${rawBody}`))
+    );
+    const sigHex = Array.from(sigBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const header = `ts=${nowSec};h1=${sigHex}`;
+
+    expect(await verifyPaddleWebhookSignature(header, rawBody, webhookSecret, nowSec + 15)).toBe(true);
+    expect(await verifyPaddleWebhookSignature(header, `${rawBody} `, webhookSecret, nowSec + 15)).toBe(
+      false
+    );
+    expect(await verifyPaddleWebhookSignature(header, rawBody, webhookSecret, nowSec + 450)).toBe(false);
+    expect(
+      await verifyPaddleWebhookSignature(`ts=${nowSec};h1=${'0'.repeat(64)}`, rawBody, webhookSecret, nowSec)
+    ).toBe(false);
+
+    const parsedTx = extractPaddleTransactionCredit(JSON.parse(rawBody) as Record<string, unknown>);
+    expect(parsedTx).toEqual({
+      kind: 'credit',
+      transactionId: 'txn_01j123456',
+      userId: 9000000000007,
+      skuId: 'sku_cash_small',
+      currency: 'USD',
+      paidMinorUnits: 199,
+    });
+    expect(
+      extractPaddleTransactionCredit({
+        event_type: 'transaction.created',
+        data: { id: 'txn_x', status: 'draft', custom_data: { userId: 1, skuId: 'sku_cash_small' } },
+      })
+    ).toEqual({ kind: 'ignore' });
   });
 });
 
