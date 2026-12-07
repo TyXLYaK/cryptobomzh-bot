@@ -65,11 +65,15 @@ jobs:
           fi
           mkdir -p "$HOME/.ssh"
           KEY_FILE="$HOME/.ssh/moscow_vps"
-          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+          if printf '%s' "$VPS_SSH_KEY" | grep -q "BEGIN"; then
+            printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+          else
+            printf '%s' "$VPS_SSH_KEY" | tr -d '[:space:]' | base64 -d > "$KEY_FILE"
+          fi
           chmod 600 "$KEY_FILE"
 
           if ! ssh-keygen -y -f "$KEY_FILE" >/dev/null 2>&1; then
-            echo "::error::MOSCOW_VPS_SSH_KEY is malformed (check BEGIN/END lines and copy without line-wrap corruption)."
+            echo "::error::MOSCOW_VPS_SSH_KEY is malformed. Run 'base64 -w 0 /root/.ssh/github_deploy_ed25519; echo' on VPS and paste that single line."
             exit 1
           fi
 
