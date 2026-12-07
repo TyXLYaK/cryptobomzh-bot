@@ -73,6 +73,10 @@ jobs:
           VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
           VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
         run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in GitHub Actions Variables/Secrets! Add them under Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
           node -e '
             const fs = require("fs");
             const p = "./public/version.json";
@@ -83,6 +87,7 @@ jobs:
             fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
           '
           bun run build
+          rm -rf dist/downloads dist/assets/aistudio
 
       - name: Prepare Capacitor Android project
         working-directory: ${{ steps.root.outputs.dir }}
@@ -102,7 +107,7 @@ jobs:
               const fs = require("fs");
               const p = "android/app/src/main/AndroidManifest.xml";
               let xml = fs.readFileSync(p, "utf8");
-              if (!xml.includes("com.cryptobomzh.game")) {
+              if (!xml.includes("auth-callback")) {
                 const filter =
                   "            <intent-filter>\n" +
                   "                <action android:name=\"android.intent.action.VIEW\" />\n" +
@@ -151,6 +156,16 @@ jobs:
             ./gradlew assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk ../CryptoBomzh.apk
             echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$BUILD_TOOLS_DIR" ]; then
+            if [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+              "$BUILD_TOOLS_DIR/apksigner" verify --verbose ../CryptoBomzh.apk
+            fi
+            if [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+              "$BUILD_TOOLS_DIR/aapt2" dump badging ../CryptoBomzh.apk | head -n 5
+            fi
           fi
 
       - name: Upload APK artifact

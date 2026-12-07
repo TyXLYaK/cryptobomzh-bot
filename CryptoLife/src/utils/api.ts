@@ -1,0 +1,1803 @@
+// Клиентский слой синхронизации с backend.
+// Игра остаётся local-first: локальное сохранение главное, сервер — фон и лидерборд.
+import type { ClanRoleId, ClanRoleLabels, CoinId, CopyTraderProfile } from '../types/game';
+import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
+import type { AdminTrafficSourcesResponse } from '../core/attribution';
+import type { MafiaChatChannel, MafiaRoomSummary, MafiaRoomView } from '../core/mafia';
+import type {
+  BattleshipRoomSummary,
+  BattleshipRoomView,
+  BattleshipShip,
+} from '../core/battleship';
+
+const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
+const SYNC_MIN_INTERVAL_MS = 5000;
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, '') || '';
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const API_ROOT = SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/game-api` : '/api';
+
+export interface LeaderRow {
+  id: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  points: number;
+  isPlayer: boolean;
+  isOnline?: boolean;
+  lastSeenAt?: string | null;
+}
+
+export interface LeaderboardSnapshot {
+  rows: LeaderRow[];
+  totalPlayers: number;
+  myRank: number | null;
+  myEntry: LeaderRow | null;
+}
+
+export interface SyncPayload {
+  state: unknown;
+  coins: unknown;
+}
+
+export interface RemoteSave {
+  state: Record<string, unknown>;
+  coins: Array<{ id: CoinId; price: number; prevPrice: number; history: number[] }>;
+  updated_at: string;
+}
+
+// Keep session bearer token in memory only (never persist credentials in localStorage).
+let token: string | null = null;
+try {
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
+} catch {
+  // ignore storage restrictions
+}
+
+let serverMode: 'dev' | 'prod' | null = null;
+let serverReferralCode: string | null = null;
+let authUserId: number | null = null;
+let authEmail: string | null = null;
+let authDisplayName: string | null = null;
+let authProvider: 'telegram' | 'google' | 'email' | null = null;
+let authNicknameChangesLeft = 1;
+let authIsNewAccount = false;
+let authIsAdmin = false;
+let pending: SyncPayload | null = null;
+let flushTimer: number | null = null;
+let lastFlushAt = 0;
+
+function endpoint(path: string): string {
+  if (!SUPABASE_URL) return `${API_ROOT}${path}`;
+  const [pathname, queryString = ''] = path.split('?');
+  const query = new URLSearchParams(queryString);
+  query.set('action', pathname.replace(/^\/+/, ''));
+  return `${API_ROOT}?${query.toString()}`;
+}
+
+export function getServerMode(): 'dev' | 'prod' | null {
+  return serverMode;
+}
+
+export function getServerReferralCode(): string | null {
+  return serverReferralCode;
+}
+
+export function getAuthUserId(): number | null {
+  return authUserId;
+}
+
+export function getAuthEmail(): string | null {
+  return authEmail;
+}
+
+export function getAuthDisplayName(): string | null {
+  return authDisplayName;
+}
+
+export function getAuthProvider(): 'telegram' | 'google' | 'email' | null {
+  return authProvider;
+}
+
+export function getNicknameChangesLeft(): number {
+  return authNicknameChangesLeft;
+}
+
+export function getAuthIsNewAccount(): boolean {
+  return authIsNewAccount;
+}
+
+export function getIsAdmin(): boolean {
+  return authIsAdmin;
+}
+
+export function hasSession(): boolean {
+  return token != null;
+}
+
+export function clearSession(): void {
+  token = null;
+  authUserId = null;
+  authEmail = null;
+  authDisplayName = null;
+  authProvider = null;
+  authNicknameChangesLeft = 1;
+  authIsNewAccount = false;
+  authIsAdmin = false;
+  serverReferralCode = null;
+  pending = null;
+  if (flushTimer !== null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<any | null> {
+  try {
+    const res = await fetch(endpoint(path), {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers || {}),
+      },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null; // сервер недоступен — игра продолжает работать локально
+  }
+}
+
+/** Обмен initData на сессию. Без initData (обычный браузер) сервер выдаёт dev-сессию. */
+export async function auth(initData: string, displayName?: string, startParam?: string): Promise<boolean> {
+  const body: Record<string, unknown> = {};
+  if (initData) {
+    body.initData = initData;
+  } else {
+    body.devUser = { id: 1, username: 'dev_player', displayName: displayName || 'Тестовый Бомж' };
+  }
+  if (startParam && startParam.trim()) {
+    body.startParam = startParam.trim().slice(0, 80);
+  }
+  try {
+    const rawRes = await fetch(endpoint('/auth'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return false;
+    }
+    if (!rawRes.ok || !res?.token) return false;
+    token = String(res.token);
+    serverMode = (res.mode as 'dev' | 'prod') ?? null;
+    const u = res.user as { id?: unknown; displayName?: unknown; email?: unknown } | undefined;
+    const uid = Number(u?.id);
+    authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
+    authDisplayName = typeof u?.displayName === 'string' && u.displayName ? u.displayName : null;
+    authEmail = typeof u?.email === 'string' && u.email ? u.email : null;
+    authProvider = 'telegram';
+    authNicknameChangesLeft =
+      typeof res.nicknameChangesLeft === 'number'
+        ? Math.max(0, Math.min(1, Math.trunc(res.nicknameChangesLeft)))
+        : typeof res.nicknameChanges === 'number'
+          ? Math.max(0, 1 - Math.trunc(res.nicknameChanges))
+          : 1;
+    authIsNewAccount = Boolean(res.isNewAccount);
+    authIsAdmin = Boolean(res.isAdmin);
+    if (typeof res.referralCode === 'string' && res.referralCode) {
+      serverReferralCode = res.referralCode;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface WebAuthResult {
+  ok: boolean;
+  error?: string;
+  reason?: string;
+}
+
+function applyWebAuthResponse(
+  res: Record<string, unknown>,
+  provider: 'telegram' | 'google' | 'email' = 'email'
+): boolean {
+  if (!res.token) return false;
+  token = String(res.token);
+  serverMode = (res.mode as 'dev' | 'prod') ?? null;
+  const u = res.user as { id?: unknown; displayName?: unknown; email?: unknown } | undefined;
+  const uid = Number(u?.id);
+  authUserId = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
+  authDisplayName = typeof u?.displayName === 'string' && u.displayName ? u.displayName : null;
+  authEmail = typeof u?.email === 'string' && u.email ? u.email : null;
+  authProvider = provider;
+  authNicknameChangesLeft =
+    typeof res.nicknameChangesLeft === 'number'
+      ? Math.max(0, Math.min(1, Math.trunc(res.nicknameChangesLeft)))
+      : typeof res.nicknameChanges === 'number'
+        ? Math.max(0, 1 - Math.trunc(res.nicknameChanges))
+        : 1;
+  authIsNewAccount = Boolean(res.isNewAccount);
+  authIsAdmin = Boolean(res.isAdmin);
+  if (typeof res.referralCode === 'string' && res.referralCode) {
+    serverReferralCode = res.referralCode;
+  }
+  return true;
+}
+
+export async function registerWebAccount(params: {
+  email: string;
+  password: string;
+  displayName?: string;
+  startParam?: string;
+}): Promise<WebAuthResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/register'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({
+        email: params.email,
+        password: params.password,
+        displayName: params.displayName || '',
+        startParam: params.startParam || '',
+      }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res)) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'register_failed',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function loginWebAccount(params: {
+  email: string;
+  password: string;
+}): Promise<WebAuthResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/login'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({
+        email: params.email,
+        password: params.password,
+      }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return {
+        ok: false,
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : undefined,
+      };
+    }
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res, 'email')) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'login_failed',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface TelegramLinkStartResult {
+  ok: boolean;
+  code?: string;
+  botUrl?: string;
+  error?: string;
+}
+
+export async function startTelegramLinkAuth(startParam?: string): Promise<TelegramLinkStartResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/telegram-link/start'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({ startParam: startParam || '' }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!rawRes.ok || !res?.ok || typeof res.code !== 'string' || typeof res.botUrl !== 'string') {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'tg_link_failed',
+      };
+    }
+    return { ok: true, code: res.code, botUrl: res.botUrl };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface TelegramLinkPollResult {
+  ok: boolean;
+  status: 'pending' | 'approved' | 'expired' | 'error';
+  error?: string;
+  reason?: string;
+}
+
+export async function pollTelegramLinkAuth(code: string): Promise<TelegramLinkPollResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/telegram-link/poll'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({ code }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return {
+        ok: false,
+        status: 'error',
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : undefined,
+      };
+    }
+    const status = res?.status;
+    if (status === 'approved' && res && applyWebAuthResponse(res, 'telegram')) {
+      return { ok: true, status: 'approved' };
+    }
+    if (status === 'pending') return { ok: true, status: 'pending' };
+    if (status === 'expired') return { ok: false, status: 'expired' };
+    return {
+      ok: false,
+      status: 'error',
+      error: typeof res?.error === 'string' ? res.error : 'poll_failed',
+    };
+  } catch {
+    return { ok: false, status: 'error', error: 'network_error' };
+  }
+}
+
+export type GoogleOAuthStatus = 'enabled' | 'disabled' | 'not_configured' | 'network_error';
+
+export function isBackendConfigured(): boolean {
+  return Boolean(SUPABASE_URL);
+}
+
+export async function checkGoogleOAuthStatus(): Promise<GoogleOAuthStatus> {
+  if (!SUPABASE_URL) return 'not_configured';
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+      headers: {
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+    });
+    if (!res.ok) return 'network_error';
+    const data = (await res.json().catch(() => null)) as { external?: { google?: unknown } } | null;
+    if (!data || typeof data.external !== 'object' || data.external === null) {
+      return 'network_error';
+    }
+    return data.external.google === true ? 'enabled' : 'disabled';
+  } catch {
+    return 'network_error';
+  }
+}
+
+export async function isGoogleOAuthEnabled(): Promise<boolean> {
+  return (await checkGoogleOAuthStatus()) === 'enabled';
+}
+
+export function buildGoogleOAuthUrl(redirectTo: string): string {
+  if (!SUPABASE_URL) return '';
+  return `${SUPABASE_URL}/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=${encodeURIComponent(redirectTo)}`;
+}
+
+export interface ChangeNicknameResult {
+  ok: boolean;
+  displayName?: string;
+  nicknameChangesLeft?: number;
+  error?: string;
+}
+
+export async function changeAccountNickname(nickname: string): Promise<ChangeNicknameResult> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const rawRes = await fetch(endpoint('/profile/nickname'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ nickname }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 409 && res?.error === 'nickname_limit_reached') {
+      authNicknameChangesLeft = 0;
+      return { ok: false, error: 'nickname_limit_reached', nicknameChangesLeft: 0 };
+    }
+    if (!rawRes.ok || !res?.ok || typeof res.displayName !== 'string') {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'nickname_change_failed',
+      };
+    }
+    authDisplayName = res.displayName;
+    authNicknameChangesLeft = 0;
+    return {
+      ok: true,
+      displayName: res.displayName,
+      nicknameChangesLeft: 0,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function loginWithGoogleAccessToken(
+  accessToken: string,
+  startParam?: string
+): Promise<WebAuthResult> {
+  try {
+    const rawRes = await fetch(endpoint('/auth/google'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({
+        accessToken,
+        startParam: startParam || '',
+      }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (rawRes.status === 403 && res?.error === 'account_banned') {
+      syncViolationHandler?.({
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : 'integrity_violation',
+        banned: true,
+      });
+      return {
+        ok: false,
+        error: 'account_banned',
+        reason: typeof res.reason === 'string' ? res.reason : undefined,
+      };
+    }
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res, 'google')) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'google_login_failed',
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface SyncViolationInfo {
+  error: string;
+  reason?: string;
+  banned?: boolean;
+  strikes?: number;
+  serverState?: Record<string, unknown> | null;
+  serverCoins?: unknown[] | null;
+}
+
+let syncViolationHandler: ((info: SyncViolationInfo) => void) | null = null;
+
+export function setSyncViolationHandler(handler: ((info: SyncViolationInfo) => void) | null): void {
+  syncViolationHandler = handler;
+}
+
+async function postSyncPayload(payload: SyncPayload): Promise<boolean> {
+  try {
+    const res = await fetch(endpoint('/sync'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 422 || res.status === 403) {
+      const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
+      if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
+        syncViolationHandler?.(data);
+      }
+      return false;
+    }
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        skippedStale?: boolean;
+        serverState?: Record<string, unknown> | null;
+        serverCoins?: unknown[] | null;
+      } | null;
+      if (data?.skippedStale && data.serverState && typeof data.serverState === 'object') {
+        syncViolationHandler?.({
+          error: 'admin_sync',
+          serverState: data.serverState,
+          serverCoins: Array.isArray(data.serverCoins) ? data.serverCoins : [],
+        });
+      }
+      return true;
+    }
+    return false;
+  } catch {
+    return false; // ignore network failure in local-first background sync
+  }
+}
+
+function flush(): void {
+  if (!pending) return;
+  const payload = pending;
+  pending = null;
+  lastFlushAt = Date.now();
+  void postSyncPayload(payload);
+}
+
+/** Ставит свежий снимок в очередь; отправка не чаще раз в 5 секунд, всегда последний. */
+export function queueSync(payload: SyncPayload, immediate = false): void {
+  if (!token) return;
+  pending = payload;
+  if (immediate) {
+    if (flushTimer != null) {
+      window.clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    flush();
+    return;
+  }
+  if (flushTimer != null) return;
+  const since = Date.now() - lastFlushAt;
+  // Всегда отправляем асинхронно, чтобы не выполнять сеть во время рендера.
+  const delay = since >= SYNC_MIN_INTERVAL_MS ? 0 : SYNC_MIN_INTERVAL_MS - since;
+  flushTimer = window.setTimeout(() => {
+    flushTimer = null;
+    flush();
+  }, delay);
+}
+
+/** Топ игроков сезона с сервера (со списком, общим числом игроков и позицией игрока). */
+export async function fetchLeaderboardSnapshot(
+  season: number,
+  limit = 200
+): Promise<LeaderboardSnapshot | null> {
+  const res = await request(`/leaderboard?season=${season}&limit=${limit}`);
+  if (!res || !Array.isArray(res.rows)) return null;
+  const rows = res.rows as LeaderRow[];
+  const totalPlayers = Math.max(rows.length, Number(res.totalPlayers) || rows.length);
+  const myRank =
+    typeof res.myRank === 'number' && Number.isFinite(res.myRank) && res.myRank > 0
+      ? Math.trunc(res.myRank)
+      : null;
+  const myEntry =
+    res.myEntry && typeof res.myEntry === 'object' ? (res.myEntry as LeaderRow) : null;
+  return { rows, totalPlayers, myRank, myEntry };
+}
+
+/** Топ игроков сезона с сервера. null — если сервер недоступен. */
+export async function fetchLeaderboard(season: number, limit = 200): Promise<LeaderRow[] | null> {
+  const snap = await fetchLeaderboardSnapshot(season, limit);
+  return snap ? snap.rows : null;
+}
+
+/** Топ-трейдеры из рейтинга для копитрейдинга (реальные игроки + торговая сводка). */
+export async function fetchCopyTraders(
+  season: number,
+  limit = 12
+): Promise<CopyTraderProfile[] | null> {
+  const res = await request(`/copy-traders?season=${season}&limit=${limit}`);
+  return res && Array.isArray(res.traders) ? (res.traders as CopyTraderProfile[]) : null;
+}
+
+/** Reads the authenticated player's latest cloud save. */
+export async function fetchSavedState(): Promise<RemoteSave | null> {
+  const res = await request('/state');
+  const save = res?.save;
+  if (!save || typeof save.state !== 'object' || !Array.isArray(save.coins)) return null;
+  return save as RemoteSave;
+}
+
+export interface RemoteInvitee {
+  id: string;
+  nick: string;
+  avatar: string;
+  joinedAtMs: number;
+  qualified: boolean;
+  rewardClaimed: boolean;
+}
+
+/** Binds an inviter's referral code on the backend when online. */
+export async function bindReferralRemote(code: string): Promise<{ ok: boolean; error?: string }> {
+  if (!token) return { ok: false, error: 'offline' };
+  const res = await request('/referral/bind', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
+  if (res?.ok) return { ok: true };
+  return { ok: false, error: typeof res?.error === 'string' ? res.error : 'bind_failed' };
+}
+
+/** Loads real invited friends from Supabase when authenticated. */
+export async function fetchReferralStatus(): Promise<RemoteInvitee[] | null> {
+  if (!token) return null;
+  const res = await request('/referral/status');
+  return res && Array.isArray(res.invitees) ? (res.invitees as RemoteInvitee[]) : null;
+}
+
+export interface StarsInvoiceResponse {
+  ok: boolean;
+  invoiceUrl?: string;
+  error?: string;
+}
+
+/** Requests a server-signed Telegram Stars (XTR) invoice link for a catalog SKU. */
+export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceResponse> {
+  try {
+    const res = await fetch(endpoint('/stars/create-invoice'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ skuId }),
+    });
+    const data = (await res.json().catch(() => null)) as StarsInvoiceResponse | null;
+    if (res.ok && data?.ok && data.invoiceUrl) {
+      return { ok: true, invoiceUrl: String(data.invoiceUrl) };
+    }
+    return { ok: false, error: data?.error || 'stars_not_configured' };
+  } catch {
+    return { ok: false, error: 'stars_not_configured' };
+  }
+}
+
+export interface PaddleCheckoutResponse {
+  ok: boolean;
+  transactionId?: string;
+  checkoutUrl?: string;
+  env?: 'sandbox' | 'production';
+  amountUsdCents?: number;
+  error?: string;
+}
+
+/** Creates an authenticated Paddle Billing checkout transaction for USD card/Apple Pay/Google Pay. */
+export async function createPaddleCheckout(skuId: string): Promise<PaddleCheckoutResponse> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await fetch(endpoint('/paddle/create-checkout'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ skuId }),
+    });
+    const data = (await res.json().catch(() => null)) as PaddleCheckoutResponse | null;
+    if (res.ok && data?.ok && data.transactionId) {
+      return {
+        ok: true,
+        transactionId: String(data.transactionId),
+        checkoutUrl: typeof data.checkoutUrl === 'string' ? data.checkoutUrl : '',
+        env: data.env === 'production' ? 'production' : 'sandbox',
+        amountUsdCents: Number(data.amountUsdCents) || 0,
+      };
+    }
+    return { ok: false, error: data?.error || 'paddle_not_configured' };
+  } catch {
+    return { ok: false, error: 'paddle_not_configured' };
+  }
+}
+
+export interface RemoteChatMessage {
+  id: string;
+  userId?: string;
+  sender: string;
+  avatar: string;
+  role?: string;
+  text: string;
+  createdAt: string;
+  isSelf?: boolean;
+  messageFrameId?: string;
+}
+
+export interface SendChatResponse {
+  ok: boolean;
+  message?: RemoteChatMessage;
+  error?: string;
+}
+
+/** Fetches latest real multiplayer chat messages for global or clan channel. */
+export async function fetchChatMessages(
+  channel: 'global' | 'clan',
+  limit = 40
+): Promise<RemoteChatMessage[] | null> {
+  if (!token) return null;
+  const res = await request(`/chat?channel=${channel}&limit=${limit}`);
+  return res && Array.isArray(res.messages) ? (res.messages as RemoteChatMessage[]) : null;
+}
+
+/** Sends a real multiplayer chat message through the authenticated backend. */
+export async function sendChatMessage(
+  channel: 'global' | 'clan',
+  text: string,
+  role?: string
+): Promise<SendChatResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/chat'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ channel, text, ...(role ? { role } : {}) }),
+    });
+    const data = (await res.json().catch(() => null)) as SendChatResponse | null;
+    if (res.ok && data?.ok && data.message) {
+      return { ok: true, message: data.message };
+    }
+    return { ok: false, error: data?.error || 'send_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface PublicPlayerMedal {
+  id: string;
+  season: number;
+  rank: number;
+  icon: string;
+  ruTitle: string;
+  enTitle: string;
+  points: number;
+}
+
+export interface PublicPlayerProfile {
+  id: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  syndicateId: string;
+  customSyndicate: { tag: string; name: string; icon: string } | null;
+  cosmeticId: string;
+  isSelf: boolean;
+  hidden: boolean;
+  isOnline: boolean;
+  lastSeenAt: string | null;
+  seasonPoints: number;
+  seasonNumber: number;
+  netWorth: number;
+  peakNetWorth: number;
+  day: number;
+  housingId: string;
+  carId: string;
+  tradesCount: number;
+  futuresOpened: number;
+  p2pDealsCount: number;
+  achievementsCount: number;
+  loginStreak: number;
+  dailyTournamentWins: number;
+  mafiaWins?: number;
+  mafiaGames?: number;
+  battleshipWins?: number;
+  battleshipGames?: number;
+  seasonMedals: PublicPlayerMedal[];
+  joinedAt: string | null;
+}
+
+/** Fetches another player's public profile and real-time online status from the server. */
+export async function fetchPlayerProfile(playerId: string): Promise<PublicPlayerProfile | null> {
+  if (!token) return null;
+  const numericId = Number(playerId);
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) return null;
+  const res = await request(`/player?id=${numericId}`);
+  return res?.profile ? (res.profile as PublicPlayerProfile) : null;
+}
+
+export interface RemoteClan {
+  tag: string;
+  name: string;
+  icon: string;
+  motto: string;
+  founderUserId: string;
+  founderName: string;
+  roleLabels?: ClanRoleLabels;
+  members: number;
+  onlineCount: number;
+  teamPnl: number;
+  totalPoints: number;
+  createdAt: string;
+  level?: number;
+  maxMembers?: number;
+}
+
+export interface RemoteClanMember {
+  id: string;
+  nick: string;
+  avatar: string;
+  roleId?: ClanRoleId;
+  roleRu: string;
+  roleEn: string;
+  contrib: number;
+  dailyPnl: number;
+  isPlayer: boolean;
+  isOnline: boolean;
+  isFounder: boolean;
+  hidden?: boolean;
+}
+
+export interface ClanRosterDetails {
+  members: RemoteClanMember[];
+  clanMotto?: string;
+  clanIcon?: string;
+  roleLabels?: ClanRoleLabels;
+  myRole?: ClanRoleId;
+  myTag?: string;
+  isMember?: boolean;
+  clanLevel?: number;
+  clanXp?: number;
+  maxMembers?: number;
+  deputyCount?: number;
+  officerCount?: number;
+  deputyLimit?: number;
+  officerLimit?: number;
+}
+
+export interface ClanInviteRow {
+  id: string;
+  clanTag: string;
+  clanName: string;
+  clanIcon: string;
+  clanMotto: string;
+  members: number;
+  inviterId: string;
+  inviterNick: string;
+  createdAt: string;
+}
+
+export async function fetchClans(): Promise<RemoteClan[] | null> {
+  if (!token) return null;
+  const res = await request('/clans');
+  return res && Array.isArray(res.clans) ? (res.clans as RemoteClan[]) : null;
+}
+
+export async function fetchClanRosterDetails(tag: string): Promise<ClanRosterDetails | null> {
+  if (!token) return null;
+  const cleanTag = tag.trim().toUpperCase().slice(0, 4);
+  if (!cleanTag) return null;
+  const res = await request(`/clan-roster?tag=${encodeURIComponent(cleanTag)}`);
+  if (!res || !Array.isArray(res.members)) return null;
+  return {
+    members: res.members as RemoteClanMember[],
+    clanMotto: typeof res.clanMotto === 'string' ? res.clanMotto : undefined,
+    clanIcon: typeof res.clanIcon === 'string' ? res.clanIcon : undefined,
+    roleLabels:
+      res.roleLabels && typeof res.roleLabels === 'object' ? (res.roleLabels as ClanRoleLabels) : undefined,
+    myRole: typeof res.myRole === 'string' ? (res.myRole as ClanRoleId) : undefined,
+    myTag: typeof res.myTag === 'string' ? res.myTag : undefined,
+    isMember: typeof res.isMember === 'boolean' ? res.isMember : undefined,
+    clanLevel: typeof res.clanLevel === 'number' ? res.clanLevel : undefined,
+    clanXp: typeof res.clanXp === 'number' ? res.clanXp : undefined,
+    maxMembers: typeof res.maxMembers === 'number' ? res.maxMembers : undefined,
+    deputyCount: typeof res.deputyCount === 'number' ? res.deputyCount : undefined,
+    officerCount: typeof res.officerCount === 'number' ? res.officerCount : undefined,
+    deputyLimit: typeof res.deputyLimit === 'number' ? res.deputyLimit : undefined,
+    officerLimit: typeof res.officerLimit === 'number' ? res.officerLimit : undefined,
+  };
+}
+
+export async function fetchClanRoster(tag: string): Promise<RemoteClanMember[] | null> {
+  const details = await fetchClanRosterDetails(tag);
+  return details ? details.members : null;
+}
+
+export async function createClanRemote(payload: {
+  tag: string;
+  name: string;
+  icon: string;
+  motto?: string;
+}): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/clans/create'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; clan?: RemoteClan; error?: string } | null;
+    if (res.ok && data?.ok && data.clan) {
+      return { ok: true, clan: data.clan };
+    }
+    return { ok: false, error: data?.error || 'create_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function joinClanRemote(tag: string): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/clans/join'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ tag }),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; clan?: RemoteClan; error?: string } | null;
+    if (res.ok && data?.ok && data.clan) {
+      return { ok: true, clan: data.clan };
+    }
+    return { ok: false, error: data?.error || 'join_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function leaveClanRemote(): Promise<boolean> {
+  if (!token) return false;
+  const res = await request('/clans/leave', { method: 'POST', body: '{}' });
+  return Boolean(res?.ok);
+}
+
+async function postClanAction<T extends { ok?: boolean; error?: string }>(
+  path: string,
+  payload: Record<string, unknown>
+): Promise<T & { ok: boolean; error?: string }> {
+  if (!token) return { ok: false, error: 'offline' } as T & { ok: boolean; error?: string };
+  try {
+    const res = await fetch(endpoint(path), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as T | null;
+    if (res.ok && data?.ok) {
+      return { ...data, ok: true };
+    }
+    return { ...(data || ({} as T)), ok: false, error: data?.error || 'request_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' } as T & { ok: boolean; error?: string };
+  }
+}
+
+export async function updateClanRemote(payload: {
+  motto?: string;
+  icon?: string;
+  announcement?: string;
+  research?: string[];
+}): Promise<{ ok: boolean; motto?: string; icon?: string; roleLabels?: ClanRoleLabels; error?: string }> {
+  return postClanAction('/clans/update', payload);
+}
+
+export async function kickClanMemberRemote(targetUserId: string): Promise<{ ok: boolean; error?: string }> {
+  return postClanAction('/clans/kick', { targetUserId: Number(targetUserId) });
+}
+
+export async function setClanMemberRoleRemote(
+  targetUserId: string,
+  role: ClanRoleId
+): Promise<{ ok: boolean; role?: ClanRoleId; error?: string }> {
+  return postClanAction('/clans/role', { targetUserId: Number(targetUserId), role });
+}
+
+export async function updateClanRoleNamesRemote(
+  roleLabels: ClanRoleLabels
+): Promise<{ ok: boolean; roleLabels?: ClanRoleLabels; error?: string }> {
+  return postClanAction('/clans/role-names', { roleLabels });
+}
+
+export async function inviteToClanRemote(
+  targetUserId: string
+): Promise<{ ok: boolean; error?: string }> {
+  return postClanAction('/clans/invite', { targetUserId: Number(targetUserId) });
+}
+
+export async function fetchClanInvites(): Promise<ClanInviteRow[] | null> {
+  if (!token) return null;
+  const res = await request('/clans/invites');
+  return res && Array.isArray(res.invites) ? (res.invites as ClanInviteRow[]) : null;
+}
+
+export async function respondClanInviteRemote(
+  inviteId: string,
+  accept: boolean
+): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
+  return postClanAction('/clans/invite/respond', { inviteId: Number(inviteId), accept });
+}
+
+export async function transferClanLeaderRemote(
+  targetUserId: string
+): Promise<{ ok: boolean; newLeaderId?: string; newLeaderName?: string; error?: string }> {
+  return postClanAction('/clans/transfer-leader', { targetUserId: Number(targetUserId) });
+}
+
+export interface DmPeer {
+  id: string;
+  nick: string;
+  avatar: string;
+  tag?: string;
+  isOnline?: boolean;
+}
+
+export interface DmThread {
+  peerId: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  isOnline: boolean;
+  lastText: string;
+  lastAt: string;
+  lastFromSelf: boolean;
+  unreadCount: number;
+}
+
+export interface RemoteDirectMessage {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  text: string;
+  createdAt: string;
+  readAt: string | null;
+  isSelf: boolean;
+  messageFrameId?: string;
+}
+
+export interface DmThreadsResponse {
+  threads: DmThread[];
+  totalUnread: number;
+}
+
+export interface DmConversationResponse {
+  peer: DmPeer;
+  messages: RemoteDirectMessage[];
+}
+
+export interface SendDmResponse {
+  ok: boolean;
+  message?: RemoteDirectMessage;
+  error?: string;
+}
+
+/** Fetches the player's DM inbox threads and total unread count. */
+export async function fetchDmThreads(): Promise<DmThreadsResponse | null> {
+  if (!token) return null;
+  const res = await request('/dm/threads');
+  if (!res || !Array.isArray(res.threads)) return null;
+  return {
+    threads: res.threads as DmThread[],
+    totalUnread: typeof res.totalUnread === 'number' ? res.totalUnread : 0,
+  };
+}
+
+/** Fetches 1-to-1 DM history with a peer and marks incoming messages as read. */
+export async function fetchDmMessages(
+  peerId: string,
+  limit = 60
+): Promise<DmConversationResponse | null> {
+  if (!token) return null;
+  const numericId = Number(peerId);
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) return null;
+  const res = await request(`/dm?peerId=${numericId}&limit=${limit}`);
+  if (!res || !Array.isArray(res.messages) || !res.peer) return null;
+  return {
+    peer: res.peer as DmPeer,
+    messages: res.messages as RemoteDirectMessage[],
+  };
+}
+
+/** Sends a 1-to-1 direct message to another player. */
+export async function sendDirectMessage(
+  peerId: string,
+  text: string
+): Promise<SendDmResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  const numericId = Number(peerId);
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+    return { ok: false, error: 'invalid_peer_id' };
+  }
+  try {
+    const res = await fetch(endpoint('/dm'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ peerId: numericId, text }),
+    });
+    const data = (await res.json().catch(() => null)) as SendDmResponse | null;
+    if (res.ok && data?.ok && data.message) {
+      return { ok: true, message: data.message };
+    }
+    return { ok: false, error: data?.error || 'send_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function fetchAdminPlayers(query = ''): Promise<AdminPlayerRow[] | null> {
+  if (!token || !authIsAdmin) return null;
+  const q = query.trim();
+  const path = q ? `/admin/players?q=${encodeURIComponent(q)}` : '/admin/players';
+  const res = await request(path);
+  return res && Array.isArray(res.players) ? (res.players as AdminPlayerRow[]) : null;
+}
+
+export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
+  ok: boolean;
+  targetUserId?: number;
+  state?: Record<string, unknown>;
+  error?: string;
+}> {
+  if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await fetch(endpoint('/admin/grant'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      targetUserId?: number;
+      state?: Record<string, unknown>;
+      error?: string;
+    } | null;
+    if (res.ok && data?.ok) {
+      return { ok: true, targetUserId: data.targetUserId, state: data.state };
+    }
+    return { ok: false, error: data?.error || 'grant_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+/** Immediately pushes the current save snapshot and waits for server acknowledgement (used before server-escrow P2P actions). */
+export async function syncNow(payload: SyncPayload): Promise<boolean> {
+  if (!token) return false;
+  pending = null;
+  if (flushTimer != null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  lastFlushAt = Date.now();
+  return postSyncPayload(payload);
+}
+
+export interface RemoteP2POrder {
+  id: number;
+  makerUserId: number;
+  isOwn: boolean;
+  makerNick: string;
+  makerAvatar: string;
+  makerTag: string;
+  makerOnline: boolean;
+  makerRatingPct: number | null;
+  makerRatedDeals: number;
+  makerScamStrikes: number;
+  side: 'buy' | 'sell';
+  coinId: CoinId;
+  qty: number;
+  rate: number;
+  usdTotal: number;
+  method: string;
+  createdAt: string;
+}
+
+export interface RemoteP2PDeal {
+  id: number;
+  orderId: number;
+  makerUserId: number;
+  takerUserId: number;
+  buyerUserId: number;
+  sellerUserId: number;
+  myRole: 'buyer' | 'seller';
+  amIMaker: boolean;
+  buyerNick: string;
+  buyerAvatar: string;
+  sellerNick: string;
+  sellerAvatar: string;
+  counterpartyUserId: number;
+  counterpartyNick: string;
+  counterpartyAvatar: string;
+  counterpartyOnline: boolean;
+  counterpartyRatingPct: number | null;
+  counterpartyRatedDeals: number;
+  counterpartyScamStrikes: number;
+  makerNick: string;
+  takerNick: string;
+  coinId: CoinId;
+  qty: number;
+  rate: number;
+  usdTotal: number;
+  feeRate: number;
+  method: string;
+  makerEscrowLocked: boolean;
+  takerEscrowLocked: boolean;
+  payerMarkedPaidAt: string | null;
+  status:
+    | 'active'
+    | 'paid'
+    | 'completed'
+    | 'disputed_scam_caught'
+    | 'completed_scam'
+    | 'cancelled'
+    | 'expired';
+  expiresAt: string;
+  settledAt: string | null;
+  createdAt: string;
+  canReview: boolean;
+  allowedMinStars: number;
+  allowedMaxStars: number;
+  allowScamFlag: boolean;
+}
+
+export interface RemoteP2PDealMessage {
+  id: number;
+  senderUserId: number;
+  senderNick: string;
+  senderAvatar: string;
+  isSelf: boolean;
+  isSystem: boolean;
+  text: string;
+  createdAt: string;
+}
+
+export interface RemoteP2PBoardResponse {
+  ok: boolean;
+  me: {
+    userId: number;
+    trust: {
+      ratingPct: number | null;
+      ratedDeals: number;
+      scamStrikes: number;
+      dealsToday: number;
+    };
+    profile: {
+      tier: 'newbie' | 'elite' | 'trusted' | 'standard' | 'shaky' | 'scammer';
+      maxDealUsd: number;
+      maxDealsPerDay: number;
+      p2pFeeRate: number;
+    };
+  };
+  orders: RemoteP2POrder[];
+  deals: RemoteP2PDeal[];
+  unclaimedSettlementsCount: number;
+}
+
+export interface P2PMutationResponse {
+  ok: boolean;
+  error?: string;
+  maxDealUsd?: number;
+  limit?: number;
+  adminRevision?: number;
+  balanceDelta?: number;
+  coinDeltas?: Record<string, number>;
+  dealsCountDelta?: number;
+  seasonP2pProfit?: number;
+  dealId?: number;
+  status?: string;
+  scammed?: boolean;
+  scamCaught?: boolean;
+  verifiedHonest?: boolean;
+  rewardUsd?: number;
+  claimedCount?: number;
+  reasons?: string[];
+}
+
+async function p2pPost(path: string, body: Record<string, unknown> = {}): Promise<P2PMutationResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint(path), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => null)) as P2PMutationResponse | null;
+    if (res.ok && data?.ok) return data;
+    return {
+      ok: false,
+      error: data?.error || 'request_failed',
+      maxDealUsd: data?.maxDealUsd,
+      limit: data?.limit,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function fetchP2PBoard(): Promise<RemoteP2PBoardResponse | null> {
+  if (!token) return null;
+  const res = await request('/p2p/board');
+  return res && res.ok ? (res as RemoteP2PBoardResponse) : null;
+}
+
+export async function createP2POrderRemote(params: {
+  side: 'buy' | 'sell';
+  coinId: CoinId;
+  qty: number;
+  rate: number;
+  method: string;
+}): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/orders/create', params);
+}
+
+export async function cancelP2POrderRemote(orderId: number): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/orders/cancel', { orderId });
+}
+
+export async function takeP2POrderRemote(orderId: number): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/orders/take', { orderId });
+}
+
+export async function fetchP2PDealMessages(
+  dealId: number
+): Promise<{ dealStatus: string; messages: RemoteP2PDealMessage[] } | null> {
+  if (!token) return null;
+  const res = await request(`/p2p/deals/messages?dealId=${dealId}`);
+  if (!res || !res.ok || !Array.isArray(res.messages)) return null;
+  return { dealStatus: String(res.dealStatus || ''), messages: res.messages as RemoteP2PDealMessage[] };
+}
+
+export async function sendP2PDealMessageRemote(
+  dealId: number,
+  text: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await p2pPost('/p2p/deals/messages', { dealId, text });
+  return { ok: res.ok, error: res.error };
+}
+
+export async function markP2PDealPaidRemote(
+  dealId: number,
+  attemptScam = false
+): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/deals/mark-paid', { dealId, attemptScam });
+}
+
+export async function releaseP2PDealRemote(dealId: number): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/deals/release', { dealId });
+}
+
+export async function disputeP2PDealRemote(dealId: number): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/deals/dispute', { dealId });
+}
+
+export async function submitP2PReviewRemote(params: {
+  dealId: number;
+  rating: number;
+  comment: string;
+}): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/reviews/submit', params);
+}
+
+export async function claimP2PSettlementsRemote(): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/settlements/claim', {});
+}
+
+import type {
+  AdminSupportResponse,
+  SupportCategory,
+  SupportSubmitResult,
+  SupportTicketRow,
+  SupportTicketStatus,
+} from '../core/support';
+
+export async function fetchMySupportTickets(): Promise<{
+  tickets: SupportTicketRow[];
+  cooldownSecLeft: number;
+} | null> {
+  if (!token) return null;
+  const res = await request('/support/my');
+  if (!res || !res.ok || !Array.isArray(res.tickets)) return null;
+  return {
+    tickets: res.tickets as SupportTicketRow[],
+    cooldownSecLeft: Math.max(0, Math.floor(Number(res.cooldownSecLeft) || 0)),
+  };
+}
+
+export async function submitSupportTicket(payload: {
+  category: SupportCategory;
+  message: string;
+  day: number;
+  balance: number;
+  netWorth: number;
+}): Promise<SupportSubmitResult> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint('/support/submit'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as SupportSubmitResult | null;
+    if (res.ok && data?.ok) return data;
+    return {
+      ok: false,
+      error: data?.error || 'submit_failed',
+      retryAfterSec: typeof data?.retryAfterSec === 'number' ? data.retryAfterSec : undefined,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function fetchAdminSupportTickets(
+  category: SupportCategory | 'all' = 'all',
+  status: SupportTicketStatus | 'all' = 'all'
+): Promise<AdminSupportResponse | null> {
+  if (!token || !authIsAdmin) return null;
+  const qs = new URLSearchParams({ category, status }).toString();
+  const res = await request(`/admin/support?${qs}`);
+  if (!res || !res.ok || !Array.isArray(res.tickets)) return null;
+  return res as AdminSupportResponse;
+}
+
+export async function updateAdminSupportTicket(payload: {
+  ticketId: number;
+  status: SupportTicketStatus;
+  adminNote: string;
+  notifyPlayer?: boolean;
+}): Promise<{ ok: boolean; ticket?: SupportTicketRow; error?: string }> {
+  if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await fetch(endpoint('/admin/support/update'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      ticket?: SupportTicketRow;
+      error?: string;
+    } | null;
+    if (res.ok && data?.ok && data.ticket) {
+      return { ok: true, ticket: data.ticket };
+    }
+    return { ok: false, error: data?.error || 'update_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function fetchAdminTrafficSources(): Promise<AdminTrafficSourcesResponse | null> {
+  if (!token || !authIsAdmin) return null;
+  const res = await request('/admin/sources');
+  if (!res || !res.ok || !Array.isArray(res.sources)) return null;
+  return res as AdminTrafficSourcesResponse;
+}
+
+export interface MafiaRoomsListResponse {
+  ok: boolean;
+  rooms: MafiaRoomSummary[];
+  myRoomCode: string | null;
+}
+
+export interface MafiaMutationResponse {
+  ok: boolean;
+  room?: MafiaRoomView;
+  error?: string;
+}
+
+async function mafiaPost(
+  path: string,
+  body: Record<string, unknown> = {}
+): Promise<MafiaMutationResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint(path), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => null)) as MafiaMutationResponse | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || 'request_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function fetchMafiaRooms(): Promise<MafiaRoomsListResponse | null> {
+  if (!token) return null;
+  const res = await request('/mafia/rooms');
+  if (!res || !res.ok || !Array.isArray(res.rooms)) return null;
+  return {
+    ok: true,
+    rooms: res.rooms as MafiaRoomSummary[],
+    myRoomCode: typeof res.myRoomCode === 'string' && res.myRoomCode ? res.myRoomCode : null,
+  };
+}
+
+export async function fetchMafiaRoom(code?: string): Promise<MafiaMutationResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  const qs = code ? `?code=${encodeURIComponent(code.trim().toUpperCase())}` : '';
+  try {
+    const res = await fetch(endpoint(`/mafia/room${qs}`), {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data = (await res.json().catch(() => null)) as MafiaMutationResponse | null;
+    if (res.ok && data?.ok && data.room) return { ok: true, room: data.room };
+    return { ok: false, error: data?.error || 'not_found' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function createMafiaRoomRemote(params: {
+  title: string;
+  isPublic: boolean;
+  password?: string;
+  maxPlayers: number;
+  discussSec: number;
+  nightSec: number;
+  revealRoleOnDeath: boolean;
+}): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/create', params);
+}
+
+export async function joinMafiaRoomRemote(
+  code: string,
+  password?: string
+): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/join', { code, password: password || '' });
+}
+
+export async function leaveMafiaRoomRemote(code: string): Promise<{ ok: boolean; error?: string }> {
+  return mafiaPost('/mafia/rooms/leave', { code });
+}
+
+export async function toggleMafiaReadyRemote(code: string): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/ready', { code });
+}
+
+export async function kickMafiaPlayerRemote(
+  code: string,
+  targetUserId: number
+): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/kick', { code, targetUserId });
+}
+
+export async function startMafiaGameRemote(code: string): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/start', { code });
+}
+
+export async function restartMafiaRoomRemote(code: string): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/restart', { code });
+}
+
+export async function submitMafiaNightActionRemote(
+  code: string,
+  targetUserId: number
+): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/action', { code, targetUserId });
+}
+
+export async function submitMafiaVoteRemote(
+  code: string,
+  targetUserId: number
+): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/vote', { code, targetUserId });
+}
+
+export async function sendMafiaChatRemote(
+  code: string,
+  channel: Exclude<MafiaChatChannel, 'system'>,
+  text: string
+): Promise<MafiaMutationResponse> {
+  return mafiaPost('/mafia/rooms/chat', { code, channel, text });
+}
+
+export interface BattleshipRoomsListResponse {
+  ok: boolean;
+  rooms: BattleshipRoomSummary[];
+  myRoomCode: string | null;
+}
+
+export interface BattleshipMutationResponse {
+  ok: boolean;
+  room?: BattleshipRoomView;
+  outcome?: 'miss' | 'hit' | 'sunk';
+  error?: string;
+}
+
+async function battleshipPost(
+  path: string,
+  body: Record<string, unknown> = {}
+): Promise<BattleshipMutationResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  try {
+    const res = await fetch(endpoint(path), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => null)) as BattleshipMutationResponse | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || 'request_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function fetchBattleshipRooms(): Promise<BattleshipRoomsListResponse | null> {
+  if (!token) return null;
+  const res = await request('/battleship/rooms');
+  if (!res || !res.ok || !Array.isArray(res.rooms)) return null;
+  return {
+    ok: true,
+    rooms: res.rooms as BattleshipRoomSummary[],
+    myRoomCode: typeof res.myRoomCode === 'string' && res.myRoomCode ? res.myRoomCode : null,
+  };
+}
+
+export async function fetchBattleshipRoom(code?: string): Promise<BattleshipMutationResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  const qs = code ? `?code=${encodeURIComponent(code.trim().toUpperCase())}` : '';
+  try {
+    const res = await fetch(endpoint(`/battleship/room${qs}`), {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data = (await res.json().catch(() => null)) as BattleshipMutationResponse | null;
+    if (res.ok && data?.ok && data.room) return { ok: true, room: data.room };
+    return { ok: false, error: data?.error || 'not_found' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function createBattleshipRoomRemote(params: {
+  title: string;
+  isPublic: boolean;
+  password?: string;
+  turnSec: number;
+}): Promise<BattleshipMutationResponse> {
+  return battleshipPost('/battleship/rooms/create', params);
+}
+
+export async function joinBattleshipRoomRemote(
+  code: string,
+  password?: string
+): Promise<BattleshipMutationResponse> {
+  return battleshipPost('/battleship/rooms/join', { code, password: password || '' });
+}
+
+export async function leaveBattleshipRoomRemote(
+  code: string
+): Promise<{ ok: boolean; error?: string }> {
+  return battleshipPost('/battleship/rooms/leave', { code });
+}
+
+export async function placeBattleshipFleetRemote(
+  code: string,
+  ships: BattleshipShip[]
+): Promise<BattleshipMutationResponse> {
+  return battleshipPost('/battleship/rooms/place', { code, ships });
+}
+
+export async function fireBattleshipShotRemote(
+  code: string,
+  x: number,
+  y: number
+): Promise<BattleshipMutationResponse> {
+  return battleshipPost('/battleship/rooms/fire', { code, x, y });
+}
+
+export async function rematchBattleshipRemote(code: string): Promise<BattleshipMutationResponse> {
+  return battleshipPost('/battleship/rooms/rematch', { code });
+}
+
+export async function sendBattleshipChatRemote(
+  code: string,
+  text: string
+): Promise<BattleshipMutationResponse> {
+  return battleshipPost('/battleship/rooms/chat', { code, text });
+}
+
+export interface MinigamesSummaryResponse {
+  waitingMafia: number;
+  waitingBattleship: number;
+  totalWaiting: number;
+}
+
+export async function fetchMinigamesSummary(): Promise<MinigamesSummaryResponse | null> {
+  if (!token) return null;
+  const res = await request('/minigames/summary');
+  if (!res || !res.ok) return null;
+  const waitingMafia = Math.max(0, Math.floor(Number(res.waitingMafia) || 0));
+  const waitingBattleship = Math.max(0, Math.floor(Number(res.waitingBattleship) || 0));
+  return {
+    waitingMafia,
+    waitingBattleship,
+    totalWaiting: waitingMafia + waitingBattleship,
+  };
+}
+
+export async function updateTgNotificationsRemote(enabled: boolean): Promise<boolean> {
+  if (!token) return false;
+  const res = await request('/settings/notifications', {
+    method: 'POST',
+    body: JSON.stringify({ enabled: Boolean(enabled) }),
+  });
+  return Boolean(res?.ok);
+}
+
+
+
