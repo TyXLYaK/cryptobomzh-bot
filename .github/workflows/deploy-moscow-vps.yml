@@ -63,23 +63,35 @@ jobs:
             echo "::error::Missing MOSCOW_VPS_HOST or MOSCOW_VPS_SSH_KEY in GitHub Actions Variables/Secrets."
             exit 1
           fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/moscow_vps
-          chmod 600 ~/.ssh/moscow_vps
-          SSH_OPTS="-i ~/.ssh/moscow_vps -p ${VPS_PORT} -o StrictHostKeyChecking=accept-new"
+          mkdir -p "$HOME/.ssh"
+          KEY_FILE="$HOME/.ssh/moscow_vps"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
 
-          scp $SSH_OPTS /tmp/moscow-deploy.tar.gz "${VPS_USER}@${VPS_HOST}:/tmp/moscow-deploy.tar.gz"
-          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" 'set -e
-            mkdir -p /opt/cryptohobo
-            rm -rf /opt/cryptohobo/dist
-            tar -xzf /tmp/moscow-deploy.tar.gz -C /opt/cryptohobo
-            rm -f /tmp/moscow-deploy.tar.gz
-            cd /opt/cryptohobo
-            BUN_BIN="$(command -v bun || echo /root/.bun/bin/bun)"
-            "$BUN_BIN" install --production --no-save
-            systemctl restart cryptohobo-api
-            systemctl reload caddy || true
-            sleep 2
-            curl -fsS http://127.0.0.1:8787/health
-          '
-          rm -f ~/.ssh/moscow_vps
+          if ! ssh-keygen -y -f "$KEY_FILE" >/dev/null 2>&1; then
+            echo "::error::MOSCOW_VPS_SSH_KEY is malformed (check BEGIN/END lines and copy without line-wrap corruption)."
+            exit 1
+          fi
+
+          ssh -i "$KEY_FILE" -p "${VPS_PORT}" \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            -o BatchMode=yes \
+            "${VPS_USER}@${VPS_HOST}" 'set -e
+              mkdir -p /opt/cryptohobo
+              rm -rf /opt/cryptohobo/dist
+              tar -xzf - -C /opt/cryptohobo
+              cd /opt/cryptohobo
+              BUN_BIN="$(command -v bun || echo /root/.bun/bin/bun)"
+              "$BUN_BIN" install --production --no-save
+              systemctl restart cryptohobo-api
+              systemctl reload caddy || true
+              sleep 2
+              if ! curl -fsS http://127.0.0.1:8787/health; then
+                echo "--- cryptohobo-api logs ---"
+                journalctl -u cryptohobo-api -n 40 --no-pager || true
+                exit 1
+              fi
+            ' < /tmp/moscow-deploy.tar.gz
+
+          rm -f "$KEY_FILE"
