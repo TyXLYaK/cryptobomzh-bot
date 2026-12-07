@@ -31,7 +31,7 @@ jobs:
         run: bun run lint
       - name: Run server & schema tests
         working-directory: ${{ steps.root.outputs.dir }}
-        run: bun test ./server/
+        run: bun test server
       - name: Build production frontend
         working-directory: ${{ steps.root.outputs.dir }}
         run: bun run build

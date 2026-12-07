@@ -41,6 +41,7 @@ import {
   Gamepad2,
   LogIn,
   LogOut,
+  Server,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -67,7 +68,13 @@ import { parseMafiaInviteChatText } from '../core/mafia';
 import { parseBattleshipInviteChatText } from '../core/battleship';
 import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, MarketTradeTab, SocialSubtab, TabId } from '../types/game';
 import type { ShopCategory } from './ShopPanel';
-import type { DmPeer, DmThread, RemoteDirectMessage } from '../utils/api';
+import {
+  getServerRegionLabel,
+  type DmPeer,
+  type DmThread,
+  type RemoteDirectMessage,
+  type ServerRegion,
+} from '../utils/api';
 import {
   canClaimStreakToday,
   formatCoinQty,
@@ -991,6 +998,7 @@ interface SettingsModalProps {
   playerName?: string;
   hasOnlineSession?: boolean;
   nicknameChangesLeft?: number;
+  serverRegion?: ServerRegion;
   isAdmin?: boolean;
   onClose: () => void;
   onToggleSound: () => void;
@@ -1014,6 +1022,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   playerName,
   hasOnlineSession,
   nicknameChangesLeft = 1,
+  serverRegion,
   isAdmin,
   onClose,
   onToggleSound,
@@ -1084,6 +1093,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               )}
             </div>
+
+            {serverRegion && (
+              <div className="w-full px-3 py-2 rounded-xl bg-[#070a12] border border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-2 text-slate-300 font-semibold min-w-0">
+                  <Server className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <span className="truncate">
+                    {state.lang === 'en' ? 'Game Server' : 'Сервер игры'}
+                  </span>
+                </span>
+                <span className="text-[11px] font-bold text-slate-100 shrink-0">
+                  {serverRegion === 'ru' ? '🇷🇺 ' : '🌍 '}
+                  {getServerRegionLabel(serverRegion, state.lang)}
+                </span>
+              </div>
+            )}
 
             {!tgActive && (onOpenWebAuth || onSignOutWeb) && (
               hasOnlineSession ? (

@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Languages, Lock, Mail, RefreshCw, Send, User, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Globe2, Languages, Lock, Mail, RefreshCw, Send, Server, User, X } from 'lucide-react';
 import {
   buildGoogleOAuthUrl,
   checkGoogleOAuthStatus,
+  getSelectedServerRegion,
   isBackendConfigured,
+  isEuServerConfigured,
+  isRuServerConfigured,
   loginWebAccount,
   pollTelegramLinkAuth,
   registerWebAccount,
   startTelegramLinkAuth,
+  type ServerRegion,
 } from '../utils/api';
 import { APK_OAUTH_REDIRECT_URL, isNativeApp, openExternalUrl, openOAuthUrl } from '../utils/appUpdate';
 import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.jpg';
@@ -17,8 +21,10 @@ interface WebAuthModalProps {
   lang: 'ru' | 'en';
   variant?: 'modal' | 'screen';
   defaultMode?: 'login' | 'register';
+  serverRegion?: ServerRegion;
   startParam?: string;
   externalBusyMessage?: string | null;
+  onChangeServerRegion?: (region: ServerRegion) => void;
   onToggleLang?: () => void;
   onSuccess: (mode: 'login' | 'register') => void | Promise<void>;
   onClose: () => void;
@@ -101,16 +107,21 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   lang,
   variant = 'modal',
   defaultMode = 'login',
+  serverRegion,
   startParam,
   externalBusyMessage,
+  onChangeServerRegion,
   onToggleLang,
   onSuccess,
   onClose,
 }) => {
   const en = lang === 'en';
   const isScreen = variant === 'screen';
+  const activeRegion = serverRegion ?? getSelectedServerRegion();
+  const ruAvailable = isRuServerConfigured();
+  const euAvailable = isEuServerConfigured();
   const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
-  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(activeRegion === 'ru');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -132,14 +143,14 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     setInfoMsg(null);
     setPassword('');
     setTgPending(null);
-    setEmailOpen(false);
+    setEmailOpen(activeRegion === 'ru');
     try {
       const savedEmail = localStorage.getItem(LAST_EMAIL_HINT_KEY) || '';
       if (savedEmail) setEmail(savedEmail);
     } catch {
       // ignore
     }
-  }, [open, defaultMode]);
+  }, [open, defaultMode, activeRegion]);
 
   const checkTelegramApproval = async (code: string, manual = false) => {
     if (pollingRef.current) return;
@@ -206,7 +217,16 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     try {
       const res = await startTelegramLinkAuth(startParam);
       if (!res.ok || !res.code || !res.botUrl) {
-        setErrorMsg(translateWebAuthError(res.error, lang));
+        if (res.error === 'bot_username_unavailable') {
+          setEmailOpen(true);
+          setInfoMsg(
+            en
+              ? 'Telegram login is not linked on this regional server yet. Use Email & Password below.'
+              : 'Telegram-бот ещё не подключён на этом сервере. Войди по почте и паролю ниже — это работает всегда.'
+          );
+        } else {
+          setErrorMsg(translateWebAuthError(res.error, lang));
+        }
         return;
       }
       setTgPending({ code: res.code, botUrl: res.botUrl });
@@ -239,8 +259,8 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         setEmailOpen(true);
         setInfoMsg(
           en
-            ? 'Google OAuth is not enabled in Supabase yet (Auth → Providers → Google). Use Telegram above or Email + password below.'
-            : 'Вход через кнопку Google пока не включён в настройках сервера (Supabase → Auth → Providers → Google). Можно войти через Telegram выше или по почте (Gmail) и паролю ниже.'
+            ? 'Google sign-in is not configured on this server yet. Use Email & password below.'
+            : 'Кнопка Google на этом сервере пока не подключена — используй вход по почте и паролю ниже (любая почта Gmail/Mail/Yandex).'
         );
         return;
       }
@@ -305,10 +325,79 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     </div>
   ) : (
     <div className={isScreen ? 'p-5 space-y-3.5' : 'p-4 space-y-3'}>
+      {onChangeServerRegion && (
+        <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+              <Server className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{en ? 'Game Server' : 'Игровой сервер'}</span>
+            </span>
+            <span className="text-[10px] text-slate-500">
+              {en ? 'Separate progress & leaderboard' : 'Отдельный рейтинг и сейв'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={Boolean(busy) || !ruAvailable}
+              onClick={() => {
+                if (!ruAvailable || activeRegion === 'ru') return;
+                setErrorMsg(null);
+                setInfoMsg(null);
+                setTgPending(null);
+                onChangeServerRegion('ru');
+              }}
+              className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
+                activeRegion === 'ru'
+                  ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-sm'
+                  : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+              } disabled:opacity-45`}
+            >
+              <span className="text-xs font-extrabold leading-tight flex items-center justify-between gap-1">
+                <span>🇷🇺 Москва</span>
+                {!ruAvailable && (
+                  <span className="text-[9px] font-semibold text-amber-300">
+                    {en ? 'Soon' : 'Скоро'}
+                  </span>
+                )}
+              </span>
+              <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                {en ? 'Russia / CIS · No VPN' : 'РФ / СНГ · Без VPN'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={Boolean(busy) || (!euAvailable && ruAvailable)}
+              onClick={() => {
+                if (activeRegion === 'eu') return;
+                setErrorMsg(null);
+                setInfoMsg(null);
+                setTgPending(null);
+                onChangeServerRegion('eu');
+              }}
+              className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
+                activeRegion === 'eu'
+                  ? 'bg-sky-500/15 border-sky-400 text-white shadow-sm'
+                  : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+              } disabled:opacity-45`}
+            >
+              <span className="text-xs font-extrabold leading-tight flex items-center gap-1">
+                <Globe2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>EU / USA</span>
+              </span>
+              <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                {en ? 'Global / English' : 'Европа и США'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <p className="text-[12px] text-slate-300 leading-snug text-center">
         {en
           ? 'Choose an account to start — progress, clan, P2P, and leaderboard sync automatically:'
-          : 'Выбери способ входа — твой прогресс, клан, P2P и лидерборд будут на общем сервере:'}
+          : 'Выбери способ входа — твой прогресс, клан, P2P и лидерборд будут на выбранном сервере:'}
       </p>
 
       {tgPending ? (

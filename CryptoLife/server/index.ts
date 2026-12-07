@@ -1,6 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { db, initSchema } from './db';
 import { assertAuthConfig, DEV_MODE, signToken, validateInitData, verifyToken } from './auth';
+import {
+  approveTelegramAuthLinkFromWebhook,
+  generateReferralCode,
+  handleExtraRoutes,
+} from './extraRoutes';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 import {
   extractPaddleTransactionCredit,
@@ -196,6 +201,9 @@ const PORT = Number(process.env.PORT || 8787);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+const PUBLIC_API_URL = (process.env.PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
 const PADDLE_API_KEY = (process.env.PADDLE_API_KEY || '').trim();
 const PADDLE_WEBHOOK_SECRET = (process.env.PADDLE_WEBHOOK_SECRET || '').trim();
 const PADDLE_ENV = resolvePaddleEnv(PADDLE_API_KEY, process.env.PADDLE_ENV);
@@ -332,7 +340,7 @@ function corsHeaders(origin: string | null): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey',
     Vary: 'Origin',
   };
 }
@@ -388,7 +396,8 @@ const server = Bun.serve({
   hostname: '0.0.0.0',
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    const path = url.pathname;
+    const rawAction = url.pathname === '/functions/v1/game-api' ? url.searchParams.get('action') || '' : '';
+    const path = rawAction ? `/api/${rawAction.replace(/^\/+/, '')}` : url.pathname;
     const origin = req.headers.get('origin');
     const sendJson = (data: unknown, status = 200) => json(data, status, origin);
 
@@ -408,6 +417,23 @@ const server = Bun.serve({
           paddleEnv: PADDLE_ENV,
         });
       }
+
+      const extraRes = await handleExtraRoutes({
+        req,
+        path,
+        url,
+        origin,
+        sendJson,
+        readJson,
+        authUserId,
+        isAdminUser,
+        botToken: BOT_TOKEN,
+        allowedOrigins: ALLOWED_ORIGINS,
+        publicBaseUrl: PUBLIC_API_URL,
+        googleClientId: GOOGLE_CLIENT_ID,
+        googleClientSecret: GOOGLE_CLIENT_SECRET,
+      });
+      if (extraRes) return extraRes;
 
       // --- auth -------------------------------------------------------------
       // Валидирует initData (в проде) или выдаёт dev-сессию, затем возвращает токен.
@@ -466,24 +492,27 @@ const server = Bun.serve({
             ? prevPlayer.display_name.trim()
             : identity.displayName;
 
+        const referralCode = generateReferralCode(identity.id, 0);
         const upsertPlayerRes = await db.query<{
           is_banned: boolean;
           cheat_reason: string | null;
           display_name: string;
           nickname_changes: number;
+          referral_code: string | null;
         }>(
-          `insert into players (user_id, username, display_name, traffic_source, season_number)
-           values ($1, $2, $3, $4, $5)
+          `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
+           values ($1, $2, $3, $4, $5, $6)
            on conflict (user_id) do update set
              username = excluded.username,
              display_name = case
                when players.nickname_changes > 0 then players.display_name
                else excluded.display_name
              end,
+             referral_code = coalesce(nullif(players.referral_code, ''), excluded.referral_code),
              traffic_source = coalesce(nullif(players.traffic_source, ''), excluded.traffic_source),
              updated_at = now()
-           returning is_banned, cheat_reason, display_name, nickname_changes`,
-          [identity.id, identity.username, effectiveDisplayName, incomingSource, authSeasonNum]
+           returning is_banned, cheat_reason, display_name, nickname_changes, referral_code`,
+          [identity.id, identity.username, effectiveDisplayName, referralCode, incomingSource, authSeasonNum]
         );
         const finalRow = upsertPlayerRes.rows[0];
         if (finalRow?.is_banned) {
@@ -501,6 +530,7 @@ const server = Bun.serve({
         return sendJson({
           token: signToken(identity.id),
           user: { ...identity, displayName: finalDisplayName },
+          referralCode: finalRow?.referral_code || referralCode,
           nicknameChanges: finalNicknameChanges,
           nicknameChangesLeft: Math.max(0, 1 - finalNicknameChanges),
           isNewAccount,
@@ -532,11 +562,12 @@ const server = Bun.serve({
         const authSeasonNum =
           Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
         const passwordHash = await hashWebPassword(body.password);
+        const referralCode = generateReferralCode(newUserId, 0);
 
         await db.query(
-          `insert into players (user_id, username, display_name, traffic_source, season_number)
-           values ($1, null, $2, $3, $4)`,
-          [newUserId, displayName, incomingSource, authSeasonNum]
+          `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
+           values ($1, null, $2, $3, $4, $5)`,
+          [newUserId, displayName, referralCode, incomingSource, authSeasonNum]
         );
         try {
           await db.query(
@@ -552,6 +583,7 @@ const server = Bun.serve({
           ok: true,
           token: signToken(newUserId),
           user: { id: newUserId, username: '', displayName, email },
+          referralCode,
           nicknameChanges: 0,
           nicknameChangesLeft: 1,
           isNewAccount: true,
@@ -784,6 +816,15 @@ const server = Bun.serve({
             tgNotifParam,
           ]
         );
+
+        if (Math.trunc(Number(verified.tradesCount) || 0) >= 3 || verified.netWorth >= 150) {
+          await db.query(
+            `update referrals
+             set qualified = true, qualified_at = coalesce(qualified_at, now())
+             where invitee_user_id = $1 and qualified = false`,
+            [uid]
+          );
+        }
 
         return sendJson({ ok: true, authoritative: true });
       }
@@ -1259,6 +1300,34 @@ const server = Bun.serve({
         }
 
         const message = update.message as Record<string, unknown> | undefined;
+        const msgText = typeof message?.text === 'string' ? message.text.trim() : '';
+        if (msgText.startsWith('/start auth_')) {
+          const rawCode = msgText.slice('/start auth_'.length).split(/\s+/)[0] || '';
+          const fromUser = message?.from as Record<string, unknown> | undefined;
+          const tgUid = Number(fromUser?.id);
+          if (Number.isSafeInteger(tgUid) && tgUid > 0) {
+            const first = typeof fromUser?.first_name === 'string' ? fromUser.first_name : '';
+            const last = typeof fromUser?.last_name === 'string' ? fromUser.last_name : '';
+            const uname = typeof fromUser?.username === 'string' ? fromUser.username : '';
+            const dName = [first, last].filter(Boolean).join(' ').trim() || uname || 'CryptoBum';
+            const approved = await approveTelegramAuthLinkFromWebhook({
+              rawCode,
+              tgUserId: tgUid,
+              username: uname,
+              displayName: dName,
+            });
+            const replyText = approved.ok
+              ? '✅ Вход подтверждён! Возвращайся в приложение CryptoHobo — оно уже вошло в аккаунт.'
+              : '⏳ Ссылка для входа устарела или уже использована. Запроси новую в приложении.';
+            await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: tgUid, text: replyText }),
+            }).catch(() => null);
+          }
+          return sendJson({ ok: true });
+        }
+
         const payment = message?.successful_payment as Record<string, unknown> | undefined;
         if (payment && payment.currency === 'XTR') {
           const chargeId = String(payment.telegram_payment_charge_id || '').trim();

@@ -4,7 +4,7 @@ import { buildSyncPayload, mergeRemoteChatList, formatRemoteChatMessage } from '
 import type { CommandResult, GameCommand } from '../core/commands';
 import { extractIncomingTrafficSource } from '../core/attribution';
 import { buildBundle, hydrateFromRaw, hydrateState, parseSave } from '../core/save';
-import { CLAN_ICONS, CLOUD_KEY, STORAGE_KEY } from '../data/gameData';
+import { CLAN_ICONS, CLOUD_KEY } from '../data/gameData';
 import type {
   ChatMessage,
   ClanRoleId,
@@ -31,6 +31,7 @@ import {
   fetchPlayerProfile,
   fetchReferralStatus,
   fetchSavedState,
+  getActiveSaveStorageKey,
   getServerReferralCode,
   hasSession,
   inviteToClanRemote,
@@ -182,7 +183,7 @@ export function useSocialSync({
 
       let localSavedAtMs = 0;
       try {
-        const localRaw = localStorage.getItem(STORAGE_KEY);
+        const localRaw = localStorage.getItem(getActiveSaveStorageKey());
         if (localRaw) localSavedAtMs = Number(parseSave(localRaw).bundle?.savedAtMs) || 0;
       } catch {
         localSavedAtMs = 0;
@@ -286,7 +287,7 @@ export function useSocialSync({
     const cloudPromise = telegram.loadCloud(CLOUD_KEY).then((cloudRaw) => {
       if (cloudRaw) {
         try {
-          const localRaw = localStorage.getItem(STORAGE_KEY);
+          const localRaw = localStorage.getItem(getActiveSaveStorageKey());
           if (!localRaw) {
             const stayedOnStartScreen =
               stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
@@ -352,7 +353,7 @@ export function useSocialSync({
           setCoins(hydrated.coins);
           try {
             const serialized = JSON.stringify(buildBundle(hydrated.state, hydrated.coins));
-            localStorage.setItem(STORAGE_KEY, serialized);
+            localStorage.setItem(getActiveSaveStorageKey(), serialized);
             telegram.saveCloud(CLOUD_KEY, serialized);
           } catch {
             // ignore storage errors

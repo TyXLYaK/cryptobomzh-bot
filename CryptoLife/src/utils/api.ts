@@ -12,9 +12,14 @@ import type {
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
 const BACKEND_PREF_KEY = 'cryptobomzh_backend_pref_v1';
+const SERVER_REGION_KEY = 'cryptobomzh_server_region_v1';
+const EU_SAVE_STORAGE_KEY = 'cryptobomzh_save_v5_react';
+const RU_SAVE_STORAGE_KEY = 'cryptobomzh_save_ru_v5_react';
 const BACKEND_PREF_TTL_MS = 12 * 60 * 60 * 1000;
 const SYNC_MIN_INTERVAL_MS = 5000;
 const FAILOVER_TIMEOUT_MS = 3500;
+
+export type ServerRegion = 'ru' | 'eu';
 
 function sanitizeSupabaseBaseUrl(raw: string | undefined): string {
   const trimmed = (raw || '').trim().replace(/\/+$/, '');
@@ -37,6 +42,92 @@ const FALLBACK_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPAB
 const SUPABASE_URLS: string[] = Array.from(
   new Set([PRIMARY_SUPABASE_URL, FALLBACK_SUPABASE_URL].filter(Boolean))
 );
+
+function detectRuServerUrl(): string {
+  const explicit = sanitizeSupabaseBaseUrl(import.meta.env.VITE_RU_SERVER_URL);
+  if (explicit) return explicit;
+  try {
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'ru.cryptohobo.ru' || window.location.hostname === 'cryptohobo.ru') &&
+      window.location.origin
+    ) {
+      return window.location.hostname === 'ru.cryptohobo.ru' ? window.location.origin : '';
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+const RU_SERVER_URL = detectRuServerUrl();
+
+export function isRuServerConfigured(): boolean {
+  return Boolean(RU_SERVER_URL);
+}
+
+export function isEuServerConfigured(): boolean {
+  return SUPABASE_URLS.length > 0;
+}
+
+export function getAvailableServerRegions(): ServerRegion[] {
+  const list: ServerRegion[] = [];
+  if (RU_SERVER_URL) list.push('ru');
+  if (SUPABASE_URLS.length > 0) list.push('eu');
+  return list;
+}
+
+function isRunningInsideTelegramWebApp(): boolean {
+  try {
+    const w = window as unknown as { Telegram?: { WebApp?: { initData?: string } } };
+    return Boolean(w?.Telegram?.WebApp?.initData);
+  } catch {
+    return false;
+  }
+}
+
+function detectDefaultServerRegion(): ServerRegion {
+  try {
+    const saved = localStorage.getItem(SERVER_REGION_KEY);
+    if (saved === 'ru' && RU_SERVER_URL) return 'ru';
+    if (saved === 'eu' && (SUPABASE_URLS.length > 0 || !RU_SERVER_URL)) return 'eu';
+  } catch {
+    // ignore storage errors
+  }
+  // Existing Telegram Mini App users continue seamlessly on Supabase (EU) by default.
+  if (isRunningInsideTelegramWebApp() && SUPABASE_URLS.length > 0) {
+    return 'eu';
+  }
+  if (RU_SERVER_URL) {
+    try {
+      const lang = (navigator.language || '').toLowerCase();
+      if (/^(ru|be|uk|kk|uz|ky)\b/.test(lang)) {
+        return 'ru';
+      }
+    } catch {
+      // ignore
+    }
+    if (SUPABASE_URLS.length === 0) return 'ru';
+  }
+  return 'eu';
+}
+
+let activeServerRegion: ServerRegion = detectDefaultServerRegion();
+
+export function getSelectedServerRegion(): ServerRegion {
+  return activeServerRegion;
+}
+
+export function getServerRegionLabel(region: ServerRegion, lang: 'ru' | 'en'): string {
+  if (region === 'ru') {
+    return lang === 'en' ? 'Russia / CIS (Moscow)' : 'Россия / СНГ (Москва)';
+  }
+  return lang === 'en' ? 'Europe / USA' : 'Европа / США';
+}
+
+export function getActiveSaveStorageKey(region: ServerRegion = activeServerRegion): string {
+  return region === 'ru' ? RU_SAVE_STORAGE_KEY : EU_SAVE_STORAGE_KEY;
+}
 
 function loadInitialBackendUrlIndex(): number {
   if (SUPABASE_URLS.length <= 1) return 0;
@@ -132,6 +223,9 @@ let flushTimer: number | null = null;
 let lastFlushAt = 0;
 
 function getActiveSupabaseBaseUrl(): string {
+  if (activeServerRegion === 'ru' && RU_SERVER_URL) {
+    return RU_SERVER_URL;
+  }
   return SUPABASE_URLS[activeSupabaseUrlIndex] || SUPABASE_URLS[0] || '';
 }
 
@@ -141,6 +235,18 @@ function buildEndpointForBase(baseUrl: string, path: string): string {
   const query = new URLSearchParams(queryString);
   query.set('action', pathname.replace(/^\/+/, ''));
   return `${baseUrl}/functions/v1/game-api?${query.toString()}`;
+}
+
+function buildStandaloneEndpoint(baseUrl: string, path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${baseUrl}/api${cleanPath}`;
+}
+
+function stripApikeyHeader(init: RequestInit | undefined): RequestInit | undefined {
+  if (!init?.headers) return init;
+  const nextHeaders = new Headers(init.headers);
+  nextHeaders.delete('apikey');
+  return { ...init, headers: nextHeaders };
 }
 
 function isGatewayFailoverStatus(status: number): boolean {
@@ -165,6 +271,9 @@ async function fetchWithFailoverTimeout(
 }
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (activeServerRegion === 'ru' && RU_SERVER_URL) {
+    return fetch(buildStandaloneEndpoint(RU_SERVER_URL, path), stripApikeyHeader(init));
+  }
   if (SUPABASE_URLS.length === 0) {
     return fetch(`${LOCAL_API_ROOT}${path}`, init);
   }
@@ -267,6 +376,26 @@ export function clearSession(): void {
     window.clearTimeout(flushTimer);
     flushTimer = null;
   }
+}
+
+export function setSelectedServerRegion(region: ServerRegion): ServerRegion {
+  const nextRegion: ServerRegion =
+    region === 'ru' && RU_SERVER_URL
+      ? 'ru'
+      : region === 'eu' || !RU_SERVER_URL
+        ? 'eu'
+        : 'ru';
+  if (nextRegion !== activeServerRegion) {
+    clearSession();
+    serverMode = null;
+  }
+  activeServerRegion = nextRegion;
+  try {
+    localStorage.setItem(SERVER_REGION_KEY, nextRegion);
+  } catch {
+    // ignore storage errors
+  }
+  return activeServerRegion;
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<any | null> {
@@ -529,10 +658,23 @@ export async function pollTelegramLinkAuth(code: string): Promise<TelegramLinkPo
 export type GoogleOAuthStatus = 'enabled' | 'disabled' | 'not_configured' | 'network_error';
 
 export function isBackendConfigured(): boolean {
+  if (activeServerRegion === 'ru') return Boolean(RU_SERVER_URL);
   return SUPABASE_URLS.length > 0;
 }
 
 export async function checkGoogleOAuthStatus(): Promise<GoogleOAuthStatus> {
+  if (activeServerRegion === 'ru') {
+    if (!RU_SERVER_URL) return 'not_configured';
+    try {
+      const res = await fetch(buildStandaloneEndpoint(RU_SERVER_URL, '/auth/providers'));
+      if (!res.ok) return 'network_error';
+      const data = (await res.json().catch(() => null)) as { google?: unknown } | null;
+      return data?.google === true ? 'enabled' : 'disabled';
+    } catch {
+      return 'network_error';
+    }
+  }
+
   if (SUPABASE_URLS.length === 0) return 'not_configured';
   const order =
     SUPABASE_URLS.length > 1
@@ -568,6 +710,10 @@ export async function isGoogleOAuthEnabled(): Promise<boolean> {
 }
 
 export function buildGoogleOAuthUrl(redirectTo: string): string {
+  if (activeServerRegion === 'ru') {
+    if (!RU_SERVER_URL) return '';
+    return `${RU_SERVER_URL}/api/auth/google/start?redirect_to=${encodeURIComponent(redirectTo)}`;
+  }
   const baseUrl = getActiveSupabaseBaseUrl();
   if (!baseUrl) return '';
   return `${baseUrl}/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=${encodeURIComponent(redirectTo)}`;

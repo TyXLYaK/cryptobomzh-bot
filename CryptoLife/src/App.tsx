@@ -30,7 +30,6 @@ import {
   CLOUD_KEY,
   I18N,
   NEWS_ITEMS,
-  STORAGE_KEY,
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
   type TourContextId,
@@ -73,18 +72,22 @@ import {
   createStarsInvoice,
   fetchMinigamesSummary,
   fetchSavedState,
+  getActiveSaveStorageKey,
   getAuthDisplayName,
   getAuthEmail,
   getAuthIsNewAccount,
   getAuthUserId,
   getIsAdmin,
   getNicknameChangesLeft,
+  getSelectedServerRegion,
   hasSession,
   loginWithGoogleAccessToken,
   queueSync,
+  setSelectedServerRegion,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
   type P2PMutationResponse,
+  type ServerRegion,
 } from './utils/api';
 import {
   checkForApkUpdate,
@@ -240,7 +243,7 @@ function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'mafia'):
 export default function App() {
   const initialData = useRef<LoadedGame | null>(null);
   if (!initialData.current) {
-    initialData.current = loadGame();
+    initialData.current = loadGame(getActiveSaveStorageKey());
   }
 
   const [state, setState] = useState<GameState>(initialData.current.state);
@@ -285,6 +288,9 @@ export default function App() {
   const [busyDonateSkuId, setBusyDonateSkuId] = useState<string | null>(null);
   const [webAuthOpen, setWebAuthOpen] = useState(false);
   const [webAuthMode, setWebAuthMode] = useState<'login' | 'register'>('login');
+  const [serverRegion, setServerRegionState] = useState<ServerRegion>(() =>
+    getSelectedServerRegion()
+  );
   const [authProfileTick, setAuthProfileTick] = useState(0);
   const [authGatePassed, setAuthGatePassed] = useState<boolean>(() => {
     if (telegram.isActive() || hasSession()) return true;
@@ -345,7 +351,7 @@ export default function App() {
     if (isSavingFrozen()) return;
     try {
       const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
-      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.setItem(getActiveSaveStorageKey(), serialized);
       telegram.saveCloud(CLOUD_KEY, serialized);
       queueSync(buildSyncPayload(nextState, nextCoins));
     } catch {
@@ -573,6 +579,22 @@ export default function App() {
     notify,
     playSfx,
   });
+
+  const handleSwitchServerRegion = useCallback(
+    (nextRegion: ServerRegion) => {
+      if (nextRegion === getSelectedServerRegion()) return;
+      social.resetSessionState();
+      const applied = setSelectedServerRegion(nextRegion);
+      setServerRegionState(applied);
+      const reloaded = loadGame(getActiveSaveStorageKey(applied));
+      stateRef.current = reloaded.state;
+      coinsRef.current = reloaded.coins;
+      setState(reloaded.state);
+      setCoins(reloaded.coins);
+      setAuthProfileTick((v) => v + 1);
+    },
+    [social]
+  );
 
   const showStartupAuthGate =
     !telegram.isActive() && !authGatePassed && !social.sessionReady && !hasSession();
@@ -1642,6 +1664,8 @@ export default function App() {
           variant="screen"
           lang={state.lang}
           defaultMode={webAuthMode}
+          serverRegion={serverRegion}
+          onChangeServerRegion={handleSwitchServerRegion}
           externalBusyMessage={
             googleAuthBusy
               ? state.lang === 'en'
@@ -2478,6 +2502,7 @@ export default function App() {
             authEmail={getAuthEmail()}
             hasOnlineSession={social.sessionReady}
             nicknameChangesLeft={nicknameChangesLeft}
+            serverRegion={serverRegion}
             isAdmin={social.sessionReady && getIsAdmin()}
             onClose={() => setSettingsOpen(false)}
             onOpenChangeNickname={() => {
@@ -2582,6 +2607,8 @@ export default function App() {
             open={webAuthOpen}
             lang={state.lang}
             defaultMode={webAuthMode}
+            serverRegion={serverRegion}
+            onChangeServerRegion={handleSwitchServerRegion}
             startParam={
               extractIncomingTrafficSource(telegram.getStartParam()) ||
               state.referral.referredByCode ||

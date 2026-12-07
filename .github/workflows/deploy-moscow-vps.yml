@@ -1,0 +1,85 @@
+name: Deploy Moscow VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy-moscow:
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_MOSCOW_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect project root
+        id: root
+        run: |
+          if [ -f "CryptoLife/package.json" ]; then
+            echo "dir=CryptoLife" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun install
+
+      - name: Build web bundle for Moscow VPS
+        working-directory: ${{ steps.root.outputs.dir }}
+        env:
+          VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL || 'https://ru.cryptohobo.ru' }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
+          VITE_PADDLE_CLIENT_TOKEN: ${{ vars.VITE_PADDLE_CLIENT_TOKEN || secrets.VITE_PADDLE_CLIENT_TOKEN }}
+          VITE_PADDLE_ENV: ${{ vars.VITE_PADDLE_ENV || secrets.VITE_PADDLE_ENV || 'sandbox' }}
+          VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL || 'https://cryptohobo.ru' }}
+          VITE_APK_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/CryptoBomzh.apk
+        run: |
+          PKG_VER=$(node -e "console.log(require('./package.json').version || '1.0.0')")
+          export VITE_APP_VERSION="${PKG_VER}.${GITHUB_RUN_NUMBER}"
+          bun run build
+          rm -rf dist/downloads dist/assets/aistudio
+
+      - name: Package deployment bundle
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: |
+          tar -czf /tmp/moscow-deploy.tar.gz dist server src package.json bun.lock
+
+      - name: Upload and restart Moscow VPS service
+        env:
+          VPS_HOST: ${{ vars.MOSCOW_VPS_HOST || secrets.MOSCOW_VPS_HOST }}
+          VPS_USER: ${{ vars.MOSCOW_VPS_USER || 'root' }}
+          VPS_PORT: ${{ vars.MOSCOW_VPS_PORT || '22' }}
+          VPS_SSH_KEY: ${{ secrets.MOSCOW_VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Missing MOSCOW_VPS_HOST or MOSCOW_VPS_SSH_KEY in GitHub Actions Variables/Secrets."
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/moscow_vps
+          chmod 600 ~/.ssh/moscow_vps
+          SSH_OPTS="-i ~/.ssh/moscow_vps -p ${VPS_PORT} -o StrictHostKeyChecking=accept-new"
+
+          scp $SSH_OPTS /tmp/moscow-deploy.tar.gz "${VPS_USER}@${VPS_HOST}:/tmp/moscow-deploy.tar.gz"
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" 'set -e
+            mkdir -p /opt/cryptohobo
+            rm -rf /opt/cryptohobo/dist
+            tar -xzf /tmp/moscow-deploy.tar.gz -C /opt/cryptohobo
+            rm -f /tmp/moscow-deploy.tar.gz
+            cd /opt/cryptohobo
+            BUN_BIN="$(command -v bun || echo /root/.bun/bin/bun)"
+            "$BUN_BIN" install --production --no-save
+            systemctl restart cryptohobo-api
+            systemctl reload caddy || true
+            sleep 2
+            curl -fsS http://127.0.0.1:8787/health
+          '
+          rm -f ~/.ssh/moscow_vps

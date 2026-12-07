@@ -914,10 +914,10 @@ export interface LoadedGame {
  * Полный путь загрузки: читает localStorage, мигрирует, при необходимости
  * делает бэкап исходной строки, возвращает готовое состояние.
  */
-export function loadGame(): LoadedGame {
+export function loadGame(storageKey: string = STORAGE_KEY): LoadedGame {
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(storageKey);
   } catch {
     raw = null;
   }

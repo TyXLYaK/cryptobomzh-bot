@@ -19,11 +19,14 @@ export function assertAuthConfig(): void {
   const origins = (process.env.ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean);
   if (
     IS_PRODUCTION &&
-    (!BOT_TOKEN || SESSION_SECRET.length < 32 || process.env.DEV_AUTH === '1' || origins.length === 0)
+    (SESSION_SECRET.length < 32 || process.env.DEV_AUTH === '1' || origins.length === 0)
   ) {
     throw new Error(
-      'Production requires TELEGRAM_BOT_TOKEN, ALLOWED_ORIGINS, and a SESSION_SECRET of at least 32 characters'
+      'Production requires ALLOWED_ORIGINS and a SESSION_SECRET of at least 32 characters (DEV_AUTH must not be 1)'
     );
+  }
+  if (IS_PRODUCTION && !BOT_TOKEN) {
+    console.warn('[auth] Running in production without TELEGRAM_BOT_TOKEN; Telegram login and Stars disabled.');
   }
 }
 
@@ -117,6 +120,34 @@ export function verifyToken(token: string): number | null {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { uid?: number; exp?: number };
     if (!data.uid || !data.exp || data.exp < Date.now() / 1000) return null;
     return data.uid;
+  } catch {
+    return null;
+  }
+}
+
+export function signBridgeToken<T extends Record<string, unknown>>(data: T, ttlSec = 300): string {
+  if (SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET is not configured');
+  const payload = Buffer.from(
+    JSON.stringify({ ...data, exp: Math.floor(Date.now() / 1000) + ttlSec })
+  ).toString('base64url');
+  const sig = hmac(SESSION_SECRET, `bridge:${payload}`).toString('hex');
+  return `${payload}.${sig}`;
+}
+
+export function verifyBridgeToken<T extends Record<string, unknown>>(token: string): (T & { exp: number }) | null {
+  if (!token || SESSION_SECRET.length < 32) return null;
+  const idx = token.lastIndexOf('.');
+  if (idx < 0) return null;
+  const payload = token.slice(0, idx);
+  const sig = token.slice(idx + 1);
+  const expected = hmac(SESSION_SECRET, `bridge:${payload}`).toString('hex');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as T & { exp?: number };
+    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now() / 1000) return null;
+    return parsed as T & { exp: number };
   } catch {
     return null;
   }
