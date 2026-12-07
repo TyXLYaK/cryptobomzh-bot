@@ -1,0 +1,731 @@
+import React, { useState } from 'react';
+import {
+  Banknote,
+  BookOpen,
+  Briefcase,
+  Building2,
+  Car,
+  CheckCircle2,
+  ChevronRight,
+  Compass,
+  Crown,
+  Handshake,
+  Home,
+  Rocket,
+  Shirt,
+  SlidersHorizontal,
+  Sparkles,
+  Timer,
+  TrendingUp,
+  Trophy,
+  Users,
+  Wrench,
+  Zap,
+} from 'lucide-react';
+import { CARS, CLOTHES, HOUSING, UPGRADES } from '../data/gameData';
+import type {
+  CitySubtab,
+  Coin,
+  GameState,
+  MarketTradeTab,
+  SocialSubtab,
+  TabId,
+} from '../types/game';
+import type { ShopCategory } from './ShopPanel';
+import { formatUsd, getNetWorth, hasClan } from '../utils/gameEngine';
+
+export interface RoadmapNavigationTarget {
+  tab: TabId;
+  citySubtab?: CitySubtab;
+  socialSubtab?: SocialSubtab;
+  marketTab?: MarketTradeTab;
+  shopCategory?: ShopCategory;
+}
+
+interface RoadmapPanelProps {
+  state: GameState;
+  coins: Coin[];
+  onNavigate: (
+    tab: TabId,
+    citySubtab?: CitySubtab,
+    socialSubtab?: SocialSubtab,
+    extra?: { marketTab?: MarketTradeTab; shopCategory?: ShopCategory }
+  ) => void;
+}
+
+type GuideChapterId = 'all' | 'start' | 'base' | 'market' | 'lifestyle' | 'online';
+
+interface MilestoneStep {
+  id: string;
+  chapter: Exclude<GuideChapterId, 'all'>;
+  done: boolean;
+  urgent?: boolean;
+  icon: React.ReactNode;
+  ruTitle: string;
+  enTitle: string;
+  ruDesc: string;
+  enDesc: string;
+  ruTip?: string;
+  enTip?: string;
+  progressText: string;
+  ruCta: string;
+  enCta: string;
+  target: RoadmapNavigationTarget;
+}
+
+const CHAPTER_META: Array<{
+  id: Exclude<GuideChapterId, 'all'>;
+  emoji: string;
+  ruLabel: string;
+  enLabel: string;
+  ruShort: string;
+  enShort: string;
+  accent: string;
+}> = [
+  {
+    id: 'start',
+    emoji: '📦',
+    ruLabel: 'Акт 1 · Улица и первые деньги',
+    enLabel: 'Act 1 · Street & First Cash',
+    ruShort: 'Старт',
+    enShort: 'Start',
+    accent: 'text-amber-300',
+  },
+  {
+    id: 'base',
+    emoji: '🔑',
+    ruLabel: 'Акт 2 · Своя крыша и база',
+    enLabel: 'Act 2 · Roof & Foundation',
+    ruShort: 'База',
+    enShort: 'Base',
+    accent: 'text-sky-300',
+  },
+  {
+    id: 'market',
+    emoji: '📈',
+    ruLabel: 'Акт 3 · Инструменты профи',
+    enLabel: 'Act 3 · Pro Trading Tools',
+    ruShort: 'Биржа',
+    enShort: 'Market',
+    accent: 'text-emerald-300',
+  },
+  {
+    id: 'lifestyle',
+    emoji: '🏢',
+    ruLabel: 'Акт 4 · Имущество и стиль',
+    enLabel: 'Act 4 · Assets & Style',
+    ruShort: 'Рост',
+    enShort: 'Assets',
+    accent: 'text-fuchsia-300',
+  },
+  {
+    id: 'online',
+    emoji: '👑',
+    ruLabel: 'Акт 5 · Кит и легенда сезона',
+    enLabel: 'Act 5 · Whale & Season Legend',
+    ruShort: 'Топ',
+    enShort: 'Legend',
+    accent: 'text-cyan-300',
+  },
+];
+
+export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavigate }) => {
+  const en = state.lang === 'en';
+  const [filter, setFilter] = useState<GuideChapterId>('all');
+
+  const netWorth = getNetWorth(state, coins);
+  const peakOrNow = Math.max(netWorth, state.peakNetWorth);
+  const hasHoldings = coins.some((c) => Number(state.holdings[c.id] || 0) > 0);
+  const upgradesOwned = UPGRADES.filter((u) => Boolean(state.upgrades[u.id])).length;
+  const hasJoinedSyndicate = hasClan(state);
+  const hasTradedTournament = Math.abs(state.dailyTournamentPnl) > 0.01;
+  const hasLimitActivity =
+    state.spotLimitOrders.length > 0 ||
+    state.tradeHistory.some((entry) => entry.kind === 'limit') ||
+    state.stats.tradesCount >= 8;
+
+  const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
+  const carIdx = Math.max(0, CARS.findIndex((c) => c.id === state.carId));
+  const ownedClothes = new Set([
+    'cloth_rags',
+    ...(Array.isArray(state.ownedClothingIds) ? state.ownedClothingIds : []),
+    state.clothingId,
+  ]);
+  let maxClothIdx = 0;
+  for (let i = 0; i < CLOTHES.length; i++) {
+    if (ownedClothes.has(CLOTHES[i].id)) maxClothIdx = i;
+  }
+
+  const urgentDebtStep: MilestoneStep | null =
+    state.debt > 0
+      ? {
+          id: 'debt',
+          chapter: 'start',
+          done: false,
+          urgent: true,
+          icon: <Banknote className="w-4 h-4 text-rose-300" />,
+          ruTitle: `Погасить долг банку ($${Math.round(state.debt)})`,
+          enTitle: `Repay bank debt ($${Math.round(state.debt)})`,
+          ruDesc: 'Каждый день на долг капает +5%. При долге $1,800 забег обнуляется — закрой его первым делом.',
+          enDesc: 'Debt grows +5% daily and triggers bankruptcy at $1,800 — pay it off first.',
+          progressText: formatUsd(state.debt, 0),
+          ruCta: 'В Банк',
+          enCta: 'Bank',
+          target: { tab: 'city', citySubtab: 'money' },
+        }
+      : null;
+
+  const steps: MilestoneStep[] = [
+    // ACT 1: START
+    {
+      id: 'first_coin',
+      chapter: 'start',
+      done: hasHoldings || state.stats.tradesCount >= 1 || peakOrNow >= 130,
+      icon: <TrendingUp className="w-4 h-4 text-emerald-300" />,
+      ruTitle: 'Первая сделка на Споте',
+      enTitle: 'Make your first Spot trade',
+      ruDesc: 'Купи монету на 25–50% баланса — на Споте нет ликвидации, а продажа стоит 0 энергии.',
+      enDesc: 'Buy a coin with 25–50% of cash — Spot has zero liquidation and selling costs 0 energy.',
+      ruTip: 'Следи за новостями вверху Биржи — они подсказывают, куда пойдёт цена.',
+      enTip: 'Check the news strip above the chart — it hints at upcoming moves.',
+      progressText: `${Math.min(1, state.stats.tradesCount)}/1`,
+      ruCta: 'На Биржу',
+      enCta: 'Exchange',
+      target: { tab: 'market', marketTab: 'spot' },
+    },
+    {
+      id: 'first_job',
+      chapter: 'start',
+      done: state.dailyStats.jobsToday >= 1 || Boolean(state.activeSideJob) || peakOrNow >= 250,
+      icon: <Briefcase className="w-4 h-4 text-amber-300" />,
+      ruTitle: 'Первая подработка без риска',
+      enTitle: 'Complete a risk-free side job',
+      ruDesc: 'Смены в «Городе → Подработки» дают гарантированный кэш на еду, аренду и запас под сделки.',
+      enDesc: 'City → Side Jobs give guaranteed cash for rent, food, and dry powder.',
+      progressText: `${Math.min(1, state.dailyStats.jobsToday || (peakOrNow >= 250 ? 1 : 0))}/1`,
+      ruCta: 'К сменам',
+      enCta: 'Jobs',
+      target: { tab: 'city', citySubtab: 'jobs' },
+    },
+    {
+      id: 'first_cloth',
+      chapter: 'start',
+      done: maxClothIdx >= 1,
+      icon: <Shirt className="w-4 h-4 text-fuchsia-300" />,
+      ruTitle: 'Сменить пуховик («Шапка и флиска», $75)',
+      enTitle: 'First outfit upgrade (Beanie & Fleece, $75)',
+      ruDesc: 'Новая одежда сразу отображается на герое на Главной и навсегда повышает лимиты энергии и стресса.',
+      enDesc: 'Outfits show right on your character on Home and permanently boost focus & stress caps.',
+      progressText: `${Math.min(1, maxClothIdx)}/1`,
+      ruCta: 'Одежда',
+      enCta: 'Outfits',
+      target: { tab: 'city', citySubtab: 'shop', shopCategory: 'clothes' },
+    },
+    {
+      id: 'first_moped',
+      chapter: 'start',
+      done: carIdx >= 1,
+      icon: <Car className="w-4 h-4 text-cyan-300" />,
+      ruTitle: 'Первые колёса («Старый мопед», $160)',
+      enTitle: 'First wheels (Rusty Moped, $160)',
+      ruDesc: 'Мопед паркуется рядом с тобой на Главной, ускоряет подработки и открывает новую главу сюжета.',
+      enDesc: 'Parks right outside on your Home scene, boosts side-job income, and unlocks a story chapter.',
+      progressText: carIdx >= 1 ? '1/1' : `${formatUsd(state.balance, 0)}/$160`,
+      ruCta: 'Машины',
+      enCta: 'Cars',
+      target: { tab: 'city', citySubtab: 'shop', shopCategory: 'cars' },
+    },
+
+    // ACT 2: BASE
+    {
+      id: 'home_basement',
+      chapter: 'base',
+      done: homeIdx >= 1,
+      icon: <Home className="w-4 h-4 text-sky-300" />,
+      ruTitle: 'Уйти с теплотрассы («Сырой подвал», $220)',
+      enTitle: 'Leave the alley (Damp Basement, $220)',
+      ruDesc: 'Первая дверь на замке: больше лимитных ордеров, выше банковский лимит и крепче сон.',
+      enDesc: 'Your first locked door: more limit slots, higher credit cap, and better rest.',
+      progressText: homeIdx >= 1 ? '1/1' : `${formatUsd(state.balance, 0)}/$220`,
+      ruCta: 'Жильё',
+      enCta: 'Housing',
+      target: { tab: 'city', citySubtab: 'shop', shopCategory: 'housing' },
+    },
+    {
+      id: 'first_upgrade',
+      chapter: 'base',
+      done: upgradesOwned >= 1,
+      icon: <Wrench className="w-4 h-4 text-indigo-300" />,
+      ruTitle: 'Первый апгрейд трейдера',
+      enTitle: 'Buy your first permanent upgrade',
+      ruDesc: 'Гаджеты в Магазине навсегда снижают комиссию, проскальзывание и рост стресса.',
+      enDesc: 'Shop gadgets permanently reduce fees, slippage, and stress spikes.',
+      progressText: `${Math.min(1, upgradesOwned)}/1`,
+      ruCta: 'Апгрейды',
+      enCta: 'Upgrades',
+      target: { tab: 'city', citySubtab: 'shop', shopCategory: 'upgrades' },
+    },
+    {
+      id: 'spot_limit',
+      chapter: 'base',
+      done: hasLimitActivity,
+      icon: <SlidersHorizontal className="w-4 h-4 text-sky-300" />,
+      ruTitle: 'Поставить лимитный ордер на Споте',
+      enTitle: 'Place a Spot Limit Order',
+      ruDesc: 'Задай цену ниже рынка для покупки на откате или выше для авто-продажи в плюс.',
+      enDesc: 'Set a target price below market to catch dips or above to auto-take profit.',
+      progressText: hasLimitActivity ? '1/1' : '0/1',
+      ruCta: 'На Спот',
+      enCta: 'Spot',
+      target: { tab: 'market', marketTab: 'spot' },
+    },
+    {
+      id: 'first_p2p',
+      chapter: 'base',
+      done: state.stats.p2pDealsCount >= 1 || state.dailyStats.p2pDealsToday >= 1,
+      icon: <Handshake className="w-4 h-4 text-indigo-300" />,
+      ruTitle: 'Первая сделка в P2P-обменнике',
+      enTitle: 'Complete a real-player P2P swap',
+      ruDesc: 'Обменяй монеты с живыми игроками через эскроу и получи первый отзыв в рейтинг доверия.',
+      enDesc: 'Swap coins directly with real players via escrow and earn your first trust review.',
+      progressText: `${Math.min(1, state.stats.p2pDealsCount)}/1`,
+      ruCta: 'В P2P',
+      enCta: 'P2P',
+      target: { tab: 'market', marketTab: 'p2p' },
+    },
+
+    // ACT 3: MARKET PRO
+    {
+      id: 'home_dorm_and_car',
+      chapter: 'market',
+      done: homeIdx >= 2 && carIdx >= 2,
+      icon: <Building2 className="w-4 h-4 text-emerald-300" />,
+      ruTitle: 'Общага ($520) и хэтчбек ($380)',
+      enTitle: 'Dorm Room ($520) & Hatchback ($380)',
+      ruDesc: 'Твоё первое светлое окно и 4 колеса с печкой — заметный буст ко сну, сменам и сюжету.',
+      enDesc: 'Your own sunlit window and four wheels — strong boosts to rest, shifts, and story.',
+      progressText: `${(homeIdx >= 2 ? 1 : 0) + (carIdx >= 2 ? 1 : 0)}/2`,
+      ruCta: 'Магазин',
+      enCta: 'Shop',
+      target: { tab: 'city', citySubtab: 'shop', shopCategory: homeIdx < 2 ? 'housing' : 'cars' },
+    },
+    {
+      id: 'try_options',
+      chapter: 'market',
+      done: state.optionHistory.length > 0 || state.activeOption !== null,
+      icon: <Timer className="w-4 h-4 text-amber-300" />,
+      ruTitle: 'Попробовать быстрые опционы (30с / 60с)',
+      enTitle: 'Try Turbo Options (30s / 60s)',
+      ruDesc: 'Сделай короткий прогноз «ВЫШЕ» или «НИЖЕ» — идеально ловить свежий импульс по новости.',
+      enDesc: 'Predict HIGHER or LOWER over 30s or 60s — ideal right after analyzing market news.',
+      progressText: state.optionHistory.length > 0 || state.activeOption ? '1/1' : '0/1',
+      ruCta: 'Опционы',
+      enCta: 'Options',
+      target: { tab: 'market', marketTab: 'options' },
+    },
+    {
+      id: 'try_listing',
+      chapter: 'market',
+      done: state.listingHistory.length > 0 || state.activeListing !== null,
+      icon: <Rocket className="w-4 h-4 text-indigo-300" />,
+      ruTitle: 'Зайти в Листинг нового токена',
+      enTitle: 'Join a Token Launchpad Listing',
+      ruDesc: 'Подпишись на ранний запуск свежего токена и зафиксируй иксы до финала раунда.',
+      enDesc: 'Subscribe before launch and lock in multipliers before the round dumps.',
+      progressText: state.listingHistory.length > 0 || state.activeListing ? '1/1' : '0/1',
+      ruCta: 'Листинг',
+      enCta: 'Listing',
+      target: { tab: 'market', marketTab: 'listing' },
+    },
+    {
+      id: 'futures_trade',
+      chapter: 'market',
+      done: state.stats.futuresOpened >= 1,
+      icon: <Zap className="w-4 h-4 text-indigo-300" />,
+      ruTitle: 'Первая сделка на Фьючерсах',
+      enTitle: 'Open your first Futures position',
+      ruDesc: 'Зарабатывай и на росте (LONG), и на падении (SHORT). Ставь плечо x2–x5 и защиту TP/SL.',
+      enDesc: 'Profit on pumps (LONG) and dumps (SHORT). Start with x2–x5 leverage and TP/SL.',
+      progressText: `${Math.min(1, state.stats.futuresOpened)}/1`,
+      ruCta: 'Фьючерсы',
+      enCta: 'Futures',
+      target: { tab: 'market', marketTab: 'futures' },
+    },
+
+    // ACT 4: ASSETS & STYLE
+    {
+      id: 'networth_1k',
+      chapter: 'lifestyle',
+      done: peakOrNow >= 1000,
+      icon: <TrendingUp className="w-4 h-4 text-emerald-300" />,
+      ruTitle: 'Первая $1,000 капитала',
+      enTitle: 'Hit $1,000 Net Worth',
+      ruDesc: 'Комбинируй спот, новости ($15), лимитки и ежедневные задачи — так капитал растёт стабильно.',
+      enDesc: 'Combine Spot swings, news intel ($15), limits, and daily tasks for steady compounding.',
+      progressText: `${formatUsd(peakOrNow, 0)}/$1,000`,
+      ruCta: 'Торговать',
+      enCta: 'Trade',
+      target: { tab: 'market', marketTab: 'spot' },
+    },
+    {
+      id: 'try_copytrade',
+      chapter: 'lifestyle',
+      done: state.copyHistory.length > 0 || state.activeCopy !== null,
+      icon: <Users className="w-4 h-4 text-sky-300" />,
+      ruTitle: 'Запустить Копитрейдинг лидера',
+      enTitle: 'Mirror a top Copy Trader',
+      ruDesc: 'Выдели бюджет на 6 авто-сделок за игроком из Топа со своим Стоп-Лоссом.',
+      enDesc: 'Mirror 6 automated trades from a leaderboard leader with custom Stop-Loss.',
+      progressText: state.copyHistory.length > 0 || state.activeCopy ? '1/1' : '0/1',
+      ruCta: 'Копитрейд',
+      enCta: 'Copy',
+      target: { tab: 'market', marketTab: 'copy' },
+    },
+    {
+      id: 'studio_and_sedan',
+      chapter: 'lifestyle',
+      done: homeIdx >= 4 && carIdx >= 4,
+      icon: <Home className="w-4 h-4 text-sky-300" />,
+      ruTitle: 'Студия у метро ($1,750) и седан ($1,400)',
+      enTitle: 'Subway Studio ($1,750) & Sedan ($1,400)',
+      ruDesc: 'Уровень уверенного среднего класса: высокий запас энергии, спокойный сон и низкий стресс.',
+      enDesc: 'True trading independence: high energy cap, deep rest, and smoother execution.',
+      progressText: `${(homeIdx >= 4 ? 1 : 0) + (carIdx >= 4 ? 1 : 0)}/2`,
+      ruCta: 'В Магазин',
+      enCta: 'Shop',
+      target: { tab: 'city', citySubtab: 'shop', shopCategory: homeIdx < 4 ? 'housing' : 'cars' },
+    },
+    {
+      id: 'upgrades_and_founder',
+      chapter: 'lifestyle',
+      done: upgradesOwned >= 4 && maxClothIdx >= 6,
+      icon: <Shirt className="w-4 h-4 text-fuchsia-300" />,
+      ruTitle: '4 апгрейда и «Лук фаундера» ($1,250)',
+      enTitle: '4 Upgrades & Founder Look ($1,250)',
+      ruDesc: 'Собери мощный сетап трейдера и статусный гардероб — комиссии и проскальзывание упадут в разы.',
+      enDesc: 'Build a pro trading rig and founder wardrobe to slash fees and slippage.',
+      progressText: `${Math.min(4, upgradesOwned)}/4 · ${Math.min(6, maxClothIdx)}/6`,
+      ruCta: 'Апгрейды',
+      enCta: 'Upgrades',
+      target: {
+        tab: 'city',
+        citySubtab: 'shop',
+        shopCategory: upgradesOwned < 4 ? 'upgrades' : 'clothes',
+      },
+    },
+
+    // ACT 5: ONLINE & LEGEND
+    {
+      id: 'syndicate_play',
+      chapter: 'online',
+      done: hasJoinedSyndicate || hasTradedTournament,
+      icon: <Users className="w-4 h-4 text-fuchsia-300" />,
+      ruTitle: 'Вступить в Клан или создать свой',
+      enTitle: 'Join or Found a Clan',
+      ruDesc: 'Качай казну до 20 уровня, лови часовые волны китов (+10% PnL) и сражайся за Топ-10 кланов.',
+      enDesc: 'Level the treasury to 20, ride hourly whale waves (+10% PnL), and chase Clan Top-10.',
+      progressText: hasJoinedSyndicate || hasTradedTournament ? '1/1' : '0/1',
+      ruCta: 'Кланы',
+      enCta: 'Clans',
+      target: { tab: 'clans' },
+    },
+    {
+      id: 'loft_and_crossover',
+      chapter: 'online',
+      done: homeIdx >= 5 && carIdx >= 5 && peakOrNow >= 5000,
+      icon: <Car className="w-4 h-4 text-emerald-300" />,
+      ruTitle: 'Лофт ($3,200), кроссовер ($2,500) и $5,000',
+      enTitle: 'Loft ($3,200), Crossover ($2,500) & $5,000',
+      ruDesc: 'Панорамный вид на деловой квартал и мощный кроссовер — вход в лигу крупных игроков.',
+      enDesc: 'Skyline loft views and an executive crossover — entry into the high-roller tier.',
+      progressText: `${formatUsd(peakOrNow, 0)}/$5,000`,
+      ruCta: 'Магазин',
+      enCta: 'Shop',
+      target: { tab: 'city', citySubtab: 'shop', shopCategory: homeIdx < 5 ? 'housing' : 'cars' },
+    },
+    {
+      id: 'whale_10k',
+      chapter: 'online',
+      done: peakOrNow >= 10000,
+      icon: <Trophy className="w-4 h-4 text-amber-300" />,
+      ruTitle: 'Кит района ($10,000) и Сезонный Топ',
+      enTitle: 'Block Whale ($10,000) & Season Top',
+      ruDesc: 'Закрепись в рейтинге 21-дневного сезона, чтобы забрать эксклюзивные рамки профиля и чата.',
+      enDesc: 'Climb the 21-day seasonal rankings to win unbuyable Top-10 profile & chat frames.',
+      progressText: `${formatUsd(peakOrNow, 0)}/$10,000`,
+      ruCta: 'В Топ',
+      enCta: 'Top',
+      target: { tab: 'social', socialSubtab: 'top' },
+    },
+    {
+      id: 'moon_50k',
+      chapter: 'online',
+      done: homeIdx >= 7 && carIdx >= 7 && peakOrNow >= 50000,
+      icon: <Crown className="w-4 h-4 text-cyan-300" />,
+      ruTitle: 'Финал пути: Пентхаус, «Apex» и $50,000',
+      enTitle: 'The Summit: Penthouse, Apex & $50,000',
+      ruDesc: 'Открой Пентхаус ($8,600), Суперкар «Apex» ($7,000), Смокинг и легендарную медаль сезона!',
+      enDesc: 'Unlock the Sky Penthouse ($8,600), Apex Supercar ($7,000), Tuxedo, and top season medal!',
+      progressText: `${formatUsd(peakOrNow, 0)}/$50,000`,
+      ruCta: 'Медали',
+      enCta: 'Medals',
+      target: { tab: 'social', socialSubtab: 'medals' },
+    },
+  ];
+
+  const doneCount = steps.filter((s) => s.done).length;
+  const totalCount = steps.length;
+  const pct = Math.round((doneCount / Math.max(1, totalCount)) * 100);
+  const nextStep = urgentDebtStep || steps.find((s) => !s.done) || null;
+
+  const fireNav = (target: RoadmapNavigationTarget) => {
+    onNavigate(target.tab, target.citySubtab, target.socialSubtab, {
+      marketTab: target.marketTab,
+      shopCategory: target.shopCategory,
+    });
+  };
+
+  const visibleChapters =
+    filter === 'all' ? CHAPTER_META : CHAPTER_META.filter((c) => c.id === filter);
+
+  return (
+    <div className="space-y-3">
+      {/* Guidebook Overall Progress Banner */}
+      <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
+            <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{en ? 'Rise Guide · Box to Penthouse' : 'Путеводитель · От коробки до пентхауса'}</span>
+          </div>
+          <span className="text-xs font-extrabold font-mono-num text-emerald-300 shrink-0">
+            {doneCount}/{totalCount} ({pct}%)
+          </span>
+        </div>
+        <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 transition-all"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+          <span>
+            🏠 {homeIdx + 1}/{HOUSING.length} · 🚗 {carIdx + 1}/{CARS.length} · 👕 {maxClothIdx + 1}/{CLOTHES.length} · 🔧 {upgradesOwned}/{UPGRADES.length}
+          </span>
+          <span className="text-emerald-300 font-bold">{formatUsd(netWorth, 0)}</span>
+        </div>
+      </div>
+
+      {/* Pinned Spotlight: Recommended Next Step Right Now */}
+      {nextStep && (
+        <div
+          className={`rounded-xl border p-3 space-y-2 ${
+            nextStep.urgent
+              ? 'bg-gradient-to-br from-rose-950/60 to-[#070a12] border-rose-400/60'
+              : 'bg-gradient-to-br from-emerald-950/55 via-[#0a1618] to-[#070a12] border-emerald-400/60 shadow-[0_6px_20px_rgba(16,185,129,0.14)]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider ${
+                nextStep.urgent ? 'text-rose-300' : 'text-emerald-300'
+              }`}
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>
+                {nextStep.urgent
+                  ? en
+                    ? 'Urgent Priority'
+                    : 'Срочный шаг'
+                  : en
+                    ? 'Recommended Next Step'
+                    : 'Твой следующий шаг сейчас'}
+              </span>
+            </span>
+            <span className="text-[10px] font-mono-num font-bold text-slate-300">
+              {nextStep.progressText}
+            </span>
+          </div>
+
+          <div className="flex items-start gap-2.5">
+            <div
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                nextStep.urgent
+                  ? 'bg-rose-500/20 border-rose-400/50'
+                  : 'bg-emerald-500/20 border-emerald-400/50'
+              }`}
+            >
+              {nextStep.icon}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs sm:text-[13px] font-extrabold text-white leading-snug">
+                {en ? nextStep.enTitle : nextStep.ruTitle}
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                {en ? nextStep.enDesc : nextStep.ruDesc}
+              </p>
+              {(nextStep.ruTip || nextStep.enTip) && (
+                <p className="text-[10px] text-amber-300/90 mt-1">
+                  💡 {en ? nextStep.enTip : nextStep.ruTip}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => fireNav(nextStep.target)}
+            className={`w-full h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition active:scale-[0.98] ${
+              nextStep.urgent
+                ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-950/50'
+            }`}
+          >
+            <span>{en ? nextStep.enCta : nextStep.ruCta}</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Chapter Filter Strip */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+        <button
+          type="button"
+          onClick={() => setFilter('all')}
+          className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
+            filter === 'all'
+              ? 'bg-emerald-500 text-slate-950'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          {en ? 'All' : 'Все'}
+        </button>
+        {CHAPTER_META.map((ch) => {
+          const active = filter === ch.id;
+          return (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => setFilter(ch.id)}
+              className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
+                active
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {en ? ch.enShort : ch.ruShort}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Chaptered Guidebook Timeline */}
+      <div className="space-y-3">
+        {visibleChapters.map((ch) => {
+          const chSteps = steps.filter((s) => s.chapter === ch.id);
+          const chDone = chSteps.filter((s) => s.done).length;
+          return (
+            <div key={ch.id} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className={`text-[11px] font-black flex items-center gap-1.5 ${ch.accent}`}>
+                  <span>{ch.emoji}</span>
+                  <span>{en ? ch.enLabel : ch.ruLabel}</span>
+                </div>
+                <span className="text-[10px] font-mono-num font-bold text-slate-400">
+                  {chDone}/{chSteps.length}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                {chSteps.map((step) => {
+                  const globalIdx = steps.findIndex((s) => s.id === step.id) + 1;
+                  const isCurrent = nextStep?.id === step.id;
+                  return (
+                    <div
+                      key={step.id}
+                      className={`rounded-xl border p-2.5 transition ${
+                        isCurrent
+                          ? 'bg-gradient-to-r from-emerald-950/40 to-[#070a12] border-emerald-400/55'
+                          : step.done
+                            ? 'bg-[#070a12]/55 border-emerald-500/20 opacity-70'
+                            : 'bg-[#070a12] border-slate-800/85'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <div
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${
+                              step.done
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                : isCurrent
+                                  ? 'bg-emerald-500/20 border-emerald-400/50'
+                                  : 'bg-slate-900 border-slate-700/80'
+                            }`}
+                          >
+                            {step.done ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            ) : (
+                              step.icon
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[10px] font-mono-num text-slate-500 font-bold">
+                                #{globalIdx}
+                              </span>
+                              <span
+                                className={`text-xs font-bold leading-snug ${
+                                  step.done
+                                    ? 'text-emerald-300 line-through decoration-emerald-500/50'
+                                    : 'text-white'
+                                }`}
+                              >
+                                {en ? step.enTitle : step.ruTitle}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                              {en ? step.enDesc : step.ruDesc}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span className="text-[10px] font-mono-num font-bold text-slate-400">
+                            {step.progressText}
+                          </span>
+                          {!step.done && (
+                            <button
+                              type="button"
+                              onClick={() => fireNav(step.target)}
+                              className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center gap-0.5 transition whitespace-nowrap ${
+                                isCurrent
+                                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                              }`}
+                            >
+                              <span>{en ? step.enCta : step.ruCta}</span>
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Footer Guidebook Hint */}
+      <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center gap-2 text-[11px] text-slate-400">
+        <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+        <span>
+          {en
+            ? 'Tip: Housing, cars, and outfits unlock step-by-step and open new story chapters in your Diary.'
+            : 'Совет: жильё, машины и одежда открываются по порядку и открывают новые главы в Дневнике пути.'}
+        </span>
+      </div>
+    </div>
+  );
+};
