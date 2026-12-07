@@ -89,6 +89,7 @@ import {
   loginWithGoogleAccessToken,
   queueSync,
   SERVER_REGION_KEY,
+  setLocalSaveOwnerUserId,
   setSelectedServerRegion,
   transferProgressFromPeerServer,
   updateTgNotificationsRemote,
@@ -369,6 +370,8 @@ export default function App() {
     try {
       const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
       localStorage.setItem(getActiveSaveStorageKey(), serialized);
+      const uid = getAuthUserId();
+      if (uid) setLocalSaveOwnerUserId(uid);
       const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
       telegram.saveCloud(regionCloudKey, serialized);
       queueSync(buildSyncPayload(nextState, nextCoins));
@@ -730,6 +733,8 @@ export default function App() {
       try {
         const serialized = JSON.stringify(buildBundle(nextState, hydrated.coins));
         localStorage.setItem(getActiveSaveStorageKey(), serialized);
+        const uid = getAuthUserId();
+        if (uid) setLocalSaveOwnerUserId(uid);
         const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
         telegram.saveCloud(regionCloudKey, serialized);
       } catch {
@@ -2739,13 +2744,24 @@ export default function App() {
             onTransferFromPeerServer={handleTransferFromPeerServer}
             onSignOutWeb={() => {
               playSfx('click');
+              if (hasSession()) {
+                queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+              }
               social.resetSessionState(true);
-              setAuthProfileTick((v) => v + 1);
               try {
+                localStorage.removeItem(getActiveSaveStorageKey());
+                setLocalSaveOwnerUserId(null);
                 sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
               } catch {
                 // ignore
               }
+              const fresh = { ...createInitialState(), lang: stateRef.current.lang };
+              const freshCoins = createInitialCoins();
+              stateRef.current = fresh;
+              coinsRef.current = freshCoins;
+              setState(fresh);
+              setCoins(freshCoins);
+              setAuthProfileTick((v) => v + 1);
               setSettingsOpen(false);
               if (!telegram.isActive()) {
                 setAuthGatePassed(false);

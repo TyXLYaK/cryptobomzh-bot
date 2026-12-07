@@ -30,8 +30,10 @@ import {
   fetchLeaderboardSnapshot,
   fetchPlayerProfile,
   fetchReferralStatus,
-  fetchSavedState,
+  fetchSavedStateWithStatus,
   getActiveSaveStorageKey,
+  getAuthUserId,
+  getLocalSaveOwnerUserId,
   getSelectedServerRegion,
   getServerReferralCode,
   hasSession,
@@ -44,6 +46,7 @@ import {
   sendChatMessage,
   sendDirectMessage,
   setClanMemberRoleRemote,
+  setLocalSaveOwnerUserId,
   setSyncViolationHandler,
   syncNow,
   transferClanLeaderRemote,
@@ -60,7 +63,13 @@ import {
   type RemoteClanMember,
   type RemoteDirectMessage,
 } from '../utils/api';
-import { getPlayerClanRole, getSeasonClockState, hasClan } from '../utils/gameEngine';
+import {
+  createInitialCoins,
+  createInitialState,
+  getPlayerClanRole,
+  getSeasonClockState,
+  hasClan,
+} from '../utils/gameEngine';
 import { soundFx, type SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 
@@ -187,13 +196,23 @@ export function useSocialSync({
           });
         }
       });
-      const [remote] = await Promise.all([fetchSavedState(), cloudPromise]);
+      const [remoteRes] = await Promise.all([fetchSavedStateWithStatus(), cloudPromise]);
       if (isCancelled()) return;
-      if (!hasSession()) {
+      if (!hasSession() || remoteRes.authExpired) {
         setSessionReady(false);
         onSessionExpiredRef.current?.();
         return;
       }
+      // If fetching cloud state failed due to transient network/VPN issues, never push local state over cloud.
+      if (!remoteRes.ok) {
+        return;
+      }
+
+      const remote = remoteRes.save;
+      const currentUid = getAuthUserId();
+      const localOwnerUid = getLocalSaveOwnerUserId();
+      const isSameOwner = Boolean(currentUid && localOwnerUid && localOwnerUid === currentUid);
+      const isDifferentOwner = Boolean(currentUid && localOwnerUid && localOwnerUid !== currentUid);
 
       let localSavedAtMs = 0;
       try {
@@ -210,9 +229,12 @@ export function useSocialSync({
       const localAdminRev = Math.floor(Number(stateRef.current.adminRevision) || 0);
       const localUntouched =
         stateRef.current.stats.tradesCount === 0 && !stateRef.current.tutorialDone;
+
+      // Always prefer the cloud save when logging into an account whose ID does not match the cached local save.
       const shouldAdoptRemote =
         Boolean(remote) &&
-        (remoteSavedAtMs > localSavedAtMs ||
+        (!isSameOwner ||
+          remoteSavedAtMs > localSavedAtMs ||
           remoteAdminRev > localAdminRev ||
           (mode === 'login' && localUntouched));
 
@@ -240,26 +262,49 @@ export function useSocialSync({
               citySubtab: stateRef.current.citySubtab,
               socialSubtab: stateRef.current.socialSubtab,
             };
-        const syncedState =
-          serverRefCode && baseRemoteState.referral.myCode !== serverRefCode
-            ? { ...baseRemoteState, referral: { ...baseRemoteState.referral, myCode: serverRefCode } }
-            : baseRemoteState;
+        const needsRefPatch = Boolean(serverRefCode && baseRemoteState.referral.myCode !== serverRefCode);
+        const syncedState = needsRefPatch
+          ? { ...baseRemoteState, referral: { ...baseRemoteState.referral, myCode: serverRefCode! } }
+          : baseRemoteState;
+        stateRef.current = syncedState;
+        coinsRef.current = hydrated.coins;
         setState(syncedState);
         setCoins(hydrated.coins);
-        persist(syncedState, hydrated.coins);
+        if (currentUid) setLocalSaveOwnerUserId(currentUid);
+        try {
+          const serialized = JSON.stringify(buildBundle(syncedState, hydrated.coins));
+          localStorage.setItem(getActiveSaveStorageKey(), serialized);
+          const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
+          telegram.saveCloud(regionCloudKey, serialized);
+        } catch {
+          // ignore storage errors
+        }
+        if (needsRefPatch) {
+          queueSync(buildSyncPayload(syncedState, hydrated.coins));
+        }
       } else {
         let stateToSync = stateRef.current;
-        if (serverRefCode && stateRef.current.referral.myCode !== serverRefCode) {
-          stateToSync = {
-            ...stateRef.current,
-            referral: { ...stateRef.current.referral, myCode: serverRefCode },
-          };
-          updateAndSave((s) => ({
-            ...s,
-            referral: { ...s.referral, myCode: serverRefCode },
-          }));
+        let coinsToSync = coinsRef.current;
+        if (!remote && isDifferentOwner) {
+          // Brand-new account on this server: never bleed a previous user's local save into it.
+          stateToSync = { ...createInitialState(), lang: stateRef.current.lang };
+          coinsToSync = createInitialCoins();
+          stateRef.current = stateToSync;
+          coinsRef.current = coinsToSync;
+          setState(stateToSync);
+          setCoins(coinsToSync);
         }
-        const ok = await syncNow(buildSyncPayload(stateToSync, coinsRef.current));
+        if (currentUid) setLocalSaveOwnerUserId(currentUid);
+        if (serverRefCode && stateToSync.referral.myCode !== serverRefCode) {
+          stateToSync = {
+            ...stateToSync,
+            referral: { ...stateToSync.referral, myCode: serverRefCode },
+          };
+          stateRef.current = stateToSync;
+          setState(stateToSync);
+        }
+        persist(stateToSync, coinsToSync);
+        const ok = await syncNow(buildSyncPayload(stateToSync, coinsToSync));
         if (ok && !isCancelled()) {
           const freshSnap = await fetchLeaderboardSnapshot(season, 200);
           if (!isCancelled() && freshSnap) {
@@ -277,7 +322,7 @@ export function useSocialSync({
         void bindReferralRemote(stateRef.current.referral.referredByCode);
       }
     },
-    [coinsRef, persist, setCoins, setState, stateRef, updateAndSave]
+    [coinsRef, persist, setCoins, setState, stateRef]
   );
 
   const resetSessionState = useCallback((clearPersisted = true) => {

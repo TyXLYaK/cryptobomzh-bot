@@ -4258,6 +4258,42 @@ Deno.serve(async (request) => {
         );
       }
 
+      // Guard against an untouched fresh Day-1 client accidentally overwriting a real cloud save
+      if (existingState) {
+        const existingStats =
+          existingState.stats && typeof existingState.stats === 'object'
+            ? (existingState.stats as Record<string, unknown>)
+            : {};
+        const existingHasProgress =
+          Number(existingState.day || 1) >= 2 ||
+          Number(existingStats.tradesCount || 0) >= 2 ||
+          Number(existingStats.jobsDone || 0) >= 1 ||
+          Boolean(existingState.tutorialDone);
+        const incomingStats =
+          snapshotState.stats && typeof snapshotState.stats === 'object'
+            ? (snapshotState.stats as Record<string, unknown>)
+            : {};
+        const incomingIsUntouchedDay1 =
+          Number(snapshotState.day || 1) <= 1 &&
+          Number(incomingStats.tradesCount || 0) === 0 &&
+          Number(incomingStats.jobsDone || 0) === 0 &&
+          !snapshotState.tutorialDone &&
+          Number(snapshotState.balance || 0) <= 150;
+        if (existingHasProgress && incomingIsUntouchedDay1) {
+          return json(
+            {
+              ok: true,
+              authoritative: false,
+              skippedStale: true,
+              serverState: existingState,
+              serverCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : [],
+            },
+            200,
+            origin
+          );
+        }
+      }
+
       const existingUpdatedAtMs = existingSave?.updated_at ? Date.parse(existingSave.updated_at) || nowMs : nowMs;
       const isInClan = Boolean(
         typeof playerRow?.syndicate_tag === 'string' && playerRow.syndicate_tag.trim().length > 0

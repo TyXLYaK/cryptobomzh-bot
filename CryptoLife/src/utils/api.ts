@@ -17,6 +17,8 @@ const BACKEND_PREF_KEY = 'cryptobomzh_backend_pref_v1';
 export const SERVER_REGION_KEY = 'cryptobomzh_server_region_v1';
 const EU_SAVE_STORAGE_KEY = 'cryptobomzh_save_v5_react';
 const RU_SAVE_STORAGE_KEY = 'cryptobomzh_save_ru_v5_react';
+const EU_SAVE_OWNER_KEY = 'cryptobomzh_save_owner_eu_v1';
+const RU_SAVE_OWNER_KEY = 'cryptobomzh_save_owner_ru_v1';
 const BACKEND_PREF_TTL_MS = 12 * 60 * 60 * 1000;
 const SYNC_MIN_INTERVAL_MS = 5000;
 const FAILOVER_TIMEOUT_MS = 3500;
@@ -138,6 +140,37 @@ export function getServerRegionLabel(region: ServerRegion, lang: 'ru' | 'en'): s
 
 export function getActiveSaveStorageKey(region: ServerRegion = activeServerRegion): string {
   return region === 'ru' ? RU_SAVE_STORAGE_KEY : EU_SAVE_STORAGE_KEY;
+}
+
+export function getSaveOwnerStorageKey(region: ServerRegion = activeServerRegion): string {
+  return region === 'ru' ? RU_SAVE_OWNER_KEY : EU_SAVE_OWNER_KEY;
+}
+
+export function getLocalSaveOwnerUserId(region: ServerRegion = activeServerRegion): number | null {
+  try {
+    const raw = localStorage.getItem(getSaveOwnerStorageKey(region));
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLocalSaveOwnerUserId(
+  uid: number | null,
+  region: ServerRegion = activeServerRegion
+): void {
+  try {
+    const key = getSaveOwnerStorageKey(region);
+    if (uid && Number.isSafeInteger(uid) && uid > 0) {
+      localStorage.setItem(key, String(uid));
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function loadInitialBackendUrlIndex(): number {
@@ -1027,9 +1060,15 @@ export async function fetchCopyTraders(
   return res && Array.isArray(res.traders) ? (res.traders as CopyTraderProfile[]) : null;
 }
 
-/** Reads the authenticated player's latest cloud save. */
-export async function fetchSavedState(): Promise<RemoteSave | null> {
-  if (!token) return null;
+export interface FetchSavedStateResult {
+  ok: boolean;
+  save: RemoteSave | null;
+  authExpired?: boolean;
+}
+
+/** Reads the authenticated player's latest cloud save while distinguishing network errors from empty saves. */
+export async function fetchSavedStateWithStatus(): Promise<FetchSavedStateResult> {
+  if (!token) return { ok: false, save: null };
   try {
     const rawRes = await apiFetch('/state', {
       headers: {
@@ -1040,16 +1079,26 @@ export async function fetchSavedState(): Promise<RemoteSave | null> {
     });
     if (rawRes.status === 401 || rawRes.status === 403) {
       clearSession(true);
-      return null;
+      return { ok: false, save: null, authExpired: true };
     }
-    if (!rawRes.ok) return null;
+    if (!rawRes.ok) return { ok: false, save: null };
     const res = (await rawRes.json().catch(() => null)) as { save?: unknown } | null;
-    const save = res?.save as Partial<RemoteSave> | undefined;
-    if (!save || typeof save.state !== 'object' || !Array.isArray(save.coins)) return null;
-    return save as RemoteSave;
+    if (!res || typeof res !== 'object') return { ok: false, save: null };
+    const save = res.save as Partial<RemoteSave> | null | undefined;
+    if (!save) return { ok: true, save: null };
+    if (typeof save.state !== 'object' || !Array.isArray(save.coins)) {
+      return { ok: true, save: null };
+    }
+    return { ok: true, save: save as RemoteSave };
   } catch {
-    return null;
+    return { ok: false, save: null };
   }
+}
+
+/** Reads the authenticated player's latest cloud save. */
+export async function fetchSavedState(): Promise<RemoteSave | null> {
+  const res = await fetchSavedStateWithStatus();
+  return res.save;
 }
 
 export interface TelegramServerProbeResult {

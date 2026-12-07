@@ -160,7 +160,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
       if (res.status === 'approved' && res.ok) {
         setTgPending(null);
         await onSuccess('login');
-        onClose();
+        if (!isScreen) onClose();
         return;
       }
       if (res.status === 'expired') {
@@ -309,7 +309,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         // ignore
       }
       await onSuccess(mode);
-      onClose();
+      if (!isScreen) onClose();
     } finally {
       setBusy(null);
     }
