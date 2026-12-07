@@ -4,11 +4,12 @@ import {
   DEV_MODE,
   signBridgeToken,
   signToken,
+  validateInitData,
   verifyBridgeToken,
   type PlayerIdentity,
 } from './auth';
 import { INITIAL_COINS } from '../src/data/gameData';
-import { VALID_COIN_IDS } from '../src/core/antiCheat';
+import { sanitizeAndVerifySync, VALID_COIN_IDS } from '../src/core/antiCheat';
 import { normalizeTrafficSourceTag } from '../src/core/attribution';
 import { sanitizeWebDisplayName, normalizeWebEmail, isValidWebEmail } from './webAuthAndPaddle';
 
@@ -987,12 +988,52 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     });
   }
 
-  // --- Authenticated referral & P2P routes below -------------------------
-  const isReferralOrP2p =
+  // Non-mutating check whether a Telegram Mini App user already has an account/save on this server
+  if (path === '/api/auth/telegram-probe' && req.method === 'POST') {
+    const body = await readJson(req, 20_000);
+    const initData = typeof body?.initData === 'string' ? body.initData : '';
+    const identity = initData ? validateInitData(initData, botToken) : null;
+    if (!identity) {
+      return sendJson({ ok: false, error: 'invalid_init_data' }, 401);
+    }
+    const [playerRes, saveRes] = await Promise.all([
+      db.query<{
+        display_name: string | null;
+        net_worth: number | null;
+        balance: number | null;
+      }>(`select display_name, net_worth, balance from players where user_id = $1`, [identity.id]),
+      db.query<{ state: Record<string, unknown> | null }>(
+        `select state from saves where user_id = $1`,
+        [identity.id]
+      ),
+    ]);
+    const p = playerRes.rows[0] || null;
+    const s = saveRes.rows[0]?.state || null;
+    const stats =
+      s && typeof s.stats === 'object' && s.stats !== null
+        ? (s.stats as Record<string, unknown>)
+        : {};
+    const day = Math.max(1, Math.floor(Number(s?.day) || 1));
+    const tradesCount = Math.max(0, Math.floor(Number(stats.tradesCount) || 0));
+    const netWorth = Math.max(0, Number(p?.net_worth ?? s?.balance) || 0);
+    const hasSave = Boolean(s && (day > 1 || tradesCount > 0 || netWorth > 105 || Boolean(s.tutorialDone)));
+    return sendJson({
+      ok: true,
+      exists: Boolean(p),
+      hasSave,
+      day,
+      netWorth,
+      nick: p?.display_name || identity.displayName,
+    });
+  }
+
+  // --- Authenticated referral, P2P, and server transfer routes below -------
+  const isAuthenticatedExtraRoute =
     path === '/api/referral/bind' ||
     path === '/api/referral/status' ||
+    path === '/api/transfer/import-from-peer' ||
     path.startsWith('/api/p2p/');
-  if (!isReferralOrP2p) return null;
+  if (!isAuthenticatedExtraRoute) return null;
 
   const userId = authUserId(req);
   if (!userId) return sendJson({ error: 'unauthorized' }, 401);
@@ -2131,6 +2172,176 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       seasonP2pProfit: mutation.ok ? mutation.seasonP2pProfit : undefined,
       dealsCountDelta: totalDeals,
       reasons,
+    });
+  }
+
+  // One-time verified import from EU (Supabase) -> Moscow (RU) for the same player user_id
+  if (path === '/api/transfer/import-from-peer' && req.method === 'POST') {
+    const body = await readJson(req, 12_000);
+    const sourceRegion = body?.sourceRegion === 'eu' ? 'eu' : '';
+    const sourceToken = typeof body?.sourceToken === 'string' ? body.sourceToken.trim() : '';
+    const supabaseAnonKey = typeof body?.supabaseAnonKey === 'string' ? body.supabaseAnonKey.trim() : '';
+    if (sourceRegion !== 'eu' || !sourceToken || sourceToken.length > 2_000) {
+      return sendJson({ ok: false, error: 'invalid_source' }, 400);
+    }
+
+    const dotIdx = sourceToken.lastIndexOf('.');
+    if (dotIdx <= 0) {
+      return sendJson({ ok: false, error: 'invalid_source_token' }, 400);
+    }
+    let sourceUid = 0;
+    try {
+      const payload = JSON.parse(
+        Buffer.from(sourceToken.slice(0, dotIdx), 'base64url').toString('utf8')
+      ) as { uid?: unknown; exp?: unknown };
+      sourceUid = Number(payload?.uid || 0);
+    } catch {
+      sourceUid = 0;
+    }
+    if (!Number.isSafeInteger(sourceUid) || sourceUid !== userId) {
+      return sendJson({ ok: false, error: 'account_mismatch' }, 403);
+    }
+
+    const [targetPlayerRes, targetSaveRes] = await Promise.all([
+      db.query<{ is_banned: boolean; referral_code: string | null }>(
+        `select is_banned, referral_code from players where user_id = $1`,
+        [userId]
+      ),
+      db.query<{ state: Record<string, unknown> | null }>(
+        `select state from saves where user_id = $1`,
+        [userId]
+      ),
+    ]);
+    const targetPlayer = targetPlayerRes.rows[0];
+    if (targetPlayer?.is_banned) {
+      return sendJson({ ok: false, error: 'account_banned' }, 403);
+    }
+    const existingTargetState = targetSaveRes.rows[0]?.state || null;
+    if (existingTargetState && typeof existingTargetState.migratedFromRegion === 'string' && existingTargetState.migratedFromRegion) {
+      return sendJson({ ok: false, error: 'already_migrated' }, 409);
+    }
+
+    const euBaseUrl = (
+      process.env.EU_SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      'https://ibmgtjvitdmvgmouuldg.supabase.co'
+    )
+      .trim()
+      .replace(/\/+$/, '');
+
+    let peerSave: { state?: unknown; coins?: unknown } | null = null;
+    try {
+      const peerRes = await fetch(`${euBaseUrl}/functions/v1/game-api?action=state`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${sourceToken}`,
+          ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
+        },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (peerRes.status === 401 || peerRes.status === 403) {
+        return sendJson({ ok: false, error: 'source_auth_expired' }, 401);
+      }
+      if (!peerRes.ok) {
+        return sendJson({ ok: false, error: 'source_unavailable' }, 502);
+      }
+      const peerData = (await peerRes.json().catch(() => null)) as {
+        save?: { state?: unknown; coins?: unknown } | null;
+      } | null;
+      peerSave = peerData?.save || null;
+    } catch {
+      return sendJson({ ok: false, error: 'source_unreachable' }, 502);
+    }
+
+    if (!peerSave || !peerSave.state || typeof peerSave.state !== 'object' || Array.isArray(peerSave.state) || !Array.isArray(peerSave.coins)) {
+      return sendJson({ ok: false, error: 'source_save_empty' }, 404);
+    }
+
+    const nowMs = Date.now();
+    const targetRefCode = targetPlayer?.referral_code || generateReferralCode(userId, 0);
+    const clonedState = structuredClone(peerSave.state) as Record<string, unknown>;
+    clonedState.adminRevision = 0;
+    clonedState.syndicateId = '';
+    clonedState.customSyndicate = null;
+    clonedState.clanXp = 0;
+    clonedState.clanTreasury = 0;
+    clonedState.clanContribTotal = 0;
+    clonedState.clanUpgrades = {};
+    clonedState.referral = {
+      myCode: targetRefCode,
+      invitees: [],
+      claimedMilestoneIds: [],
+      totalClaimedInvitees: 0,
+      dailyClaimsCount: 0,
+      dailyClaimsDate: new Date(nowMs).toISOString().slice(0, 10),
+      lastClaimAtMs: 0,
+    };
+
+    const verified = sanitizeAndVerifySync({
+      existingState: clonedState,
+      existingCoins: peerSave.coins,
+      existingUpdatedAtMs: nowMs,
+      incomingState: clonedState,
+      incomingCoins: peerSave.coins,
+      isInClan: false,
+      serverReferralCode: targetRefCode,
+      nowMs,
+      isAdmin: false,
+    });
+    if (!verified.ok) {
+      return sendJson({ ok: false, error: 'invalid_source_save' }, 422);
+    }
+
+    const finalState: Record<string, unknown> = {
+      ...verified.verifiedState,
+      migratedFromRegion: 'eu',
+      migratedAtMs: nowMs,
+    };
+
+    await db.query(
+      `insert into saves (user_id, state, coins, updated_at)
+       values ($1, $2::jsonb, $3::jsonb, now())
+       on conflict (user_id) do update set
+         state = excluded.state, coins = excluded.coins, updated_at = now()`,
+      [userId, JSON.stringify(finalState), JSON.stringify(verified.verifiedCoins)]
+    );
+
+    await db.query(
+      `update players
+       set lang = $2,
+           balance = $3,
+           net_worth = $4,
+           season_points = $5,
+           season_number = $6,
+           league_id = $7,
+           syndicate_tag = '',
+           avatar = coalesce($8, avatar),
+           score_verified = true,
+           first_trades_count = greatest(first_trades_count, $9),
+           last_verified_at = now(),
+           updated_at = now()
+       where user_id = $1`,
+      [
+        userId,
+        verified.lang,
+        verified.balance,
+        verified.netWorth,
+        verified.seasonPoints,
+        verified.seasonNumber,
+        verified.leagueId,
+        verified.avatar,
+        verified.tradesCount,
+      ]
+    );
+
+    return sendJson({
+      ok: true,
+      migratedFromRegion: 'eu',
+      save: {
+        state: finalState,
+        coins: verified.verifiedCoins,
+        updated_at: new Date(nowMs).toISOString(),
+      },
     });
   }
 

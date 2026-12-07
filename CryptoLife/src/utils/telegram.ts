@@ -120,7 +120,9 @@ class TelegramMiniAppBridge {
   }
 
   isActive() {
-    return this.active;
+    if (this.active) return true;
+    const tg = getTg();
+    return Boolean(tg?.initData || tg?.initDataUnsafe?.user);
   }
 
   syncBackButton(shouldShow: boolean) {
@@ -168,7 +170,7 @@ class TelegramMiniAppBridge {
 
   saveCloud(key: string, valueStr: string) {
     const tg = getTg();
-    if (!this.active || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.setItem) return;
+    if (!this.isActive() || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.setItem) return;
     try {
       const chunkSize = 3800;
       const chunks: string[] = [];
@@ -188,7 +190,7 @@ class TelegramMiniAppBridge {
   loadCloud(key: string): Promise<string | null> {
     return new Promise((resolve) => {
       const tg = getTg();
-      if (!this.active || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.getItem) {
+      if (!this.isActive() || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.getItem) {
         resolve(null);
         return;
       }
@@ -229,6 +231,46 @@ class TelegramMiniAppBridge {
     });
   }
 
+  setCloudValue(key: string, value: string): void {
+    const tg = getTg();
+    if (!this.isActive() || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.setItem) return;
+    try {
+      tg.CloudStorage.setItem(key, value);
+    } catch {
+      // Ignore
+    }
+  }
+
+  getCloudValue(key: string, timeoutMs = 700): Promise<string | null> {
+    return new Promise((resolve) => {
+      const tg = getTg();
+      if (!this.isActive() || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.getItem) {
+        resolve(null);
+        return;
+      }
+      let settled = false;
+      const done = (val: string | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      const timer = window.setTimeout(() => done(null), timeoutMs);
+      try {
+        tg.CloudStorage.getItem(key, (err, val) => {
+          window.clearTimeout(timer);
+          if (err || typeof val !== 'string' || !val) {
+            done(null);
+            return;
+          }
+          done(val);
+        });
+      } catch {
+        window.clearTimeout(timer);
+        done(null);
+      }
+    });
+  }
+
   async shareResult(text: string): Promise<'telegram' | 'copied'> {
     const tg = getTg();
     const botUsername = String(import.meta.env?.VITE_TELEGRAM_BOT_USERNAME || '')
@@ -237,7 +279,7 @@ class TelegramMiniAppBridge {
     const shareTargetUrl = botUsername
       ? `https://t.me/${encodeURIComponent(botUsername)}`
       : window.location.origin;
-    if (this.active && tg?.openTelegramLink) {
+    if (this.isActive() && tg?.openTelegramLink) {
       try {
         const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareTargetUrl)}&text=${encodeURIComponent(text)}`;
         tg.openTelegramLink(shareUrl);
@@ -267,7 +309,7 @@ class TelegramMiniAppBridge {
   openInvoice(url: string): Promise<'paid' | 'cancelled' | 'failed' | 'pending' | 'unsupported'> {
     return new Promise((resolve) => {
       const tg = getTg();
-      if (!this.active || !tg?.openInvoice || !isVersionAtLeast(tg, '6.1')) {
+      if (!this.isActive() || !tg?.openInvoice || !isVersionAtLeast(tg, '6.1')) {
         resolve('unsupported');
         return;
       }

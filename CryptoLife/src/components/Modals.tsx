@@ -42,6 +42,9 @@ import {
   LogIn,
   LogOut,
   Server,
+  Globe2,
+  ArrowRightLeft,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -70,6 +73,8 @@ import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, MarketTradeTab
 import type { ShopCategory } from './ShopPanel';
 import {
   getServerRegionLabel,
+  isEuServerConfigured,
+  isRuServerConfigured,
   type DmPeer,
   type DmThread,
   type RemoteDirectMessage,
@@ -995,6 +1000,7 @@ interface SettingsModalProps {
   tgActive: boolean;
   authUserId?: number | null;
   authEmail?: string | null;
+  authProvider?: 'telegram' | 'google' | 'email' | null;
   playerName?: string;
   hasOnlineSession?: boolean;
   nicknameChangesLeft?: number;
@@ -1006,6 +1012,10 @@ interface SettingsModalProps {
   onToggleTgNotifications?: () => void;
   onOpenWebAuth?: () => void;
   onSignOutWeb?: () => void;
+  onSwitchServerRegion?: (region: ServerRegion) => void;
+  onTransferFromPeerServer?: (
+    sourceRegion: ServerRegion
+  ) => Promise<{ ok: boolean; error?: string }>;
   onOpenChangeNickname?: () => void;
   onOpenHelp: () => void;
   onReplayTutorial?: () => void;
@@ -1019,6 +1029,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   tgActive,
   authUserId,
   authEmail,
+  authProvider,
   playerName,
   hasOnlineSession,
   nicknameChangesLeft = 1,
@@ -1030,6 +1041,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleTgNotifications,
   onOpenWebAuth,
   onSignOutWeb,
+  onSwitchServerRegion,
+  onTransferFromPeerServer,
   onOpenChangeNickname,
   onOpenHelp,
   onReplayTutorial,
@@ -1037,77 +1050,160 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onResetLocalTest,
 }) => {
   const [confirmLocalReset, setConfirmLocalReset] = useState(false);
+  const [confirmTransfer, setConfirmTransfer] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setConfirmLocalReset(false);
+      setConfirmTransfer(false);
+      setTransferBusy(false);
+      setTransferError(null);
+      setCopiedId(false);
     }
   }, [open]);
 
   if (!open) return null;
   const t = I18N[state.lang];
+  const en = state.lang === 'en';
+  const ruAvailable = isRuServerConfigured();
+  const euAvailable = isEuServerConfigured();
+  const bothServersAvailable = ruAvailable && euAvailable;
+  const otherRegion: ServerRegion | null =
+    serverRegion === 'ru' && euAvailable
+      ? 'eu'
+      : serverRegion === 'eu' && ruAvailable
+        ? 'ru'
+        : null;
+  const migratedFrom =
+    typeof (state as unknown as { migratedFromRegion?: unknown }).migratedFromRegion === 'string'
+      ? String((state as unknown as { migratedFromRegion?: unknown }).migratedFromRegion)
+      : '';
+
+  const providerBadge = tgActive
+    ? 'Telegram Mini App'
+    : !hasOnlineSession
+      ? en
+        ? 'Offline'
+        : 'Офлайн'
+      : authProvider === 'google'
+        ? 'Google'
+        : authProvider === 'telegram'
+          ? 'Telegram'
+          : 'Email';
+
+  const handleRunTransfer = async () => {
+    if (!otherRegion || !onTransferFromPeerServer || transferBusy) return;
+    setTransferError(null);
+    setTransferBusy(true);
+    try {
+      const res = await onTransferFromPeerServer(otherRegion);
+      if (res.ok) {
+        setConfirmTransfer(false);
+      } else {
+        const msg =
+          res.error === 'source_login_required'
+            ? en
+              ? `Sign into your ${getServerRegionLabel(otherRegion, state.lang)} account first (or open inside Telegram), then retry.`
+              : `Сначала войди в тот же аккаунт на сервере «${getServerRegionLabel(otherRegion, state.lang)}» (или открой через Telegram), затем повтори.`
+            : res.error === 'already_migrated'
+              ? en
+                ? 'This account already used its 1-time progress transfer.'
+                : 'На этот аккаунт уже был выполнен единоразовый перенос.'
+              : res.error === 'source_save_empty'
+                ? en
+                  ? 'No saved progress found on the other server.'
+                  : 'На другом сервере нет сохранения для переноса.'
+                : res.error === 'account_mismatch'
+                  ? en
+                    ? 'Accounts on Moscow and Europe have different IDs.'
+                    : 'Аккаунты на Москве и Европе принадлежат разным профилям.'
+                  : en
+                    ? 'Transfer failed. Enable VPN if needed and try again.'
+                    : 'Не удалось перенести прогресс. Если нужно, включи VPN и попробуй ещё раз.';
+        setTransferError(msg);
+      }
+    } finally {
+      setTransferBusy(false);
+    }
+  };
 
   return (
-      <div
-        onClick={(e) => e.target === e.currentTarget && onClose()}
-        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      >
-        <div className="w-full sm:max-w-sm max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
-          <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+    <div
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+    >
+      <div className="w-full max-w-md max-h-[86dvh] rounded-2xl bg-[#0c101b] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden">
+        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
               <Settings className="w-4 h-4 text-amber-300" />
-              <span className="font-bold text-sm text-white">{t.settingsTitle}</span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div>
+              <h2 className="font-extrabold text-sm text-white leading-tight">{t.settingsTitle}</h2>
+              <p className="text-[11px] text-slate-400 leading-tight">
+                {en ? 'Account, server & game options' : 'Аккаунт, сервер и параметры игры'}
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={en ? 'Close settings' : 'Закрыть настройки'}
+            className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 text-slate-200 flex items-center justify-center transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
-          <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-400 px-0.5">
-              <span className="truncate">
-                {tgActive
-                  ? state.lang === 'en'
-                    ? 'Telegram Mini App connected'
-                    : 'Telegram Mini App подключён'
-                  : hasOnlineSession
-                    ? authEmail || (state.lang === 'en' ? 'Cloud account connected' : 'Онлайн-аккаунт подключён')
-                    : state.lang === 'en'
-                      ? 'Offline mode · Local save active'
-                      : 'Офлайн-режим · Локальное сохранение'}
-              </span>
+        <div className="p-4 space-y-3.5 overflow-y-auto custom-scroll">
+          {/* Account Card */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-white truncate">
+                    {playerName || (en ? 'CryptoHobo' : 'КриптоБомж')}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                      tgActive || hasOnlineSession
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-slate-800 text-slate-400 border border-slate-700'
+                    }`}
+                  >
+                    {providerBadge}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                  {tgActive
+                    ? en
+                      ? 'Synced via Telegram'
+                      : 'Привязан к Telegram'
+                    : hasOnlineSession
+                      ? authEmail || (en ? 'Remembered on this device' : 'Сессия запомнена на устройстве')
+                      : en
+                        ? 'Local browser save only'
+                        : 'Локальный прогресс без входа'}
+                </div>
+              </div>
               {authUserId && (
                 <button
                   type="button"
                   onClick={() => {
                     void navigator.clipboard?.writeText(String(authUserId)).catch(() => {});
+                    setCopiedId(true);
+                    window.setTimeout(() => setCopiedId(false), 1500);
                   }}
-                  title={state.lang === 'en' ? 'Copy ID' : 'Скопировать ID'}
-                  className="px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 font-mono-num text-[11px] text-slate-200 transition shrink-0"
+                  title={en ? 'Copy ID' : 'Скопировать ID'}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 font-mono-num text-[11px] text-slate-200 transition shrink-0"
                 >
-                  ID {authUserId}
+                  {copiedId ? '✓ ID' : `ID ${authUserId}`}
                 </button>
               )}
             </div>
-
-            {serverRegion && (
-              <div className="w-full px-3 py-2 rounded-xl bg-[#070a12] border border-slate-800/80 flex items-center justify-between gap-2 text-xs">
-                <span className="flex items-center gap-2 text-slate-300 font-semibold min-w-0">
-                  <Server className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                  <span className="truncate">
-                    {state.lang === 'en' ? 'Game Server' : 'Сервер игры'}
-                  </span>
-                </span>
-                <span className="text-[11px] font-bold text-slate-100 shrink-0">
-                  {serverRegion === 'ru' ? '🇷🇺 ' : '🌍 '}
-                  {getServerRegionLabel(serverRegion, state.lang)}
-                </span>
-              </div>
-            )}
 
             {!tgActive && (onOpenWebAuth || onSignOutWeb) && (
               hasOnlineSession ? (
@@ -1115,15 +1211,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={onSignOutWeb}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-slate-900/90 border border-emerald-500/35 hover:border-rose-400/50 flex items-center justify-between gap-2 text-xs transition"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/40 flex items-center justify-center gap-2 text-xs text-rose-200 font-bold transition"
                   >
-                    <span className="text-emerald-300 font-semibold truncate">
-                      {authEmail || playerName || (state.lang === 'en' ? 'Online session' : 'Онлайн-сессия')}
-                    </span>
-                    <span className="flex items-center gap-1 text-slate-300 font-bold shrink-0">
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>{state.lang === 'en' ? 'Switch / Sign Out' : 'Сменить / Выйти'}</span>
-                    </span>
+                    <LogOut className="w-4 h-4 text-rose-300" />
+                    <span>{en ? 'Sign Out of Account' : 'Выйти из аккаунта'}</span>
                   </button>
                 )
               ) : (
@@ -1131,14 +1222,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={onOpenWebAuth}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 flex items-center justify-between gap-2 text-xs text-emerald-200 font-bold transition"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 flex items-center justify-between gap-2 text-xs text-emerald-200 font-bold transition"
                   >
                     <span className="flex items-center gap-2">
                       <LogIn className="w-4 h-4 text-emerald-300" />
                       <span>
-                        {state.lang === 'en'
-                          ? 'Sign In / Create Cloud Account'
-                          : 'Войти / Создать онлайн-аккаунт'}
+                        {en ? 'Sign In / Create Cloud Account' : 'Войти / Создать онлайн-аккаунт'}
                       </span>
                     </span>
                     <ChevronRight className="w-4 h-4 text-emerald-300" />
@@ -1151,7 +1240,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onOpenChangeNickname}
-                className={`w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border flex items-center justify-between gap-2 text-xs transition ${
+                className={`w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border flex items-center justify-between gap-2 text-xs transition ${
                   nicknameChangesLeft > 0
                     ? 'border-amber-500/35 hover:border-amber-400/60 text-slate-100'
                     : 'border-slate-800/80 text-slate-400'
@@ -1159,13 +1248,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <span className="flex items-center gap-2 font-semibold truncate">
                   {nicknameChangesLeft > 0 ? (
-                    <Pencil className="w-4 h-4 text-amber-300 shrink-0" />
+                    <Pencil className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   ) : (
-                    <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                    <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                   )}
-                  <span className="truncate">
-                    {state.lang === 'en' ? 'Change Nickname' : 'Сменить никнейм'}
-                  </span>
+                  <span className="truncate">{en ? 'Change Nickname' : 'Сменить никнейм'}</span>
                 </span>
                 <span
                   className={`text-[11px] font-bold font-mono-num shrink-0 ${
@@ -1173,162 +1260,287 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }`}
                 >
                   {nicknameChangesLeft > 0
-                    ? state.lang === 'en'
+                    ? en
                       ? '1 left'
                       : '1 раз'
-                    : state.lang === 'en'
+                    : en
                       ? 'Used (1/1)'
                       : '1/1'}
                 </span>
               </button>
             )}
+          </div>
 
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={onToggleSound}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
-              >
-                <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                  {state.soundEnabled ? (
-                    <Volume2 className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <VolumeX className="w-4 h-4 text-slate-500" />
-                  )}
-                  <span>{state.soundEnabled ? t.soundOnMsg : t.soundOffMsg}</span>
+          {/* Server Switcher & One-Time Transfer */}
+          {serverRegion && (
+            <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
+                  <Server className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{en ? 'Game Server' : 'Сервер игры'}</span>
                 </span>
-                <span
-                  className={`text-[11px] font-bold font-mono-num ${
-                    state.soundEnabled ? 'text-emerald-300' : 'text-slate-500'
-                  }`}
-                >
-                  {state.soundEnabled ? 'ON' : 'OFF'}
+                <span className="text-[10px] text-slate-400">
+                  {en ? 'Separate progress & top' : 'Отдельные аккаунты'}
                 </span>
-              </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={onToggleLang}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
-              >
-                <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                  <Languages className="w-4 h-4 text-sky-300" />
-                  <span>RU / EN</span>
-                </span>
-                <span className="text-[11px] font-bold font-mono-num text-slate-300">
-                  {state.lang.toUpperCase()}
-                </span>
-              </button>
-
-              {onToggleTgNotifications && (
-                <button
-                  type="button"
-                  onClick={onToggleTgNotifications}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
-                >
-                  <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                    {state.tgNotificationsEnabled !== false ? (
-                      <Bell className="w-4 h-4 text-emerald-400" />
-                    ) : (
-                      <BellOff className="w-4 h-4 text-slate-500" />
-                    )}
-                    <span>
-                      {state.lang === 'en' ? 'Telegram Bot Alerts' : 'Уведомления в Telegram'}
-                    </span>
-                  </span>
-                  <span
-                    className={`text-[11px] font-bold font-mono-num ${
-                      state.tgNotificationsEnabled !== false ? 'text-emerald-300' : 'text-slate-500'
+              {onSwitchServerRegion && bothServersAvailable ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (serverRegion !== 'ru') onSwitchServerRegion('ru');
+                    }}
+                    className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
+                      serverRegion === 'ru'
+                        ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
                     }`}
                   >
-                    {state.tgNotificationsEnabled !== false ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-              )}
-            </div>
+                    <span className="text-xs font-extrabold leading-tight">🇷🇺 Москва</span>
+                    <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                      {en ? 'Russia / CIS' : 'РФ / СНГ · Без VPN'}
+                    </span>
+                  </button>
 
-            <div className="space-y-2 pt-2 border-t border-slate-800/80">
-              <button
-                type="button"
-                onClick={onOpenHelp}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center gap-2 text-xs text-slate-200 font-semibold transition"
-              >
-                <HelpCircle className="w-4 h-4 text-sky-300" />
-                <span>{t.helpTitle}</span>
-              </button>
-
-              {onReplayTutorial && (
-                <button
-                  type="button"
-                  onClick={onReplayTutorial}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 flex items-center gap-2 text-xs text-emerald-200 font-semibold transition"
-                >
-                  <GraduationCap className="w-4 h-4 text-emerald-300" />
-                  <span>{t.replayTutorialBtn}</span>
-                </button>
-              )}
-
-              {isAdmin && onOpenAdmin && (
-                <button
-                  type="button"
-                  onClick={onOpenAdmin}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 flex items-center justify-between gap-2 text-xs text-amber-200 font-bold transition"
-                >
-                  <span className="flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-amber-300" />
-                    <span>{state.lang === 'en' ? 'Secret Admin Panel' : 'Секретная Админ-панель'}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-amber-300" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (serverRegion !== 'eu') onSwitchServerRegion('eu');
+                    }}
+                    className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
+                      serverRegion === 'eu'
+                        ? 'bg-sky-500/15 border-sky-400 text-white'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                    }`}
+                  >
+                    <span className="text-xs font-extrabold leading-tight flex items-center gap-1">
+                      <Globe2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <span>EU / USA</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                      {en ? 'Global' : 'Европа и США'}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="px-3 py-2 rounded-xl bg-[#0c101b] border border-slate-800 text-xs font-bold text-slate-100">
+                  {serverRegion === 'ru' ? '🇷🇺 ' : '🌍 '}
+                  {getServerRegionLabel(serverRegion, state.lang)}
+                </div>
               )}
 
-              {!tgActive && onResetLocalTest && (
-                confirmLocalReset ? (
-                  <div className="rounded-xl bg-rose-950/35 border border-rose-500/45 p-2.5 space-y-2">
-                    <div className="text-[11px] text-rose-100 leading-snug">
-                      {state.lang === 'en'
-                        ? 'Reset local browser save to Day 1 ($100, 0 trades, starter guide)?'
-                        : 'Сбросить локальный прогресс до Дня 1 ($100, 0 сделок и стартовый экран)?'}
+              {onTransferFromPeerServer && otherRegion && (tgActive || hasOnlineSession) && (
+                migratedFrom ? (
+                  <div className="text-[11px] text-emerald-300/90 px-1">
+                    {en
+                      ? `Progress transferred from ${migratedFrom.toUpperCase()} server.`
+                      : `Прогресс уже перенесён с сервера ${migratedFrom === 'eu' ? 'Европа' : 'Москва'}.`}
+                  </div>
+                ) : confirmTransfer ? (
+                  <div className="rounded-xl bg-sky-950/35 border border-sky-500/40 p-2.5 space-y-2">
+                    <div className="text-[11px] text-sky-100 leading-snug">
+                      {en
+                        ? `Copy your ${getServerRegionLabel(otherRegion, state.lang)} save onto this server (1-time)? Both servers remain independent afterwards.`
+                        : `Скопировать твой прогресс с сервера «${getServerRegionLabel(otherRegion, state.lang)}» на текущий (1 раз)? Текущий сейв здесь заменится, а потом серверы останутся разными аккаунтами.`}
                     </div>
+                    {transferError && (
+                      <div className="text-[11px] text-rose-300 font-semibold leading-snug">
+                        {transferError}
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setConfirmLocalReset(false)}
+                        disabled={transferBusy}
+                        onClick={() => {
+                          setConfirmTransfer(false);
+                          setTransferError(null);
+                        }}
                         className="min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
                       >
-                        {state.lang === 'en' ? 'Cancel' : 'Отмена'}
+                        {en ? 'Cancel' : 'Отмена'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setConfirmLocalReset(false);
-                          onResetLocalTest();
-                        }}
-                        className="min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold"
+                        disabled={transferBusy}
+                        onClick={() => void handleRunTransfer()}
+                        className="min-h-[36px] rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-60"
                       >
-                        {state.lang === 'en' ? 'Reset' : 'Сбросить'}
+                        {transferBusy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                        <span>{en ? 'Transfer' : 'Перенести'}</span>
                       </button>
                     </div>
                   </div>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setConfirmLocalReset(true)}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 flex items-center gap-2 text-xs text-rose-200 font-semibold transition"
+                    onClick={() => {
+                      setTransferError(null);
+                      setConfirmTransfer(true);
+                    }}
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/35 flex items-center justify-center gap-1.5 text-[11px] font-bold text-sky-200 transition"
                   >
-                    <RotateCcw className="w-4 h-4 text-rose-300" />
+                    <ArrowRightLeft className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                     <span>
-                      {state.lang === 'en'
-                        ? 'Reset to Day 1 (Browser Test)'
-                        : 'Сбросить до Дня 1 (тест с нуля)'}
+                      {otherRegion === 'eu'
+                        ? en
+                          ? 'Transfer progress from EU → Moscow'
+                          : 'Перенести прогресс с Европы → сюда'
+                        : en
+                          ? 'Transfer progress from Moscow → EU'
+                          : 'Перенести прогресс с Москвы → сюда'}
                     </span>
                   </button>
                 )
               )}
             </div>
+          )}
+
+          {/* Audio / Language / Alerts */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
+            >
+              <span className="flex items-center gap-2 text-slate-200 font-semibold">
+                {state.soundEnabled ? (
+                  <Volume2 className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-slate-500" />
+                )}
+                <span>{state.soundEnabled ? t.soundOnMsg : t.soundOffMsg}</span>
+              </span>
+              <span
+                className={`text-[11px] font-bold font-mono-num ${
+                  state.soundEnabled ? 'text-emerald-300' : 'text-slate-500'
+                }`}
+              >
+                {state.soundEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
+            >
+              <span className="flex items-center gap-2 text-slate-200 font-semibold">
+                <Languages className="w-4 h-4 text-sky-300" />
+                <span>RU / EN</span>
+              </span>
+              <span className="text-[11px] font-bold font-mono-num text-slate-300">
+                {state.lang.toUpperCase()}
+              </span>
+            </button>
+
+            {onToggleTgNotifications && (
+              <button
+                type="button"
+                onClick={onToggleTgNotifications}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
+              >
+                <span className="flex items-center gap-2 text-slate-200 font-semibold">
+                  {state.tgNotificationsEnabled !== false ? (
+                    <Bell className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <BellOff className="w-4 h-4 text-slate-500" />
+                  )}
+                  <span>{en ? 'Telegram Bot Alerts' : 'Уведомления в Telegram'}</span>
+                </span>
+                <span
+                  className={`text-[11px] font-bold font-mono-num ${
+                    state.tgNotificationsEnabled !== false ? 'text-emerald-300' : 'text-slate-500'
+                  }`}
+                >
+                  {state.tgNotificationsEnabled !== false ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Help / Tutorial / Admin / Reset */}
+          <div className="space-y-2 pt-2 border-t border-slate-800/80">
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center gap-2 text-xs text-slate-200 font-semibold transition"
+            >
+              <HelpCircle className="w-4 h-4 text-sky-300" />
+              <span>{t.helpTitle}</span>
+            </button>
+
+            {onReplayTutorial && (
+              <button
+                type="button"
+                onClick={onReplayTutorial}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 flex items-center gap-2 text-xs text-emerald-200 font-semibold transition"
+              >
+                <GraduationCap className="w-4 h-4 text-emerald-300" />
+                <span>{t.replayTutorialBtn}</span>
+              </button>
+            )}
+
+            {isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 flex items-center justify-between gap-2 text-xs text-amber-200 font-bold transition"
+              >
+                <span className="flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-amber-300" />
+                  <span>{en ? 'Secret Admin Panel' : 'Секретная Админ-панель'}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-amber-300" />
+              </button>
+            )}
+
+            {!tgActive && onResetLocalTest && (
+              confirmLocalReset ? (
+                <div className="rounded-xl bg-rose-950/35 border border-rose-500/45 p-2.5 space-y-2">
+                  <div className="text-[11px] text-rose-100 leading-snug">
+                    {en
+                      ? 'Reset local browser save to Day 1 ($100, 0 trades, starter guide)?'
+                      : 'Сбросить локальный прогресс до Дня 1 ($100, 0 сделок и стартовый экран)?'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmLocalReset(false)}
+                      className="min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
+                    >
+                      {en ? 'Cancel' : 'Отмена'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmLocalReset(false);
+                        onResetLocalTest();
+                      }}
+                      className="min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold"
+                    >
+                      {en ? 'Reset' : 'Сбросить'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmLocalReset(true)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 flex items-center gap-2 text-xs text-rose-200 font-semibold transition"
+                >
+                  <RotateCcw className="w-4 h-4 text-rose-300" />
+                  <span>
+                    {en ? 'Reset to Day 1 (Browser Test)' : 'Сбросить до Дня 1 (тест с нуля)'}
+                  </span>
+                </button>
+              )
+            )}
           </div>
         </div>
       </div>
+    </div>
   );
 };
 

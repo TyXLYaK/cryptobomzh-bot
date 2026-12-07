@@ -24,6 +24,7 @@ import {
   hydrateState,
   isSavingFrozen,
   loadGame,
+  parseSave,
   type LoadedGame,
 } from './core/save';
 import {
@@ -76,14 +77,20 @@ import {
   getAuthDisplayName,
   getAuthEmail,
   getAuthIsNewAccount,
+  getAuthProvider,
   getAuthUserId,
   getIsAdmin,
   getNicknameChangesLeft,
   getSelectedServerRegion,
+  hasExplicitServerRegionChoice,
   hasSession,
+  isEuServerConfigured,
+  isRuServerConfigured,
   loginWithGoogleAccessToken,
   queueSync,
+  SERVER_REGION_KEY,
   setSelectedServerRegion,
+  transferProgressFromPeerServer,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
   type P2PMutationResponse,
@@ -109,6 +116,7 @@ import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBann
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import { HomePanel } from './components/HomePanel';
 import { WebAuthModal } from './components/WebAuthModal';
+import { TelegramServerSelectScreen } from './components/TelegramServerSelectScreen';
 import { NicknameChangeModal, WelcomePlaqueModal } from './components/AccountDialogs';
 import { getNextUnseenStoryChapter, STORY_CHAPTERS, type StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
@@ -291,6 +299,15 @@ export default function App() {
   const [serverRegion, setServerRegionState] = useState<ServerRegion>(() =>
     getSelectedServerRegion()
   );
+  const needsTgServerPickerRef = useRef<boolean>(
+    telegram.isActive() &&
+      isRuServerConfigured() &&
+      isEuServerConfigured() &&
+      !hasExplicitServerRegionChoice()
+  );
+  const [tgServerPromptState, setTgServerPromptState] = useState<'checking' | 'choose' | 'done'>(
+    () => (needsTgServerPickerRef.current ? 'checking' : 'done')
+  );
   const [authProfileTick, setAuthProfileTick] = useState(0);
   const [authGatePassed, setAuthGatePassed] = useState<boolean>(() => {
     if (telegram.isActive() || hasSession()) return true;
@@ -352,7 +369,8 @@ export default function App() {
     try {
       const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
       localStorage.setItem(getActiveSaveStorageKey(), serialized);
-      telegram.saveCloud(CLOUD_KEY, serialized);
+      const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
+      telegram.saveCloud(regionCloudKey, serialized);
       queueSync(buildSyncPayload(nextState, nextCoins));
     } catch {
       // Ignore storage quota issues
@@ -538,10 +556,22 @@ export default function App() {
     setChatOpen,
     setProfileOpen,
     modalOpenRef,
+    deferAutoAuth: needsTgServerPickerRef.current,
     onAutoAuthenticated: () => {
       setAuthProfileTick((v) => v + 1);
       setAuthGatePassed(true);
       maybeShowWelcomePlaque();
+    },
+    onSessionExpired: () => {
+      setAuthProfileTick((v) => v + 1);
+      try {
+        sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
+      } catch {
+        // ignore
+      }
+      if (!telegram.isActive()) {
+        setAuthGatePassed(false);
+      }
     },
     onTelegramBack: () => {
       const m = backButtonStateRef.current;
@@ -580,10 +610,38 @@ export default function App() {
     playSfx,
   });
 
-  const handleSwitchServerRegion = useCallback(
-    (nextRegion: ServerRegion) => {
-      if (nextRegion === getSelectedServerRegion()) return;
-      social.resetSessionState();
+  useEffect(() => {
+    if (!needsTgServerPickerRef.current) return;
+    let cancelled = false;
+    void telegram.getCloudValue(SERVER_REGION_KEY).then((saved) => {
+      if (cancelled) return;
+      if (
+        (saved === 'ru' && isRuServerConfigured()) ||
+        (saved === 'eu' && isEuServerConfigured())
+      ) {
+        const applied = setSelectedServerRegion(saved);
+        setServerRegionState(applied);
+        const reloaded = loadGame(getActiveSaveStorageKey(applied));
+        stateRef.current = reloaded.state;
+        coinsRef.current = reloaded.coins;
+        setState(reloaded.state);
+        setCoins(reloaded.coins);
+        setTgServerPromptState('done');
+        void social.authenticateTelegramNow('auto');
+      } else {
+        setTgServerPromptState('choose');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSelectTelegramInitialServer = useCallback(
+    async (nextRegion: ServerRegion) => {
+      playSfx('click');
+      social.resetSessionState(false);
       const applied = setSelectedServerRegion(nextRegion);
       setServerRegionState(applied);
       const reloaded = loadGame(getActiveSaveStorageKey(applied));
@@ -591,11 +649,105 @@ export default function App() {
       coinsRef.current = reloaded.coins;
       setState(reloaded.state);
       setCoins(reloaded.coins);
+      const ok = await social.authenticateTelegramNow('login');
+      if (!ok) {
+        throw new Error('tg_server_auth_failed');
+      }
+      telegram.setCloudValue(SERVER_REGION_KEY, applied);
+      setTgServerPromptState('done');
       setAuthProfileTick((v) => v + 1);
+      playSfx('win');
     },
-    [social]
+    [playSfx, social]
   );
 
+  const handleSwitchServerRegion = useCallback(
+    (nextRegion: ServerRegion) => {
+      if (nextRegion === getSelectedServerRegion()) return;
+      social.resetSessionState(false);
+      const applied = setSelectedServerRegion(nextRegion);
+      setServerRegionState(applied);
+      if (telegram.isActive()) {
+        telegram.setCloudValue(SERVER_REGION_KEY, applied);
+      }
+      const reloaded = loadGame(getActiveSaveStorageKey(applied));
+      stateRef.current = reloaded.state;
+      coinsRef.current = reloaded.coins;
+      setState(reloaded.state);
+      setCoins(reloaded.coins);
+      setAuthProfileTick((v) => v + 1);
+      if (telegram.isActive()) {
+        void social.authenticateTelegramNow('login').then((ok) => {
+          if (ok) {
+            setAuthProfileTick((v) => v + 1);
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Server switched & profile synced!'
+                : 'Сервер переключён, профиль загружен!'
+            );
+          }
+        });
+      } else if (hasSession()) {
+        setAuthGatePassed(true);
+        void social.hydrateAfterAuth('login');
+      }
+    },
+    [notify, social]
+  );
+
+  const handleTransferFromPeerServer = useCallback(
+    async (sourceRegion: ServerRegion): Promise<{ ok: boolean; error?: string }> => {
+      const res = await transferProgressFromPeerServer(
+        sourceRegion,
+        telegram.isActive() ? telegram.getInitData() : undefined
+      );
+      if (!res.ok || !res.save) {
+        return { ok: false, error: res.error || 'transfer_failed' };
+      }
+      const parsed = parseSave(
+        JSON.stringify({
+          savedAtMs: Date.parse(res.save.updated_at) || Date.now(),
+          state: res.save.state,
+          coins: res.save.coins,
+        })
+      );
+      if (!parsed.bundle) {
+        return { ok: false, error: 'transfer_failed' };
+      }
+      const hydrated = hydrateState(parsed.bundle, undefined, { resetToStartScreen: false });
+      const nextState: GameState = {
+        ...hydrated.state,
+        lang: stateRef.current.lang,
+        activeTab: stateRef.current.activeTab,
+        marketTradeTab: stateRef.current.marketTradeTab,
+        citySubtab: stateRef.current.citySubtab,
+        socialSubtab: stateRef.current.socialSubtab,
+      };
+      stateRef.current = nextState;
+      coinsRef.current = hydrated.coins;
+      setState(nextState);
+      setCoins(hydrated.coins);
+      try {
+        const serialized = JSON.stringify(buildBundle(nextState, hydrated.coins));
+        localStorage.setItem(getActiveSaveStorageKey(), serialized);
+        const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
+        telegram.saveCloud(regionCloudKey, serialized);
+      } catch {
+        // ignore storage errors
+      }
+      setAuthProfileTick((v) => v + 1);
+      playSfx('win');
+      notify(
+        stateRef.current.lang === 'en'
+          ? 'Progress transferred to this server!'
+          : 'Прогресс перенесён на этот сервер!'
+      );
+      return { ok: true };
+    },
+    [notify, playSfx]
+  );
+
+  const tgServerGateActive = telegram.isActive() && tgServerPromptState !== 'done';
   const showStartupAuthGate =
     !telegram.isActive() && !authGatePassed && !social.sessionReady && !hasSession();
 
@@ -718,7 +870,7 @@ export default function App() {
     notify,
     playSfx,
     spawnFloater,
-    paused: showStartupAuthGate,
+    paused: showStartupAuthGate || tgServerGateActive,
   });
 
   useEffect(() => {
@@ -803,6 +955,7 @@ export default function App() {
   const unlockedFeatures = getUnlockedFeatures(state, coins);
 
   const pendingUnlockId: FeatureUnlockId | null =
+    !tgServerGateActive &&
     !showStartupAuthGate &&
     !welcomePlaqueOpen &&
     !nicknameModalOpen &&
@@ -816,6 +969,7 @@ export default function App() {
       : null;
 
   const pendingStoryChapter: StoryChapter | null =
+    !tgServerGateActive &&
     !showStartupAuthGate &&
     !welcomePlaqueOpen &&
     !nicknameModalOpen &&
@@ -827,6 +981,7 @@ export default function App() {
       : null;
 
   const isTutorialOverlayOpen =
+    !tgServerGateActive &&
     !showStartupAuthGate &&
     !welcomePlaqueOpen &&
     !nicknameModalOpen &&
@@ -1648,6 +1803,41 @@ export default function App() {
     updateAndSave,
     playSfx,
   };
+
+  if (tgServerGateActive) {
+    if (tgServerPromptState === 'checking') {
+      return (
+        <div className="min-h-screen w-full bg-[#070910] text-slate-200 flex items-center justify-center p-6">
+          <div className="flex flex-col items-center gap-3 text-center">
+            <div className="w-8 h-8 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
+            <div className="text-xs font-bold text-slate-400">
+              {state.lang === 'en' ? 'Connecting to Telegram...' : 'Подключаем Telegram...'}
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <>
+        {toast && (
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] pointer-events-none max-w-[92vw]">
+            <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
+              {toast}
+            </div>
+          </div>
+        )}
+        <TelegramServerSelectScreen
+          lang={state.lang}
+          initData={telegram.getInitData()}
+          onToggleLang={() => {
+            playSfx('click');
+            updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
+          }}
+          onSelectRegion={handleSelectTelegramInitialServer}
+        />
+      </>
+    );
+  }
 
   if (showStartupAuthGate) {
     return (
@@ -2500,6 +2690,8 @@ export default function App() {
             tgActive={telegram.isActive()}
             authUserId={getAuthUserId() ?? telegram.getUserInfo()?.id ?? null}
             authEmail={getAuthEmail()}
+            authProvider={getAuthProvider()}
+            playerName={playerName}
             hasOnlineSession={social.sessionReady}
             nicknameChangesLeft={nicknameChangesLeft}
             serverRegion={serverRegion}
@@ -2543,9 +2735,11 @@ export default function App() {
               setWebAuthMode('login');
               setWebAuthOpen(true);
             }}
+            onSwitchServerRegion={handleSwitchServerRegion}
+            onTransferFromPeerServer={handleTransferFromPeerServer}
             onSignOutWeb={() => {
               playSfx('click');
-              social.resetSessionState();
+              social.resetSessionState(true);
               setAuthProfileTick((v) => v + 1);
               try {
                 sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');

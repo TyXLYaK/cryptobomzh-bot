@@ -32,6 +32,7 @@ import {
   fetchReferralStatus,
   fetchSavedState,
   getActiveSaveStorageKey,
+  getSelectedServerRegion,
   getServerReferralCode,
   hasSession,
   inviteToClanRemote,
@@ -81,6 +82,8 @@ interface UseSocialSyncParams {
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
   onAutoAuthenticated?: () => void;
+  onSessionExpired?: () => void;
+  deferAutoAuth?: boolean;
 }
 
 export interface ClanCapacityInfo {
@@ -110,10 +113,16 @@ export function useSocialSync({
   notify,
   playSfx,
   onAutoAuthenticated,
+  onSessionExpired,
+  deferAutoAuth = false,
 }: UseSocialSyncParams) {
   const onAutoAuthenticatedRef = useRef(onAutoAuthenticated);
   onAutoAuthenticatedRef.current = onAutoAuthenticated;
-  const [sessionReady, setSessionReady] = useState(false);
+  const onSessionExpiredRef = useRef(onSessionExpired);
+  onSessionExpiredRef.current = onSessionExpired;
+  const deferAutoAuthRef = useRef(deferAutoAuth);
+  deferAutoAuthRef.current = deferAutoAuth;
+  const [sessionReady, setSessionReady] = useState(() => hasSession());
   const [chatChannel, setChatChannel] = useState<'global' | 'clan' | 'dm'>('global');
   const [dmThreads, setDmThreads] = useState<DmThread[]>([]);
   const [dmUnreadCount, setDmUnreadCount] = useState(0);
@@ -180,6 +189,11 @@ export function useSocialSync({
       });
       const [remote] = await Promise.all([fetchSavedState(), cloudPromise]);
       if (isCancelled()) return;
+      if (!hasSession()) {
+        setSessionReady(false);
+        onSessionExpiredRef.current?.();
+        return;
+      }
 
       let localSavedAtMs = 0;
       try {
@@ -266,8 +280,8 @@ export function useSocialSync({
     [coinsRef, persist, setCoins, setState, stateRef, updateAndSave]
   );
 
-  const resetSessionState = useCallback(() => {
-    clearSession();
+  const resetSessionState = useCallback((clearPersisted = true) => {
+    clearSession(clearPersisted);
     setSessionReady(false);
     setLiveClanRoster(null);
     setClanCapacityInfo(null);
@@ -278,51 +292,50 @@ export function useSocialSync({
     setDmMessages([]);
   }, []);
 
-  // Telegram Init, Auth & CloudStorage Hydration
-  useEffect(() => {
-    telegram.init(() => {
-      onTelegramBackRef.current();
-    });
+  const cloudLoadPromiseRef = useRef<Promise<void>>(Promise.resolve());
+  const autoAuthSeqRef = useRef(0);
 
-    const cloudPromise = telegram.loadCloud(CLOUD_KEY).then((cloudRaw) => {
-      if (cloudRaw) {
-        try {
-          const localRaw = localStorage.getItem(getActiveSaveStorageKey());
-          if (!localRaw) {
-            const stayedOnStartScreen =
-              stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
-            const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
-            if (hydrated) {
-              setState(
-                stayedOnStartScreen
-                  ? hydrated.state
-                  : {
-                      ...hydrated.state,
-                      activeTab: stateRef.current.activeTab,
-                      marketTradeTab: stateRef.current.marketTradeTab,
-                      citySubtab: stateRef.current.citySubtab,
-                      socialSubtab: stateRef.current.socialSubtab,
-                    }
-              );
-              setCoins(hydrated.coins);
-            }
-          }
-        } catch {
-          // Ignore invalid cloud snapshot
+  const loadCloudForActiveRegion = useCallback(async () => {
+    const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
+    const cloudRaw = await telegram.loadCloud(regionCloudKey);
+    if (!cloudRaw) return;
+    try {
+      const localRaw = localStorage.getItem(getActiveSaveStorageKey());
+      if (!localRaw) {
+        const stayedOnStartScreen =
+          stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
+        const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
+        if (hydrated) {
+          setState(
+            stayedOnStartScreen
+              ? hydrated.state
+              : {
+                  ...hydrated.state,
+                  activeTab: stateRef.current.activeTab,
+                  marketTradeTab: stateRef.current.marketTradeTab,
+                  citySubtab: stateRef.current.citySubtab,
+                  socialSubtab: stateRef.current.socialSubtab,
+                }
+          );
+          setCoins(hydrated.coins);
         }
       }
-    });
+    } catch {
+      // Ignore invalid cloud snapshot
+    }
+  }, [setCoins, setState, stateRef]);
 
-    let authCancelled = false;
-    void (async () => {
+  const authenticateTelegramNow = useCallback(
+    async (mode: 'auto' | 'login' = 'login'): Promise<boolean> => {
+      const mySeq = ++autoAuthSeqRef.current;
       const initData = telegram.getInitData();
-      // Only retry auth backoff inside Telegram; outside Telegram, probe once for local DEV_AUTH=1.
-      const retryDelays = initData ? [0, 1500, 3000, 5000, 8000] : [0];
+      const retryDelays = initData ? [0, 1500, 3000, 5000] : [0];
       let authenticated = hasSession();
-      for (let i = 0; i < retryDelays.length && !authenticated && !authCancelled; i++) {
+      for (let i = 0; i < retryDelays.length && !authenticated; i++) {
+        if (autoAuthSeqRef.current !== mySeq) return false;
         if (retryDelays[i] > 0) {
           await new Promise((r) => window.setTimeout(r, retryDelays[i]));
-          if (authCancelled) return;
+          if (autoAuthSeqRef.current !== mySeq) return false;
         }
         authenticated = await auth(
           initData,
@@ -330,12 +343,30 @@ export function useSocialSync({
           extractIncomingTrafficSource(telegram.getStartParam())
         );
       }
-      if (authCancelled || (!authenticated && !hasSession())) return;
-      await hydrateAfterAuth('auto', cloudPromise, () => authCancelled);
-      if (!authCancelled) {
-        onAutoAuthenticatedRef.current?.();
+      if (autoAuthSeqRef.current !== mySeq || (!authenticated && !hasSession())) {
+        return false;
       }
-    })();
+      const cloudPromise = loadCloudForActiveRegion();
+      cloudLoadPromiseRef.current = cloudPromise;
+      await hydrateAfterAuth(mode, cloudPromise, () => autoAuthSeqRef.current !== mySeq);
+      if (autoAuthSeqRef.current === mySeq && hasSession()) {
+        onAutoAuthenticatedRef.current?.();
+        return true;
+      }
+      return false;
+    },
+    [hydrateAfterAuth, loadCloudForActiveRegion]
+  );
+
+  // Telegram Init, Auth & CloudStorage Hydration
+  useEffect(() => {
+    telegram.init(() => {
+      onTelegramBackRef.current();
+    });
+
+    if (!deferAutoAuthRef.current) {
+      void authenticateTelegramNow('auto');
+    }
 
     const handleSyncViolation = (info: SyncViolationInfo) => {
       if (info.serverState && typeof info.serverState === 'object') {
@@ -354,7 +385,8 @@ export function useSocialSync({
           try {
             const serialized = JSON.stringify(buildBundle(hydrated.state, hydrated.coins));
             localStorage.setItem(getActiveSaveStorageKey(), serialized);
-            telegram.saveCloud(CLOUD_KEY, serialized);
+            const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
+            telegram.saveCloud(regionCloudKey, serialized);
           } catch {
             // ignore storage errors
           }
@@ -386,7 +418,7 @@ export function useSocialSync({
     const unlockAudio = () => soundFx.ensureContext();
     document.addEventListener('pointerdown', unlockAudio, { once: true });
     return () => {
-      authCancelled = true;
+      autoAuthSeqRef.current += 1;
       document.removeEventListener('pointerdown', unlockAudio);
       setSyncViolationHandler(null);
       telegram.cleanup();
@@ -1696,5 +1728,6 @@ export function useSocialSync({
     handleOpenClanChat,
     hydrateAfterAuth,
     resetSessionState,
+    authenticateTelegramNow,
   };
 }

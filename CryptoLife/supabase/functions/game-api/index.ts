@@ -3529,6 +3529,46 @@ Deno.serve(async (request) => {
       );
     }
 
+    // --- Non-mutating check whether Telegram user already has progress ---
+    if (action === 'auth/telegram-probe' && request.method === 'POST') {
+      const body = await readBody(request, 20_000);
+      const identity = body && typeof body.initData === 'string' ? await validateInitData(body.initData) : null;
+      if (!identity) return json({ ok: false, error: 'invalid_init_data' }, 401, origin);
+
+      const [{ data: p }, { data: sRow }] = await Promise.all([
+        db
+          .from('players')
+          .select('display_name, net_worth, balance')
+          .eq('user_id', identity.id)
+          .maybeSingle(),
+        db.from('saves').select('state').eq('user_id', identity.id).maybeSingle(),
+      ]);
+      const s =
+        sRow?.state && typeof sRow.state === 'object' && !Array.isArray(sRow.state)
+          ? (sRow.state as Record<string, unknown>)
+          : null;
+      const stats =
+        s && typeof s.stats === 'object' && s.stats !== null
+          ? (s.stats as Record<string, unknown>)
+          : {};
+      const day = Math.max(1, Math.floor(Number(s?.day) || 1));
+      const tradesCount = Math.max(0, Math.floor(Number(stats.tradesCount) || 0));
+      const netWorth = Math.max(0, Number(p?.net_worth ?? s?.balance) || 0);
+      const hasSave = Boolean(s && (day > 1 || tradesCount > 0 || netWorth > 105 || Boolean(s.tutorialDone)));
+      return json(
+        {
+          ok: true,
+          exists: Boolean(p),
+          hasSave,
+          day,
+          netWorth,
+          nick: p?.display_name || identity.displayName,
+        },
+        200,
+        origin
+      );
+    }
+
     // --- Web / Android APK Email + Password Registration --------------------
     if (action === 'auth/register' && request.method === 'POST') {
       const body = await readBody(request, 8_000);
@@ -3976,6 +4016,164 @@ Deno.serve(async (request) => {
     // --- Authenticated routes below -----------------------------------------
     const userId = await readSession(request);
     if (!userId) return json({ error: 'unauthorized' }, 401, origin);
+
+    // --- One-time verified import from Moscow (RU) -> EU --------------------
+    if (action === 'transfer/import-from-peer' && request.method === 'POST') {
+      const body = await readBody(request, 12_000);
+      const sourceRegion = body?.sourceRegion === 'ru' ? 'ru' : '';
+      const sourceToken = typeof body?.sourceToken === 'string' ? body.sourceToken.trim() : '';
+      if (sourceRegion !== 'ru' || !sourceToken || sourceToken.length > 2_000) {
+        return json({ ok: false, error: 'invalid_source' }, 400, origin);
+      }
+
+      const dotIdx = sourceToken.lastIndexOf('.');
+      if (dotIdx <= 0) {
+        return json({ ok: false, error: 'invalid_source_token' }, 400, origin);
+      }
+      let sourceUid = 0;
+      try {
+        const b64 = sourceToken.slice(0, dotIdx).replace(/-/g, '+').replace(/_/g, '/');
+        const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+        const rawJson = new TextDecoder().decode(
+          Uint8Array.from(atob(b64 + pad), (c) => c.charCodeAt(0))
+        );
+        const payload = JSON.parse(rawJson) as { uid?: unknown };
+        sourceUid = Number(payload?.uid || 0);
+      } catch {
+        sourceUid = 0;
+      }
+      if (!Number.isSafeInteger(sourceUid) || sourceUid !== userId) {
+        return json({ ok: false, error: 'account_mismatch' }, 403, origin);
+      }
+
+      const [{ data: targetPlayer }, { data: targetSave }] = await Promise.all([
+        db.from('players').select('is_banned, referral_code').eq('user_id', userId).maybeSingle(),
+        db.from('saves').select('state').eq('user_id', userId).maybeSingle(),
+      ]);
+      if (targetPlayer?.is_banned) {
+        return json({ ok: false, error: 'account_banned' }, 403, origin);
+      }
+      const existingTargetState =
+        targetSave?.state && typeof targetSave.state === 'object' && !Array.isArray(targetSave.state)
+          ? (targetSave.state as Record<string, unknown>)
+          : null;
+      if (existingTargetState && typeof existingTargetState.migratedFromRegion === 'string' && existingTargetState.migratedFromRegion) {
+        return json({ ok: false, error: 'already_migrated' }, 409, origin);
+      }
+
+      const ruBaseUrl = (Deno.env.get('RU_SERVER_URL') || 'https://ru.cryptohobo.ru')
+        .trim()
+        .replace(/\/+$/, '');
+      let peerSave: { state?: unknown; coins?: unknown } | null = null;
+      try {
+        const peerRes = await fetch(`${ruBaseUrl}/api/state`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${sourceToken}` },
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (peerRes.status === 401 || peerRes.status === 403) {
+          return json({ ok: false, error: 'source_auth_expired' }, 401, origin);
+        }
+        if (!peerRes.ok) {
+          return json({ ok: false, error: 'source_unavailable' }, 502, origin);
+        }
+        const peerData = (await peerRes.json().catch(() => null)) as {
+          save?: { state?: unknown; coins?: unknown } | null;
+        } | null;
+        peerSave = peerData?.save || null;
+      } catch {
+        return json({ ok: false, error: 'source_unreachable' }, 502, origin);
+      }
+
+      if (!peerSave || !peerSave.state || typeof peerSave.state !== 'object' || Array.isArray(peerSave.state) || !Array.isArray(peerSave.coins)) {
+        return json({ ok: false, error: 'source_save_empty' }, 404, origin);
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const targetRefCode =
+        typeof targetPlayer?.referral_code === 'string' && targetPlayer.referral_code
+          ? targetPlayer.referral_code
+          : generateReferralCode(userId, 0);
+      const clonedState = structuredClone(peerSave.state) as Record<string, unknown>;
+      clonedState.adminRevision = 0;
+      clonedState.syndicateId = '';
+      clonedState.customSyndicate = null;
+      clonedState.clanXp = 0;
+      clonedState.clanTreasury = 0;
+      clonedState.clanContribTotal = 0;
+      clonedState.clanUpgrades = {};
+      clonedState.referral = {
+        myCode: targetRefCode,
+        invitees: [],
+        claimedMilestoneIds: [],
+        totalClaimedInvitees: 0,
+        dailyClaimsCount: 0,
+        dailyClaimsDate: nowIso.slice(0, 10),
+        lastClaimAtMs: 0,
+      };
+
+      const verified = sanitizeAndVerifySync({
+        existingState: clonedState,
+        existingCoins: peerSave.coins,
+        existingUpdatedAtMs: nowMs,
+        incomingState: clonedState,
+        incomingCoins: peerSave.coins,
+        isInClan: false,
+        serverReferralCode: targetRefCode,
+        nowMs,
+        isAdmin: false,
+      });
+      if (!verified.ok) {
+        return json({ ok: false, error: 'invalid_source_save' }, 422, origin);
+      }
+
+      const finalState: Record<string, unknown> = {
+        ...verified.verifiedState,
+        migratedFromRegion: 'ru',
+        migratedAtMs: nowMs,
+      };
+
+      const { error: saveErr } = await db.from('saves').upsert(
+        {
+          user_id: userId,
+          state: finalState,
+          coins: verified.verifiedCoins,
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      );
+      if (saveErr) throw saveErr;
+
+      const coreUpdate: Record<string, unknown> = {
+        lang: verified.lang,
+        balance: verified.balance,
+        net_worth: verified.netWorth,
+        season_points: verified.seasonPoints,
+        season_number: verified.seasonNumber,
+        league_id: verified.leagueId,
+        syndicate_tag: null,
+        score_verified: true,
+        last_verified_at: nowIso,
+        updated_at: nowIso,
+      };
+      if (verified.avatar) coreUpdate.avatar = verified.avatar;
+      await db.from('players').update(coreUpdate).eq('user_id', userId);
+
+      return json(
+        {
+          ok: true,
+          migratedFromRegion: 'ru',
+          save: {
+            state: finalState,
+            coins: verified.verifiedCoins,
+            updated_at: nowIso,
+          },
+        },
+        200,
+        origin
+      );
+    }
 
     // --- Cloud save sync (recovery snapshot + referral qualification check) -
     if (action === 'sync' && request.method === 'POST') {

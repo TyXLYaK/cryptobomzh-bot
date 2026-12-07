@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   deploy-moscow:
     if: github.ref == 'refs/heads/main' && vars.ENABLE_MOSCOW_AUTO_DEPLOY == 'true'
@@ -59,12 +62,31 @@ jobs:
           tar -czf /tmp/moscow-deploy.tar.gz -C /tmp/moscow-stage dist server package.json
           ls -lh /tmp/moscow-deploy.tar.gz
 
-      - name: Upload and restart Moscow VPS service
+      - name: Stage deployment bundle via GitHub HTTPS
+        id: stage
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete moscow-deploy-tmp --cleanup-tag -y >/dev/null 2>&1 || true
+          gh release create moscow-deploy-tmp /tmp/moscow-deploy.tar.gz \
+            --prerelease \
+            --title "Moscow Deploy Temp" \
+            --notes "Temporary deploy artifact"
+          ASSET_URL=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/moscow-deploy-tmp" --jq '.assets[0].url')
+          if [ -z "$ASSET_URL" ]; then
+            echo "::error::Failed to resolve staged release asset URL"
+            exit 1
+          fi
+          echo "asset_url=$ASSET_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Pull bundle on Moscow VPS and restart service
         env:
           VPS_HOST: ${{ vars.MOSCOW_VPS_HOST || secrets.MOSCOW_VPS_HOST }}
           VPS_USER: ${{ vars.MOSCOW_VPS_USER || 'root' }}
           VPS_PORT: ${{ vars.MOSCOW_VPS_PORT || '22' }}
           VPS_SSH_KEY: ${{ secrets.MOSCOW_VPS_SSH_KEY }}
+          ASSET_URL: ${{ steps.stage.outputs.asset_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
             echo "::error::Missing MOSCOW_VPS_HOST or MOSCOW_VPS_SSH_KEY in GitHub Actions Variables/Secrets."
@@ -84,18 +106,11 @@ jobs:
             exit 1
           fi
 
-          echo "==> Uploading archive via SCP..."
-          timeout 120 scp -i "$KEY_FILE" -P "${VPS_PORT}" \
-            -o IPQoS=none \
-            -o StrictHostKeyChecking=accept-new \
-            -o ConnectTimeout=15 \
-            -o ServerAliveInterval=15 \
-            -o ServerAliveCountMax=4 \
-            -o BatchMode=yes \
-            /tmp/moscow-deploy.tar.gz "${VPS_USER}@${VPS_HOST}:/tmp/moscow-deploy.tar.gz"
-
-          echo "==> Unpacking and restarting Moscow VPS service..."
-          ssh -n -i "$KEY_FILE" -p "${VPS_PORT}" \
+          echo "==> Connecting to Moscow VPS to fetch bundle over HTTPS..."
+          {
+            printf '%s\n' "$ASSET_URL"
+            printf '%s\n' "$GH_TOKEN"
+          } | ssh -i "$KEY_FILE" -p "${VPS_PORT}" \
             -o IPQoS=none \
             -o StrictHostKeyChecking=accept-new \
             -o ConnectTimeout=15 \
@@ -103,6 +118,14 @@ jobs:
             -o ServerAliveCountMax=4 \
             -o BatchMode=yes \
             "${VPS_USER}@${VPS_HOST}" 'set -e
+              IFS= read -r DL_URL
+              IFS= read -r DL_TOK
+              echo "==> Downloading deploy archive over HTTPS..."
+              curl -fSL --retry 3 --max-time 90 \
+                -H "Authorization: Bearer $DL_TOK" \
+                -H "Accept: application/octet-stream" \
+                -o /tmp/moscow-deploy.tar.gz \
+                "$DL_URL"
               echo "==> Extracting /tmp/moscow-deploy.tar.gz..."
               mkdir -p /opt/cryptohobo
               rm -rf /opt/cryptohobo/dist /opt/cryptohobo/server
@@ -123,3 +146,10 @@ jobs:
             '
 
           rm -f "$KEY_FILE"
+
+      - name: Cleanup temporary deploy release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete moscow-deploy-tmp --cleanup-tag -y >/dev/null 2>&1 || true

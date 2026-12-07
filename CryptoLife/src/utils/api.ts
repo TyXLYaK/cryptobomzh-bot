@@ -11,8 +11,10 @@ import type {
 } from '../core/battleship';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
+const RU_SESSION_KEY = 'cryptobomzh_session_ru_v1';
+const EU_SESSION_KEY = 'cryptobomzh_session_eu_v1';
 const BACKEND_PREF_KEY = 'cryptobomzh_backend_pref_v1';
-const SERVER_REGION_KEY = 'cryptobomzh_server_region_v1';
+export const SERVER_REGION_KEY = 'cryptobomzh_server_region_v1';
 const EU_SAVE_STORAGE_KEY = 'cryptobomzh_save_v5_react';
 const RU_SAVE_STORAGE_KEY = 'cryptobomzh_save_ru_v5_react';
 const BACKEND_PREF_TTL_MS = 12 * 60 * 60 * 1000;
@@ -114,6 +116,15 @@ function detectDefaultServerRegion(): ServerRegion {
 
 let activeServerRegion: ServerRegion = detectDefaultServerRegion();
 
+export function hasExplicitServerRegionChoice(): boolean {
+  try {
+    const saved = localStorage.getItem(SERVER_REGION_KEY);
+    return saved === 'ru' || saved === 'eu';
+  } catch {
+    return false;
+  }
+}
+
 export function getSelectedServerRegion(): ServerRegion {
   return activeServerRegion;
 }
@@ -201,7 +212,54 @@ export interface RemoteSave {
   updated_at: string;
 }
 
-// Keep session bearer token in memory only (never persist credentials in localStorage).
+interface PersistedSessionData {
+  token: string;
+  userId: number | null;
+  email: string | null;
+  displayName: string | null;
+  provider: 'telegram' | 'google' | 'email' | null;
+  referralCode: string | null;
+  nicknameChangesLeft: number;
+  isAdmin: boolean;
+  mode: 'dev' | 'prod' | null;
+  savedAtMs: number;
+}
+
+function getSessionStorageKey(region: ServerRegion = activeServerRegion): string {
+  return region === 'ru' ? RU_SESSION_KEY : EU_SESSION_KEY;
+}
+
+function readPersistedSession(region: ServerRegion): PersistedSessionData | null {
+  try {
+    const raw = localStorage.getItem(getSessionStorageKey(region));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedSessionData>;
+    if (!parsed || typeof parsed.token !== 'string' || !parsed.token.trim()) return null;
+    const uid = Number(parsed.userId);
+    const provider =
+      parsed.provider === 'telegram' || parsed.provider === 'google' || parsed.provider === 'email'
+        ? parsed.provider
+        : null;
+    return {
+      token: parsed.token,
+      userId: Number.isSafeInteger(uid) && uid > 0 ? uid : null,
+      email: typeof parsed.email === 'string' && parsed.email ? parsed.email : null,
+      displayName: typeof parsed.displayName === 'string' && parsed.displayName ? parsed.displayName : null,
+      provider,
+      referralCode: typeof parsed.referralCode === 'string' && parsed.referralCode ? parsed.referralCode : null,
+      nicknameChangesLeft:
+        typeof parsed.nicknameChangesLeft === 'number'
+          ? Math.max(0, Math.min(1, Math.trunc(parsed.nicknameChangesLeft)))
+          : 1,
+      isAdmin: Boolean(parsed.isAdmin),
+      mode: parsed.mode === 'dev' || parsed.mode === 'prod' ? parsed.mode : null,
+      savedAtMs: typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 let token: string | null = null;
 try {
   localStorage.removeItem(LEGACY_TOKEN_KEY);
@@ -221,6 +279,44 @@ let authIsAdmin = false;
 let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
 let lastFlushAt = 0;
+
+function writePersistedSession(region: ServerRegion = activeServerRegion): void {
+  if (!token) return;
+  try {
+    const data: PersistedSessionData = {
+      token,
+      userId: authUserId,
+      email: authEmail,
+      displayName: authDisplayName,
+      provider: authProvider,
+      referralCode: serverReferralCode,
+      nicknameChangesLeft: authNicknameChangesLeft,
+      isAdmin: authIsAdmin,
+      mode: serverMode,
+      savedAtMs: Date.now(),
+    };
+    localStorage.setItem(getSessionStorageKey(region), JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function hydrateSessionFromStorage(region: ServerRegion): void {
+  const saved = readPersistedSession(region);
+  if (!saved) return;
+  token = saved.token;
+  authUserId = saved.userId;
+  authEmail = saved.email;
+  authDisplayName = saved.displayName;
+  authProvider = saved.provider;
+  serverReferralCode = saved.referralCode;
+  authNicknameChangesLeft = saved.nicknameChangesLeft;
+  authIsAdmin = saved.isAdmin;
+  serverMode = saved.mode;
+  authIsNewAccount = false;
+}
+
+hydrateSessionFromStorage(activeServerRegion);
 
 function getActiveSupabaseBaseUrl(): string {
   if (activeServerRegion === 'ru' && RU_SERVER_URL) {
@@ -361,7 +457,7 @@ export function hasSession(): boolean {
   return token != null;
 }
 
-export function clearSession(): void {
+export function clearSession(clearPersisted = true): void {
   token = null;
   authUserId = null;
   authEmail = null;
@@ -376,6 +472,13 @@ export function clearSession(): void {
     window.clearTimeout(flushTimer);
     flushTimer = null;
   }
+  if (clearPersisted) {
+    try {
+      localStorage.removeItem(getSessionStorageKey(activeServerRegion));
+    } catch {
+      // ignore storage errors
+    }
+  }
 }
 
 export function setSelectedServerRegion(region: ServerRegion): ServerRegion {
@@ -386,7 +489,7 @@ export function setSelectedServerRegion(region: ServerRegion): ServerRegion {
         ? 'eu'
         : 'ru';
   if (nextRegion !== activeServerRegion) {
-    clearSession();
+    clearSession(false);
     serverMode = null;
   }
   activeServerRegion = nextRegion;
@@ -395,6 +498,7 @@ export function setSelectedServerRegion(region: ServerRegion): ServerRegion {
   } catch {
     // ignore storage errors
   }
+  hydrateSessionFromStorage(nextRegion);
   return activeServerRegion;
 }
 
@@ -465,6 +569,7 @@ export async function auth(initData: string, displayName?: string, startParam?: 
     if (typeof res.referralCode === 'string' && res.referralCode) {
       serverReferralCode = res.referralCode;
     }
+    writePersistedSession(activeServerRegion);
     return true;
   } catch {
     return false;
@@ -501,6 +606,7 @@ function applyWebAuthResponse(
   if (typeof res.referralCode === 'string' && res.referralCode) {
     serverReferralCode = res.referralCode;
   }
+  writePersistedSession(activeServerRegion);
   return true;
 }
 
@@ -741,6 +847,7 @@ export async function changeAccountNickname(nickname: string): Promise<ChangeNic
     const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
     if (rawRes.status === 409 && res?.error === 'nickname_limit_reached') {
       authNicknameChangesLeft = 0;
+      writePersistedSession(activeServerRegion);
       return { ok: false, error: 'nickname_limit_reached', nicknameChangesLeft: 0 };
     }
     if (!rawRes.ok || !res?.ok || typeof res.displayName !== 'string') {
@@ -751,6 +858,7 @@ export async function changeAccountNickname(nickname: string): Promise<ChangeNic
     }
     authDisplayName = res.displayName;
     authNicknameChangesLeft = 0;
+    writePersistedSession(activeServerRegion);
     return {
       ok: true,
       displayName: res.displayName,
@@ -921,10 +1029,180 @@ export async function fetchCopyTraders(
 
 /** Reads the authenticated player's latest cloud save. */
 export async function fetchSavedState(): Promise<RemoteSave | null> {
-  const res = await request('/state');
-  const save = res?.save;
-  if (!save || typeof save.state !== 'object' || !Array.isArray(save.coins)) return null;
-  return save as RemoteSave;
+  if (!token) return null;
+  try {
+    const rawRes = await apiFetch('/state', {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (rawRes.status === 401 || rawRes.status === 403) {
+      clearSession(true);
+      return null;
+    }
+    if (!rawRes.ok) return null;
+    const res = (await rawRes.json().catch(() => null)) as { save?: unknown } | null;
+    const save = res?.save as Partial<RemoteSave> | undefined;
+    if (!save || typeof save.state !== 'object' || !Array.isArray(save.coins)) return null;
+    return save as RemoteSave;
+  } catch {
+    return null;
+  }
+}
+
+export interface TelegramServerProbeResult {
+  reachable: boolean;
+  exists: boolean;
+  hasSave: boolean;
+  day?: number;
+  netWorth?: number;
+  nick?: string;
+}
+
+export async function probeTelegramServerProgress(
+  region: ServerRegion,
+  initData: string
+): Promise<TelegramServerProbeResult> {
+  if (!initData) return { reachable: false, exists: false, hasSave: false };
+  const targetUrl =
+    region === 'ru'
+      ? RU_SERVER_URL
+        ? buildStandaloneEndpoint(RU_SERVER_URL, '/auth/telegram-probe')
+        : ''
+      : SUPABASE_URLS[0]
+        ? buildEndpointForBase(SUPABASE_URLS[0], '/auth/telegram-probe')
+        : '';
+  if (!targetUrl) return { reachable: false, exists: false, hasSave: false };
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 2800) : null;
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(region === 'eu' && SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({ initData }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return { reachable: res.status < 500, exists: false, hasSave: false };
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data?.ok) return { reachable: true, exists: false, hasSave: false };
+    return {
+      reachable: true,
+      exists: Boolean(data.exists),
+      hasSave: Boolean(data.hasSave),
+      day: typeof data.day === 'number' ? data.day : undefined,
+      netWorth: typeof data.netWorth === 'number' ? data.netWorth : undefined,
+      nick: typeof data.nick === 'string' ? data.nick : undefined,
+    };
+  } catch {
+    return { reachable: false, exists: false, hasSave: false };
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
+}
+
+export interface TransferServerProgressResult {
+  ok: boolean;
+  error?: string;
+  save?: RemoteSave;
+}
+
+export async function transferProgressFromPeerServer(
+  sourceRegion: ServerRegion,
+  tgInitData?: string
+): Promise<TransferServerProgressResult> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  if (sourceRegion === activeServerRegion) return { ok: false, error: 'same_region' };
+
+  let sourceToken = readPersistedSession(sourceRegion)?.token || '';
+  if (!sourceToken && tgInitData) {
+    const sourceUrl =
+      sourceRegion === 'ru'
+        ? RU_SERVER_URL
+          ? buildStandaloneEndpoint(RU_SERVER_URL, '/auth')
+          : ''
+        : SUPABASE_URLS[0]
+          ? buildEndpointForBase(SUPABASE_URLS[0], '/auth')
+          : '';
+    if (sourceUrl) {
+      try {
+        const authRes = await fetch(sourceUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(sourceRegion === 'eu' && SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+          },
+          body: JSON.stringify({ initData: tgInitData }),
+        });
+        const authJson = (await authRes.json().catch(() => null)) as Record<string, unknown> | null;
+        if (authRes.ok && typeof authJson?.token === 'string' && authJson.token) {
+          sourceToken = authJson.token;
+          try {
+            const u = authJson.user as { id?: unknown; displayName?: unknown; email?: unknown } | undefined;
+            const uid = Number(u?.id);
+            localStorage.setItem(
+              getSessionStorageKey(sourceRegion),
+              JSON.stringify({
+                token: sourceToken,
+                userId: Number.isSafeInteger(uid) && uid > 0 ? uid : null,
+                email: typeof u?.email === 'string' ? u.email : null,
+                displayName: typeof u?.displayName === 'string' ? u.displayName : null,
+                provider: 'telegram',
+                referralCode: typeof authJson.referralCode === 'string' ? authJson.referralCode : null,
+                nicknameChangesLeft: 1,
+                isAdmin: Boolean(authJson.isAdmin),
+                mode: authJson.mode === 'dev' ? 'dev' : 'prod',
+                savedAtMs: Date.now(),
+              } satisfies PersistedSessionData)
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
+      } catch {
+        // handled below
+      }
+    }
+  }
+
+  if (!sourceToken) {
+    return { ok: false, error: 'source_login_required' };
+  }
+
+  try {
+    const rawRes = await apiFetch('/transfer/import-from-peer', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        sourceRegion,
+        sourceToken,
+        ...(SUPABASE_ANON_KEY ? { supabaseAnonKey: SUPABASE_ANON_KEY } : {}),
+      }),
+    });
+    const data = (await rawRes.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      save?: RemoteSave;
+    } | null;
+    if (!rawRes.ok || !data?.ok || !data.save) {
+      return {
+        ok: false,
+        error: typeof data?.error === 'string' ? data.error : 'transfer_failed',
+      };
+    }
+    return { ok: true, save: data.save };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
 }
 
 export interface RemoteInvitee {
