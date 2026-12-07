@@ -1,4 +1,4 @@
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { Pool } from 'pg';
 import { resolve } from 'node:path';
 
@@ -16,7 +16,7 @@ const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
 export const IS_EXTERNAL_POSTGRES = Boolean(DATABASE_URL);
 
 let pgPool: Pool | null = null;
-let pgliteClient: PGlite | null = null;
+let pglitePromise: Promise<PGlite> | null = null;
 
 if (DATABASE_URL) {
   pgPool = new Pool({
@@ -25,9 +25,16 @@ if (DATABASE_URL) {
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   });
-} else {
-  const DATA_DIR = process.env.PGLITE_DIR || resolve(import.meta.dir, '.data');
-  pgliteClient = new PGlite(DATA_DIR);
+}
+
+async function getPgliteClient(): Promise<PGlite> {
+  if (!pglitePromise) {
+    pglitePromise = import('@electric-sql/pglite').then(({ PGlite: PGliteCtor }) => {
+      const DATA_DIR = process.env.PGLITE_DIR || resolve(import.meta.dir, '.data');
+      return new PGliteCtor(DATA_DIR);
+    });
+  }
+  return pglitePromise;
 }
 
 export const db: DbAdapter = {
@@ -39,10 +46,8 @@ export const db: DbAdapter = {
       const res = await pgPool.query(text, params as any[] | undefined);
       return { rows: res.rows as T[], rowCount: res.rowCount };
     }
-    if (!pgliteClient) {
-      throw new Error('Database client is not initialized');
-    }
-    const res = await pgliteClient.query<T>(text, params);
+    const client = await getPgliteClient();
+    const res = await client.query<T>(text, params);
     return { rows: res.rows, rowCount: res.affectedRows ?? res.rows.length };
   },
   async exec(sql: string): Promise<void> {
@@ -50,10 +55,8 @@ export const db: DbAdapter = {
       await pgPool.query(sql);
       return;
     }
-    if (!pgliteClient) {
-      throw new Error('Database client is not initialized');
-    }
-    await pgliteClient.exec(sql);
+    const client = await getPgliteClient();
+    await client.exec(sql);
   },
 };
 

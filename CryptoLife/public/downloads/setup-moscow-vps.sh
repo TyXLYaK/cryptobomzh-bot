@@ -163,9 +163,10 @@ fi
 echo ""
 echo "============================================================"
 echo " MOSCOW VPS IS READY!"
-echo " Copy the PRIVATE SSH KEY below into GitHub Secret:"
+echo " Copy the ONE-LINE KEY below into GitHub Secret:"
 echo "   MOSCOW_VPS_SSH_KEY"
 echo "============================================================"
-cat /root/.ssh/github_deploy_ed25519
+base64 -w 0 /root/.ssh/github_deploy_ed25519
+echo ""
 echo "============================================================"
 echo " Also open ports 22, 80, 443 in your VPS firewall/panel if enabled."
