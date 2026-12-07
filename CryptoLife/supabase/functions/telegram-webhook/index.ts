@@ -746,7 +746,6 @@ Deno.serve(async (request) => {
       const from = message?.from as Record<string, unknown> | undefined;
       const tgUserId = Number(from?.id);
       if (/^[A-Za-z0-9_-]{16,64}$/.test(rawCode) && Number.isSafeInteger(tgUserId) && tgUserId > 0) {
-        const codeHash = await sha256HexWebhook(rawCode);
         const tgUsername = typeof from?.username === 'string' ? from.username.trim().slice(0, 64) : '';
         const tgDisplayName =
           [from?.first_name, from?.last_name]
@@ -756,6 +755,42 @@ Deno.serve(async (request) => {
             .slice(0, 64) ||
           tgUsername ||
           'Player';
+
+        if (rawCode.startsWith('ru_')) {
+          const ruBaseUrl = (Deno.env.get('RU_SERVER_URL') || 'https://ru.cryptohobo.ru')
+            .trim()
+            .replace(/\/+$/, '');
+          let bridgeOk = false;
+          try {
+            const bridgeRes = await fetch(`${ruBaseUrl}/api/auth/telegram-link/bridge-approve`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-telegram-bot-api-secret-token': webhookSecret,
+              },
+              body: JSON.stringify({
+                rawCode,
+                tgUserId,
+                username: tgUsername,
+                displayName: tgDisplayName,
+              }),
+              signal: AbortSignal.timeout(5000),
+            });
+            const bridgeJson = (await bridgeRes.json().catch(() => null)) as { ok?: boolean } | null;
+            bridgeOk = Boolean(bridgeRes.ok && bridgeJson?.ok);
+          } catch {
+            bridgeOk = false;
+          }
+          await callTelegramApi('sendMessage', {
+            chat_id: chatId,
+            text: bridgeOk
+              ? '✅ Вход в «КриптоБомж» (сервер Москва) подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
+              : '⚠️ Ссылка для входа на сервер Москва устарела или сервер временно недоступен. Запроси новую в приложении.',
+          });
+          return json({ ok: true });
+        }
+
+        const codeHash = await sha256HexWebhook(rawCode);
         const nowIso = new Date().toISOString();
         const { data: approvedRows, error: approveErr } = await db
           .from('telegram_auth_links')

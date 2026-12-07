@@ -84,18 +84,30 @@ jobs:
             exit 1
           fi
 
-          echo "==> Streaming deployment archive to Moscow VPS..."
-          ssh -i "$KEY_FILE" -p "${VPS_PORT}" \
+          echo "==> Uploading archive via SCP..."
+          timeout 120 scp -i "$KEY_FILE" -P "${VPS_PORT}" \
+            -o IPQoS=none \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=4 \
+            -o BatchMode=yes \
+            /tmp/moscow-deploy.tar.gz "${VPS_USER}@${VPS_HOST}:/tmp/moscow-deploy.tar.gz"
+
+          echo "==> Unpacking and restarting Moscow VPS service..."
+          ssh -n -i "$KEY_FILE" -p "${VPS_PORT}" \
+            -o IPQoS=none \
             -o StrictHostKeyChecking=accept-new \
             -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 \
             -o ServerAliveCountMax=4 \
             -o BatchMode=yes \
             "${VPS_USER}@${VPS_HOST}" 'set -e
-              echo "==> Extracting files..."
+              echo "==> Extracting /tmp/moscow-deploy.tar.gz..."
               mkdir -p /opt/cryptohobo
               rm -rf /opt/cryptohobo/dist /opt/cryptohobo/server
-              tar -xzf - -C /opt/cryptohobo
+              tar -xzf /tmp/moscow-deploy.tar.gz -C /opt/cryptohobo
+              rm -f /tmp/moscow-deploy.tar.gz
               echo "==> Restarting cryptohobo-api..."
               systemctl restart cryptohobo-api
               systemctl reload caddy || true
@@ -108,6 +120,6 @@ jobs:
               fi
               echo ""
               echo "==> Moscow VPS deployed successfully!"
-            ' < /tmp/moscow-deploy.tar.gz
+            '
 
           rm -f "$KEY_FILE"

@@ -428,6 +428,7 @@ const server = Bun.serve({
         authUserId,
         isAdminUser,
         botToken: BOT_TOKEN,
+        webhookSecret: WEBHOOK_SECRET,
         allowedOrigins: ALLOWED_ORIGINS,
         publicBaseUrl: PUBLIC_API_URL,
         googleClientId: GOOGLE_CLIENT_ID,

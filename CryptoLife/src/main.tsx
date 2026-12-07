@@ -1,7 +1,7 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import {reloadOnceForChunkError} from './utils/lazyRetry';
+import { reloadOnceForChunkError } from './utils/lazyRetry';
 
 // Recover cleanly when Vite serves new chunk hashes after an update or dev restart
 window.addEventListener('vite:preloadError', (event) => {
@@ -9,4 +9,57 @@ window.addEventListener('vite:preloadError', (event) => {
   reloadOnceForChunkError();
 });
 
-createRoot(document.getElementById('root')!).render(<App />);
+// Load Google Fonts non-blocking so startup never stalls on restricted networks
+function loadFontsAsync() {
+  try {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href =
+      'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap';
+    document.head.appendChild(link);
+  } catch {
+    // fallback to system fonts silently
+  }
+}
+
+// Only load Telegram Mini App SDK when actually launched inside Telegram;
+// prevents APK and mobile browsers in restricted networks from hanging on telegram.org
+function ensureTelegramSdkIfMiniApp(): Promise<void> {
+  const w = window as unknown as {
+    Telegram?: { WebApp?: unknown };
+    TelegramWebviewProxy?: unknown;
+  };
+  if (w.Telegram?.WebApp) return Promise.resolve();
+
+  const href = window.location.href || '';
+  const insideTelegram =
+    Boolean(w.TelegramWebviewProxy) || /[?&#]tgWebApp(?:Data|Version|Platform)=/i.test(href);
+  if (!insideTelegram) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = window.setTimeout(finish, 1200);
+    const script = document.createElement('script');
+    script.src = 'https://telegram.org/js/telegram-web-app.js';
+    script.async = true;
+    script.onload = () => {
+      window.clearTimeout(timer);
+      finish();
+    };
+    script.onerror = () => {
+      window.clearTimeout(timer);
+      finish();
+    };
+    document.head.appendChild(script);
+  });
+}
+
+loadFontsAsync();
+void ensureTelegramSdkIfMiniApp().then(() => {
+  createRoot(document.getElementById('root')!).render(<App />);
+});

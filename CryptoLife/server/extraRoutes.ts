@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { db } from './db';
 import {
   DEV_MODE,
@@ -600,6 +600,7 @@ export interface ExtraRoutesContext {
   authUserId: (req: Request) => number | null;
   isAdminUser: (uid: number | null) => boolean;
   botToken: string;
+  webhookSecret?: string;
   allowedOrigins: string[];
   publicBaseUrl: string;
   googleClientId: string;
@@ -616,6 +617,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     authUserId,
     isAdminUser,
     botToken,
+    webhookSecret = '',
     allowedOrigins,
     publicBaseUrl,
     googleClientId,
@@ -624,7 +626,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
 
   // --- Auth providers discovery -------------------------------------------
   if (path === '/api/auth/providers' && req.method === 'GET') {
-    const tgUser = botToken ? await resolveTelegramBotUsername(botToken) : '';
+    const tgUser = await resolveTelegramBotUsername(botToken);
     return sendJson({
       ok: true,
       email: true,
@@ -641,7 +643,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       return sendJson({ ok: false, error: 'bot_username_unavailable' }, 503);
     }
 
-    const code = generateAuthLinkCode();
+    const code = `ru_${generateAuthLinkCode()}`;
     const codeHash = sha256Hex(code);
     const startParam = typeof body.startParam === 'string' ? body.startParam.trim().slice(0, 80) : '';
 
@@ -657,6 +659,34 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       botUrl: `https://t.me/${botUsername}?start=auth_${code}`,
       expiresInSec: 600,
     });
+  }
+
+  // Bridge approval from main bot webhook (e.g. Supabase telegram-webhook forwarding auth_ru_...)
+  if (path === '/api/auth/telegram-link/bridge-approve' && req.method === 'POST') {
+    const provided = req.headers.get('x-telegram-bot-api-secret-token') || '';
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(webhookSecret, 'utf8');
+    if (!webhookSecret || !provided || a.length !== b.length || !timingSafeEqual(a, b)) {
+      return sendJson({ ok: false, error: 'forbidden' }, 403);
+    }
+    const body = await readJson(req, 8_000);
+    if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+    const rawCode = typeof body.rawCode === 'string' ? body.rawCode.trim() : '';
+    const tgUserId = Number(body.tgUserId);
+    if (!rawCode || !Number.isSafeInteger(tgUserId) || tgUserId <= 0) {
+      return sendJson({ ok: false, error: 'invalid_payload' }, 400);
+    }
+    const username = typeof body.username === 'string' ? body.username : '';
+    const displayName = typeof body.displayName === 'string' ? body.displayName : 'CryptoBum';
+    const startParam = typeof body.startParam === 'string' ? body.startParam : '';
+    const result = await approveTelegramAuthLinkFromWebhook({
+      rawCode,
+      tgUserId,
+      username,
+      displayName,
+      startParam,
+    });
+    return sendJson({ ok: result.ok, status: result.status });
   }
 
   if (path === '/api/auth/telegram-link/poll' && req.method === 'POST') {
