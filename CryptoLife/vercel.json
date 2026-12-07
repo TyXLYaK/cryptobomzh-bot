@@ -37,7 +37,15 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|src/assets/).*)",
+      "source": "/functions/v1/:path*",
+      "destination": "https://ibmgtjvitdmvgmouuldg.supabase.co/functions/v1/:path*"
+    },
+    {
+      "source": "/auth/v1/:path*",
+      "destination": "https://ibmgtjvitdmvgmouuldg.supabase.co/auth/v1/:path*"
+    },
+    {
+      "source": "/((?!assets/|src/assets/|downloads/|functions/v1/|auth/v1/).*)",
       "destination": "/index.html"
     }
   ]

@@ -680,5 +680,20 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(serverSrc.includes("path === '/api/profile/nickname'")).toBe(true);
     expect(serverSrc.includes('where user_id = $1 and nickname_changes = 0')).toBe(true);
   });
+
+  test('Client API, vercel.json proxy, and APK build workflow wire optional VITE_SUPABASE_FALLBACK_URL failover', async () => {
+    const [apiSrc, apkWorkflowSrc, vercelCfg] = await Promise.all([
+      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../.github/workflows/build-android-apk.yml', import.meta.url), 'utf8'),
+      readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
+    ]);
+    expect(apiSrc.includes('VITE_SUPABASE_FALLBACK_URL')).toBe(true);
+    expect(apiSrc.includes('BACKEND_PREF_KEY')).toBe(true);
+    expect(apiSrc.includes('apiFetch(')).toBe(true);
+    expect(apiSrc.includes('fetch(endpoint(')).toBe(false);
+    expect(apkWorkflowSrc.includes('VITE_SUPABASE_FALLBACK_URL')).toBe(true);
+    expect(vercelCfg.includes('/functions/v1/:path*')).toBe(true);
+    expect(vercelCfg.includes('/auth/v1/:path*')).toBe(true);
+  });
 });
 

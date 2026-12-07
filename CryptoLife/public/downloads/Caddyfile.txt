@@ -1,0 +1,32 @@
+# ============================================================
+# CryptoHobo — Caddy Reverse Proxy for Supabase (RU without VPN)
+# ============================================================
+# 1. Домен уже прописан: api.cryptohobo.ru.
+# 2. Убедись, что A-запись api -> IP этого VPS уже добавлена на Reg.ru (без Cloudflare!).
+# 3. Сохрани этот файл в /etc/caddy/Caddyfile и выполни:
+#      sudo systemctl reload caddy
+# Caddy сам получит и будет продлевать бесплатный HTTPS-сертификат Let's Encrypt.
+
+api.cryptohobo.ru {
+    encode gzip zstd
+
+    # Быстрая проверка работоспособности прокси: https://api.cryptohobo.ru/proxy-health
+    handle /proxy-health {
+        respond "OK" 200
+    }
+
+    # Прозрачный прокси на Supabase (Edge Functions + Auth + REST)
+    handle {
+        reverse_proxy https://ibmgtjvitdmvgmouuldg.supabase.co {
+            header_up Host ibmgtjvitdmvgmouuldg.supabase.co
+            header_up X-Real-IP {remote_host}
+            transport http {
+                tls_server_name ibmgtjvitdmvgmouuldg.supabase.co
+                keepalive 90s
+                keepalive_idle_conns 32
+                dial_timeout 10s
+                response_header_timeout 25s
+            }
+        }
+    }
+}

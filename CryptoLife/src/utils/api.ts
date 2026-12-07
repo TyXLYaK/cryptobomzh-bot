@@ -11,10 +11,75 @@ import type {
 } from '../core/battleship';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
+const BACKEND_PREF_KEY = 'cryptobomzh_backend_pref_v1';
+const BACKEND_PREF_TTL_MS = 12 * 60 * 60 * 1000;
 const SYNC_MIN_INTERVAL_MS = 5000;
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, '') || '';
+const FAILOVER_TIMEOUT_MS = 3500;
+
+function sanitizeSupabaseBaseUrl(raw: string | undefined): string {
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalHttp =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (!isHttps && !isLocalHttp) return '';
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+const PRIMARY_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_URL);
+const FALLBACK_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_FALLBACK_URL);
+const SUPABASE_URLS: string[] = Array.from(
+  new Set([PRIMARY_SUPABASE_URL, FALLBACK_SUPABASE_URL].filter(Boolean))
+);
+
+function loadInitialBackendUrlIndex(): number {
+  if (SUPABASE_URLS.length <= 1) return 0;
+  try {
+    const raw = localStorage.getItem(BACKEND_PREF_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { url?: unknown; ts?: unknown };
+    if (
+      typeof parsed.url === 'string' &&
+      typeof parsed.ts === 'number' &&
+      Date.now() - parsed.ts < BACKEND_PREF_TTL_MS
+    ) {
+      const idx = SUPABASE_URLS.indexOf(parsed.url);
+      if (idx >= 0) return idx;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 0;
+}
+
+let activeSupabaseUrlIndex = loadInitialBackendUrlIndex();
+
+function setActiveSupabaseUrlIndex(idx: number): void {
+  if (idx < 0 || idx >= SUPABASE_URLS.length) return;
+  activeSupabaseUrlIndex = idx;
+  if (SUPABASE_URLS.length <= 1) return;
+  try {
+    if (idx === 0) {
+      localStorage.removeItem(BACKEND_PREF_KEY);
+    } else {
+      localStorage.setItem(
+        BACKEND_PREF_KEY,
+        JSON.stringify({ url: SUPABASE_URLS[idx], ts: Date.now() })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-const API_ROOT = SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/game-api` : '/api';
+const LOCAL_API_ROOT = '/api';
 
 export interface LeaderRow {
   id: string;
@@ -66,12 +131,85 @@ let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
 let lastFlushAt = 0;
 
-function endpoint(path: string): string {
-  if (!SUPABASE_URL) return `${API_ROOT}${path}`;
+function getActiveSupabaseBaseUrl(): string {
+  return SUPABASE_URLS[activeSupabaseUrlIndex] || SUPABASE_URLS[0] || '';
+}
+
+function buildEndpointForBase(baseUrl: string, path: string): string {
+  if (!baseUrl) return `${LOCAL_API_ROOT}${path}`;
   const [pathname, queryString = ''] = path.split('?');
   const query = new URLSearchParams(queryString);
   query.set('action', pathname.replace(/^\/+/, ''));
-  return `${API_ROOT}?${query.toString()}`;
+  return `${baseUrl}/functions/v1/game-api?${query.toString()}`;
+}
+
+function isGatewayFailoverStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 526);
+}
+
+async function fetchWithFailoverTimeout(
+  url: string,
+  init: RequestInit | undefined,
+  useTimeout: boolean
+): Promise<Response> {
+  if (!useTimeout || typeof AbortController === 'undefined' || init?.signal) {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FAILOVER_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (SUPABASE_URLS.length === 0) {
+    return fetch(`${LOCAL_API_ROOT}${path}`, init);
+  }
+  const primaryIdx = activeSupabaseUrlIndex;
+  const hasFallback = SUPABASE_URLS.length > 1;
+  try {
+    const res = await fetchWithFailoverTimeout(
+      buildEndpointForBase(SUPABASE_URLS[primaryIdx], path),
+      init,
+      hasFallback
+    );
+    if (!hasFallback || !isGatewayFailoverStatus(res.status)) {
+      return res;
+    }
+    const altIdx = (primaryIdx + 1) % SUPABASE_URLS.length;
+    try {
+      const altRes = await fetchWithFailoverTimeout(
+        buildEndpointForBase(SUPABASE_URLS[altIdx], path),
+        init,
+        true
+      );
+      if (!isGatewayFailoverStatus(altRes.status)) {
+        setActiveSupabaseUrlIndex(altIdx);
+      }
+      return altRes;
+    } catch {
+      return res;
+    }
+  } catch (primaryErr) {
+    if (!hasFallback) throw primaryErr;
+    const altIdx = (primaryIdx + 1) % SUPABASE_URLS.length;
+    const altRes = await fetchWithFailoverTimeout(
+      buildEndpointForBase(SUPABASE_URLS[altIdx], path),
+      init,
+      true
+    );
+    if (!isGatewayFailoverStatus(altRes.status)) {
+      setActiveSupabaseUrlIndex(altIdx);
+    }
+    return altRes;
+  }
+}
+
+export function getActiveBackendUrl(): string {
+  return getActiveSupabaseBaseUrl();
 }
 
 export function getServerMode(): 'dev' | 'prod' | null {
@@ -133,7 +271,7 @@ export function clearSession(): void {
 
 async function request(path: string, init: RequestInit = {}): Promise<any | null> {
   try {
-    const res = await fetch(endpoint(path), {
+    const res = await apiFetch(path, {
       ...init,
       headers: {
         'Content-Type': 'application/json',
@@ -161,7 +299,7 @@ export async function auth(initData: string, displayName?: string, startParam?: 
     body.startParam = startParam.trim().slice(0, 80);
   }
   try {
-    const rawRes = await fetch(endpoint('/auth'), {
+    const rawRes = await apiFetch('/auth', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -244,7 +382,7 @@ export async function registerWebAccount(params: {
   startParam?: string;
 }): Promise<WebAuthResult> {
   try {
-    const rawRes = await fetch(endpoint('/auth/register'), {
+    const rawRes = await apiFetch('/auth/register', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -275,7 +413,7 @@ export async function loginWebAccount(params: {
   password: string;
 }): Promise<WebAuthResult> {
   try {
-    const rawRes = await fetch(endpoint('/auth/login'), {
+    const rawRes = await apiFetch('/auth/login', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -320,7 +458,7 @@ export interface TelegramLinkStartResult {
 
 export async function startTelegramLinkAuth(startParam?: string): Promise<TelegramLinkStartResult> {
   try {
-    const rawRes = await fetch(endpoint('/auth/telegram-link/start'), {
+    const rawRes = await apiFetch('/auth/telegram-link/start', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -350,7 +488,7 @@ export interface TelegramLinkPollResult {
 
 export async function pollTelegramLinkAuth(code: string): Promise<TelegramLinkPollResult> {
   try {
-    const rawRes = await fetch(endpoint('/auth/telegram-link/poll'), {
+    const rawRes = await apiFetch('/auth/telegram-link/poll', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -391,26 +529,38 @@ export async function pollTelegramLinkAuth(code: string): Promise<TelegramLinkPo
 export type GoogleOAuthStatus = 'enabled' | 'disabled' | 'not_configured' | 'network_error';
 
 export function isBackendConfigured(): boolean {
-  return Boolean(SUPABASE_URL);
+  return SUPABASE_URLS.length > 0;
 }
 
 export async function checkGoogleOAuthStatus(): Promise<GoogleOAuthStatus> {
-  if (!SUPABASE_URL) return 'not_configured';
-  try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
-      headers: {
-        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
-      },
-    });
-    if (!res.ok) return 'network_error';
-    const data = (await res.json().catch(() => null)) as { external?: { google?: unknown } } | null;
-    if (!data || typeof data.external !== 'object' || data.external === null) {
-      return 'network_error';
+  if (SUPABASE_URLS.length === 0) return 'not_configured';
+  const order =
+    SUPABASE_URLS.length > 1
+      ? [activeSupabaseUrlIndex, (activeSupabaseUrlIndex + 1) % SUPABASE_URLS.length]
+      : [activeSupabaseUrlIndex];
+  for (const idx of order) {
+    try {
+      const res = await fetchWithFailoverTimeout(
+        `${SUPABASE_URLS[idx]}/auth/v1/settings`,
+        {
+          headers: {
+            ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+          },
+        },
+        SUPABASE_URLS.length > 1
+      );
+      if (!res.ok) continue;
+      const data = (await res.json().catch(() => null)) as { external?: { google?: unknown } } | null;
+      if (!data || typeof data.external !== 'object' || data.external === null) {
+        continue;
+      }
+      setActiveSupabaseUrlIndex(idx);
+      return data.external.google === true ? 'enabled' : 'disabled';
+    } catch {
+      // Try fallback base URL if configured
     }
-    return data.external.google === true ? 'enabled' : 'disabled';
-  } catch {
-    return 'network_error';
   }
+  return 'network_error';
 }
 
 export async function isGoogleOAuthEnabled(): Promise<boolean> {
@@ -418,8 +568,9 @@ export async function isGoogleOAuthEnabled(): Promise<boolean> {
 }
 
 export function buildGoogleOAuthUrl(redirectTo: string): string {
-  if (!SUPABASE_URL) return '';
-  return `${SUPABASE_URL}/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=${encodeURIComponent(redirectTo)}`;
+  const baseUrl = getActiveSupabaseBaseUrl();
+  if (!baseUrl) return '';
+  return `${baseUrl}/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=${encodeURIComponent(redirectTo)}`;
 }
 
 export interface ChangeNicknameResult {
@@ -432,7 +583,7 @@ export interface ChangeNicknameResult {
 export async function changeAccountNickname(nickname: string): Promise<ChangeNicknameResult> {
   if (!token) return { ok: false, error: 'unauthorized' };
   try {
-    const rawRes = await fetch(endpoint('/profile/nickname'), {
+    const rawRes = await apiFetch('/profile/nickname', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -469,7 +620,7 @@ export async function loginWithGoogleAccessToken(
   startParam?: string
 ): Promise<WebAuthResult> {
   try {
-    const rawRes = await fetch(endpoint('/auth/google'), {
+    const rawRes = await apiFetch('/auth/google', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -522,7 +673,7 @@ export function setSyncViolationHandler(handler: ((info: SyncViolationInfo) => v
 
 async function postSyncPayload(payload: SyncPayload): Promise<boolean> {
   try {
-    const res = await fetch(endpoint('/sync'), {
+    const res = await apiFetch('/sync', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -666,7 +817,7 @@ export interface StarsInvoiceResponse {
 /** Requests a server-signed Telegram Stars (XTR) invoice link for a catalog SKU. */
 export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceResponse> {
   try {
-    const res = await fetch(endpoint('/stars/create-invoice'), {
+    const res = await apiFetch('/stars/create-invoice', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -698,7 +849,7 @@ export interface PaddleCheckoutResponse {
 export async function createPaddleCheckout(skuId: string): Promise<PaddleCheckoutResponse> {
   if (!token) return { ok: false, error: 'unauthorized' };
   try {
-    const res = await fetch(endpoint('/paddle/create-checkout'), {
+    const res = await apiFetch('/paddle/create-checkout', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -759,7 +910,7 @@ export async function sendChatMessage(
 ): Promise<SendChatResponse> {
   if (!token) return { ok: false, error: 'offline' };
   try {
-    const res = await fetch(endpoint('/chat'), {
+    const res = await apiFetch('/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -935,7 +1086,7 @@ export async function createClanRemote(payload: {
 }): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
   if (!token) return { ok: false, error: 'offline' };
   try {
-    const res = await fetch(endpoint('/clans/create'), {
+    const res = await apiFetch('/clans/create', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -957,7 +1108,7 @@ export async function createClanRemote(payload: {
 export async function joinClanRemote(tag: string): Promise<{ ok: boolean; clan?: RemoteClan; error?: string }> {
   if (!token) return { ok: false, error: 'offline' };
   try {
-    const res = await fetch(endpoint('/clans/join'), {
+    const res = await apiFetch('/clans/join', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -988,7 +1139,7 @@ async function postClanAction<T extends { ok?: boolean; error?: string }>(
 ): Promise<T & { ok: boolean; error?: string }> {
   if (!token) return { ok: false, error: 'offline' } as T & { ok: boolean; error?: string };
   try {
-    const res = await fetch(endpoint(path), {
+    const res = await apiFetch(path, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1143,7 +1294,7 @@ export async function sendDirectMessage(
     return { ok: false, error: 'invalid_peer_id' };
   }
   try {
-    const res = await fetch(endpoint('/dm'), {
+    const res = await apiFetch('/dm', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1178,7 +1329,7 @@ export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
 }> {
   if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
   try {
-    const res = await fetch(endpoint('/admin/grant'), {
+    const res = await apiFetch('/admin/grant', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1338,7 +1489,7 @@ export interface P2PMutationResponse {
 async function p2pPost(path: string, body: Record<string, unknown> = {}): Promise<P2PMutationResponse> {
   if (!token) return { ok: false, error: 'offline' };
   try {
-    const res = await fetch(endpoint(path), {
+    const res = await apiFetch(path, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1458,7 +1609,7 @@ export async function submitSupportTicket(payload: {
 }): Promise<SupportSubmitResult> {
   if (!token) return { ok: false, error: 'offline' };
   try {
-    const res = await fetch(endpoint('/support/submit'), {
+    const res = await apiFetch('/support/submit', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1498,7 +1649,7 @@ export async function updateAdminSupportTicket(payload: {
 }): Promise<{ ok: boolean; ticket?: SupportTicketRow; error?: string }> {
   if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
   try {
-    const res = await fetch(endpoint('/admin/support/update'), {
+    const res = await apiFetch('/admin/support/update', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1546,7 +1697,7 @@ async function mafiaPost(
 ): Promise<MafiaMutationResponse> {
   if (!token) return { ok: false, error: 'offline' };
   try {
-    const res = await fetch(endpoint(path), {
+    const res = await apiFetch(path, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1578,7 +1729,7 @@ export async function fetchMafiaRoom(code?: string): Promise<MafiaMutationRespon
   if (!token) return { ok: false, error: 'offline' };
   const qs = code ? `?code=${encodeURIComponent(code.trim().toUpperCase())}` : '';
   try {
-    const res = await fetch(endpoint(`/mafia/room${qs}`), {
+    const res = await apiFetch(`/mafia/room${qs}`, {
       headers: {
         'Content-Type': 'application/json',
         ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
@@ -1676,7 +1827,7 @@ async function battleshipPost(
 ): Promise<BattleshipMutationResponse> {
   if (!token) return { ok: false, error: 'offline' };
   try {
-    const res = await fetch(endpoint(path), {
+    const res = await apiFetch(path, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1708,7 +1859,7 @@ export async function fetchBattleshipRoom(code?: string): Promise<BattleshipMuta
   if (!token) return { ok: false, error: 'offline' };
   const qs = code ? `?code=${encodeURIComponent(code.trim().toUpperCase())}` : '';
   try {
-    const res = await fetch(endpoint(`/battleship/room${qs}`), {
+    const res = await apiFetch(`/battleship/room${qs}`, {
       headers: {
         'Content-Type': 'application/json',
         ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
