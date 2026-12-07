@@ -684,7 +684,15 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
   test('Client API, vercel.json proxy, and APK build workflow wire optional VITE_SUPABASE_FALLBACK_URL failover', async () => {
     const [apiSrc, apkWorkflowSrc, vercelCfg] = await Promise.all([
       readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../.github/workflows/build-android-apk.yml', import.meta.url), 'utf8'),
+      readFile(
+        new URL('../.github/workflows/build-android-apk.yml', import.meta.url),
+        'utf8'
+      ).catch(() =>
+        readFile(
+          new URL('../../.github/workflows/build-android-apk.yml', import.meta.url),
+          'utf8'
+        )
+      ),
       readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
     ]);
     expect(apiSrc.includes('VITE_SUPABASE_FALLBACK_URL')).toBe(true);
