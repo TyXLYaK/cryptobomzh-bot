@@ -99,9 +99,9 @@ jobs:
               echo "==> Restarting cryptohobo-api..."
               systemctl restart cryptohobo-api
               systemctl reload caddy || true
-              echo "==> Checking /health..."
+              echo "==> Checking /api/health..."
               sleep 2
-              if ! curl -fsS http://127.0.0.1:8787/health; then
+              if ! curl -fsS http://127.0.0.1:8787/api/health; then
                 echo "--- cryptohobo-api logs ---"
                 journalctl -u cryptohobo-api -n 40 --no-pager || true
                 exit 1

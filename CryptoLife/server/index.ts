@@ -408,7 +408,7 @@ const server = Bun.serve({
 
     try {
       // --- health -----------------------------------------------------------
-      if (path === '/api/health') {
+      if (path === '/api/health' || path === '/health') {
         return sendJson({
           ok: true,
           mode: DEV_MODE ? 'dev' : 'prod',
