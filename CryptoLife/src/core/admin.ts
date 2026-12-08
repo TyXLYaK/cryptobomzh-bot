@@ -67,14 +67,8 @@ export interface AdminPlayerRow {
 
 export function parseAdminUserIds(raw: string | undefined | null): Set<number> {
   const out = new Set<number>();
-  if (!raw) return out;
-  const parts = String(raw)
-    .replace(/[\[\]"']/g, ' ')
-    .split(/[\s,;]+/);
-  for (const part of parts) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const n = Number(trimmed);
+  for (const part of String(raw || '').split(',')) {
+    const n = Number(part.trim());
     if (Number.isSafeInteger(n) && n > 0) out.add(n);
   }
   return out;

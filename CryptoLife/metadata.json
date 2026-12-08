@@ -1,7 +1,6 @@
 {
-  "name": "КриптоБомж",
-  "description": "Экономический симулятор и текстово-визуальная RPG про выживание и путь к крипто-богатству (CryptoHobo / CryptoLife).",
+  "name": "КриптоБомж: Путь на Туземун",
+  "description": "Симулятор уличного криптотрейдера: спот, фьючерсы, опционы, P2P-эскроу, кланы, сезонные рейтинги и выживание на районе.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
-

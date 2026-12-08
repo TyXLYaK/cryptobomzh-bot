@@ -1005,12 +1005,7 @@ async function postSyncPayload(payload: SyncPayload): Promise<boolean> {
         skippedStale?: boolean;
         serverState?: Record<string, unknown> | null;
         serverCoins?: unknown[] | null;
-        isAdmin?: boolean;
       } | null;
-      if (typeof data?.isAdmin === 'boolean' && authIsAdmin !== Boolean(data.isAdmin)) {
-        authIsAdmin = Boolean(data.isAdmin);
-        writePersistedSession(activeServerRegion);
-      }
       if (data?.skippedStale && data.serverState && typeof data.serverState === 'object') {
         syncViolationHandler?.({
           error: 'admin_sync',
@@ -1121,12 +1116,8 @@ export async function fetchSavedStateWithStatus(): Promise<FetchSavedStateResult
         if (attempt < retryDelaysMs.length - 1 && rawRes.status >= 500) continue;
         return { ok: false, save: null };
       }
-      const res = (await rawRes.json().catch(() => null)) as { save?: unknown; isAdmin?: unknown } | null;
+      const res = (await rawRes.json().catch(() => null)) as { save?: unknown } | null;
       if (!res || typeof res !== 'object') return { ok: false, save: null };
-      if (typeof res.isAdmin === 'boolean' && authIsAdmin !== Boolean(res.isAdmin)) {
-        authIsAdmin = Boolean(res.isAdmin);
-        writePersistedSession(activeServerRegion);
-      }
       return { ok: true, save: normalizeRemoteSave(res.save) };
     } catch {
       if (attempt < retryDelaysMs.length - 1) continue;

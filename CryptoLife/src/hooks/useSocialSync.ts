@@ -272,15 +272,14 @@ export function useSocialSync({
               Number(remoteStateObj.balance || 0) > 150)
         );
 
-        const isRemoteNewer = remoteSavedAtMs >= localSavedAtMs;
-        // Never overwrite a local save that has real progress with an empty/untouched remote Day 1 save!
+        // Always prefer the cloud save when logging into an account whose ID does not match local cache,
+        // or when the cloud save is newer / has real progress over an untouched Day-1 local state.
         const shouldAdoptRemote =
           Boolean(remote) &&
-          !(localHasProgress && !remoteHasProgress) &&
           (!isSameOwner ||
-            (remoteHasProgress && !localHasProgress) ||
+            remoteSavedAtMs >= localSavedAtMs ||
             remoteAdminRev > localAdminRev ||
-            (isRemoteNewer && (!localHasProgress || remoteHasProgress)) ||
+            (remoteHasProgress && !localHasProgress) ||
             (mode === 'login' && (localUntouched || !localHasProgress)));
 
         let loadedRemote = false;
@@ -416,33 +415,24 @@ export function useSocialSync({
     if (!cloudRaw) return;
     try {
       const localRaw = localStorage.getItem(getActiveSaveStorageKey());
-      let stateToUse: GameState | null = null;
-      let coinsToUse: Coin[] | null = null;
       if (!localRaw) {
         const stayedOnStartScreen =
           stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
         const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
         if (hydrated) {
-          stateToUse = stayedOnStartScreen
-            ? hydrated.state
-            : {
-                ...hydrated.state,
-                activeTab: stateRef.current.activeTab,
-                marketTradeTab: stateRef.current.marketTradeTab,
-                citySubtab: stateRef.current.citySubtab,
-                socialSubtab: stateRef.current.socialSubtab,
-              };
-          coinsToUse = hydrated.coins;
-          setState(stateToUse);
-          setCoins(coinsToUse);
-          stateRef.current = stateToUse;
-          coinsRef.current = coinsToUse;
+          setState(
+            stayedOnStartScreen
+              ? hydrated.state
+              : {
+                  ...hydrated.state,
+                  activeTab: stateRef.current.activeTab,
+                  marketTradeTab: stateRef.current.marketTradeTab,
+                  citySubtab: stateRef.current.citySubtab,
+                  socialSubtab: stateRef.current.socialSubtab,
+                }
+          );
+          setCoins(hydrated.coins);
         }
-      }
-      const cur = stateToUse || stateRef.current;
-      const curCoins = coinsToUse || coinsRef.current;
-      if (cur.day > 1 || cur.balance > 150 || cur.stats.tradesCount > 0) {
-        queueSync(buildSyncPayload(cur, curCoins));
       }
     } catch {
       // Ignore invalid cloud snapshot
