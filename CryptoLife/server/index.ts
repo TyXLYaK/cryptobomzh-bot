@@ -528,6 +528,20 @@ const server = Bun.serve({
         const finalNicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(finalRow?.nickname_changes) || 0)));
         const finalDisplayName = finalRow?.display_name || effectiveDisplayName;
 
+        const saveRes = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
+          `select state, coins, updated_at from saves where user_id = $1`,
+          [identity.id]
+        );
+        const saveRow = saveRes.rows[0] ?? null;
+        const playerSave =
+          saveRow && saveRow.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+            ? {
+                state: saveRow.state,
+                coins: Array.isArray(saveRow.coins) ? saveRow.coins : [],
+                updated_at: saveRow.updated_at,
+              }
+            : null;
+
         return sendJson({
           token: signToken(identity.id),
           user: { ...identity, displayName: finalDisplayName },
@@ -537,6 +551,7 @@ const server = Bun.serve({
           isNewAccount,
           isAdmin: isAdminUser(identity.id),
           mode: DEV_MODE ? 'dev' : 'prod',
+          save: playerSave,
         });
       }
 
@@ -646,6 +661,20 @@ const server = Bun.serve({
         await db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid]);
         const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(row.nickname_changes) || 0)));
 
+        const saveRes = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
+          `select state, coins, updated_at from saves where user_id = $1`,
+          [uid]
+        );
+        const saveRow = saveRes.rows[0] ?? null;
+        const playerSave =
+          saveRow && saveRow.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+            ? {
+                state: saveRow.state,
+                coins: Array.isArray(saveRow.coins) ? saveRow.coins : [],
+                updated_at: saveRow.updated_at,
+              }
+            : null;
+
         return sendJson({
           ok: true,
           token: signToken(uid),
@@ -656,6 +685,7 @@ const server = Bun.serve({
           isNewAccount: false,
           isAdmin: isAdminUser(uid),
           mode: DEV_MODE ? 'dev' : 'prod',
+          save: playerSave,
         });
       }
 

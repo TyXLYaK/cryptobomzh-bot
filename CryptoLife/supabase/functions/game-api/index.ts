@@ -2229,9 +2229,14 @@ async function issueTelegramPlayerSession(
 
   const isNewAccount = !existingPlayer;
   const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(existingPlayer?.nickname_changes) || 0)));
-  const effectiveDisplayName =
-    nicknameChanges > 0 && typeof existingPlayer?.display_name === 'string' && existingPlayer.display_name.trim()
+  const existingName =
+    typeof existingPlayer?.display_name === 'string' && existingPlayer.display_name.trim()
       ? existingPlayer.display_name.trim()
+      : '';
+  const incomingIsFallback = identity.displayName === 'Player' || identity.displayName === 'CryptoBum';
+  const effectiveDisplayName =
+    existingName && (nicknameChanges > 0 || incomingIsFallback)
+      ? existingName
       : identity.displayName;
 
   const incomingSource = normalizeTrafficSourceTag(identity.startParam || startParamFallback);
@@ -2285,6 +2290,26 @@ async function issueTelegramPlayerSession(
     isNewAccount,
     isAdmin: isAdminUser(identity.id),
     mode: 'prod',
+  };
+}
+
+async function loadPlayerSave(userId: number): Promise<{
+  state: Record<string, unknown>;
+  coins: unknown[];
+  updated_at: string;
+} | null> {
+  const { data, error } = await db
+    .from('saves')
+    .select('state, coins, updated_at')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error || !data || !data.state || typeof data.state !== 'object' || Array.isArray(data.state)) {
+    return null;
+  }
+  return {
+    state: data.state as Record<string, unknown>,
+    coins: Array.isArray(data.coins) ? data.coins : [],
+    updated_at: typeof data.updated_at === 'string' ? data.updated_at : new Date().toISOString(),
   };
 }
 
@@ -3356,7 +3381,6 @@ Deno.serve(async (request) => {
           const from = message?.from as Record<string, unknown> | undefined;
           const tgUserId = Number(from?.id);
           if (/^[A-Za-z0-9_-]{16,64}$/.test(rawCode) && Number.isSafeInteger(tgUserId) && tgUserId > 0) {
-            const codeHash = await sha256HexString(rawCode);
             const tgUsername = typeof from?.username === 'string' ? from.username.trim().slice(0, 64) : '';
             const tgDisplayName =
               [from?.first_name, from?.last_name]
@@ -3366,6 +3390,42 @@ Deno.serve(async (request) => {
                 .slice(0, 64) ||
               tgUsername ||
               'Player';
+
+            if (rawCode.startsWith('ru_')) {
+              const ruBaseUrl = (Deno.env.get('RU_SERVER_URL') || 'https://ru.cryptohobo.ru')
+                .trim()
+                .replace(/\/+$/, '');
+              let bridgeOk = false;
+              try {
+                const bridgeRes = await fetch(`${ruBaseUrl}/api/auth/telegram-link/bridge-approve`, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-telegram-bot-api-secret-token': webhookSecret,
+                  },
+                  body: JSON.stringify({
+                    rawCode,
+                    tgUserId,
+                    username: tgUsername,
+                    displayName: tgDisplayName,
+                  }),
+                  signal: AbortSignal.timeout(10_000),
+                });
+                const bridgeJson = (await bridgeRes.json().catch(() => null)) as { ok?: boolean } | null;
+                bridgeOk = Boolean(bridgeRes.ok && bridgeJson?.ok);
+              } catch {
+                bridgeOk = false;
+              }
+              await callTelegramApi('sendMessage', {
+                chat_id: chatId,
+                text: bridgeOk
+                  ? '✅ Вход в «КриптоБомж» (сервер Москва) подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
+                  : '⚠️ Ссылка для входа на сервер Москва устарела или сервер временно недоступен. Запроси новую в приложении.',
+              });
+              return json({ ok: true }, 200, origin);
+            }
+
+            const codeHash = await sha256HexString(rawCode);
             const nowIso = new Date().toISOString();
             const { data: approvedRows, error: approveErr } = await db
               .from('telegram_auth_links')
@@ -3388,9 +3448,21 @@ Deno.serve(async (request) => {
                   'Вернись в приложение — твой аккаунт подключится автоматически.',
               });
             } else {
+              const { data: existingRow } = await db
+                .from('telegram_auth_links')
+                .select('status, tg_user_id, expires_at')
+                .eq('code_hash', codeHash)
+                .maybeSingle();
+              const alreadySameUserApproved =
+                existingRow &&
+                existingRow.status === 'approved' &&
+                Number(existingRow.tg_user_id) === tgUserId &&
+                Date.parse(String(existingRow.expires_at || '')) > Date.now();
               await callTelegramApi('sendMessage', {
                 chat_id: chatId,
-                text: '⚠️ Ссылка для входа устарела или уже использована. Запроси новую в приложении.',
+                text: alreadySameUserApproved
+                  ? '✅ Вход уже подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
+                  : '⚠️ Ссылка для входа устарела или уже использована. Запроси новую в приложении.',
               });
             }
           }
@@ -3513,6 +3585,7 @@ Deno.serve(async (request) => {
       }
       if (upsertError) throw upsertError;
 
+      const playerSave = await loadPlayerSave(identity.id);
       return json(
         {
           token: await issueSession(identity.id),
@@ -3523,6 +3596,7 @@ Deno.serve(async (request) => {
           isNewAccount,
           isAdmin: isAdminUser(identity.id),
           mode: 'prod',
+          save: playerSave,
         },
         200,
         origin
@@ -3746,10 +3820,14 @@ Deno.serve(async (request) => {
         .update({ last_login_at: new Date().toISOString() })
         .eq('user_id', accUid);
 
+      const [sessionToken, playerSave] = await Promise.all([
+        issueSession(accUid),
+        loadPlayerSave(accUid),
+      ]);
       return json(
         {
           ok: true,
-          token: await issueSession(accUid),
+          token: sessionToken,
           user: { id: accUid, username: '', displayName, email },
           referralCode,
           nicknameChanges,
@@ -3757,6 +3835,7 @@ Deno.serve(async (request) => {
           isNewAccount: false,
           isAdmin: isAdminUser(accUid),
           mode: 'prod',
+          save: playerSave,
         },
         200,
         origin
@@ -3858,6 +3937,7 @@ Deno.serve(async (request) => {
         return json({ error: 'account_banned', reason: sessionRes.reason }, 403, origin);
       }
 
+      const playerSave = await loadPlayerSave(tgUid);
       return json(
         {
           ok: true,
@@ -3870,6 +3950,7 @@ Deno.serve(async (request) => {
           isNewAccount: sessionRes.isNewAccount,
           isAdmin: sessionRes.isAdmin,
           mode: sessionRes.mode,
+          save: playerSave,
         },
         200,
         origin
@@ -3964,10 +4045,14 @@ Deno.serve(async (request) => {
 
         await db.from('web_accounts').update({ last_login_at: nowIso }).eq('user_id', accUid);
 
+        const [sessionToken, playerSave] = await Promise.all([
+          issueSession(accUid),
+          loadPlayerSave(accUid),
+        ]);
         return json(
           {
             ok: true,
-            token: await issueSession(accUid),
+            token: sessionToken,
             user: { id: accUid, username: '', displayName, email },
             referralCode,
             nicknameChanges,
@@ -3975,6 +4060,7 @@ Deno.serve(async (request) => {
             isNewAccount: false,
             isAdmin: isAdminUser(accUid),
             mode: 'prod',
+            save: playerSave,
           },
           200,
           origin
@@ -4564,13 +4650,8 @@ Deno.serve(async (request) => {
 
     // --- Cloud save fetch ---------------------------------------------------
     if (action === 'state' && request.method === 'GET') {
-      const { data, error } = await db
-        .from('saves')
-        .select('state, coins, updated_at')
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (error) throw error;
-      return json({ save: data || null }, 200, origin);
+      const playerSave = await loadPlayerSave(userId);
+      return json({ save: playerSave }, 200, origin);
     }
 
     // --- Live season leaderboard --------------------------------------------

@@ -310,9 +310,29 @@ let authProvider: 'telegram' | 'google' | 'email' | null = null;
 let authNicknameChangesLeft = 1;
 let authIsNewAccount = false;
 let authIsAdmin = false;
+let initialAuthSave: RemoteSave | null = null;
 let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
 let lastFlushAt = 0;
+
+function normalizeRemoteSave(raw: unknown): RemoteSave | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<RemoteSave>;
+  if (!obj.state || typeof obj.state !== 'object' || Array.isArray(obj.state)) {
+    return null;
+  }
+  return {
+    state: obj.state as Record<string, unknown>,
+    coins: Array.isArray(obj.coins) ? obj.coins : [],
+    updated_at: typeof obj.updated_at === 'string' && obj.updated_at ? obj.updated_at : new Date().toISOString(),
+  };
+}
+
+export function consumeInitialAuthSave(): RemoteSave | null {
+  const s = initialAuthSave;
+  initialAuthSave = null;
+  return s;
+}
 
 function writePersistedSession(region: ServerRegion = activeServerRegion): void {
   if (!token) return;
@@ -500,6 +520,7 @@ export function clearSession(clearPersisted = true): void {
   authNicknameChangesLeft = 1;
   authIsNewAccount = false;
   authIsAdmin = false;
+  initialAuthSave = null;
   serverReferralCode = null;
   pending = null;
   if (flushTimer !== null) {
@@ -600,6 +621,7 @@ export async function auth(initData: string, displayName?: string, startParam?: 
           : 1;
     authIsNewAccount = Boolean(res.isNewAccount);
     authIsAdmin = Boolean(res.isAdmin);
+    initialAuthSave = normalizeRemoteSave(res.save);
     if (typeof res.referralCode === 'string' && res.referralCode) {
       serverReferralCode = res.referralCode;
     }
@@ -637,6 +659,7 @@ function applyWebAuthResponse(
         : 1;
   authIsNewAccount = Boolean(res.isNewAccount);
   authIsAdmin = Boolean(res.isAdmin);
+  initialAuthSave = normalizeRemoteSave(res.save);
   if (typeof res.referralCode === 'string' && res.referralCode) {
     serverReferralCode = res.referralCode;
   }
@@ -1070,30 +1093,38 @@ export interface FetchSavedStateResult {
 /** Reads the authenticated player's latest cloud save while distinguishing network errors from empty saves. */
 export async function fetchSavedStateWithStatus(): Promise<FetchSavedStateResult> {
   if (!token) return { ok: false, save: null };
-  try {
-    const rawRes = await apiFetch('/state', {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    if (rawRes.status === 401 || rawRes.status === 403) {
-      clearSession(true);
-      return { ok: false, save: null, authExpired: true };
+  const retryDelaysMs = [0, 350, 900];
+  for (let attempt = 0; attempt < retryDelaysMs.length; attempt++) {
+    if (!token) return { ok: false, save: null };
+    if (retryDelaysMs[attempt] > 0) {
+      await new Promise((r) => window.setTimeout(r, retryDelaysMs[attempt]));
+      if (!token) return { ok: false, save: null };
     }
-    if (!rawRes.ok) return { ok: false, save: null };
-    const res = (await rawRes.json().catch(() => null)) as { save?: unknown } | null;
-    if (!res || typeof res !== 'object') return { ok: false, save: null };
-    const save = res.save as Partial<RemoteSave> | null | undefined;
-    if (!save) return { ok: true, save: null };
-    if (typeof save.state !== 'object' || !Array.isArray(save.coins)) {
-      return { ok: true, save: null };
+    try {
+      const rawRes = await apiFetch('/state', {
+        headers: {
+          'Content-Type': 'application/json',
+          ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (rawRes.status === 401 || rawRes.status === 403) {
+        clearSession(true);
+        return { ok: false, save: null, authExpired: true };
+      }
+      if (!rawRes.ok) {
+        if (attempt < retryDelaysMs.length - 1 && rawRes.status >= 500) continue;
+        return { ok: false, save: null };
+      }
+      const res = (await rawRes.json().catch(() => null)) as { save?: unknown } | null;
+      if (!res || typeof res !== 'object') return { ok: false, save: null };
+      return { ok: true, save: normalizeRemoteSave(res.save) };
+    } catch {
+      if (attempt < retryDelaysMs.length - 1) continue;
+      return { ok: false, save: null };
     }
-    return { ok: true, save: save as RemoteSave };
-  } catch {
-    return { ok: false, save: null };
   }
+  return { ok: false, save: null };
 }
 
 /** Reads the authenticated player's latest cloud save. */

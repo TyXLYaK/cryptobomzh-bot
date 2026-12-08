@@ -764,6 +764,20 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       return sendJson({ error: 'account_banned', reason: sessionRes.reason }, 403);
     }
 
+    const saveRes = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
+      `select state, coins, updated_at from saves where user_id = $1`,
+      [tgUid]
+    );
+    const saveRow = saveRes.rows[0] ?? null;
+    const playerSave =
+      saveRow && saveRow.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+        ? {
+            state: saveRow.state,
+            coins: Array.isArray(saveRow.coins) ? saveRow.coins : [],
+            updated_at: saveRow.updated_at,
+          }
+        : null;
+
     return sendJson({
       ok: true,
       status: 'approved',
@@ -775,6 +789,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       isNewAccount: sessionRes.isNewAccount,
       isAdmin: sessionRes.isAdmin,
       mode: sessionRes.mode,
+      save: playerSave,
     });
   }
 

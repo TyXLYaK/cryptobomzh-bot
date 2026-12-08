@@ -366,10 +366,16 @@ export default function App() {
     soundFx.play(kind, stateRef.current.soundEnabled, extra);
   }, []);
 
+  const authGateBlockedRef = useRef(false);
+
   const persist = useCallback((nextState: GameState, nextCoins: Coin[]) => {
     if (isSavingFrozen()) return;
     try {
       const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
+      if (authGateBlockedRef.current) {
+        // While on the login gate or hydrating cloud save, never overwrite local save owner or push Day-1 to server.
+        return;
+      }
       localStorage.setItem(getActiveSaveStorageKey(), serialized);
       const uid = getAuthUserId();
       if (uid) setLocalSaveOwnerUserId(uid);
@@ -392,6 +398,23 @@ export default function App() {
   const maybeShowWelcomePlaque = useCallback(() => {
     const uid = getAuthUserId() ?? telegram.getUserInfo()?.id ?? null;
     const key = uid ? `cryptobomzh_welcomed_uid_${uid}` : 'cryptobomzh_welcomed_guest';
+    const cur = stateRef.current;
+    const hasExistingProgress =
+      cur.day > 1 ||
+      cur.stats.tradesCount > 0 ||
+      cur.stats.futuresOpened > 0 ||
+      cur.stats.p2pDealsCount > 0 ||
+      cur.dailyStats.jobsToday > 0 ||
+      cur.tutorialDone ||
+      cur.balance > 150;
+    if (hasExistingProgress) {
+      try {
+        localStorage.setItem(key, '1');
+      } catch {
+        // ignore storage issues
+      }
+      return;
+    }
     let alreadyWelcomed = false;
     try {
       alreadyWelcomed = localStorage.getItem(key) === '1';
@@ -769,7 +792,8 @@ export default function App() {
 
   const tgServerGateActive = telegram.isActive() && tgServerPromptState !== 'done';
   const showStartupAuthGate =
-    !telegram.isActive() && !authGatePassed && !social.sessionReady && !hasSession();
+    !telegram.isActive() && !authGatePassed && (!social.sessionReady || social.hydratingAuth);
+  authGateBlockedRef.current = showStartupAuthGate || tgServerGateActive;
 
   useEffect(() => {
     if (telegram.isActive()) return;
@@ -890,7 +914,7 @@ export default function App() {
     notify,
     playSfx,
     spawnFloater,
-    paused: showStartupAuthGate || tgServerGateActive,
+    paused: showStartupAuthGate || tgServerGateActive || social.hydratingAuth,
   });
 
   useEffect(() => {
@@ -1881,7 +1905,11 @@ export default function App() {
               ? state.lang === 'en'
                 ? 'Completing Google sign-in...'
                 : 'Завершаем вход через Google...'
-              : null
+              : social.hydratingAuth
+                ? state.lang === 'en'
+                  ? 'Loading your cloud profile...'
+                  : 'Загружаем твой профиль из облака...'
+                : null
           }
           startParam={
             extractIncomingTrafficSource(telegram.getStartParam()) ||
@@ -1898,10 +1926,17 @@ export default function App() {
             } catch {
               // ignore
             }
-            await social.hydrateAfterAuth(mode);
+            const hydrated = await social.hydrateAfterAuth(mode);
             setAuthProfileTick((v) => v + 1);
             setAuthGatePassed(true);
             playSfx('win');
+            if (hydrated.loadedRemote && hydrated.day && hydrated.day > 1) {
+              notify(
+                stateRef.current.lang === 'en'
+                  ? `Cloud profile loaded (Day ${hydrated.day})`
+                  : `Профиль загружен из облака (День ${hydrated.day})`
+              );
+            }
             maybeShowWelcomePlaque();
             if (pendingPaddleSku) {
               const sku = pendingPaddleSku;
@@ -2850,19 +2885,23 @@ export default function App() {
               } catch {
                 // ignore
               }
-              await social.hydrateAfterAuth(mode);
+              const hydrated = await social.hydrateAfterAuth(mode);
               setAuthProfileTick((v) => v + 1);
               setAuthGatePassed(true);
               setWebAuthOpen(false);
               playSfx('win');
               notify(
                 mode === 'register'
-                  ? state.lang === 'en'
+                  ? stateRef.current.lang === 'en'
                     ? 'Online account created!'
                     : 'Онлайн-аккаунт создан!'
-                  : state.lang === 'en'
-                    ? 'Signed in and cloud save synced!'
-                    : 'Вход выполнен, облачный сейв синхронизирован!'
+                  : hydrated.loadedRemote && hydrated.day && hydrated.day > 1
+                    ? stateRef.current.lang === 'en'
+                      ? `Cloud profile loaded (Day ${hydrated.day})`
+                      : `Профиль загружен из облака (День ${hydrated.day})`
+                    : stateRef.current.lang === 'en'
+                      ? 'Signed in and cloud save synced!'
+                      : 'Вход выполнен, облачный сейв синхронизирован!'
               );
               maybeShowWelcomePlaque();
               if (pendingPaddleSku) {
