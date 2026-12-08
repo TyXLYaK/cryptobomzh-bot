@@ -109,6 +109,16 @@ export async function approveTelegramAuthLinkFromWebhook(params: {
     ]
   );
   if (res.rows.length === 0) {
+    const existingRes = await db.query<{ status: string; tg_user_id: string | number | null }>(
+      `select status, tg_user_id from telegram_auth_links
+       where code_hash = $1 and expires_at > now()
+       limit 1`,
+      [codeHash]
+    );
+    const existing = existingRes.rows[0];
+    if (existing && existing.status === 'approved' && Number(existing.tg_user_id) === params.tgUserId) {
+      return { ok: true, status: 'approved' };
+    }
     return { ok: false, status: 'expired' };
   }
   return { ok: true, status: 'approved' };
@@ -650,7 +660,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
 
     await db.query(
       `insert into telegram_auth_links (code_hash, status, start_param, expires_at)
-       values ($1, 'pending', $2, now() + interval '10 minutes')`,
+       values ($1, 'pending', $2, now() + interval '30 minutes')`,
       [codeHash, startParam]
     );
 
@@ -658,7 +668,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       ok: true,
       code,
       botUrl: `https://t.me/${botUsername}?start=auth_${code}`,
-      expiresInSec: 600,
+      expiresInSec: 1800,
     });
   }
 
@@ -1017,6 +1027,8 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     const tradesCount = Math.max(0, Math.floor(Number(stats.tradesCount) || 0));
     const netWorth = Math.max(0, Number(p?.net_worth ?? s?.balance) || 0);
     const hasSave = Boolean(s && (day > 1 || tradesCount > 0 || netWorth > 105 || Boolean(s.tutorialDone)));
+    const migratedFromRegion =
+      typeof s?.migratedFromRegion === 'string' && s.migratedFromRegion ? s.migratedFromRegion : null;
     return sendJson({
       ok: true,
       exists: Boolean(p),
@@ -1024,6 +1036,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       day,
       netWorth,
       nick: p?.display_name || identity.displayName,
+      migratedFromRegion,
     });
   }
 
@@ -2200,6 +2213,9 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     }
     if (!Number.isSafeInteger(sourceUid) || sourceUid !== userId) {
       return sendJson({ ok: false, error: 'account_mismatch' }, 403);
+    }
+    if (userId >= 9_000_000_000_000) {
+      return sendJson({ ok: false, error: 'telegram_only' }, 403);
     }
 
     const [targetPlayerRes, targetSaveRes] = await Promise.all([

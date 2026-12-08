@@ -548,15 +548,24 @@ const server = Bun.serve({
         if (!isValidWebEmail(email)) return sendJson({ ok: false, error: 'invalid_email' }, 400);
         if (!isValidWebPassword(body.password)) return sendJson({ ok: false, error: 'weak_password' }, 400);
 
-        const existingAcc = await db.query<{ user_id: string }>(
-          `select user_id from web_accounts where email = $1`,
-          [email]
-        );
+        const validatedNick = validateAndNormalizeAccountNickname(body.displayName);
+        if (!validatedNick.ok) {
+          return sendJson({ ok: false, error: validatedNick.error }, 400);
+        }
+        const displayName = validatedNick.nickname;
+
+        const [existingAcc, existingNick] = await Promise.all([
+          db.query<{ user_id: string }>(`select user_id from web_accounts where email = $1`, [email]),
+          db.query<{ user_id: string }>(
+            `select user_id from players where lower(trim(display_name)) = lower(trim($1)) limit 1`,
+            [displayName]
+          ),
+        ]);
         if (existingAcc.rows.length > 0) return sendJson({ ok: false, error: 'email_taken' }, 409);
+        if (existingNick.rows.length > 0) return sendJson({ ok: false, error: 'nickname_taken' }, 409);
 
         const seqRes = await db.query<{ id: string }>(`select nextval('web_user_id_seq')::text as id`);
         const newUserId = Number(seqRes.rows[0]?.id || 0);
-        const displayName = sanitizeWebDisplayName(body.displayName, email);
         const incomingSource = normalizeTrafficSourceTag(
           typeof body.startParam === 'string' ? body.startParam : ''
         );
@@ -902,6 +911,14 @@ const server = Bun.serve({
         }
         if (String(cur.display_name || '').trim() === validated.nickname) {
           return sendJson({ ok: false, error: 'same_nickname' }, 400);
+        }
+
+        const takenNickRes = await db.query<{ user_id: string }>(
+          `select user_id from players where lower(trim(display_name)) = lower(trim($1)) and user_id <> $2 limit 1`,
+          [validated.nickname, uid]
+        );
+        if (takenNickRes.rows.length > 0) {
+          return sendJson({ ok: false, error: 'nickname_taken' }, 409);
         }
 
         const updRes = await db.query<{ display_name: string; nickname_changes: number }>(

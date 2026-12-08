@@ -64,7 +64,7 @@ jobs:
       - name: Build web bundle for Android APK
         working-directory: ${{ steps.root.outputs.dir }}
         env:
-          VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL }}
+          VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL || 'https://ru.cryptohobo.ru' }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
@@ -121,6 +121,54 @@ jobs:
                 fs.writeFileSync(p, xml);
               }
             '
+          fi
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -n 1 || true)
+          if [ -n "$MAIN_ACT" ]; then
+            PKG_LINE=$(grep -E "^package " "$MAIN_ACT" | head -n 1)
+            cat > "$MAIN_ACT" <<EOF
+          ${PKG_LINE}
+
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.Window;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  Window window = getWindow();
+                  int darkBg = Color.parseColor("#070910");
+                  window.getDecorView().setBackgroundColor(darkBg);
+                  window.setStatusBarColor(darkBg);
+                  window.setNavigationBarColor(darkBg);
+                  WindowInsetsControllerCompat controller =
+                      WindowCompat.getInsetsController(window, window.getDecorView());
+                  if (controller != null) {
+                      controller.setAppearanceLightStatusBars(false);
+                      controller.setAppearanceLightNavigationBars(false);
+                  }
+                  View content = findViewById(android.R.id.content);
+                  if (content != null) {
+                      content.setBackgroundColor(darkBg);
+                      ViewCompat.setOnApplyWindowInsetsListener(content, (v, windowInsets) -> {
+                          Insets bars = windowInsets.getInsets(
+                              WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                          );
+                          v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                          return WindowInsetsCompat.CONSUMED;
+                      });
+                      ViewCompat.requestApplyInsets(content);
+                  }
+              }
+          }
+          EOF
           fi
           ICON_SRC="public/downloads/cryptobum_square_icon.png"
           if [ -f "$ICON_SRC" ]; then

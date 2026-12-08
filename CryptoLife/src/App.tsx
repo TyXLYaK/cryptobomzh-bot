@@ -68,6 +68,7 @@ import {
 import { soundFx, type SoundKind } from './utils/soundFx';
 import { telegram } from './utils/telegram';
 import {
+  auth as apiAuth,
   bindReferralRemote,
   createPaddleCheckout,
   createStarsInvoice,
@@ -700,9 +701,23 @@ export default function App() {
 
   const handleTransferFromPeerServer = useCallback(
     async (sourceRegion: ServerRegion): Promise<{ ok: boolean; error?: string }> => {
+      const initData = telegram.isActive() ? telegram.getInitData() : '';
+      // If user clicks legacy transfer while still on EU inside Telegram, switch to Moscow first & auth there
+      if (sourceRegion === 'eu' && getSelectedServerRegion() !== 'ru') {
+        if (!initData) {
+          return { ok: false, error: 'source_login_required' };
+        }
+        const applied = setSelectedServerRegion('ru');
+        setServerRegionState(applied);
+        telegram.setCloudValue('cb_server_region_v1', applied);
+        const authedOnRu = await apiAuth(initData, telegram.getUserInfo()?.displayName);
+        if (!authedOnRu) {
+          return { ok: false, error: 'transfer_failed' };
+        }
+      }
       const res = await transferProgressFromPeerServer(
         sourceRegion,
-        telegram.isActive() ? telegram.getInitData() : undefined
+        initData || undefined
       );
       if (!res.ok || !res.save) {
         return { ok: false, error: res.error || 'transfer_failed' };
@@ -744,8 +759,8 @@ export default function App() {
       playSfx('win');
       notify(
         stateRef.current.lang === 'en'
-          ? 'Progress transferred to this server!'
-          : 'Прогресс перенесён на этот сервер!'
+          ? 'Progress transferred to Moscow server!'
+          : 'Прогресс перенесён на сервер Москва!'
       );
       return { ok: true };
     },
@@ -1910,9 +1925,12 @@ export default function App() {
   }
 
   return (
-    <div className={`min-h-screen bg-[#070910] text-slate-100 ${stressShaking ? 'screen-shake' : ''}`}>
+    <div className={`min-h-screen bg-[#070910] text-slate-100 safe-pt ${stressShaking ? 'screen-shake' : ''}`}>
       {toast && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[110] pointer-events-none max-w-[92vw]">
+        <div
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)' }}
+          className="fixed left-1/2 -translate-x-1/2 z-[110] pointer-events-none max-w-[92vw]"
+        >
           <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
             {toast}
           </div>
@@ -2664,6 +2682,8 @@ export default function App() {
             }}
             onClose={() => setProfileOpen(false)}
             onSelectAvatar={handleSelectAvatar}
+            onEquipCosmetic={handleEquipCosmetic}
+            onEquipMessageFrame={handleEquipMessageFrame}
             onToggleProfileHidden={() => {
               const next = !state.profileHidden;
               playSfx('click');

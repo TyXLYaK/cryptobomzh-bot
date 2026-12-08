@@ -1,5 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Globe2, Languages, Lock, Mail, RefreshCw, Send, Server, User, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Globe,
+  Loader2,
+  Lock,
+  Mail,
+  RefreshCw,
+  User,
+  X,
+} from 'lucide-react';
 import {
   buildGoogleOAuthUrl,
   checkGoogleOAuthStatus,
@@ -10,11 +21,15 @@ import {
   loginWebAccount,
   pollTelegramLinkAuth,
   registerWebAccount,
+  setSelectedServerRegion,
   startTelegramLinkAuth,
   type ServerRegion,
 } from '../utils/api';
 import { APK_OAUTH_REDIRECT_URL, isNativeApp, openExternalUrl, openOAuthUrl } from '../utils/appUpdate';
+import { validateNicknameClient } from './AccountDialogs';
 import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.jpg';
+
+const LAST_EMAIL_HINT_KEY = 'cryptobomzh_last_email_v1';
 
 interface WebAuthModalProps {
   open: boolean;
@@ -22,82 +37,92 @@ interface WebAuthModalProps {
   variant?: 'modal' | 'screen';
   defaultMode?: 'login' | 'register';
   serverRegion?: ServerRegion;
+  onChangeServerRegion?: (region: ServerRegion) => void;
   startParam?: string;
   externalBusyMessage?: string | null;
-  onChangeServerRegion?: (region: ServerRegion) => void;
   onToggleLang?: () => void;
-  onSuccess: (mode: 'login' | 'register') => void | Promise<void>;
+  onSuccess: (mode: 'login' | 'register') => Promise<void> | void;
   onClose: () => void;
 }
-
-const LAST_EMAIL_HINT_KEY = 'cryptobomzh_web_email';
 
 function translateWebAuthError(code: string | undefined, lang: 'ru' | 'en'): string {
   const en = lang === 'en';
   switch (code) {
     case 'invalid_email':
-      return en ? 'Enter a valid email address.' : 'Укажи корректный email.';
+      return en ? 'Enter a valid email address.' : 'Введи корректный адрес почты.';
     case 'weak_password':
-      return en ? 'Password must be at least 8 characters.' : 'Пароль должен быть от 8 символов.';
+      return en ? 'Password must be at least 6 characters.' : 'Пароль должен быть от 6 символов.';
     case 'email_taken':
       return en
-        ? 'This email is already registered. Try signing in.'
-        : 'Эта почта уже зарегистрирована — попробуй войти.';
+        ? 'This email is already registered. Sign in instead.'
+        : 'Эта почта уже занята. Войди в существующий аккаунт.';
+    case 'nickname_taken':
+      return en
+        ? 'This nickname is already taken. Choose another one.'
+        : 'Этот никнейм уже занят. Придумай другой.';
+    case 'nickname_too_short':
+      return en ? 'Nickname must be at least 3 characters.' : 'Никнейм должен быть от 3 символов.';
+    case 'nickname_too_long':
+      return en ? 'Nickname can be at most 24 characters.' : 'Никнейм не длиннее 24 символов.';
+    case 'nickname_invalid_chars':
+      return en
+        ? 'Nickname: letters, numbers, spaces, _, -, .'
+        : 'В нике разрешены буквы, цифры, пробел и _ - .';
+    case 'nickname_reserved':
+      return en ? 'This nickname is reserved.' : 'Этот никнейм зарезервирован.';
     case 'invalid_credentials':
-      return en ? 'Wrong email or password.' : 'Неверная почта или пароль.';
+      return en ? 'Incorrect email or password.' : 'Неверная почта или пароль.';
     case 'too_many_attempts':
-      return en ? 'Too many attempts. Wait 5 minutes.' : 'Слишком много попыток. Подожди 5 минут.';
+      return en ? 'Too many attempts. Try again in a minute.' : 'Слишком много попыток. Подожди минуту.';
     case 'account_banned':
-      return en ? 'Account is blocked.' : 'Аккаунт заблокирован.';
+      return en ? 'This account is suspended.' : 'Этот аккаунт заблокирован.';
     case 'web_auth_not_migrated':
     case 'tg_link_not_migrated':
-      return en
-        ? 'Auth tables are not migrated on the server yet.'
-        : 'Нужно применить SQL-миграцию в Supabase (таблица аккаунтов ещё не создана).';
+      return en ? 'Server update in progress. Try again shortly.' : 'Сервер обновляется. Попробуй через минуту.';
     case 'bot_username_unavailable':
       return en
-        ? 'Telegram bot is temporarily unavailable.'
-        : 'Не удалось определить имя Telegram-бота на сервере.';
+        ? 'Telegram login is unavailable on this server right now.'
+        : 'Вход через Telegram временно недоступен на этом сервере.';
     case 'google_token_invalid':
-      return en
-        ? 'Google session expired. Try signing in again.'
-        : 'Сессия Google устарела, попробуй войти снова.';
     case 'email_not_verified':
-      return en ? 'Google email is not verified.' : 'Почта Google не подтверждена.';
-    case 'server_not_configured':
       return en
-        ? 'This APK build is missing server settings (VITE_SUPABASE_URL). Rebuild APK with GitHub Variables/Secrets.'
-        : 'В эту сборку APK не переданы настройки сервера (VITE_SUPABASE_URL в GitHub Actions). Пересобери APK после добавления переменных.';
+        ? 'Could not verify Google account. Try again.'
+        : 'Не удалось подтвердить аккаунт Google. Попробуй ещё раз.';
+    case 'server_not_configured':
+      return en ? 'Server URL is missing in this build.' : 'В этой сборке не задан адрес сервера.';
     case 'network_error':
-      return en ? 'Server unreachable right now.' : 'Нет связи с сервером. Проверь интернет или VPN.';
+      return en ? 'Cannot reach server. Check connection.' : 'Нет связи с сервером. Проверь интернет.';
     default:
-      return en ? 'Sign in failed. Please try again.' : 'Не удалось войти. Попробуй ещё раз.';
+      return en ? 'Could not complete sign-in. Try again.' : 'Не удалось выполнить вход. Попробуй снова.';
   }
 }
 
-function buildTelegramAppDeepLink(botUrl: string): string | null {
-  const m = /^https:\/\/t\.me\/([A-Za-z0-9_]{3,64})\?start=([A-Za-z0-9_-]{1,80})$/.exec(botUrl.trim());
-  if (!m) return null;
-  return `tg://resolve?domain=${encodeURIComponent(m[1])}&start=${encodeURIComponent(m[2])}`;
-}
-
-const GoogleLogo: React.FC = () => (
+const GoogleGlyph: React.FC = () => (
   <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
     <path
       fill="#4285F4"
-      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z"
     />
     <path
       fill="#34A853"
-      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3a7.21 7.21 0 0 1-10.72-3.79H1.36v3.09A12 12 0 0 0 12 24Z"
     />
     <path
       fill="#FBBC05"
-      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      d="M5.36 14.3a7.22 7.22 0 0 1 0-4.6V6.61H1.36a12 12 0 0 0 0 10.78l4-3.09Z"
     />
     <path
       fill="#EA4335"
-      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.23 0 12 0A12 12 0 0 0 1.36 6.61l4 3.09A7.16 7.16 0 0 1 12 4.75Z"
+    />
+  </svg>
+);
+
+const TelegramGlyph: React.FC = () => (
+  <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+    <path
+      fill="#38BDF8"
+      d="M21.9 4.5 18.7 19.6c-.24 1.06-.88 1.32-1.78.82l-4.92-3.63-2.37 2.28c-.26.26-.48.48-.99.48l.35-5.01 9.12-8.24c.4-.35-.09-.55-.62-.2L6.22 13.19 1.37 11.67c-1.05-.33-1.07-1.05.22-1.56L20.5 2.82c.88-.32 1.65.21 1.4 1.68Z"
     />
   </svg>
 );
@@ -108,29 +133,45 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   variant = 'modal',
   defaultMode = 'login',
   serverRegion,
-  startParam,
-  externalBusyMessage,
   onChangeServerRegion,
+  startParam,
+  externalBusyMessage = null,
   onToggleLang,
   onSuccess,
   onClose,
 }) => {
   const en = lang === 'en';
   const isScreen = variant === 'screen';
-  const activeRegion = serverRegion ?? getSelectedServerRegion();
   const ruAvailable = isRuServerConfigured();
   const euAvailable = isEuServerConfigured();
+  const bothServers = ruAvailable && euAvailable;
+
+  const [localRegion, setLocalRegion] = useState<ServerRegion>(() => serverRegion ?? getSelectedServerRegion());
+  const activeRegion = serverRegion ?? localRegion;
+
   const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
-  const [emailOpen, setEmailOpen] = useState(activeRegion === 'ru');
   const [email, setEmail] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
-  const [showPass, setShowPass] = useState(false);
-  const [busy, setBusy] = useState<'tg' | 'google' | 'email' | null>(null);
+  const [displayName, setDisplayName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState<'email' | 'google' | 'tg' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [tgPending, setTgPending] = useState<{ code: string; botUrl: string } | null>(null);
   const pollingRef = useRef(false);
+
+  const handleSelectRegion = (next: ServerRegion) => {
+    if (next === activeRegion || busy) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setTgPending(null);
+    if (onChangeServerRegion) {
+      onChangeServerRegion(next);
+    } else {
+      const applied = setSelectedServerRegion(next);
+      setLocalRegion(applied);
+    }
+  };
 
   useEffect(() => {
     if (!open) {
@@ -143,7 +184,6 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     setInfoMsg(null);
     setPassword('');
     setTgPending(null);
-    setEmailOpen(activeRegion === 'ru');
     try {
       const savedEmail = localStorage.getItem(LAST_EMAIL_HINT_KEY) || '';
       if (savedEmail) setEmail(savedEmail);
@@ -167,8 +207,8 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         setTgPending(null);
         setErrorMsg(
           en
-            ? 'Telegram login link expired. Please try again.'
-            : 'Ссылка для входа через Telegram устарела. Нажми кнопку ещё раз.'
+            ? 'Telegram login link expired. Request a new one.'
+            : 'Ссылка для входа через Telegram устарела. Запроси новую.'
         );
         return;
       }
@@ -183,7 +223,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         setInfoMsg(
           en
             ? 'Still waiting — press Start inside Telegram bot first.'
-            : 'Пока ждём — нажми Start в открывшемся боте Telegram.'
+            : 'Ждём подтверждения — нажми Start в боте Telegram.'
         );
       }
     } finally {
@@ -197,8 +237,17 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     const timer = window.setInterval(() => {
       void checkTelegramApproval(code, false);
     }, 2000);
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        void checkTelegramApproval(code, false);
+      }
+    };
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, tgPending?.code]);
@@ -217,16 +266,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     try {
       const res = await startTelegramLinkAuth(startParam);
       if (!res.ok || !res.code || !res.botUrl) {
-        if (res.error === 'bot_username_unavailable') {
-          setEmailOpen(true);
-          setInfoMsg(
-            en
-              ? 'Telegram login is not linked on this regional server yet. Use Email & Password below.'
-              : 'Telegram-бот ещё не подключён на этом сервере. Войди по почте и паролю ниже — это работает всегда.'
-          );
-        } else {
-          setErrorMsg(translateWebAuthError(res.error, lang));
-        }
+        setErrorMsg(translateWebAuthError(res.error, lang));
         return;
       }
       setTgPending({ code: res.code, botUrl: res.botUrl });
@@ -256,11 +296,10 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         return;
       }
       if (googleStatus === 'disabled') {
-        setEmailOpen(true);
         setInfoMsg(
           en
-            ? 'Google sign-in is not configured on this server yet. Use Email & password below.'
-            : 'Кнопка Google на этом сервере пока не подключена — используй вход по почте и паролю ниже (любая почта Gmail/Mail/Yandex).'
+            ? 'Google sign-in is not configured on this server yet. Use email & password above.'
+            : 'Вход через Google на этом сервере пока не подключён — используй почту и пароль выше.'
         );
         return;
       }
@@ -285,18 +324,38 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
       setErrorMsg(translateWebAuthError('server_not_configured', lang));
       return;
     }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg(translateWebAuthError('invalid_email', lang));
+      return;
+    }
+    if (mode === 'register') {
+      const nickCheck = validateNicknameClient(displayName, '');
+      if (!nickCheck.ok) {
+        setErrorMsg(translateWebAuthError(nickCheck.error, lang));
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg(translateWebAuthError('weak_password', lang));
+        return;
+      }
+    } else if (!password) {
+      setErrorMsg(translateWebAuthError('invalid_credentials', lang));
+      return;
+    }
+
     setBusy('email');
     try {
       const res =
         mode === 'register'
           ? await registerWebAccount({
-              email,
+              email: cleanEmail,
               password,
-              displayName,
+              displayName: displayName.trim(),
               startParam,
             })
           : await loginWebAccount({
-              email,
+              email: cleanEmail,
               password,
             });
       if (!res.ok) {
@@ -304,7 +363,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         return;
       }
       try {
-        localStorage.setItem(LAST_EMAIL_HINT_KEY, email.trim().toLowerCase());
+        localStorage.setItem(LAST_EMAIL_HINT_KEY, cleanEmail);
       } catch {
         // ignore
       }
@@ -315,437 +374,345 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     }
   };
 
-  const authBody = externalBusyMessage ? (
-    <div className="p-6 flex flex-col items-center justify-center text-center gap-3">
-      <RefreshCw className="w-7 h-7 text-emerald-400 animate-spin" />
-      <div className="text-sm font-bold text-white">{externalBusyMessage}</div>
-      <p className="text-xs text-slate-400">
-        {en ? 'Syncing your cloud profile...' : 'Синхронизируем твой профиль...'}
-      </p>
-    </div>
-  ) : (
-    <div className={isScreen ? 'p-5 space-y-3.5' : 'p-4 space-y-3'}>
-      {onChangeServerRegion && (
-        <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{en ? 'Game Server' : 'Игровой сервер'}</span>
-            </span>
-            <span className="text-[10px] text-slate-500">
-              {en ? 'Separate progress & leaderboard' : 'Отдельный рейтинг и сейв'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={Boolean(busy) || !ruAvailable}
-              onClick={() => {
-                if (!ruAvailable || activeRegion === 'ru') return;
-                setErrorMsg(null);
-                setInfoMsg(null);
-                setTgPending(null);
-                onChangeServerRegion('ru');
-              }}
-              className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
-                activeRegion === 'ru'
-                  ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-sm'
-                  : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-              } disabled:opacity-45`}
-            >
-              <span className="text-xs font-extrabold leading-tight flex items-center justify-between gap-1">
-                <span>🇷🇺 Москва</span>
-                {!ruAvailable && (
-                  <span className="text-[9px] font-semibold text-amber-300">
-                    {en ? 'Soon' : 'Скоро'}
-                  </span>
-                )}
-              </span>
-              <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
-                {en ? 'Russia / CIS · No VPN' : 'РФ / СНГ · Без VPN'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={Boolean(busy) || (!euAvailable && ruAvailable)}
-              onClick={() => {
-                if (activeRegion === 'eu') return;
-                setErrorMsg(null);
-                setInfoMsg(null);
-                setTgPending(null);
-                onChangeServerRegion('eu');
-              }}
-              className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
-                activeRegion === 'eu'
-                  ? 'bg-sky-500/15 border-sky-400 text-white shadow-sm'
-                  : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-              } disabled:opacity-45`}
-            >
-              <span className="text-xs font-extrabold leading-tight flex items-center gap-1">
-                <Globe2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>EU / USA</span>
-              </span>
-              <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
-                {en ? 'Global / English' : 'Европа и США'}
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      <p className="text-[12px] text-slate-300 leading-snug text-center">
-        {en
-          ? 'Choose an account to start — progress, clan, P2P, and leaderboard sync automatically:'
-          : 'Выбери способ входа — твой прогресс, клан, P2P и лидерборд будут на выбранном сервере:'}
-      </p>
-
-      {tgPending ? (
-        <div className="rounded-2xl bg-sky-950/45 border border-sky-400/45 p-3.5 space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-sky-200">
-            <Send className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>{en ? 'Confirm in Telegram' : 'Подтверди вход в Telegram'}</span>
-          </div>
-          <p className="text-[11px] text-slate-300 leading-snug">
-            {en
-              ? 'Tap Start in the opened bot chat, then return here — sign-in will complete automatically.'
-              : 'Открой бота в Telegram и нажми «Старт / Start». Как только нажмёшь, приложение войдёт автоматически.'}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => void openExternalUrl(tgPending.botUrl)}
-              className="min-h-[44px] px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>{en ? 'Open Telegram' : 'Открыть Telegram'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void checkTelegramApproval(tgPending.code, true)}
-              className="min-h-[44px] px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-bold text-xs flex items-center justify-center gap-1.5"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{en ? 'Check' : 'Проверить'}</span>
-            </button>
-          </div>
-          {(() => {
-            const tgAppUrl = buildTelegramAppDeepLink(tgPending.botUrl);
-            return tgAppUrl ? (
-              <a
-                href={tgAppUrl}
-                className="block w-full py-1.5 text-center text-[11px] font-semibold text-sky-300 hover:text-sky-200 underline underline-offset-2"
-              >
-                {en ? 'Open directly in Telegram app' : 'Не открылся? Запустить приложение Telegram напрямую'}
-              </a>
-            ) : null;
-          })()}
-          <button
-            type="button"
-            onClick={() => {
-              setTgPending(null);
-              setInfoMsg(null);
-            }}
-            className="w-full py-1.5 text-[11px] text-slate-400 hover:text-white"
-          >
-            {en ? 'Cancel Telegram login' : 'Отменить и выбрать другой способ'}
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          <button
-            type="button"
-            disabled={Boolean(busy)}
-            onClick={() => void handleGoogleLogin()}
-            className="w-full min-h-[52px] px-3.5 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] text-slate-900 font-bold text-xs flex items-center justify-between gap-3 shadow-md transition disabled:opacity-50"
-          >
-            <span className="flex items-center gap-2.5 text-left">
-              <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
-                <GoogleLogo />
-              </span>
-              <span>
-                <span className="block text-[13px] font-extrabold leading-tight">
-                  {busy === 'google'
-                    ? en
-                      ? 'Opening Google...'
-                      : 'Открываем Google...'
-                    : en
-                      ? 'Continue with Google'
-                      : 'Войти через Google'}
-                </span>
-                <span className="block text-[10px] text-slate-600 font-normal">
-                  {en ? 'Choose Google account · Cloud save' : 'Выбор аккаунта Google · Облачный сейв'}
-                </span>
-              </span>
-            </span>
-            {busy === 'google' ? <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-slate-600" /> : null}
-          </button>
-
-          <button
-            type="button"
-            disabled={Boolean(busy)}
-            onClick={() => void handleTelegramLogin()}
-            className="w-full min-h-[52px] px-3.5 rounded-xl bg-[#229ED9] hover:bg-[#1e8ec4] active:scale-[0.99] text-white font-bold text-xs flex items-center justify-between gap-3 shadow-lg shadow-sky-950/40 transition disabled:opacity-50"
-          >
-            <span className="flex items-center gap-2.5 text-left">
-              <span className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
-                <Send className="w-4 h-4 text-white" />
-              </span>
-              <span>
-                <span className="block text-[13px] font-extrabold leading-tight">
-                  {busy === 'tg'
-                    ? en
-                      ? 'Connecting Telegram...'
-                      : 'Открываем Telegram...'
-                    : en
-                      ? 'Continue with Telegram'
-                      : 'Войти через Telegram'}
-                </span>
-                <span className="block text-[10px] text-sky-100/90 font-normal">
-                  {en ? 'Syncs your Telegram Mini App account' : 'Подтянет твой профиль из Telegram-бота'}
-                </span>
-              </span>
-            </span>
-            {busy === 'tg' ? <RefreshCw className="w-4 h-4 animate-spin shrink-0" /> : null}
-          </button>
-        </div>
-      )}
-
-      {infoMsg && (
-        <div className="rounded-xl bg-amber-950/45 border border-amber-500/45 px-3 py-2 text-[11px] font-medium text-amber-200 leading-snug">
-          {infoMsg}
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="rounded-xl bg-rose-950/50 border border-rose-500/45 px-3 py-2 text-[11px] font-semibold text-rose-200 leading-snug">
-          {errorMsg}
-        </div>
-      )}
-
-      <div className="pt-1">
-        <button
-          type="button"
-          onClick={() => {
-            setEmailOpen((v) => !v);
-            setErrorMsg(null);
-          }}
-          className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800 hover:border-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-between"
-        >
-          <span className="flex items-center gap-2">
-            <Mail className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{en ? 'Sign in with Email & Password' : 'Вход / Регистрация по почте и паролю'}</span>
-          </span>
-          {emailOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-        </button>
-      </div>
-
-      {emailOpen && (
-        <form onSubmit={handleEmailSubmit} className="pt-1 space-y-2.5">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setErrorMsg(null);
-              }}
-              className={`min-h-[38px] rounded-lg text-xs font-bold transition ${
-                mode === 'login' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {en ? 'Sign In' : 'Вход'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setErrorMsg(null);
-              }}
-              className={`min-h-[38px] rounded-lg text-xs font-bold transition ${
-                mode === 'register' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {en ? 'Register' : 'Регистрация'}
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-300">Email</span>
-              <div className="relative flex items-center">
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3 pointer-events-none" />
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="player@gmail.com"
-                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-[#070a12] border border-slate-700/80 focus:border-emerald-400 outline-none text-xs text-white"
-                />
-              </div>
-            </label>
-
-            {mode === 'register' && (
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-300">
-                  {en ? 'Nickname (optional)' : 'Ник в игре (по желанию)'}
-                </span>
-                <div className="relative flex items-center">
-                  <User className="w-4 h-4 text-slate-500 absolute left-3 pointer-events-none" />
-                  <input
-                    type="text"
-                    maxLength={24}
-                    autoComplete="nickname"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={en ? 'CryptoHobo' : 'CryptoHobo'}
-                    className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-[#070a12] border border-slate-700/80 focus:border-emerald-400 outline-none text-xs text-white"
-                  />
-                </div>
-              </label>
-            )}
-
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-300">
-                {en ? 'Password (min 8 chars)' : 'Пароль (от 8 символов)'}
-              </span>
-              <div className="relative flex items-center">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 pointer-events-none" />
-                <input
-                  type={showPass ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full min-h-[44px] pl-9 pr-10 rounded-xl bg-[#070a12] border border-slate-700/80 focus:border-emerald-400 outline-none text-xs text-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-2 text-slate-400 hover:text-white p-2"
-                  aria-label="Toggle password"
-                >
-                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </label>
-          </div>
-
-          <button
-            type="submit"
-            disabled={Boolean(busy)}
-            className="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition disabled:opacity-50"
-          >
-            {busy === 'email'
-              ? en
-                ? 'Please wait...'
-                : 'Подключаем...'
-              : mode === 'login'
-                ? en
-                  ? 'Sign In'
-                  : 'Войти по почте'
-                : en
-                  ? 'Create Account & Play'
-                  : 'Создать аккаунт'}
-          </button>
-        </form>
-      )}
-
-      <button
-        type="button"
-        disabled={Boolean(busy)}
-        onClick={onClose}
-        className="w-full min-h-[40px] rounded-xl text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 transition"
-      >
-        {en ? 'Continue offline (local save)' : 'Продолжить без входа (офлайн)'}
-      </button>
-    </div>
-  );
-
-  if (isScreen) {
-    return (
-      <div className="min-h-screen w-full bg-[#070910] text-slate-100 flex flex-col justify-between px-4 py-5 sm:p-6">
-        <div className="w-full max-w-md mx-auto flex items-center justify-between gap-3">
-          <span className="text-sm font-extrabold tracking-tight text-white whitespace-nowrap">
-            CryptoHobo
-          </span>
-          {onToggleLang && (
-            <button
-              type="button"
-              onClick={onToggleLang}
-              className="min-h-[40px] px-3 rounded-xl bg-[#0c101b] border border-slate-800 hover:border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition"
-            >
-              <Languages className="w-3.5 h-3.5 text-sky-300" />
-              <span>{lang.toUpperCase()}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="w-full max-w-md mx-auto my-auto py-6 space-y-5">
-          <div className="text-center space-y-3">
-            <div className="w-20 h-20 mx-auto rounded-3xl bg-[#0c101b] border border-slate-700/80 shadow-xl overflow-hidden flex items-center justify-center">
-              <img
-                src={heroPortraitImg}
-                alt="CryptoHobo"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
-            </div>
-            <div className="space-y-1">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight text-balance">
-                {en ? 'Sign in to CryptoHobo' : 'Вход в CryptoHobo'}
-              </h1>
-              <p className="text-xs text-slate-400">
-                {en
-                  ? 'From cardboard box to crypto whale'
-                  : 'От картонной коробки до криптокита'}
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-3xl bg-[#0c101b] border border-slate-800 shadow-2xl overflow-hidden">
-            {authBody}
-          </div>
-        </div>
-
-        <div className="w-full max-w-md mx-auto text-center text-[11px] text-slate-500">
-          {en
-            ? 'Cloud save works across Android APK, Web, and Telegram'
-            : 'Единый облачный аккаунт для Android APK, сайта и Telegram'}
-        </div>
-      </div>
-    );
-  }
+  const anyBusy = busy !== null || Boolean(externalBusyMessage);
 
   return (
     <div
-      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
-      className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={(e) => {
+        if (!isScreen && e.target === e.currentTarget && !anyBusy) onClose();
+      }}
+      className={
+        isScreen
+          ? 'min-h-screen w-full bg-[#070910] text-slate-100 safe-pt safe-pb-compact flex items-center justify-center p-4 overflow-y-auto'
+          : 'fixed inset-0 z-[125] bg-black/80 backdrop-blur-sm safe-pt flex items-center justify-center p-4 overflow-y-auto'
+      }
     >
-      <div className="w-full sm:max-w-sm max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 shadow-2xl">
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 sticky top-0 z-10">
-          <div className="font-bold text-sm text-white">
-            {en ? 'Sign In to CryptoHobo' : 'Вход в CryptoHobo'}
+      <div className="w-full max-w-[360px] rounded-2xl bg-[#0e1320] border border-slate-800/90 shadow-2xl overflow-hidden my-auto">
+        {/* Compact Header */}
+        <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-slate-800/70">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={heroPortraitImg}
+              alt="CryptoHobo"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-xl object-cover border border-emerald-400/35 shrink-0"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+            <div className="min-w-0">
+              <div className="text-sm font-black text-white leading-tight truncate">
+                {en ? 'CryptoHobo' : 'КриптоБомж'}
+              </div>
+              <div className="text-[11px] text-slate-400 leading-tight truncate">
+                {mode === 'register'
+                  ? en
+                    ? 'Create account'
+                    : 'Новый аккаунт'
+                  : en
+                    ? 'Sign in to account'
+                    : 'Вход в аккаунт'}
+              </div>
+            </div>
           </div>
-          <button
-            type="button"
-            disabled={Boolean(busy)}
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleLang && (
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="h-8 px-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1"
+              >
+                <Globe className="w-3.5 h-3.5 text-sky-400" />
+                {lang.toUpperCase()}
+              </button>
+            )}
+            {!isScreen && (
+              <button
+                type="button"
+                disabled={anyBusy}
+                onClick={onClose}
+                aria-label={en ? 'Close' : 'Закрыть'}
+                className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
-        {authBody}
+        <div className="p-4 space-y-3">
+          {/* Compact Server Selector */}
+          {bothServers && (
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800/80">
+              <button
+                type="button"
+                disabled={anyBusy}
+                onClick={() => handleSelectRegion('ru')}
+                className={`h-8 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
+                  activeRegion === 'ru'
+                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>🇷🇺</span>
+                <span>{en ? 'Moscow' : 'Москва'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={anyBusy}
+                onClick={() => handleSelectRegion('eu')}
+                className={`h-8 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
+                  activeRegion === 'eu'
+                    ? 'bg-sky-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>🌍</span>
+                <span>{en ? 'EU / USA' : 'Европа / США'}</span>
+              </button>
+            </div>
+          )}
+
+          {externalBusyMessage && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-xs font-semibold text-emerald-200 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>{externalBusyMessage}</span>
+            </div>
+          )}
+
+          {/* Compact Email / Nickname / Password Form */}
+          <form onSubmit={handleEmailSubmit} className="space-y-2.5">
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder={en ? 'Email' : 'Почта (email)'}
+                className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+              />
+            </div>
+
+            {mode === 'register' && (
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={24}
+                  autoComplete="nickname"
+                  value={displayName}
+                  onChange={(e) => {
+                    setDisplayName(e.target.value);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  placeholder={en ? 'Unique nickname (3–24 chars)' : 'Никнейм (уникальный, 3–24 симв.)'}
+                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-emerald-500/40 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 transition"
+                />
+              </div>
+            )}
+
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={mode === 'register' ? 6 : 1}
+                maxLength={128}
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder={
+                  mode === 'register'
+                    ? en
+                      ? 'Password (min 6 chars)'
+                      : 'Пароль (от 6 символов)'
+                    : en
+                      ? 'Password'
+                      : 'Пароль'
+                }
+                className="w-full h-10 pl-9 pr-10 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 transition"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/35 text-[11.5px] font-semibold text-rose-200 leading-snug">
+                {errorMsg}
+              </div>
+            )}
+
+            {infoMsg && (
+              <div className="px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/35 text-[11.5px] font-semibold text-sky-200 leading-snug">
+                {infoMsg}
+              </div>
+            )}
+
+            {/* Login & Register Action Buttons */}
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              {mode === 'login' ? (
+                <>
+                  <button
+                    type="submit"
+                    disabled={anyBusy}
+                    className="h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 text-slate-950 font-black text-xs transition flex items-center justify-center gap-1.5"
+                  >
+                    {busy === 'email' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{en ? 'Sign In' : 'Войти'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={anyBusy}
+                    onClick={() => {
+                      setMode('register');
+                      setErrorMsg(null);
+                      setInfoMsg(null);
+                    }}
+                    className="h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-slate-100 font-bold text-xs transition flex items-center justify-center"
+                  >
+                    {en ? 'Register' : 'Регистрация'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={anyBusy}
+                    onClick={() => {
+                      setMode('login');
+                      setErrorMsg(null);
+                      setInfoMsg(null);
+                    }}
+                    className="h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-slate-200 font-bold text-xs transition flex items-center justify-center"
+                  >
+                    {en ? 'Sign In' : 'Войти'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={anyBusy}
+                    className="h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 text-slate-950 font-black text-xs transition flex items-center justify-center gap-1.5"
+                  >
+                    {busy === 'email' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{en ? 'Create Account' : 'Зарегистрироваться'}</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </form>
+
+          {/* Divider + Social Sign-In Icons */}
+          <div className="flex items-center gap-2.5 pt-0.5">
+            <div className="h-px flex-1 bg-slate-800" />
+            <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+              {en ? 'Or sign in with' : 'Войдите с помощью'}
+            </span>
+            <div className="h-px flex-1 bg-slate-800" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={anyBusy}
+              onClick={() => void handleGoogleLogin()}
+              aria-label="Google"
+              className="h-11 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-60 text-slate-900 font-extrabold text-xs transition flex items-center justify-center gap-2 shadow-sm"
+            >
+              {busy === 'google' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
+              ) : (
+                <GoogleGlyph />
+              )}
+              <span>Google</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={anyBusy}
+              onClick={() => void handleTelegramLogin()}
+              aria-label="Telegram"
+              className="h-11 rounded-xl bg-[#0e263c] hover:bg-[#133250] active:scale-[0.99] disabled:opacity-60 border border-sky-400/35 text-sky-100 font-extrabold text-xs transition flex items-center justify-center gap-2"
+            >
+              {busy === 'tg' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-sky-300" />
+              ) : (
+                <TelegramGlyph />
+              )}
+              <span>Telegram</span>
+            </button>
+          </div>
+
+          {/* Pending Telegram Bot Approval Box */}
+          {tgPending && (
+            <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/35 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-sky-300" />
+                  <span>{en ? 'Confirm in Telegram bot' : 'Подтверди вход в боте'}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTgPending(null)}
+                  className="text-[11px] font-bold text-slate-400 hover:text-white"
+                >
+                  {en ? 'Cancel' : 'Отмена'}
+                </button>
+              </div>
+              <div className="text-[11px] text-slate-300 leading-snug">
+                {en
+                  ? 'Tap Start in Telegram, then return here. Link stays valid for 30 min.'
+                  : 'Нажми Start в Telegram и вернись сюда. Ссылка активна 30 мин.'}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void openExternalUrl(tgPending.botUrl)}
+                  className="h-8 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{en ? 'Open Bot' : 'Открыть бота'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void checkTelegramApproval(tgPending.code, true)}
+                  className="h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center justify-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>{en ? 'Check' : 'Проверить'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Subtle Skip / Offline link */}
+          <div className="pt-0.5 text-center">
+            <button
+              type="button"
+              disabled={anyBusy}
+              onClick={onClose}
+              className="text-[11px] font-semibold text-slate-500 hover:text-slate-300 transition py-1"
+            >
+              {en ? 'Continue offline without account' : 'Продолжить без входа (офлайн)'}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

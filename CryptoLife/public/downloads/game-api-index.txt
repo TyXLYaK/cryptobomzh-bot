@@ -3538,7 +3538,7 @@ Deno.serve(async (request) => {
       const [{ data: p }, { data: sRow }] = await Promise.all([
         db
           .from('players')
-          .select('display_name, net_worth, balance')
+          .select('display_name, net_worth, balance, created_at')
           .eq('user_id', identity.id)
           .maybeSingle(),
         db.from('saves').select('state').eq('user_id', identity.id).maybeSingle(),
@@ -3555,6 +3555,17 @@ Deno.serve(async (request) => {
       const tradesCount = Math.max(0, Math.floor(Number(stats.tradesCount) || 0));
       const netWorth = Math.max(0, Number(p?.net_worth ?? s?.balance) || 0);
       const hasSave = Boolean(s && (day > 1 || tradesCount > 0 || netWorth > 105 || Boolean(s.tutorialDone)));
+      const createdAtMs = p?.created_at ? Date.parse(String(p.created_at)) || 0 : 0;
+      const LEGACY_TG_TRANSFER_CUTOFF_MS = Date.UTC(2026, 11, 7, 19, 15, 0);
+      const legacyTransferEligible = Boolean(
+        identity.id < 9_000_000_000_000 &&
+          p &&
+          hasSave &&
+          createdAtMs > 0 &&
+          createdAtMs < LEGACY_TG_TRANSFER_CUTOFF_MS
+      );
+      const migratedFromRegion =
+        typeof s?.migratedFromRegion === 'string' && s.migratedFromRegion ? s.migratedFromRegion : null;
       return json(
         {
           ok: true,
@@ -3563,6 +3574,8 @@ Deno.serve(async (request) => {
           day,
           netWorth,
           nick: p?.display_name || identity.displayName,
+          legacyTransferEligible,
+          migratedFromRegion,
         },
         200,
         origin
@@ -3580,13 +3593,26 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'weak_password' }, 400, origin);
       }
 
-      const { data: existingAcc, error: accCheckErr } = await db
-        .from('web_accounts')
-        .select('user_id')
-        .eq('email', email)
-        .maybeSingle();
+      const validatedNick = validateAndNormalizeAccountNickname(body.displayName);
+      if (!validatedNick.ok) {
+        return json({ ok: false, error: validatedNick.error }, 400, origin);
+      }
+      const displayName = validatedNick.nickname;
+      const escapedNick = displayName.replace(/[\\%_]/g, (m) => `\\${m}`);
+      const targetNickLower = displayName.toLowerCase();
+
+      const [{ data: existingAcc, error: accCheckErr }, { data: nickMatches }] = await Promise.all([
+        db.from('web_accounts').select('user_id').eq('email', email).maybeSingle(),
+        db.from('players').select('user_id, display_name').ilike('display_name', escapedNick).limit(10),
+      ]);
       if (accCheckErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
       if (existingAcc) return json({ ok: false, error: 'email_taken' }, 409, origin);
+      const nickTaken = Array.isArray(nickMatches)
+        ? nickMatches.some(
+            (row) => String(row.display_name || '').trim().toLowerCase() === targetNickLower
+          )
+        : false;
+      if (nickTaken) return json({ ok: false, error: 'nickname_taken' }, 409, origin);
 
       let newUserId = 0;
       const { data: rpcId, error: rpcErr } = await db.rpc('allocate_web_user_id');
@@ -3597,7 +3623,6 @@ Deno.serve(async (request) => {
         newUserId = 9_000_000_000_000 + (randBytes[0] % 400_000_000) + 1;
       }
 
-      const displayName = sanitizeWebDisplayName(body.displayName, email);
       const authSeasonNum =
         Math.floor(Math.max(0, Date.now() - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
       const incomingSource = normalizeTrafficSourceTag(
@@ -3749,7 +3774,7 @@ Deno.serve(async (request) => {
       const code = generateAuthLinkCode();
       const codeHash = await sha256HexString(code);
       const startParam = typeof body.startParam === 'string' ? body.startParam.trim().slice(0, 80) : '';
-      const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
 
       const { error: insErr } = await db.from('telegram_auth_links').insert({
         code_hash: codeHash,
@@ -3766,7 +3791,7 @@ Deno.serve(async (request) => {
           ok: true,
           code,
           botUrl: `https://t.me/${botUsername}?start=auth_${code}`,
-          expiresInSec: 600,
+          expiresInSec: 1800,
         },
         200,
         origin
@@ -4433,6 +4458,23 @@ Deno.serve(async (request) => {
       }
       if (String(curRow.display_name || '').trim() === validated.nickname) {
         return json({ ok: false, error: 'same_nickname' }, 400, origin);
+      }
+
+      const escapedNick = validated.nickname.replace(/[\\%_]/g, (m) => `\\${m}`);
+      const targetNickLower = validated.nickname.toLowerCase();
+      const { data: takenRows } = await db
+        .from('players')
+        .select('user_id, display_name')
+        .ilike('display_name', escapedNick)
+        .neq('user_id', userId)
+        .limit(10);
+      const nickTaken = Array.isArray(takenRows)
+        ? takenRows.some(
+            (row) => String(row.display_name || '').trim().toLowerCase() === targetNickLower
+          )
+        : false;
+      if (nickTaken) {
+        return json({ ok: false, error: 'nickname_taken' }, 409, origin);
       }
 
       const nowIso = new Date().toISOString();

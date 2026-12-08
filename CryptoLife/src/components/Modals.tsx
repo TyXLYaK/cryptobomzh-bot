@@ -51,6 +51,7 @@ import {
   AVATARS,
   CARS,
   CONTEXT_TOURS,
+  COSMETICS,
   DAILY_TASKS,
   GLOSSARY,
   HOUSING,
@@ -75,11 +76,13 @@ import {
   getServerRegionLabel,
   isEuServerConfigured,
   isRuServerConfigured,
+  probeTelegramServerProgress,
   type DmPeer,
   type DmThread,
   type RemoteDirectMessage,
   type ServerRegion,
 } from '../utils/api';
+import { telegram } from '../utils/telegram';
 import {
   canClaimStreakToday,
   formatCoinQty,
@@ -573,6 +576,8 @@ interface ProfileCardModalProps {
   nicknameChangesLeft?: number;
   onClose: () => void;
   onSelectAvatar: (av: string) => void;
+  onEquipCosmetic?: (cosmeticId: string) => void;
+  onEquipMessageFrame?: (frameId: string) => void;
   onToggleProfileHidden: () => void;
   onShare: () => void;
   onOpenDonate?: () => void;
@@ -590,16 +595,45 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   nicknameChangesLeft = 1,
   onClose,
   onSelectAvatar,
+  onEquipCosmetic,
+  onEquipMessageFrame,
   onToggleProfileHidden,
   onShare,
   onOpenDonate,
   onOpenChangeNickname,
 }) => {
-  const [editingAvatar, setEditingAvatar] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [customizeTab, setCustomizeTab] = useState<'avatar' | 'frame' | 'message'>('avatar');
+  const [draftAvatar, setDraftAvatar] = useState(state.avatar);
+  const [draftCosmeticId, setDraftCosmeticId] = useState(state.equippedCosmeticId);
+  const [draftMessageFrameId, setDraftMessageFrameId] = useState(state.equippedMessageFrameId);
 
   useEffect(() => {
-    if (!open) setEditingAvatar(false);
+    if (!open) {
+      setCustomizeOpen(false);
+    }
   }, [open]);
+
+  const openCustomizeOverlay = () => {
+    setDraftAvatar(state.avatar);
+    setDraftCosmeticId(state.equippedCosmeticId);
+    setDraftMessageFrameId(state.equippedMessageFrameId);
+    setCustomizeTab('avatar');
+    setCustomizeOpen(true);
+  };
+
+  const handleSaveCustomization = () => {
+    if (draftAvatar !== state.avatar) {
+      onSelectAvatar(draftAvatar);
+    }
+    if (draftCosmeticId !== state.equippedCosmeticId && onEquipCosmetic) {
+      onEquipCosmetic(draftCosmeticId);
+    }
+    if (draftMessageFrameId !== state.equippedMessageFrameId && onEquipMessageFrame) {
+      onEquipMessageFrame(draftMessageFrameId);
+    }
+    setCustomizeOpen(false);
+  };
 
   if (!open) return null;
 
@@ -659,14 +693,14 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setEditingAvatar((v) => !v)}
-              title={t.chooseAvatar}
+              onClick={openCustomizeOverlay}
+              title={isEn ? 'Customize avatar & frames' : 'Настроить аватар и рамки'}
               className={`relative w-14 h-14 rounded-2xl bg-slate-900 border flex items-center justify-center shrink-0 hover:scale-[1.03] active:scale-95 transition ${cosmetic.ringClass}`}
             >
               <span className="w-full h-full rounded-[inherit] overflow-hidden block">
                 <AvatarDisplay avatar={state.avatar} emojiClassName="text-3xl" alt={playerName} />
               </span>
-              <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200 z-10">
+              <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border border-slate-950 flex items-center justify-center text-slate-950 z-10 shadow">
                 <Pencil className="w-2.5 h-2.5" />
               </span>
             </button>
@@ -719,92 +753,6 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
               </div>
             </div>
           </div>
-
-          {/* Collapsible Avatar Selector */}
-          {editingAvatar && (
-            <div className="pt-2.5 border-t border-slate-800/80 space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-300">{t.chooseAvatar}</span>
-                <button
-                  type="button"
-                  onClick={() => setEditingAvatar(false)}
-                  className="text-[11px] text-emerald-400 font-bold"
-                >
-                  {isEn ? 'Done' : 'Готово'}
-                </button>
-              </div>
-              <div className="grid grid-cols-5 gap-2">
-                {AVATARS.map((av) => (
-                  <button
-                    key={av}
-                    type="button"
-                    onClick={() => onSelectAvatar(av)}
-                    className={`h-11 rounded-xl text-2xl flex items-center justify-center border transition ${
-                      state.avatar === av
-                        ? 'bg-amber-400/25 border-amber-400 scale-105'
-                        : 'bg-[#070a12] border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    {av}
-                  </button>
-                ))}
-              </div>
-
-              {/* Premium Telegram Stars Avatars */}
-              <div className="pt-2.5 border-t border-slate-800/70 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-amber-200 flex items-center gap-1">
-                    <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300/25 shrink-0" />
-                    <span>{isEn ? 'Stars Collector Avatars' : 'Донатные аватарки'}</span>
-                  </span>
-                  {onOpenDonate && (
-                    <button
-                      type="button"
-                      onClick={onOpenDonate}
-                      className="text-[11px] font-bold text-amber-300 hover:text-amber-200 transition whitespace-nowrap"
-                    >
-                      {isEn ? 'Stars Store →' : 'В магазин →'}
-                    </button>
-                  )}
-                </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {PREMIUM_AVATARS.map((av) => {
-                    const owned = state.unlockedAvatars.includes(av.id);
-                    const equipped = state.avatar === av.id;
-                    return (
-                      <button
-                        key={av.id}
-                        type="button"
-                        onClick={() => {
-                          if (owned) onSelectAvatar(av.id);
-                          else onOpenDonate?.();
-                        }}
-                        title={isEn ? av.enTitle : av.ruTitle}
-                        className={`relative aspect-square rounded-xl border overflow-hidden flex items-center justify-center transition ${
-                          equipped
-                            ? 'border-amber-400 ring-1 ring-amber-400/50 scale-[1.03]'
-                            : owned
-                              ? 'border-emerald-500/45 hover:border-amber-400/70'
-                              : 'border-slate-800/90 opacity-60 hover:opacity-90'
-                        }`}
-                      >
-                        <AvatarDisplay
-                          avatar={av.id}
-                          emojiClassName="text-2xl"
-                          alt={isEn ? av.enTitle : av.ruTitle}
-                        />
-                        {!owned && (
-                          <span className="absolute inset-0 bg-slate-950/45 flex items-center justify-center">
-                            <Lock className="w-3.5 h-3.5 text-amber-200 drop-shadow" />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Core Stats 2x2 Grid */}
           <div className="grid grid-cols-2 gap-2 font-mono-num">
@@ -990,6 +938,318 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Layered Profile Style Overlay (Avatar / Avatar Frame / Message Frame) */}
+      {customizeOpen && (() => {
+        const previewCosmetic = getCosmeticDef(draftCosmeticId);
+        const previewMsgFrame = getMessageFrameDef(draftMessageFrameId);
+        const ownedCosmetics = new Set(['cos_default', ...state.unlockedCosmetics]);
+        const ownedMsgFrames = new Set(['msg_default', ...state.unlockedMessageFrames]);
+        const hasChanges =
+          draftAvatar !== state.avatar ||
+          draftCosmeticId !== state.equippedCosmeticId ||
+          draftMessageFrameId !== state.equippedMessageFrameId;
+
+        return (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) setCustomizeOpen(false);
+            }}
+            className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          >
+            <div className="w-full max-w-[390px] max-h-[84dvh] rounded-2xl bg-[#0e1320] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden">
+              {/* Overlay Header */}
+              <div className="px-4 py-3 bg-[#080b14] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="font-extrabold text-sm text-white truncate">
+                    {isEn ? 'Profile Appearance' : 'Оформление профиля'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(false)}
+                  aria-label={isEn ? 'Close' : 'Закрыть'}
+                  className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Compact Live Preview Strip */}
+              <div className="px-4 py-3 bg-[#090d17] border-b border-slate-800/80 flex items-center gap-3 shrink-0">
+                <div
+                  className={`w-14 h-14 rounded-2xl bg-slate-900 border flex items-center justify-center shrink-0 ${previewCosmetic.ringClass}`}
+                >
+                  <span className="w-full h-full rounded-[inherit] overflow-hidden block">
+                    <AvatarDisplay avatar={draftAvatar} emojiClassName="text-3xl" alt={playerName} />
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-extrabold text-white truncate">{playerName}</span>
+                    <span className={`text-[10px] font-bold truncate ${previewCosmetic.accentTextClass}`}>
+                      {previewCosmetic.icon} {isEn ? previewCosmetic.enTitle : previewCosmetic.ruTitle}
+                    </span>
+                  </div>
+                  <div
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] leading-tight truncate ${previewMsgFrame.selfBubbleClass}`}
+                  >
+                    {isEn ? 'To the moon! 🚀' : 'Ловим иксы на споте! 🚀'}
+                  </div>
+                </div>
+              </div>
+
+              {/* 3 Segmented Tabs */}
+              <div className="px-3 pt-2.5 pb-2 bg-[#0c101b] border-b border-slate-800/70 shrink-0">
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800">
+                  {(
+                    [
+                      { id: 'avatar', label: isEn ? 'Avatar' : 'Аватарка' },
+                      { id: 'frame', label: isEn ? 'Frame' : 'Рамка' },
+                      { id: 'message', label: isEn ? 'Messages' : 'Сообщения' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setCustomizeTab(tab.id)}
+                      className={`h-8 rounded-lg text-[11px] font-extrabold transition ${
+                        customizeTab === tab.id
+                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Scrollable Tab Body */}
+              <div className="p-3.5 overflow-y-auto custom-scroll flex-1 space-y-3">
+                {customizeTab === 'avatar' && (
+                  <>
+                    <div className="grid grid-cols-5 gap-2">
+                      {AVATARS.map((av) => (
+                        <button
+                          key={av}
+                          type="button"
+                          onClick={() => setDraftAvatar(av)}
+                          className={`h-11 rounded-xl text-2xl flex items-center justify-center border transition ${
+                            draftAvatar === av
+                              ? 'bg-emerald-500/20 border-emerald-400 scale-[1.04]'
+                              : 'bg-[#070a12] border-slate-800 hover:border-slate-600'
+                          }`}
+                        >
+                          {av}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-amber-200 flex items-center gap-1">
+                          <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300/25 shrink-0" />
+                          <span>{isEn ? 'Collector Avatars' : 'Коллекционные аватарки'}</span>
+                        </span>
+                        {onOpenDonate && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomizeOpen(false);
+                              onOpenDonate();
+                            }}
+                            className="font-bold text-amber-300 hover:text-amber-200 whitespace-nowrap"
+                          >
+                            {isEn ? 'Store →' : 'Магазин →'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {PREMIUM_AVATARS.map((av) => {
+                          const owned = state.unlockedAvatars.includes(av.id);
+                          const selected = draftAvatar === av.id;
+                          return (
+                            <button
+                              key={av.id}
+                              type="button"
+                              onClick={() => {
+                                if (owned) setDraftAvatar(av.id);
+                                else if (onOpenDonate) {
+                                  setCustomizeOpen(false);
+                                  onOpenDonate();
+                                }
+                              }}
+                              title={isEn ? av.enTitle : av.ruTitle}
+                              className={`relative aspect-square rounded-xl border overflow-hidden flex items-center justify-center transition ${
+                                selected
+                                  ? 'border-emerald-400 ring-1 ring-emerald-400/50 scale-[1.03]'
+                                  : owned
+                                    ? 'border-slate-700 hover:border-emerald-400/60'
+                                    : 'border-slate-800/90 opacity-60 hover:opacity-90'
+                              }`}
+                            >
+                              <AvatarDisplay
+                                avatar={av.id}
+                                emojiClassName="text-2xl"
+                                alt={isEn ? av.enTitle : av.ruTitle}
+                              />
+                              {!owned && (
+                                <span className="absolute inset-0 bg-slate-950/50 flex items-center justify-center">
+                                  <Lock className="w-3.5 h-3.5 text-amber-200 drop-shadow" />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {customizeTab === 'frame' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {COSMETICS.map((c) => {
+                      const owned = ownedCosmetics.has(c.id);
+                      const selected = draftCosmeticId === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            if (owned) setDraftCosmeticId(c.id);
+                            else if (c.donateOnly && onOpenDonate) {
+                              setCustomizeOpen(false);
+                              onOpenDonate();
+                            }
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2.5 ${
+                            selected
+                              ? 'bg-emerald-500/15 border-emerald-400'
+                              : owned
+                                ? 'bg-[#070a12] border-slate-800 hover:border-slate-600'
+                                : 'bg-[#070a12]/70 border-slate-800/70 opacity-60'
+                          }`}
+                        >
+                          <div
+                            className={`w-10 h-10 rounded-xl bg-slate-900 border flex items-center justify-center shrink-0 relative ${c.ringClass}`}
+                          >
+                            <span className="text-lg leading-none">{c.icon}</span>
+                            {!owned && (
+                              <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-slate-950 border border-slate-700 flex items-center justify-center">
+                                <Lock className="w-2.5 h-2.5 text-slate-400" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {isEn ? c.enTitle : c.ruTitle}
+                            </div>
+                            <div className="text-[10px] text-slate-400 line-clamp-2 leading-tight mt-0.5">
+                              {owned
+                                ? selected
+                                  ? isEn
+                                    ? 'Selected'
+                                    : 'Выбрано'
+                                  : isEn
+                                    ? 'Unlocked'
+                                    : 'Открыто'
+                                : isEn
+                                  ? c.enDesc
+                                  : c.ruDesc}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {customizeTab === 'message' && (
+                  <div className="space-y-2">
+                    {MESSAGE_FRAMES.map((mf) => {
+                      const owned = ownedMsgFrames.has(mf.id);
+                      const selected = draftMessageFrameId === mf.id;
+                      return (
+                        <button
+                          key={mf.id}
+                          type="button"
+                          onClick={() => {
+                            if (owned) setDraftMessageFrameId(mf.id);
+                            else if (mf.donateOnly && onOpenDonate) {
+                              setCustomizeOpen(false);
+                              onOpenDonate();
+                            }
+                          }}
+                          className={`w-full p-2.5 rounded-xl border text-left transition space-y-1.5 ${
+                            selected
+                              ? 'bg-emerald-500/15 border-emerald-400'
+                              : owned
+                                ? 'bg-[#070a12] border-slate-800 hover:border-slate-600'
+                                : 'bg-[#070a12]/70 border-slate-800/70 opacity-65'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-white flex items-center gap-1.5 truncate">
+                              <span>{mf.icon}</span>
+                              <span className="truncate">{isEn ? mf.enTitle : mf.ruTitle}</span>
+                            </span>
+                            {owned ? (
+                              selected ? (
+                                <span className="text-[10px] font-bold text-emerald-300 shrink-0">
+                                  ✓ {isEn ? 'Selected' : 'Выбрано'}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                                  {isEn ? 'Unlocked' : 'Открыто'}
+                                </span>
+                              )
+                            ) : (
+                              <span className="text-[10px] font-bold text-amber-300 flex items-center gap-1 shrink-0">
+                                <Lock className="w-3 h-3" />
+                                <span>{mf.donateOnly ? 'Stars' : isEn ? 'Locked' : 'Закрыто'}</span>
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] leading-tight truncate ${mf.selfBubbleClass}`}
+                          >
+                            {isEn ? 'Sample chat message preview' : 'Пример сообщения в общем чате'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Footer: Close & Save */}
+              <div className="px-3.5 py-3 bg-[#080b14] border-t border-slate-800 grid grid-cols-2 gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(false)}
+                  className="h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs transition"
+                >
+                  {isEn ? 'Close' : 'Закрыть'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveCustomization}
+                  className={`h-10 rounded-xl font-black text-xs transition ${
+                    hasChanges
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm'
+                      : 'bg-emerald-500/80 hover:bg-emerald-400 text-slate-950'
+                  }`}
+                >
+                  {isEn ? 'Save' : 'Сохранить'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
@@ -1054,6 +1314,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [legacyEuTransferReady, setLegacyEuTransferReady] = useState(false);
+
+  const ruAvailable = isRuServerConfigured();
+  const euAvailable = isEuServerConfigured();
+  const bothServersAvailable = ruAvailable && euAvailable;
 
   useEffect(() => {
     if (!open) {
@@ -1062,28 +1327,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setTransferBusy(false);
       setTransferError(null);
       setCopiedId(false);
+      setLegacyEuTransferReady(false);
+      return;
     }
-  }, [open]);
+    if (!tgActive || !bothServersAvailable) {
+      setLegacyEuTransferReady(false);
+      return;
+    }
+    const initData = telegram.getInitData();
+    if (!initData) {
+      setLegacyEuTransferReady(false);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([
+      probeTelegramServerProgress('eu', initData),
+      probeTelegramServerProgress('ru', initData),
+    ]).then(([euProbe, ruProbe]) => {
+      if (cancelled) return;
+      const alreadyMigrated = Boolean(ruProbe.migratedFromRegion);
+      const eligible = Boolean(euProbe.reachable && euProbe.hasSave && euProbe.legacyTransferEligible && !alreadyMigrated);
+      setLegacyEuTransferReady(eligible);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tgActive, bothServersAvailable, serverRegion]);
 
   if (!open) return null;
   const t = I18N[state.lang];
   const en = state.lang === 'en';
-  const ruAvailable = isRuServerConfigured();
-  const euAvailable = isEuServerConfigured();
-  const bothServersAvailable = ruAvailable && euAvailable;
-  const otherRegion: ServerRegion | null =
-    serverRegion === 'ru' && euAvailable
-      ? 'eu'
-      : serverRegion === 'eu' && ruAvailable
-        ? 'ru'
-        : null;
   const migratedFrom =
     typeof (state as unknown as { migratedFromRegion?: unknown }).migratedFromRegion === 'string'
       ? String((state as unknown as { migratedFromRegion?: unknown }).migratedFromRegion)
       : '';
 
+  const showLegacyTgTransfer =
+    Boolean(onTransferFromPeerServer) &&
+    tgActive &&
+    bothServersAvailable &&
+    legacyEuTransferReady &&
+    !migratedFrom;
+
   const providerBadge = tgActive
-    ? 'Telegram Mini App'
+    ? 'Telegram'
     : !hasOnlineSession
       ? en
         ? 'Offline'
@@ -1094,35 +1381,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ? 'Telegram'
           : 'Email';
 
-  const handleRunTransfer = async () => {
-    if (!otherRegion || !onTransferFromPeerServer || transferBusy) return;
+  const handleRunLegacyTransfer = async () => {
+    if (!onTransferFromPeerServer || transferBusy) return;
     setTransferError(null);
     setTransferBusy(true);
     try {
-      const res = await onTransferFromPeerServer(otherRegion);
+      const res = await onTransferFromPeerServer('eu');
       if (res.ok) {
         setConfirmTransfer(false);
+        setLegacyEuTransferReady(false);
       } else {
         const msg =
-          res.error === 'source_login_required'
+          res.error === 'already_migrated'
             ? en
-              ? `Sign into your ${getServerRegionLabel(otherRegion, state.lang)} account first (or open inside Telegram), then retry.`
-              : `Сначала войди в тот же аккаунт на сервере «${getServerRegionLabel(otherRegion, state.lang)}» (или открой через Telegram), затем повтори.`
-            : res.error === 'already_migrated'
+              ? 'This account already used its 1-time transfer.'
+              : 'Единоразовый перенос уже выполнен.'
+            : res.error === 'source_save_empty'
               ? en
-                ? 'This account already used its 1-time progress transfer.'
-                : 'На этот аккаунт уже был выполнен единоразовый перенос.'
-              : res.error === 'source_save_empty'
-                ? en
-                  ? 'No saved progress found on the other server.'
-                  : 'На другом сервере нет сохранения для переноса.'
-                : res.error === 'account_mismatch'
-                  ? en
-                    ? 'Accounts on Moscow and Europe have different IDs.'
-                    : 'Аккаунты на Москве и Европе принадлежат разным профилям.'
-                  : en
-                    ? 'Transfer failed. Enable VPN if needed and try again.'
-                    : 'Не удалось перенести прогресс. Если нужно, включи VPN и попробуй ещё раз.';
+                ? 'No legacy Europe save found.'
+                : 'На Европе нет сохранения для переноса.'
+              : en
+                ? 'Transfer failed. Try again.'
+                : 'Не удалось перенести. Попробуй ещё раз.';
         setTransferError(msg);
       }
     } finally {
@@ -1133,61 +1413,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm safe-pt flex items-center justify-center p-3"
     >
-      <div className="w-full max-w-md max-h-[86dvh] rounded-2xl bg-[#0c101b] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
-              <Settings className="w-4 h-4 text-amber-300" />
-            </div>
-            <div>
-              <h2 className="font-extrabold text-sm text-white leading-tight">{t.settingsTitle}</h2>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                {en ? 'Account, server & game options' : 'Аккаунт, сервер и параметры игры'}
-              </p>
-            </div>
+      <div className="w-full max-w-[360px] max-h-[84dvh] rounded-2xl bg-[#0e1320] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden">
+        {/* Compact Header */}
+        <div className="px-3.5 py-2.5 bg-[#080b14] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <Settings className="w-4 h-4 text-amber-300 shrink-0" />
+            <h2 className="font-extrabold text-sm text-white">{t.settingsTitle}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={en ? 'Close settings' : 'Закрыть настройки'}
-            className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 text-slate-200 flex items-center justify-center transition"
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 space-y-3.5 overflow-y-auto custom-scroll">
-          {/* Account Card */}
-          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+        <div className="p-3 space-y-2.5 overflow-y-auto custom-scroll">
+          {/* Compact Account Bar */}
+          <div className="rounded-xl bg-[#080b14] border border-slate-800/90 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-extrabold text-white truncate">
                     {playerName || (en ? 'CryptoHobo' : 'КриптоБомж')}
                   </span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
-                      tgActive || hasOnlineSession
-                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-slate-800 text-slate-400 border border-slate-700'
-                    }`}
-                  >
-                    {providerBadge}
+                  <span className="text-[10px] font-bold text-emerald-300 shrink-0">
+                    · {providerBadge}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                  {tgActive
-                    ? en
-                      ? 'Synced via Telegram'
-                      : 'Привязан к Telegram'
-                    : hasOnlineSession
-                      ? authEmail || (en ? 'Remembered on this device' : 'Сессия запомнена на устройстве')
-                      : en
-                        ? 'Local browser save only'
-                        : 'Локальный прогресс без входа'}
-                </div>
+                {authEmail && !tgActive && (
+                  <div className="text-[10.5px] text-slate-400 truncate">{authEmail}</div>
+                )}
               </div>
               {authUserId && (
                 <button
@@ -1198,156 +1458,119 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     window.setTimeout(() => setCopiedId(false), 1500);
                   }}
                   title={en ? 'Copy ID' : 'Скопировать ID'}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 font-mono-num text-[11px] text-slate-200 transition shrink-0"
+                  className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 font-mono-num text-[10px] text-slate-300 shrink-0"
                 >
                   {copiedId ? '✓ ID' : `ID ${authUserId}`}
                 </button>
               )}
             </div>
 
-            {!tgActive && (onOpenWebAuth || onSignOutWeb) && (
-              hasOnlineSession ? (
-                onSignOutWeb && (
-                  <button
-                    type="button"
-                    onClick={onSignOutWeb}
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/40 flex items-center justify-center gap-2 text-xs text-rose-200 font-bold transition"
-                  >
-                    <LogOut className="w-4 h-4 text-rose-300" />
-                    <span>{en ? 'Sign Out of Account' : 'Выйти из аккаунта'}</span>
-                  </button>
-                )
-              ) : (
-                onOpenWebAuth && (
-                  <button
-                    type="button"
-                    onClick={onOpenWebAuth}
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 flex items-center justify-between gap-2 text-xs text-emerald-200 font-bold transition"
-                  >
-                    <span className="flex items-center gap-2">
-                      <LogIn className="w-4 h-4 text-emerald-300" />
-                      <span>
-                        {en ? 'Sign In / Create Cloud Account' : 'Войти / Создать онлайн-аккаунт'}
-                      </span>
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-emerald-300" />
-                  </button>
-                )
-              )
-            )}
-
-            {hasOnlineSession && onOpenChangeNickname && (
-              <button
-                type="button"
-                onClick={onOpenChangeNickname}
-                className={`w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border flex items-center justify-between gap-2 text-xs transition ${
-                  nicknameChangesLeft > 0
-                    ? 'border-amber-500/35 hover:border-amber-400/60 text-slate-100'
-                    : 'border-slate-800/80 text-slate-400'
-                }`}
-              >
-                <span className="flex items-center gap-2 font-semibold truncate">
-                  {nicknameChangesLeft > 0 ? (
-                    <Pencil className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  ) : (
-                    <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  )}
-                  <span className="truncate">{en ? 'Change Nickname' : 'Сменить никнейм'}</span>
-                </span>
-                <span
-                  className={`text-[11px] font-bold font-mono-num shrink-0 ${
-                    nicknameChangesLeft > 0 ? 'text-amber-300' : 'text-slate-500'
-                  }`}
+            <div className="flex items-center gap-1.5">
+              {hasOnlineSession && onOpenChangeNickname && (
+                <button
+                  type="button"
+                  onClick={onOpenChangeNickname}
+                  className="flex-1 h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-bold text-slate-200 flex items-center justify-center gap-1.5 transition truncate"
                 >
-                  {nicknameChangesLeft > 0
-                    ? en
-                      ? '1 left'
-                      : '1 раз'
-                    : en
-                      ? 'Used (1/1)'
-                      : '1/1'}
-                </span>
-              </button>
-            )}
+                  {nicknameChangesLeft > 0 ? (
+                    <Pencil className="w-3 h-3 text-amber-300 shrink-0" />
+                  ) : (
+                    <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {en ? 'Nickname' : 'Ник'} ({nicknameChangesLeft > 0 ? '1' : '0'})
+                  </span>
+                </button>
+              )}
+
+              {!tgActive && (onOpenWebAuth || onSignOutWeb) && (
+                hasOnlineSession
+                  ? onSignOutWeb && (
+                      <button
+                        type="button"
+                        onClick={onSignOutWeb}
+                        className="flex-1 h-8 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-[11px] font-bold text-rose-200 flex items-center justify-center gap-1.5 transition"
+                      >
+                        <LogOut className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                        <span>{en ? 'Sign Out' : 'Выйти'}</span>
+                      </button>
+                    )
+                  : onOpenWebAuth && (
+                      <button
+                        type="button"
+                        onClick={onOpenWebAuth}
+                        className="flex-1 h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-[11px] font-bold text-emerald-200 flex items-center justify-center gap-1.5 transition"
+                      >
+                        <LogIn className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                        <span>{en ? 'Sign In' : 'Войти'}</span>
+                      </button>
+                    )
+              )}
+            </div>
           </div>
 
-          {/* Server Switcher & One-Time Transfer */}
+          {/* Compact Server Switcher + Legacy-Only Telegram Transfer */}
           {serverRegion && (
-            <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+            <div className="rounded-xl bg-[#080b14] border border-slate-800/90 p-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
+                <span className="text-[11px] font-extrabold text-slate-200 flex items-center gap-1.5">
                   <Server className="w-3.5 h-3.5 text-sky-400" />
-                  <span>{en ? 'Game Server' : 'Сервер игры'}</span>
+                  <span>{en ? 'Server' : 'Сервер'}</span>
                 </span>
-                <span className="text-[10px] text-slate-400">
-                  {en ? 'Separate progress & top' : 'Отдельные аккаунты'}
+                <span className="text-[10px] text-slate-500">
+                  {en ? 'Separate accounts' : 'Разные аккаунты'}
                 </span>
               </div>
 
               {onSwitchServerRegion && bothServersAvailable ? (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
                       if (serverRegion !== 'ru') onSwitchServerRegion('ru');
                     }}
-                    className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
+                    className={`h-9 px-2 rounded-lg border text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
                       serverRegion === 'ru'
                         ? 'bg-emerald-500/15 border-emerald-400 text-white'
-                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                        : 'bg-[#0e1320] border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <span className="text-xs font-extrabold leading-tight">🇷🇺 Москва</span>
-                    <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
-                      {en ? 'Russia / CIS' : 'РФ / СНГ · Без VPN'}
-                    </span>
+                    <span>🇷🇺</span>
+                    <span>{en ? 'Moscow' : 'Москва'}</span>
                   </button>
-
                   <button
                     type="button"
                     onClick={() => {
                       if (serverRegion !== 'eu') onSwitchServerRegion('eu');
                     }}
-                    className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left transition flex flex-col justify-center ${
+                    className={`h-9 px-2 rounded-lg border text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
                       serverRegion === 'eu'
                         ? 'bg-sky-500/15 border-sky-400 text-white'
-                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                        : 'bg-[#0e1320] border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <span className="text-xs font-extrabold leading-tight flex items-center gap-1">
-                      <Globe2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      <span>EU / USA</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400 leading-tight mt-0.5">
-                      {en ? 'Global' : 'Европа и США'}
-                    </span>
+                    <Globe2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span>EU / USA</span>
                   </button>
                 </div>
               ) : (
-                <div className="px-3 py-2 rounded-xl bg-[#0c101b] border border-slate-800 text-xs font-bold text-slate-100">
+                <div className="px-2.5 py-1.5 rounded-lg bg-[#0e1320] border border-slate-800 text-xs font-bold text-slate-200">
                   {serverRegion === 'ru' ? '🇷🇺 ' : '🌍 '}
                   {getServerRegionLabel(serverRegion, state.lang)}
                 </div>
               )}
 
-              {onTransferFromPeerServer && otherRegion && (tgActive || hasOnlineSession) && (
-                migratedFrom ? (
-                  <div className="text-[11px] text-emerald-300/90 px-1">
-                    {en
-                      ? `Progress transferred from ${migratedFrom.toUpperCase()} server.`
-                      : `Прогресс уже перенесён с сервера ${migratedFrom === 'eu' ? 'Европа' : 'Москва'}.`}
-                  </div>
-                ) : confirmTransfer ? (
-                  <div className="rounded-xl bg-sky-950/35 border border-sky-500/40 p-2.5 space-y-2">
+              {/* Strictly only for pre-existing legacy Telegram accounts */}
+              {showLegacyTgTransfer && (
+                confirmTransfer ? (
+                  <div className="rounded-lg bg-sky-950/40 border border-sky-500/40 p-2 space-y-2">
                     <div className="text-[11px] text-sky-100 leading-snug">
                       {en
-                        ? `Copy your ${getServerRegionLabel(otherRegion, state.lang)} save onto this server (1-time)? Both servers remain independent afterwards.`
-                        : `Скопировать твой прогресс с сервера «${getServerRegionLabel(otherRegion, state.lang)}» на текущий (1 раз)? Текущий сейв здесь заменится, а потом серверы останутся разными аккаунтами.`}
+                        ? 'Transfer your legacy Europe Telegram progress to Moscow (1-time)? Europe & Moscow stay separate afterwards.'
+                        : 'Перенести твой старый Telegram-прогресс с Европы на Москву (1 раз)? После переноса серверы останутся разными аккаунтами.'}
                     </div>
                     {transferError && (
-                      <div className="text-[11px] text-rose-300 font-semibold leading-snug">
-                        {transferError}
-                      </div>
+                      <div className="text-[11px] text-rose-300 font-semibold">{transferError}</div>
                     )}
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
@@ -1357,17 +1580,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           setConfirmTransfer(false);
                           setTransferError(null);
                         }}
-                        className="min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
+                        className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
                       >
                         {en ? 'Cancel' : 'Отмена'}
                       </button>
                       <button
                         type="button"
                         disabled={transferBusy}
-                        onClick={() => void handleRunTransfer()}
-                        className="min-h-[36px] rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                        onClick={() => void handleRunLegacyTransfer()}
+                        className="h-8 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-extrabold flex items-center justify-center gap-1 disabled:opacity-60"
                       >
-                        {transferBusy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                        {transferBusy && <RefreshCw className="w-3 h-3 animate-spin" />}
                         <span>{en ? 'Transfer' : 'Перенести'}</span>
                       </button>
                     </div>
@@ -1379,17 +1602,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       setTransferError(null);
                       setConfirmTransfer(true);
                     }}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/35 flex items-center justify-center gap-1.5 text-[11px] font-bold text-sky-200 transition"
+                    className="w-full h-9 px-2.5 rounded-lg bg-sky-500/12 hover:bg-sky-500/22 border border-sky-500/40 flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-sky-200 transition"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                     <span>
-                      {otherRegion === 'eu'
-                        ? en
-                          ? 'Transfer progress from EU → Moscow'
-                          : 'Перенести прогресс с Европы → сюда'
-                        : en
-                          ? 'Transfer progress from Moscow → EU'
-                          : 'Перенести прогресс с Москвы → сюда'}
+                      {en ? 'Transfer legacy save EU → Moscow (1x)' : 'Перенести прогресс Европа → Москва (1 раз)'}
                     </span>
                   </button>
                 )
@@ -1397,147 +1614,124 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* Audio / Language / Alerts */}
-          <div className="space-y-2">
+          {/* Compact Quick Toggles Grid */}
+          <div className={`grid gap-1.5 ${onToggleTgNotifications ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <button
               type="button"
               onClick={onToggleSound}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
+              className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition ${
+                state.soundEnabled
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                  : 'bg-[#080b14] border-slate-800 text-slate-400'
+              }`}
             >
-              <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                {state.soundEnabled ? (
-                  <Volume2 className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <VolumeX className="w-4 h-4 text-slate-500" />
-                )}
-                <span>{state.soundEnabled ? t.soundOnMsg : t.soundOffMsg}</span>
-              </span>
-              <span
-                className={`text-[11px] font-bold font-mono-num ${
-                  state.soundEnabled ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {state.soundEnabled ? 'ON' : 'OFF'}
-              </span>
+              {state.soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span>{en ? 'Sound' : 'Звук'}</span>
             </button>
 
             <button
               type="button"
               onClick={onToggleLang}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
+              className="h-11 px-2 rounded-xl bg-[#080b14] border border-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-slate-200 transition"
             >
-              <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                <Languages className="w-4 h-4 text-sky-300" />
-                <span>RU / EN</span>
-              </span>
-              <span className="text-[11px] font-bold font-mono-num text-slate-300">
-                {state.lang.toUpperCase()}
-              </span>
+              <Languages className="w-3.5 h-3.5 text-sky-400" />
+              <span>{state.lang.toUpperCase()}</span>
             </button>
 
             {onToggleTgNotifications && (
               <button
                 type="button"
                 onClick={onToggleTgNotifications}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center justify-between gap-2 text-xs transition"
+                className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition ${
+                  state.tgNotificationsEnabled !== false
+                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                    : 'bg-[#080b14] border-slate-800 text-slate-400'
+                }`}
               >
-                <span className="flex items-center gap-2 text-slate-200 font-semibold">
-                  {state.tgNotificationsEnabled !== false ? (
-                    <Bell className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <BellOff className="w-4 h-4 text-slate-500" />
-                  )}
-                  <span>{en ? 'Telegram Bot Alerts' : 'Уведомления в Telegram'}</span>
-                </span>
-                <span
-                  className={`text-[11px] font-bold font-mono-num ${
-                    state.tgNotificationsEnabled !== false ? 'text-emerald-300' : 'text-slate-500'
-                  }`}
-                >
-                  {state.tgNotificationsEnabled !== false ? 'ON' : 'OFF'}
-                </span>
+                {state.tgNotificationsEnabled !== false ? (
+                  <Bell className="w-3.5 h-3.5" />
+                ) : (
+                  <BellOff className="w-3.5 h-3.5" />
+                )}
+                <span>{en ? 'Alerts' : 'TG-бот'}</span>
               </button>
             )}
           </div>
 
-          {/* Help / Tutorial / Admin / Reset */}
-          <div className="space-y-2 pt-2 border-t border-slate-800/80">
+          {/* Compact Utility Row */}
+          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800/80">
             <button
               type="button"
               onClick={onOpenHelp}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-[#070a12] border border-slate-800/80 hover:border-slate-600 flex items-center gap-2 text-xs text-slate-200 font-semibold transition"
+              className="h-9 px-2.5 rounded-xl bg-[#080b14] border border-slate-800 hover:border-slate-600 flex items-center justify-center gap-1.5 text-[11px] font-bold text-slate-200 transition"
             >
-              <HelpCircle className="w-4 h-4 text-sky-300" />
-              <span>{t.helpTitle}</span>
+              <HelpCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="truncate">{t.helpTitle}</span>
             </button>
 
             {onReplayTutorial && (
               <button
                 type="button"
                 onClick={onReplayTutorial}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 flex items-center gap-2 text-xs text-emerald-200 font-semibold transition"
+                className="h-9 px-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-200 transition"
               >
-                <GraduationCap className="w-4 h-4 text-emerald-300" />
-                <span>{t.replayTutorialBtn}</span>
+                <GraduationCap className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span className="truncate">{en ? 'Tutorial' : 'Обучение'}</span>
               </button>
-            )}
-
-            {isAdmin && onOpenAdmin && (
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 flex items-center justify-between gap-2 text-xs text-amber-200 font-bold transition"
-              >
-                <span className="flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-amber-300" />
-                  <span>{en ? 'Secret Admin Panel' : 'Секретная Админ-панель'}</span>
-                </span>
-                <ChevronRight className="w-4 h-4 text-amber-300" />
-              </button>
-            )}
-
-            {!tgActive && onResetLocalTest && (
-              confirmLocalReset ? (
-                <div className="rounded-xl bg-rose-950/35 border border-rose-500/45 p-2.5 space-y-2">
-                  <div className="text-[11px] text-rose-100 leading-snug">
-                    {en
-                      ? 'Reset local browser save to Day 1 ($100, 0 trades, starter guide)?'
-                      : 'Сбросить локальный прогресс до Дня 1 ($100, 0 сделок и стартовый экран)?'}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmLocalReset(false)}
-                      className="min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
-                    >
-                      {en ? 'Cancel' : 'Отмена'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmLocalReset(false);
-                        onResetLocalTest();
-                      }}
-                      className="min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold"
-                    >
-                      {en ? 'Reset' : 'Сбросить'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmLocalReset(true)}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 flex items-center gap-2 text-xs text-rose-200 font-semibold transition"
-                >
-                  <RotateCcw className="w-4 h-4 text-rose-300" />
-                  <span>
-                    {en ? 'Reset to Day 1 (Browser Test)' : 'Сбросить до Дня 1 (тест с нуля)'}
-                  </span>
-                </button>
-              )
             )}
           </div>
+
+          {isAdmin && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="w-full h-9 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 flex items-center justify-between gap-2 text-xs text-amber-200 font-bold transition"
+            >
+              <span className="flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-amber-300" />
+                <span>{en ? 'Admin Panel' : 'Админ-панель'}</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-amber-300" />
+            </button>
+          )}
+
+          {!tgActive && onResetLocalTest && (
+            confirmLocalReset ? (
+              <div className="rounded-xl bg-rose-950/35 border border-rose-500/45 p-2 space-y-1.5">
+                <div className="text-[11px] text-rose-100 leading-snug text-center">
+                  {en ? 'Reset local save to Day 1?' : 'Сбросить локальный прогресс до Дня 1?'}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmLocalReset(false)}
+                    className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
+                  >
+                    {en ? 'Cancel' : 'Отмена'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmLocalReset(false);
+                      onResetLocalTest();
+                    }}
+                    className="h-8 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold"
+                  >
+                    {en ? 'Reset' : 'Сбросить'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmLocalReset(true)}
+                className="w-full h-8 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 flex items-center justify-center gap-1.5 text-[11px] text-rose-300 font-semibold transition"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{en ? 'Reset Local Save' : 'Сбросить локальный сейв'}</span>
+              </button>
+            )
+          )}
         </div>
       </div>
     </div>

@@ -774,7 +774,7 @@ Deno.serve(async (request) => {
                 username: tgUsername,
                 displayName: tgDisplayName,
               }),
-              signal: AbortSignal.timeout(5000),
+              signal: AbortSignal.timeout(10_000),
             });
             const bridgeJson = (await bridgeRes.json().catch(() => null)) as { ok?: boolean } | null;
             bridgeOk = Boolean(bridgeRes.ok && bridgeJson?.ok);
@@ -813,9 +813,21 @@ Deno.serve(async (request) => {
               'Вернись в приложение — твой аккаунт подключится автоматически.',
           });
         } else {
+          const { data: existingRow } = await db
+            .from('telegram_auth_links')
+            .select('status, tg_user_id, expires_at')
+            .eq('code_hash', codeHash)
+            .maybeSingle();
+          const alreadySameUserApproved =
+            existingRow &&
+            existingRow.status === 'approved' &&
+            Number(existingRow.tg_user_id) === tgUserId &&
+            Date.parse(String(existingRow.expires_at || '')) > Date.now();
           await callTelegramApi('sendMessage', {
             chat_id: chatId,
-            text: '⚠️ Ссылка для входа устарела или уже использована. Запроси новую в приложении.',
+            text: alreadySameUserApproved
+              ? '✅ Вход уже подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
+              : '⚠️ Ссылка для входа устарела или уже использована. Запроси новую в приложении.',
           });
         }
       }

@@ -114,7 +114,7 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#070910] text-slate-100 flex flex-col justify-between px-4 py-5 sm:p-6">
+    <div className="min-h-screen w-full bg-[#070910] text-slate-100 safe-pt safe-pb-compact flex flex-col justify-between px-4 py-5 sm:p-6">
       <div className="w-full max-w-md mx-auto flex items-center justify-between gap-3">
         <span className="text-sm font-extrabold tracking-tight text-white whitespace-nowrap">
           CryptoHobo

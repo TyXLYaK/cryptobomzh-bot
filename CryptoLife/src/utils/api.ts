@@ -47,19 +47,20 @@ const SUPABASE_URLS: string[] = Array.from(
   new Set([PRIMARY_SUPABASE_URL, FALLBACK_SUPABASE_URL].filter(Boolean))
 );
 
+const DEFAULT_PROD_RU_SERVER_URL = 'https://ru.cryptohobo.ru';
+
 function detectRuServerUrl(): string {
   const explicit = sanitizeSupabaseBaseUrl(import.meta.env.VITE_RU_SERVER_URL);
   if (explicit) return explicit;
   try {
-    if (
-      typeof window !== 'undefined' &&
-      (window.location.hostname === 'ru.cryptohobo.ru' || window.location.hostname === 'cryptohobo.ru') &&
-      window.location.origin
-    ) {
-      return window.location.hostname === 'ru.cryptohobo.ru' ? window.location.origin : '';
+    if (typeof window !== 'undefined' && window.location.hostname === 'ru.cryptohobo.ru' && window.location.origin) {
+      return window.location.origin;
     }
   } catch {
     // ignore
+  }
+  if (SUPABASE_URLS.length > 0) {
+    return DEFAULT_PROD_RU_SERVER_URL;
   }
   return '';
 }
@@ -1108,6 +1109,8 @@ export interface TelegramServerProbeResult {
   day?: number;
   netWorth?: number;
   nick?: string;
+  legacyTransferEligible?: boolean;
+  migratedFromRegion?: string | null;
 }
 
 export async function probeTelegramServerProgress(
@@ -1126,7 +1129,7 @@ export async function probeTelegramServerProgress(
   if (!targetUrl) return { reachable: false, exists: false, hasSave: false };
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? window.setTimeout(() => controller.abort(), 2800) : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 3500) : null;
   try {
     const res = await fetch(targetUrl, {
       method: 'POST',
@@ -1147,6 +1150,11 @@ export async function probeTelegramServerProgress(
       day: typeof data.day === 'number' ? data.day : undefined,
       netWorth: typeof data.netWorth === 'number' ? data.netWorth : undefined,
       nick: typeof data.nick === 'string' ? data.nick : undefined,
+      legacyTransferEligible: Boolean(data.legacyTransferEligible),
+      migratedFromRegion:
+        typeof data.migratedFromRegion === 'string' && data.migratedFromRegion
+          ? data.migratedFromRegion
+          : null,
     };
   } catch {
     return { reachable: false, exists: false, hasSave: false };

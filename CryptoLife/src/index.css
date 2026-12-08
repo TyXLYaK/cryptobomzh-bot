@@ -64,8 +64,20 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.safe-pt {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-sticky-top {
+  top: env(safe-area-inset-top, 0px);
+}
+
 .safe-pb {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.25rem);
+}
+
+.safe-pb-compact {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
 }
 
 .safe-bottom-nav {

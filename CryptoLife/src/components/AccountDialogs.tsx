@@ -58,6 +58,10 @@ function translateNicknameError(code: string | undefined, lang: 'ru' | 'en'): st
         : 'Разрешены только буквы, цифры, пробел и символы _ - .';
     case 'nickname_reserved':
       return en ? 'This nickname is reserved.' : 'Этот никнейм зарезервирован системой.';
+    case 'nickname_taken':
+      return en
+        ? 'This nickname is already taken. Choose another one.'
+        : 'Этот никнейм уже занят другим игроком. Выбери другой.';
     case 'same_nickname':
       return en ? 'Enter a different nickname.' : 'Новый ник совпадает с текущим.';
     case 'nickname_limit_reached':
