@@ -272,14 +272,15 @@ export function useSocialSync({
               Number(remoteStateObj.balance || 0) > 150)
         );
 
-        // Always prefer the cloud save when logging into an account whose ID does not match local cache,
-        // or when the cloud save is newer / has real progress over an untouched Day-1 local state.
+        const isRemoteNewer = remoteSavedAtMs >= localSavedAtMs;
+        // Never overwrite a local save that has real progress with an empty/untouched remote Day 1 save!
         const shouldAdoptRemote =
           Boolean(remote) &&
+          !(localHasProgress && !remoteHasProgress) &&
           (!isSameOwner ||
-            remoteSavedAtMs >= localSavedAtMs ||
-            remoteAdminRev > localAdminRev ||
             (remoteHasProgress && !localHasProgress) ||
+            remoteAdminRev > localAdminRev ||
+            (isRemoteNewer && (!localHasProgress || remoteHasProgress)) ||
             (mode === 'login' && (localUntouched || !localHasProgress)));
 
         let loadedRemote = false;
@@ -415,24 +416,33 @@ export function useSocialSync({
     if (!cloudRaw) return;
     try {
       const localRaw = localStorage.getItem(getActiveSaveStorageKey());
+      let stateToUse: GameState | null = null;
+      let coinsToUse: Coin[] | null = null;
       if (!localRaw) {
         const stayedOnStartScreen =
           stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
         const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
         if (hydrated) {
-          setState(
-            stayedOnStartScreen
-              ? hydrated.state
-              : {
-                  ...hydrated.state,
-                  activeTab: stateRef.current.activeTab,
-                  marketTradeTab: stateRef.current.marketTradeTab,
-                  citySubtab: stateRef.current.citySubtab,
-                  socialSubtab: stateRef.current.socialSubtab,
-                }
-          );
-          setCoins(hydrated.coins);
+          stateToUse = stayedOnStartScreen
+            ? hydrated.state
+            : {
+                ...hydrated.state,
+                activeTab: stateRef.current.activeTab,
+                marketTradeTab: stateRef.current.marketTradeTab,
+                citySubtab: stateRef.current.citySubtab,
+                socialSubtab: stateRef.current.socialSubtab,
+              };
+          coinsToUse = hydrated.coins;
+          setState(stateToUse);
+          setCoins(coinsToUse);
+          stateRef.current = stateToUse;
+          coinsRef.current = coinsToUse;
         }
+      }
+      const cur = stateToUse || stateRef.current;
+      const curCoins = coinsToUse || coinsRef.current;
+      if (cur.day > 1 || cur.balance > 150 || cur.stats.tradesCount > 0) {
+        queueSync(buildSyncPayload(cur, curCoins));
       }
     } catch {
       // Ignore invalid cloud snapshot
@@ -1793,6 +1803,91 @@ export function useSocialSync({
     updateAndSave((s) => ({ ...s, unreadClanChat: false }));
   };
 
+  const handleForceCloudSync = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    if (!hasSession()) {
+      return {
+        ok: false,
+        message: stateRef.current.lang === 'en' ? 'Sign in first to sync.' : 'Сначала войдите в аккаунт.',
+      };
+    }
+    const payload = buildSyncPayload(stateRef.current, coinsRef.current);
+    const ok = await syncNow(payload);
+    if (ok) {
+      void fetchSavedStateWithStatus();
+      return {
+        ok: true,
+        message:
+          stateRef.current.lang === 'en'
+            ? `Cloud save updated! (Day ${stateRef.current.day}, $${stateRef.current.balance.toFixed(2)})`
+            : `Сейв сохранён в облако! (День ${stateRef.current.day}, $${stateRef.current.balance.toFixed(2)})`,
+      };
+    }
+    return {
+      ok: false,
+      message:
+        stateRef.current.lang === 'en'
+          ? 'Cloud sync failed — check connection.'
+          : 'Ошибка синхронизации — проверьте сеть.',
+    };
+  }, [coinsRef, stateRef]);
+
+  const handlePullCloudSave = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    if (!hasSession()) {
+      return {
+        ok: false,
+        message: stateRef.current.lang === 'en' ? 'Sign in first to pull save.' : 'Сначала войдите в аккаунт.',
+      };
+    }
+    const res = await fetchSavedStateWithStatus();
+    if (!res.ok || !res.save) {
+      return {
+        ok: false,
+        message:
+          stateRef.current.lang === 'en'
+            ? 'No remote save found on server.'
+            : 'Сохранение на сервере не найдено.',
+      };
+    }
+    const parsed = parseSave(
+      JSON.stringify({
+        version: (res.save as { version?: number }).version,
+        savedAtMs: Date.parse(res.save.updated_at) || undefined,
+        state: res.save.state,
+        coins: res.save.coins,
+      })
+    );
+    if (!parsed.bundle) {
+      return {
+        ok: false,
+        message: stateRef.current.lang === 'en' ? 'Invalid remote save data.' : 'Повреждённые данные сейва.',
+      };
+    }
+    const stayedOnStartScreen =
+      stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
+    const hydrated = hydrateState(parsed.bundle, undefined, { resetToStartScreen: stayedOnStartScreen });
+    stateRef.current = hydrated.state;
+    coinsRef.current = hydrated.coins;
+    setState(hydrated.state);
+    setCoins(hydrated.coins);
+    const curUid = getAuthUserId();
+    if (curUid) setLocalSaveOwnerUserId(curUid);
+    try {
+      const serialized = JSON.stringify(buildBundle(hydrated.state, hydrated.coins));
+      localStorage.setItem(getActiveSaveStorageKey(), serialized);
+      const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
+      telegram.saveCloud(regionCloudKey, serialized);
+    } catch {
+      // ignore
+    }
+    return {
+      ok: true,
+      message:
+        stateRef.current.lang === 'en'
+          ? `Restored from cloud: Day ${hydrated.state.day}, $${hydrated.state.balance.toFixed(2)}`
+          : `Загружено из облака: День ${hydrated.state.day}, $${hydrated.state.balance.toFixed(2)}`,
+    };
+  }, [coinsRef, setCoins, setState, stateRef]);
+
   return {
     sessionReady,
     hydratingAuth,
@@ -1843,6 +1938,8 @@ export function useSocialSync({
     handleInviteToClan,
     handleRespondClanInvite,
     handleOpenClanChat,
+    handleForceCloudSync,
+    handlePullCloudSave,
     hydrateAfterAuth,
     resetSessionState,
     authenticateTelegramNow,

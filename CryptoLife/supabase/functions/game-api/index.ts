@@ -571,13 +571,43 @@ const supportEmailFrom = (
 const resendApiKey = (Deno.env.get('RESEND_API_KEY') || '').trim();
 const supportWebhookUrl = (Deno.env.get('SUPPORT_WEBHOOK_URL') || '').trim();
 const supportWebhookSecret = (Deno.env.get('SUPPORT_WEBHOOK_SECRET') || '').trim();
-const adminUserIds = new Set(
-  (Deno.env.get('ADMIN_USER_IDS') || '')
-    .split(',')
-    .map((s) => Number(s.trim()))
-    .filter((n) => Number.isSafeInteger(n) && n > 0)
-);
-const isAdminUser = (uid: number | null): boolean => Boolean(uid && adminUserIds.has(uid));
+function parseAdminUserIds(raw: string | undefined | null): Set<number> {
+  const set = new Set<number>();
+  if (!raw) return set;
+  const parts = String(raw)
+    .replace(/[\[\]"']/g, ' ')
+    .split(/[\s,;]+/);
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const n = Number(trimmed);
+    if (Number.isSafeInteger(n) && n > 0) set.add(n);
+  }
+  return set;
+}
+
+function getAdminUserIds(): Set<number> {
+  const combined = [
+    Deno.env.get('ADMIN_USER_IDS'),
+    Deno.env.get('ADMIN_IDS'),
+    Deno.env.get('ADMIN_ID'),
+    Deno.env.get('TELEGRAM_ID'),
+    Deno.env.get('telegram_id'),
+    Deno.env.get('TELEGRAM_ADMIN_IDS'),
+    Deno.env.get('ADMIN_TELEGRAM_ID'),
+    Deno.env.get('TG_ADMIN_ID'),
+    Deno.env.get('TG_ADMIN_IDS'),
+  ]
+    .filter(Boolean)
+    .join(',');
+  return parseAdminUserIds(combined);
+}
+
+const adminUserIds = getAdminUserIds();
+const isAdminUser = (uid: number | null): boolean => {
+  if (!uid || !Number.isSafeInteger(uid) || uid <= 0) return false;
+  return getAdminUserIds().has(uid);
+};
 
 const ADMIN_FREE_AVATARS = ['🥷', '🐸', '🦊', '🤖', '👑', '🤡', '🐋', '👻', '🦥', '😎'];
 const ADMIN_PREMIUM_AVATAR_IDS = SERVER_STAR_CATALOG.filter((s) => s.category === 'avatars' && s.avatarId).map(
@@ -2727,7 +2757,8 @@ async function deliverSupportTicketAlerts(params: {
   `.trim();
 
   // Notify admins via Telegram Bot DM (fire-and-forget safe)
-  if (botToken && adminUserIds.size > 0) {
+  const curAdmins = getAdminUserIds();
+  if (botToken && curAdmins.size > 0) {
     const tgText = [
       `${meta.icon} Новый тикет #${params.ticketId} [${meta.subjectTag}]`,
       `От: ${params.displayName}${params.username ? ` (@${params.username})` : ''} · ID ${params.userId}`,
@@ -2736,7 +2767,7 @@ async function deliverSupportTicketAlerts(params: {
       params.message.slice(0, 600),
     ].join('\n');
     await Promise.all(
-      Array.from(adminUserIds).map((adminId) =>
+      Array.from(curAdmins).map((adminId) =>
         callTelegramApi('sendMessage', {
           chat_id: adminId,
           text: tgText.slice(0, 950),
@@ -4506,7 +4537,7 @@ Deno.serve(async (request) => {
           .eq('qualified', false);
       }
 
-      return json({ ok: true, authoritative: true }, 200, origin);
+      return json({ ok: true, authoritative: true, isAdmin: isAdminUser(userId) }, 200, origin);
     }
 
     // --- One-time account nickname change (strictly enforced 1x limit) ------
@@ -4651,7 +4682,7 @@ Deno.serve(async (request) => {
     // --- Cloud save fetch ---------------------------------------------------
     if (action === 'state' && request.method === 'GET') {
       const playerSave = await loadPlayerSave(userId);
-      return json({ save: playerSave }, 200, origin);
+      return json({ save: playerSave, isAdmin: isAdminUser(userId) }, 200, origin);
     }
 
     // --- Live season leaderboard --------------------------------------------

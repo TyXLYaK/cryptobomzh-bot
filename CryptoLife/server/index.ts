@@ -216,10 +216,27 @@ const SUPPORT_EMAIL_FROM = (
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
 const SUPPORT_WEBHOOK_URL = (process.env.SUPPORT_WEBHOOK_URL || '').trim();
 const SUPPORT_WEBHOOK_SECRET = (process.env.SUPPORT_WEBHOOK_SECRET || '').trim();
-const ADMIN_USER_IDS = parseAdminUserIds(process.env.ADMIN_USER_IDS);
+const getCombinedAdminIds = (): Set<number> => {
+  const combined = [
+    process.env.ADMIN_USER_IDS,
+    process.env.ADMIN_IDS,
+    process.env.ADMIN_ID,
+    process.env.TELEGRAM_ID,
+    process.env.telegram_id,
+    process.env.TELEGRAM_ADMIN_IDS,
+    process.env.ADMIN_TELEGRAM_ID,
+    process.env.TG_ADMIN_ID,
+    process.env.TG_ADMIN_IDS,
+  ]
+    .filter(Boolean)
+    .join(',');
+  return parseAdminUserIds(combined);
+};
+const ADMIN_USER_IDS = getCombinedAdminIds();
 const isAdminUser = (uid: number | null): boolean => {
   if (!uid) return false;
-  if (ADMIN_USER_IDS.size > 0) return ADMIN_USER_IDS.has(uid);
+  const currentAdmins = getCombinedAdminIds();
+  if (currentAdmins.size > 0) return currentAdmins.has(uid);
   return !IS_PRODUCTION && DEV_MODE && uid === 1;
 };
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
@@ -904,7 +921,7 @@ const server = Bun.serve({
           );
         }
 
-        return sendJson({ ok: true, authoritative: true });
+        return sendJson({ ok: true, authoritative: true, isAdmin: isAdminUser(uid) });
       }
 
       if (path === '/api/profile/nickname' && req.method === 'POST') {
@@ -1032,6 +1049,7 @@ const server = Bun.serve({
                 updated_at: save.updated_at,
               }
             : null,
+          isAdmin: isAdminUser(uid),
         });
       }
 
