@@ -21,7 +21,7 @@ const EU_SAVE_OWNER_KEY = 'cryptobomzh_save_owner_eu_v1';
 const RU_SAVE_OWNER_KEY = 'cryptobomzh_save_owner_ru_v1';
 const BACKEND_PREF_TTL_MS = 12 * 60 * 60 * 1000;
 const SYNC_MIN_INTERVAL_MS = 5000;
-const FAILOVER_TIMEOUT_MS = 3500;
+const FAILOVER_TIMEOUT_MS = 9000;
 const REQUEST_TIMEOUT_MS = 12_000;
 
 function withDefaultSignal(init?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): RequestInit | undefined {
@@ -50,15 +50,32 @@ function sanitizeSupabaseBaseUrl(raw: string | undefined): string {
   }
 }
 
+function isSameHostname(urlA: string, urlB: string): boolean {
+  if (!urlA || !urlB) return false;
+  try {
+    return new URL(urlA).hostname.toLowerCase() === new URL(urlB).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function isMoscowHost(url: string, ruServerUrl: string): boolean {
+  if (!url) return false;
+  if (isSameHostname(url, ruServerUrl)) return true;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === 'ru.cryptohobo.ru' || host === 'cryptohobo.ru' || host === 'www.cryptohobo.ru';
+  } catch {
+    return false;
+  }
+}
+
 const PRIMARY_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_URL);
-const FALLBACK_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_FALLBACK_URL);
-const SUPABASE_URLS: string[] = Array.from(
-  new Set([PRIMARY_SUPABASE_URL, FALLBACK_SUPABASE_URL].filter(Boolean))
-);
+const RAW_FALLBACK_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_FALLBACK_URL);
 
 const DEFAULT_PROD_RU_SERVER_URL = 'https://ru.cryptohobo.ru';
 
-function detectRuServerUrl(): string {
+function detectRuServerUrl(hasPrimaryEu: boolean): string {
   const explicit = sanitizeSupabaseBaseUrl(import.meta.env.VITE_RU_SERVER_URL);
   if (explicit) return explicit;
   try {
@@ -68,13 +85,20 @@ function detectRuServerUrl(): string {
   } catch {
     // ignore
   }
-  if (SUPABASE_URLS.length > 0) {
+  if (hasPrimaryEu || RAW_FALLBACK_SUPABASE_URL) {
     return DEFAULT_PROD_RU_SERVER_URL;
   }
   return '';
 }
 
-const RU_SERVER_URL = detectRuServerUrl();
+const RU_SERVER_URL = detectRuServerUrl(Boolean(PRIMARY_SUPABASE_URL));
+const FALLBACK_SUPABASE_URL =
+  RAW_FALLBACK_SUPABASE_URL && !isMoscowHost(RAW_FALLBACK_SUPABASE_URL, RU_SERVER_URL)
+    ? RAW_FALLBACK_SUPABASE_URL
+    : '';
+const SUPABASE_URLS: string[] = Array.from(
+  new Set([PRIMARY_SUPABASE_URL, FALLBACK_SUPABASE_URL].filter(Boolean))
+);
 
 export function isRuServerConfigured(): boolean {
   return Boolean(RU_SERVER_URL);
@@ -761,16 +785,8 @@ export interface TelegramLinkStartResult {
 }
 
 export async function startTelegramLinkAuth(startParam?: string): Promise<TelegramLinkStartResult> {
-  try {
-    const rawRes = await apiFetch('/auth/telegram-link/start', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
-      },
-      body: JSON.stringify({ startParam: startParam || '' }),
-    });
-    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+  const expectedRegion = activeServerRegion;
+  const parseLinkPayload = (rawRes: Response, res: Record<string, unknown> | null): TelegramLinkStartResult => {
     if (!rawRes.ok || !res?.ok || typeof res.code !== 'string' || typeof res.botUrl !== 'string') {
       return {
         ok: false,
@@ -778,6 +794,49 @@ export async function startTelegramLinkAuth(startParam?: string): Promise<Telegr
       };
     }
     return { ok: true, code: res.code, botUrl: res.botUrl };
+  };
+
+  try {
+    const reqInit: RequestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({ startParam: startParam || '' }),
+    };
+    const rawRes = await apiFetch('/auth/telegram-link/start', reqInit);
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    let parsed = parseLinkPayload(rawRes, res);
+    if (!parsed.ok || !parsed.code) return parsed;
+
+    // If EU mode ever received an `ru_` code (e.g. a fallback URL routed to Moscow VPS),
+    // clear any pinned fallback preference and retry primary Supabase directly.
+    if (expectedRegion === 'eu' && parsed.code.startsWith('ru_')) {
+      setActiveSupabaseUrlIndex(0);
+      if (PRIMARY_SUPABASE_URL) {
+        try {
+          const directRes = await fetch(
+            buildEndpointForBase(PRIMARY_SUPABASE_URL, '/auth/telegram-link/start'),
+            withDefaultSignal(reqInit)
+          );
+          const directJson = (await directRes.json().catch(() => null)) as Record<string, unknown> | null;
+          parsed = parseLinkPayload(directRes, directJson);
+          if (!parsed.ok || !parsed.code) return parsed;
+        } catch {
+          return { ok: false, error: 'eu_server_misrouted' };
+        }
+      }
+      if (parsed.code.startsWith('ru_')) {
+        return { ok: false, error: 'eu_server_misrouted' };
+      }
+    }
+
+    if (expectedRegion === 'ru' && !parsed.code.startsWith('ru_')) {
+      return { ok: false, error: 'ru_server_misrouted' };
+    }
+
+    return parsed;
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -791,6 +850,12 @@ export interface TelegramLinkPollResult {
 }
 
 export async function pollTelegramLinkAuth(code: string): Promise<TelegramLinkPollResult> {
+  if (activeServerRegion === 'eu' && code.startsWith('ru_')) {
+    return { ok: false, status: 'error', error: 'eu_server_misrouted' };
+  }
+  if (activeServerRegion === 'ru' && !code.startsWith('ru_')) {
+    return { ok: false, status: 'error', error: 'ru_server_misrouted' };
+  }
   try {
     const rawRes = await apiFetch('/auth/telegram-link/poll', {
       method: 'POST',

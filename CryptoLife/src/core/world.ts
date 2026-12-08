@@ -20,8 +20,8 @@ export function getCoinPriceBounds(coinId: CoinId): { base: number; floor: numbe
 export const PRICE_TICK_MS = 800;
 /** Number of 800ms price jumps per candlestick (8 ticks = 6.4 seconds). */
 export const CANDLE_TICKS = 8;
-/** Balanced 0.8s step scale (~0.24/s volatility) so charts feel lively and organic without erratic spikes. */
-export const PRICE_STEP_SCALE = 0.215;
+/** Strongly damped 0.8s step scale calibrated for 8-tick candles so ticks stay smooth and controlled. */
+export const PRICE_STEP_SCALE = 0.065;
 /** 144 ticks at 800ms = 18 full eight-tick candles of live chart history. */
 export const PRICE_HISTORY_LIMIT = 144;
 
@@ -106,24 +106,32 @@ export function stepPrices(coins: Coin[], opts: PriceStepOptions, rng: Rng): Coi
   return coins.map((c) => {
     const { base, floor, ceiling, isHighBeta } = getCoinPriceBounds(c.id);
     const newsEffect = opts.newsEffects?.[c.id] || 0;
-    const impulse = opts.newsChanged ? newsEffect * 0.14 : newsEffect * 0.022 * scale;
+    const impulse = opts.newsChanged ? newsEffect * 0.032 : newsEffect * 0.008 * scale;
     const isWhaleCoin = opts.whale.isActive && opts.whale.coinId === c.id;
-    const volMult = isWhaleCoin ? 1.2 : 1;
-    const whaleDrift = isWhaleCoin ? (opts.whale.direction === 'pump' ? 0.0036 : -0.0036) * scale : 0;
+    const volMult = isWhaleCoin ? 1.08 : 1;
+    const whaleDrift = isWhaleCoin ? (opts.whale.direction === 'pump' ? 0.009 : -0.009) * scale : 0;
 
-    // Mean-reverting Ornstein-Uhlenbeck pull in log-price space prevents runaway inflation
+    // Mean-reverting Ornstein-Uhlenbeck pull in log-price space prevents runaway swings
     const safeCur = Math.max(floor * 0.5, c.price);
     const logRatio = Math.log(safeCur / base);
-    const reversionBase = (isHighBeta ? 0.01 : 0.016) * scale;
-    const bandEdge = isHighBeta ? 0.32 : 0.22;
+    const reversionBase = (isHighBeta ? 0.018 : 0.025) * scale;
+    const bandEdge = isHighBeta ? 0.24 : 0.16;
     const excessPull =
       Math.abs(logRatio) > bandEdge
-        ? 0.04 * scale * Math.sign(logRatio) * (Math.abs(logRatio) - bandEdge)
+        ? 0.06 * scale * Math.sign(logRatio) * (Math.abs(logRatio) - bandEdge)
         : 0;
     const reversion = -reversionBase * logRatio - excessPull;
 
-    const randomStep = opts.walk ? (rng.next() - 0.5) * c.vol * volMult * scale : 0;
-    const maxStep = opts.newsChanged ? 0.02 : 0.045 * scale;
+    // Map single uniform draw to symmetric triangular [-0.5, +0.5] so typical moves stay calm
+    // and extreme single-tick spikes become rare while preserving 1 rng.next() call per coin.
+    let randomStep = 0;
+    if (opts.walk) {
+      const u = Math.max(0, Math.min(1, rng.next()));
+      const tri = u < 0.5 ? (Math.sqrt(2 * u) - 1) * 0.5 : (1 - Math.sqrt(2 * (1 - u))) * 0.5;
+      randomStep = tri * c.vol * volMult * scale;
+    }
+
+    const maxStep = opts.newsChanged ? 0.006 : 0.022 * scale;
     const netReturn = Math.max(-maxStep, Math.min(maxStep, randomStep + impulse + whaleDrift + reversion));
     const rawPrice = safeCur * Math.exp(netReturn);
     const clamped = Math.max(floor, Math.min(ceiling, rawPrice));

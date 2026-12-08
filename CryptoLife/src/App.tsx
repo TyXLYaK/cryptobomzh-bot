@@ -732,7 +732,7 @@ export default function App() {
         }
         const applied = setSelectedServerRegion('ru');
         setServerRegionState(applied);
-        telegram.setCloudValue('cb_server_region_v1', applied);
+        telegram.setCloudValue(SERVER_REGION_KEY, applied);
         const authedOnRu = await apiAuth(initData, telegram.getUserInfo()?.displayName);
         if (!authedOnRu) {
           return { ok: false, error: 'transfer_failed' };

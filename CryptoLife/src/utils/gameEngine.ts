@@ -73,15 +73,18 @@ export function formatDurationHhMmSs(ms: number, lang: 'ru' | 'en' = 'ru'): stri
 
 export function createInitialCoins(rng: Rng = defaultRng): Coin[] {
   return INITIAL_COINS.map((c) => {
-    const arr: number[] = [];
-    let p = c.price * 0.96;
+    const rev: number[] = [c.price];
+    let p = c.price;
     const decimals = c.price < 0.001 ? 7 : c.price < 0.01 ? 6 : 4;
     for (let i = 0; i < 143; i++) {
-      const delta = (rng.next() - 0.48) * c.vol * 0.7 * PRICE_STEP_SCALE;
-      p = Math.max(c.price * 0.4, Number((p * (1 + delta)).toFixed(decimals)));
-      arr.push(p);
+      const u = Math.max(0, Math.min(1, rng.next()));
+      const tri = u < 0.5 ? (Math.sqrt(2 * u) - 1) * 0.5 : (1 - Math.sqrt(2 * (1 - u))) * 0.5;
+      const pull = Math.log(Math.max(0.000001, p) / c.price) * -0.012;
+      const delta = tri * c.vol * 0.75 * PRICE_STEP_SCALE + pull;
+      p = Math.max(c.price * 0.65, Math.min(c.price * 1.45, Number((p * Math.exp(delta)).toFixed(decimals))));
+      rev.push(p);
     }
-    arr.push(c.price);
+    const arr = rev.reverse();
     return {
       ...c,
       prevPrice: arr[arr.length - 2] ?? c.price,

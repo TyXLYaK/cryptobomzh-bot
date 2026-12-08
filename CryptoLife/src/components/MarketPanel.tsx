@@ -313,24 +313,24 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     const rawSpan = Math.max(0, rawMax - rawMin);
     const mid = (rawMax + rawMin) / 2 || activeCoin.price;
 
-    // Enforce a minimum Y-range floor + vertical breathing room so tiny 1s moves
-    // don't stretch to fill the whole chart height and make candles jump erratically.
+    // Enforce a comfortable Y-range floor + vertical breathing room so routine moves
+    // render as proportional candles instead of stretching to fill the chart height.
     const minFloorSpan = Math.max(
-      mid * Math.max(0.015, activeCoin.vol * 0.9),
+      mid * Math.max(0.008, activeCoin.vol * 0.7),
       activeCoin.price < 0.001 ? 0.000005 : activeCoin.price < 0.01 ? 0.00002 : 0.0001
     );
-    const paddedSpan = Math.max(rawSpan, minFloorSpan) * 1.24;
+    const paddedSpan = Math.max(rawSpan, minFloorSpan) * 1.32;
     const targetMin = mid - paddedSpan / 2;
     const targetMax = mid + paddedSpan / 2;
 
-    // Smooth Y-axis damping: expand immediately on real breakouts, ease gently on contractions
+    // Smooth Y-axis damping: expand immediately on real breakouts, ease slowly on contractions
     const scaleKey = `${activeCoin.id}:${state.chartStyle}`;
     const prevScale = chartScaleRef.current;
     let viewMin = targetMin;
     let viewMax = targetMax;
     if (prevScale && prevScale.key === scaleKey) {
-      viewMin = rawMin < prevScale.min ? targetMin : prevScale.min + (targetMin - prevScale.min) * 0.2;
-      viewMax = rawMax > prevScale.max ? targetMax : prevScale.max + (targetMax - prevScale.max) * 0.2;
+      viewMin = rawMin < prevScale.min ? targetMin : prevScale.min + (targetMin - prevScale.min) * 0.08;
+      viewMax = rawMax > prevScale.max ? targetMax : prevScale.max + (targetMax - prevScale.max) * 0.08;
       if (rawMin < viewMin) viewMin = targetMin;
       if (rawMax > viewMax) viewMax = targetMax;
     }

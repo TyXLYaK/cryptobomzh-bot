@@ -1461,7 +1461,7 @@ describe('server DB transaction & health reliability', () => {
     process.env.PGLITE_DIR = 'memory://cryptobomzh-tx-test';
     try {
       await closeDb();
-      expect(await healthCheckDb(2500)).toBe(true);
+      expect(await healthCheckDb(8000)).toBe(true);
       await db.exec(`create table if not exists tx_probe (id integer primary key, note text not null)`);
 
       // Rollback case

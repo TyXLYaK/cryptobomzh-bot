@@ -41,7 +41,7 @@ export const SEASON_DAYS = 21;
 export const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
 
 export const INITIAL_COINS: Coin[] = [
-  { id: 'BTC', name: 'BTC', full: 'Bitcoin', icon: '₿', price: 62000, prevPrice: 62000, vol: 0.016, history: [] },
+  { id: 'BTC', name: 'BTC', full: 'Bitcoin', icon: '₿', price: 62000, prevPrice: 62000, vol: 0.009, history: [] },
   { id: 'ETH', name: 'ETH', full: 'Ethereum', icon: 'Ξ', price: 3100, prevPrice: 3100, vol: 0.02, history: [] },
   { id: 'SOL', name: 'SOL', full: 'Solana', icon: '◎', price: 145, prevPrice: 145, vol: 0.028, history: [] },
   { id: 'TON', name: 'TON', full: 'Toncoin', icon: '💎', price: 6.4, prevPrice: 6.4, vol: 0.024, history: [] },
