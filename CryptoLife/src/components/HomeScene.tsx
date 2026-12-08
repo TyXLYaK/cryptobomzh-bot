@@ -680,38 +680,140 @@ const HeroCharacterGroup: React.FC<{
           </>
         )}
 
-        {/* Right Arm + Luxury Watch + Glowing Trading Smartphone */}
-        <path
-          d="M272 185 C289 196 293 222 277 239 L262 228 C272 216 270 202 262 196 Z"
-          fill={o.jacketDark}
-          stroke="#0f172a"
-          strokeWidth="2.8"
-          strokeLinejoin="round"
-        />
-        {o.goldAccent && (
-          <g>
-            <rect x="266" y="225" width="11.5" height="5.5" rx="2" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.4" />
-            <circle cx="272" cy="227.7" r="1.4" fill="#fef9c3" />
+        {/* Right Arm + Cuff + Luxury Watch + Natural Hand Grip on Modern Trading Smartphone */}
+        <g>
+          {/* Upper arm & bent forearm raised naturally to check live charts */}
+          <path
+            d="M266 181 C282 188 294 209 292 226 C290 237 278 238 273 229 L272 215 L264 198 Z"
+            fill={o.jacketDark}
+            stroke="#0f172a"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          {/* Forearm angled up toward the phone */}
+          <path
+            d="M289 225 C287 236 274 236 271 226 L273 207 L287 210 Z"
+            fill={o.jacket}
+            stroke="#0f172a"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+          {/* Subtle elbow fold */}
+          <path d="M276 225 Q282 222 287 224" fill="none" stroke="#0f172a" strokeWidth="1.5" strokeLinecap="round" opacity="0.55" />
+          {/* Sleeve cuff */}
+          <path
+            d="M272 208 L287.5 211"
+            stroke={o.style === 'tux' || o.style === 'suit' ? '#f8fafc' : o.jacketDark}
+            strokeWidth="4.2"
+            strokeLinecap="round"
+          />
+          <path d="M272 208 L287.5 211" stroke="#0f172a" strokeWidth="1.2" strokeLinecap="round" opacity="0.7" />
+          {/* Luxury gold watch on wrist */}
+          {o.goldAccent && (
+            <g transform="translate(279.5, 206.5) rotate(11)">
+              <rect x="-7.5" y="-2.4" width="15" height="4.8" rx="2" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.4" />
+              <circle cx="0" cy="0" r="2.1" fill="#fef3c7" stroke="#0f172a" strokeWidth="1.1" />
+              <line x1="0" y1="0" x2="0" y2="-1.1" stroke="#0f172a" strokeWidth="0.9" strokeLinecap="round" />
+            </g>
+          )}
+
+          {/* Back palm cradling bottom of phone */}
+          <path
+            d="M274 205 C272 197 277 192 284 193 C291 194 294 201 290 208 C286 212 276 211 274 205 Z"
+            fill="url(#skinGrad)"
+            stroke="#0f172a"
+            strokeWidth="2.1"
+            strokeLinejoin="round"
+          />
+
+          {/* Modern slim-bezel smartphone angled cleanly toward the hero & viewer */}
+          <g transform="translate(273, 174) rotate(-8)">
+            {/* Ambient OLED screen glow */}
+            <ellipse
+              cx="10"
+              cy="17"
+              rx="18"
+              ry="22"
+              fill={isSad ? '#38bdf8' : '#34d399'}
+              opacity="0.18"
+            />
+            {/* Side power button */}
+            <rect x="20.2" y="9" width="1.6" height="5.5" rx="0.8" fill="#475569" />
+            {/* Metallic outer frame */}
+            <rect
+              x="0"
+              y="0"
+              width="20.5"
+              height="34.5"
+              rx="4.4"
+              fill="#0f172a"
+              stroke="#020617"
+              strokeWidth="2.1"
+            />
+            {/* Inner titanium rim */}
+            <rect
+              x="1.2"
+              y="1.2"
+              width="18.1"
+              height="32.1"
+              rx="3.4"
+              fill="none"
+              stroke="#475569"
+              strokeWidth="0.8"
+            />
+            {/* Dark OLED terminal display */}
+            <rect
+              x="2.3"
+              y="2.6"
+              width="15.9"
+              height="29.2"
+              rx="2.3"
+              fill={isSad ? '#082f49' : '#042f2e'}
+            />
+            {/* Dynamic island notch */}
+            <rect x="7.4" y="3.7" width="5.7" height="1.5" rx="0.75" fill="#020617" />
+            {/* Subtle terminal grid lines */}
+            <line x1="3.5" y1="12" x2="17" y2="12" stroke="rgba(148,163,184,0.16)" strokeWidth="0.6" />
+            <line x1="3.5" y1="19" x2="17" y2="19" stroke="rgba(148,163,184,0.16)" strokeWidth="0.6" />
+            {/* Mini ticker status dot & bar */}
+            <circle cx="4.8" cy="7.5" r="1.1" fill={isSad ? '#38bdf8' : '#4ade80'} />
+            <rect x="7" y="6.8" width="6.5" height="1.4" rx="0.7" fill="rgba(226,232,240,0.45)" />
+            {/* Crisp mini candlestick chart */}
+            <line x1="5.2" y1="16.5" x2="5.2" y2="25.5" stroke="#fb7185" strokeWidth="0.8" />
+            <rect x="4.1" y="18.5" width="2.2" height="4.8" rx="0.5" fill="#f43f5e" />
+
+            <line x1="8.7" y1="14" x2="8.7" y2="23" stroke="#34d399" strokeWidth="0.8" />
+            <rect x="7.6" y="16" width="2.2" height="5.2" rx="0.5" fill="#10b981" />
+
+            <line x1="12.2" y1="11.5" x2="12.2" y2="20" stroke="#4ade80" strokeWidth="0.8" />
+            <rect x="11.1" y="13.2" width="2.2" height="4.8" rx="0.5" fill="#34d399" />
+
+            <line x1="15.6" y1="8.8" x2="15.6" y2="17.5" stroke="#86efac" strokeWidth="0.9" />
+            <rect x="14.5" y="10.4" width="2.2" height="5.4" rx="0.5" fill="#4ade80" />
+
+            {/* Bottom action pill bar on phone screen */}
+            <rect x="4.2" y="27.2" width="5.4" height="2.4" rx="1" fill="#10b981" opacity="0.85" />
+            <rect x="10.8" y="27.2" width="5.4" height="2.4" rx="1" fill="#f43f5e" opacity="0.75" />
+            {/* Diagonal glass specular highlight */}
+            <polygon points="3,3 9.5,3 3,13" fill="rgba(255,255,255,0.12)" />
           </g>
-        )}
-        {/* Hand */}
-        <circle cx="272" cy="236" r="7.5" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="2.3" />
-        {/* Glowing Trading Smartphone */}
-        <g transform="translate(274, 211) rotate(12)">
-          {/* Soft screen illumination halo */}
-          <ellipse cx="8" cy="12" rx="14" ry="18" fill={isSad ? '#38bdf8' : '#34d399'} opacity="0.2" />
-          <rect x="0" y="0" width="15.5" height="26" rx="3.2" fill="#0f172a" stroke="#020617" strokeWidth="2" />
-          <rect x="2" y="3" width="11.5" height="19" rx="1.6" fill="#064e3b" />
-          {/* Crisp mini candlesticks on phone */}
-          <rect x="3.5" y="13" width="2" height="5" rx="0.5" fill="#f43f5e" />
-          <rect x="6.8" y="9" width="2" height="7" rx="0.5" fill="#34d399" />
-          <rect x="10.1" y="5.5" width="2" height="8" rx="0.5" fill="#4ade80" />
-          <line x1="11.1" y1="4" x2="11.1" y2="15" stroke="#86efac" strokeWidth="0.9" />
+
+          {/* Front layer: curled fingers gripping right edge of phone */}
+          <ellipse cx="294.2" cy="188.2" rx="3.4" ry="2.2" transform="rotate(-10 294.2 188.2)" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="1.7" />
+          <ellipse cx="294.8" cy="193.2" rx="3.5" ry="2.2" transform="rotate(-8 294.8 193.2)" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="1.7" />
+          <ellipse cx="294.1" cy="198.1" rx="3.1" ry="2.0" transform="rotate(-6 294.1 198.1)" fill="url(#skinGrad)" stroke="#0f172a" strokeWidth="1.7" />
+          {/* Front layer: thumb resting naturally along left-bottom bezel */}
+          <path
+            d="M274.2 199.2 C271.8 195.8 273.5 191.2 277.2 191.5 C280.2 191.8 281.5 195.2 279.6 198.8 C278.4 201 275.6 201.1 274.2 199.2 Z"
+            fill="url(#skinGrad)"
+            stroke="#0f172a"
+            strokeWidth="1.8"
+          />
         </g>
 
         {/* Floating Holographic Trading HUD when player owns bot/quant/pro-desk */}
         {hasTerminalProp && (
-          <g transform="translate(292, 174)">
+          <g transform="translate(306, 166)">
             <rect
               x="0"
               y="0"
@@ -915,11 +1017,11 @@ const VehicleGroup: React.FC<{
   isOnBox: boolean;
   onClick: () => void;
 }> = ({ carId, isOnBox, onClick }) => {
-  if (carId === 'car_none' && !isOnBox) return null;
+  if (carId === 'car_none') return null;
 
   return (
     <g
-      transform={carId === 'car_none' ? 'translate(462, 332)' : 'translate(476, 334)'}
+      transform="translate(476, 334)"
       onClick={onClick}
       className="cursor-pointer"
     >

@@ -81,8 +81,10 @@ export const DONATE_CONFIG = {
     dayStressRelief: 4,
   },
   jobBoost: {
-    jobMult: 1.12,
-    durationMult: 0.8,
+    p2pEdge: 0.01,
+    tradeEdge: 0.006,
+    foodFocusBonus: 4,
+    sleepStressRelief: 4,
   },
   traderBoost: {
     maxFocusBonus: 20,
@@ -95,7 +97,7 @@ export const DONATE_CONFIG = {
     maxStressBonus: 35,
     dayFocusBonus: 8,
     dayStressRelief: 5,
-    jobMult: 1.1,
+    tradeEdge: 0.008,
     focusRegenSecCut: 15,
     focusRegenAmountBonus: 1,
     stressReliefSecCut: 5,
@@ -631,11 +633,11 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     id: 'sku_boost_job_24h',
     category: 'boosts',
     stars: 80,
-    icon: '🛵',
-    ruTitle: 'Турбо-смены',
-    enTitle: 'Fast Shifts',
-    ruDesc: '⏱️-20% смены · +12% смены',
-    enDesc: '⏱️-20% jobs · +12% jobs',
+    icon: '⚡',
+    ruTitle: 'Ритм трейдера',
+    enTitle: 'Trader Rhythm',
+    ruDesc: '+1% P2P · +0.6% сделка · +4⚡/еда · -4🧠/сон',
+    enDesc: '+1% P2P · +0.6% edge · +4⚡/food · -4🧠/sleep',
     ruTag: '24ч',
     enTag: '24h',
     boostId: 'boost_job_24h',
@@ -662,8 +664,8 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     icon: '⭐',
     ruTitle: 'VIP-комфорт',
     enTitle: 'VIP Comfort',
-    ruDesc: '+35⚡/max · +35🧠/max · +1⚡/пассив · -1🧠/пассив · ⏱️-15с ⚡ · ⏱️-5с 🧠 · +8⚡/утро · -5🧠/утро · +10% смены',
-    enDesc: '+35⚡/max · +35🧠/max · +1⚡/regen · -1🧠/regen · ⏱️-15s ⚡ · ⏱️-5s 🧠 · +8⚡/day · -5🧠/day · +10% jobs',
+    ruDesc: '+35⚡/max · +35🧠/max · +1⚡/пассив · -1🧠/пассив · ⏱️-15с ⚡ · ⏱️-5с 🧠 · +8⚡/утро · -5🧠/утро · +0.8% сделка',
+    enDesc: '+35⚡/max · +35🧠/max · +1⚡/regen · -1🧠/regen · ⏱️-15s ⚡ · ⏱️-5s 🧠 · +8⚡/day · -5🧠/day · +0.8% edge',
     ruTag: '7д',
     enTag: '7d',
     boostId: 'boost_vip_7d',
@@ -791,10 +793,8 @@ export function hasVipActive(state: Pick<GameState, 'donate'>, nowMs = Date.now(
 }
 
 export function getSideJobDurationMultiplier(
-  state: Pick<GameState, 'donate'>,
-  nowMs = Date.now()
+  _state: Pick<GameState, 'donate'>,
+  _nowMs = Date.now()
 ): number {
-  return isBoostActive(state.donate, 'boost_job_24h', nowMs)
-    ? DONATE_CONFIG.jobBoost.durationMult
-    : 1;
+  return 1;
 }

@@ -114,23 +114,6 @@ export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatC
       tone: 'indigo',
     });
   }
-  if (bonus.jobMult && bonus.jobMult > 1) {
-    chips.push({
-      text: en
-        ? `+${Math.round((bonus.jobMult - 1) * 100)}% jobs`
-        : `+${Math.round((bonus.jobMult - 1) * 100)}% смены`,
-      tone: 'amber',
-    });
-  }
-  if (bonus.jobFocusMult && bonus.jobFocusMult < 1) {
-    chips.push({
-      text: en
-        ? `-${Math.round((1 - bonus.jobFocusMult) * 100)}% ⚡/job`
-        : `-${Math.round((1 - bonus.jobFocusMult) * 100)}% ⚡/смен`,
-      tone: 'emerald',
-    });
-  }
-
   return chips;
 }
 
@@ -244,28 +227,32 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
         { text: '⚔️ +6% PnL', tone: 'emerald' },
       ];
 
-    // Branch 5: Hustle / Shifts
+    // Branch 5: Ops & Comfort
     case 'clan_job_1':
-      return [{ text: en ? '+4% jobs' : '+4% смены', tone: 'amber' }];
+      return [
+        { text: en ? '+2⚡/food' : '+2⚡/еда', tone: 'emerald' },
+        { text: en ? '-2🧠/food' : '-2🧠/еда', tone: 'sky' },
+      ];
     case 'clan_job_2':
       return [
-        { text: en ? '-5% ⚡/job' : '-5% ⚡/смен', tone: 'emerald' },
-        { text: en ? '+4% jobs' : '+4% смены', tone: 'amber' },
+        { text: en ? '+3⚡/day' : '+3⚡/утро', tone: 'emerald' },
+        { text: en ? '-3🧠/day' : '-3🧠/утро', tone: 'sky' },
       ];
     case 'clan_job_agency':
       return [
-        { text: en ? '+8% jobs' : '+8% смены', tone: 'amber' },
-        { text: en ? '-8% ⚡/job' : '-8% ⚡/смен', tone: 'emerald' },
+        { text: en ? '-12% slip' : '-12% спред', tone: 'sky' },
+        { text: en ? '+0.5% edge' : '+0.5% сделка', tone: 'indigo' },
       ];
     case 'clan_job_4':
       return [
-        { text: en ? '+8% jobs' : '+8% смены', tone: 'amber' },
-        { text: en ? '+3⚡/day' : '+3⚡/утро', tone: 'emerald' },
+        { text: en ? '+4⚡/day' : '+4⚡/утро', tone: 'emerald' },
+        { text: en ? '-4🧠/sleep' : '-4🧠/сон', tone: 'sky' },
       ];
     case 'clan_job_5':
       return [
-        { text: en ? '+10% jobs' : '+10% смены', tone: 'amber' },
-        { text: en ? '-8% ⚡/job' : '-8% ⚡/смен', tone: 'emerald' },
+        { text: en ? '-6% fee' : '-6% ком.', tone: 'sky' },
+        { text: en ? '+5⚡/sleep' : '+5⚡/сон', tone: 'emerald' },
+        { text: '⚔️ +4% PnL', tone: 'amber' },
       ];
 
     default:
@@ -292,8 +279,10 @@ export function getDonateBoostChips(boostId: DonateBoostId, lang: 'ru' | 'en'): 
       ];
     case 'boost_job_24h':
       return [
-        { text: en ? '⏱️-20% jobs' : '⏱️-20% смены', tone: 'amber' },
-        { text: en ? '+12% jobs' : '+12% смены', tone: 'amber' },
+        { text: '+1% P2P', tone: 'amber' },
+        { text: en ? '+0.6% edge' : '+0.6% сделка', tone: 'indigo' },
+        { text: en ? '+4⚡/food' : '+4⚡/еда', tone: 'emerald' },
+        { text: en ? '-4🧠/sleep' : '-4🧠/сон', tone: 'sky' },
       ];
     case 'boost_trader_24h':
       return [
@@ -312,7 +301,7 @@ export function getDonateBoostChips(boostId: DonateBoostId, lang: 'ru' | 'en'): 
         { text: en ? '⏱️-5s 🧠' : '⏱️-5с 🧠', tone: 'sky' },
         { text: en ? '+8⚡/day' : '+8⚡/утро', tone: 'emerald' },
         { text: en ? '-5🧠/day' : '-5🧠/утро', tone: 'sky' },
-        { text: en ? '+10% jobs' : '+10% смены', tone: 'amber' },
+        { text: en ? '+0.8% edge' : '+0.8% сделка', tone: 'indigo' },
       ];
     default:
       return [];

@@ -8,7 +8,14 @@ import {
   type PassiveTimers,
 } from '../core/balance';
 import { createCounterRng } from '../core/rng';
-import { PRICE_TICK_MS, rollStreetEvent, stepPrices } from '../core/world';
+import {
+  PRICE_HISTORY_LIMIT,
+  PRICE_TICK_MS,
+  rollStreetEvent,
+  stepPrices,
+  type MarketMicroStateMap,
+} from '../core/world';
+import type { AuthoritativeMarketResponse, MarketNewsSnapshot } from '../core/marketFeed';
 import { getListingRoundState } from '../core/listing';
 import { computeCopySessionState } from '../core/copytrade';
 import { evaluateAchievements } from '../core/achievements';
@@ -26,6 +33,7 @@ import {
   formatShortTime,
   formatUsd,
   getFuturesPnl,
+  getFuturesRawPnl,
   getMaxFocus,
   getMaxStress,
   getNetWorth,
@@ -41,6 +49,7 @@ import {
   isUserOrderFillable,
   rollWhaleDirection,
 } from '../utils/gameEngine';
+import { fetchAuthoritativeMarket, getMarketStreamUrl } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 
@@ -57,6 +66,12 @@ interface UseSimulationLoopParams {
   paused?: boolean;
 }
 
+interface QueuedServerTick {
+  tickSeq: number;
+  prices: Partial<Record<CoinId, number>>;
+  news?: MarketNewsSnapshot;
+}
+
 export function useSimulationLoop({
   stateRef,
   coinsRef,
@@ -71,8 +86,13 @@ export function useSimulationLoop({
 }: UseSimulationLoopParams) {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const simSubTickRef = useRef(0);
+  const simSubTickRef = useRef(Math.floor(Date.now() / PRICE_TICK_MS));
+  const localRngSeedRef = useRef(stateRef.current.rngSeed);
+  const localRngCursorRef = useRef(stateRef.current.rngCounter || 0);
   const pendingNewsShockRef = useRef(false);
+  const localNewsAgeRef = useRef(6);
+  const localNewsTrapRef = useRef(false);
+  const localMicroStateRef = useRef<MarketMicroStateMap>({});
   const passiveTimersRef = useRef<PassiveTimers>({
     focusRegenSec: 0,
     stressReliefSec: 0,
@@ -86,10 +106,25 @@ export function useSimulationLoop({
   const lastTickMsRef = useRef<number>(Date.now());
   const whalePulseRef = useRef<{
     hourIndex: number;
-    pulseIndex: number;
     coinId: CoinId;
     direction: 'pump' | 'dump';
+    phaseAge: number;
+    phaseDur: number;
+    stopHunt: boolean;
   } | null>(null);
+  const serverMarketRef = useRef<{
+    connected: boolean;
+    lastTickSeq: number;
+    lastContactMs: number;
+    lastNewsSlot: number;
+    queue: QueuedServerTick[];
+  }>({
+    connected: false,
+    lastTickSeq: 0,
+    lastContactMs: 0,
+    lastNewsSlot: -1,
+    queue: [],
+  });
   const energyWarningSecLeftRef = useRef(0);
   const [energyWarningSecLeft, setEnergyWarningSecLeft] = useState(0);
 
@@ -98,69 +133,54 @@ export function useSimulationLoop({
     setEnergyWarningSecLeft(0);
   }, []);
 
-  // Market Price Tick (every 800ms):
-  // Steps coin prices, checks Spot Limit Orders, Futures TP/SL/Liquidation,
-  // Turbo Option expiry, and peak net worth with zero impact on the 1s game clock.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (pausedRef.current) return;
-      const tickNowMs = Date.now();
-      const prevS = stateRef.current;
-      if (prevS.gameOverReason) return;
-
-      simSubTickRef.current += 1;
-
-      const tickRng = createCounterRng(prevS.rngSeed, prevS.rngCounter);
-      const newsChanged = pendingNewsShockRef.current;
-      pendingNewsShockRef.current = false;
-
-      const activeNews = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length];
-      const whale = getWhaleWaveState(tickNowMs);
-      let activeWhaleDirection: 'pump' | 'dump' = whale.direction;
-      if (whale.isActive) {
-        const prevPulse = whalePulseRef.current;
-        if (
-          !prevPulse ||
-          prevPulse.hourIndex !== whale.hourIndex ||
-          prevPulse.pulseIndex !== whale.pulseIndex ||
-          prevPulse.coinId !== whale.coinId
-        ) {
-          const liveTarget = coinsRef.current.find((c) => c.id === whale.coinId);
-          const rolledDir = rollWhaleDirection(
-            whale.coinId,
-            liveTarget ? liveTarget.price : 0,
-            tickRng.next()
-          );
-          whalePulseRef.current = {
-            hourIndex: whale.hourIndex,
-            pulseIndex: whale.pulseIndex,
-            coinId: whale.coinId,
-            direction: rolledDir,
-          };
-          activeWhaleDirection = rolledDir;
-        } else {
-          activeWhaleDirection = prevPulse.direction;
-        }
-      } else if (whalePulseRef.current) {
-        whalePulseRef.current = null;
-      }
-
-      const nextCoins = stepPrices(
-        coinsRef.current,
-        {
-          walk: true,
-          newsEffects: activeNews?.effects,
-          newsChanged,
-          whale: { isActive: whale.isActive, coinId: whale.coinId, direction: activeWhaleDirection },
-        },
-        tickRng
-      );
+  /** Applies an authoritative or fallback coin price tick and settles limits/futures/options live. */
+  const applyMarketTick = useCallback(
+    (
+      nextCoins: Coin[],
+      tickSeq: number,
+      tickNowMs: number,
+      rngCursor: number,
+      serverNews?: MarketNewsSnapshot
+    ) => {
+      simSubTickRef.current = tickSeq;
       coinsRef.current = nextCoins;
       setCoins(nextCoins);
+
+      const prevS = stateRef.current;
+      if (prevS.gameOverReason) return;
 
       let s: GameState = prevS;
       let shouldPersistNow = false;
       const curMaxStress = getMaxStress(s, tickNowMs);
+
+      // Sync global synchronized news from server when available
+      if (serverNews) {
+        const safeIdx = ((serverNews.index % NEWS_ITEMS.length) + NEWS_ITEMS.length) % NEWS_ITEMS.length;
+        const safeSec = Math.max(1, Math.min(NEWS_INTERVAL_SEC, Math.floor(serverNews.secLeft)));
+        const slotChanged =
+          serverMarketRef.current.lastNewsSlot >= 0 &&
+          serverNews.slot !== serverMarketRef.current.lastNewsSlot;
+        serverMarketRef.current.lastNewsSlot = serverNews.slot;
+        if (slotChanged || safeIdx !== s.newsIndex || safeSec !== s.newsSecLeft) {
+          let nextNewsHistory = s.newsHistory;
+          if (slotChanged && safeIdx !== s.newsIndex) {
+            const prevItem = NEWS_ITEMS[s.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
+            nextNewsHistory = [
+              {
+                day: s.day,
+                text: s.lang === 'en' ? prevItem.en : prevItem.ru,
+              },
+              ...s.newsHistory,
+            ].slice(0, 10);
+          }
+          s = {
+            ...s,
+            newsIndex: safeIdx,
+            newsSecLeft: safeSec,
+            newsHistory: nextNewsHistory,
+          };
+        }
+      }
 
       // Spot Limit Orders matching (responds live to 800ms price ticks)
       if (s.spotLimitOrders.length > 0) {
@@ -270,6 +290,7 @@ export function useSimulationLoop({
       // Futures TP / SL / Liquidation check (responds live to 800ms price ticks)
       if (s.futuresPos) {
         const pnl = getFuturesPnl(s.futuresPos, nextCoins);
+        const rawPricePnl = getFuturesRawPnl(s.futuresPos, nextCoins);
         const roePct = (pnl / s.futuresPos.margin) * 100;
         let closeReason: string | null = null;
         if (roePct <= -95) {
@@ -283,7 +304,7 @@ export function useSimulationLoop({
           const closedPos = s.futuresPos;
           const coin = nextCoins.find((c) => c.id === closedPos.coinId) || nextCoins[0];
           const returned = Math.max(0, closedPos.margin + pnl);
-          const meaningfulMove = Math.abs(pnl) >= 0.5;
+          const meaningfulMove = Math.abs(rawPricePnl) >= 0.5;
           const stressDelta = pnl > 0 ? -3 : pnl < 0 ? 3 : 0;
           const tInfo = getTournamentBonusMult(s, 'futures', closedPos.coinId, tickNowMs);
           const nextUnlocked = [...s.unlockedCosmetics];
@@ -356,10 +377,13 @@ export function useSimulationLoop({
 
       const nw = getNetWorth(s, nextCoins);
       const peakUpdated = nw > s.peakNetWorth;
-      const visibleStateChanged = s !== prevS || peakUpdated || shouldPersistNow;
+      const effectiveRngCursor = Math.max(rngCursor, localRngCursorRef.current);
+      localRngCursorRef.current = effectiveRngCursor;
+      const rngChanged = effectiveRngCursor !== prevS.rngCounter;
+      const visibleStateChanged = s !== prevS || peakUpdated || shouldPersistNow || rngChanged;
       s = peakUpdated
-        ? { ...s, rngCounter: tickRng.cursor(), peakNetWorth: nw }
-        : { ...s, rngCounter: tickRng.cursor() };
+        ? { ...s, rngCounter: effectiveRngCursor, peakNetWorth: nw }
+        : { ...s, rngCounter: effectiveRngCursor };
 
       if (shouldPersistNow) {
         const pName =
@@ -378,10 +402,316 @@ export function useSimulationLoop({
       if (shouldPersistNow) {
         persist(s, nextCoins);
       }
+    },
+    [coinsRef, notify, persist, playSfx, setCoins, setState, spawnFloater, stateRef]
+  );
+
+  /** Ingests a full or delta authoritative market payload from the server. */
+  const ingestServerMarketPayload = useCallback(
+    (payload: AuthoritativeMarketResponse) => {
+      const nowMs = Date.now();
+      const sm = serverMarketRef.current;
+      sm.connected = true;
+      sm.lastContactMs = nowMs;
+
+      if (payload.mode === 'full') {
+        sm.queue = [];
+        sm.lastTickSeq = payload.tickSeq;
+        const coinMap = new Map(payload.coins.map((c) => [c.id, c]));
+        const hydratedCoins = coinsRef.current.map((existing) => {
+          const remote = coinMap.get(existing.id);
+          if (!remote) return existing;
+          return {
+            ...existing,
+            price: remote.price,
+            prevPrice: remote.prevPrice,
+            history: remote.history.slice(-PRICE_HISTORY_LIMIT),
+          };
+        });
+        applyMarketTick(hydratedCoins, payload.tickSeq, nowMs, stateRef.current.rngCounter, payload.news);
+        return;
+      }
+
+      // Delta mode: expand missing ticks into ordered frames so 1.6s polls animate smoothly every 800ms
+      if (payload.tickSeq <= sm.lastTickSeq) {
+        return;
+      }
+      const count = payload.tickSeq - payload.fromTick;
+      if (count <= 0 || count > 60) return;
+
+      for (let i = 0; i < count; i++) {
+        const frameTick = payload.fromTick + 1 + i;
+        if (frameTick <= sm.lastTickSeq) continue;
+        const prices: Partial<Record<CoinId, number>> = {};
+        for (const c of coinsRef.current) {
+          const arr = payload.deltas[c.id];
+          if (arr && typeof arr[i] === 'number' && Number.isFinite(arr[i]) && arr[i] > 0) {
+            prices[c.id] = arr[i];
+          }
+        }
+        sm.queue.push({
+          tickSeq: frameTick,
+          prices,
+          news: i === count - 1 ? payload.news : undefined,
+        });
+      }
+      sm.lastTickSeq = payload.tickSeq;
+      // Keep queue bounded if tab was backgrounded
+      if (sm.queue.length > 16) {
+        sm.queue = sm.queue.slice(-16);
+      }
+
+      // If only 1 tick arrived (e.g. live 800ms SSE push), apply immediately for zero latency
+      if (sm.queue.length === 1 && !pausedRef.current) {
+        const frame = sm.queue.shift()!;
+        const nextCoins = coinsRef.current.map((c) => {
+          const nextP = frame.prices[c.id];
+          if (typeof nextP !== 'number') return c;
+          return {
+            ...c,
+            prevPrice: c.price,
+            price: nextP,
+            history: [...c.history, nextP].slice(-PRICE_HISTORY_LIMIT),
+          };
+        });
+        applyMarketTick(nextCoins, frame.tickSeq, nowMs, stateRef.current.rngCounter, frame.news);
+      }
+    },
+    [applyMarketTick, coinsRef, stateRef]
+  );
+
+  // Live Authoritative Server Market Feed (SSE on RU Bun VPS with automatic delta-poll fallback on EU Supabase)
+  useEffect(() => {
+    let disposed = false;
+    let es: EventSource | null = null;
+    let pollTimer: number | null = null;
+    let sseReconnectTimer: number | null = null;
+    let sseActive = false;
+    let pollInFlight = false;
+    let consecutiveMisses = 0;
+
+    const scheduleNextPoll = () => {
+      if (disposed || sseActive) return;
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      // 1.6s when server is healthy; back off to 15s when offline / preview without backend
+      const delayMs = consecutiveMisses >= 3 ? 15_000 : PRICE_TICK_MS * 2;
+      pollTimer = window.setTimeout(() => {
+        pollTimer = null;
+        if (!disposed && !sseActive) {
+          void doPoll();
+        }
+      }, delayMs);
+    };
+
+    const doPoll = async () => {
+      if (disposed || pausedRef.current || pollInFlight) {
+        scheduleNextPoll();
+        return;
+      }
+      pollInFlight = true;
+      try {
+        const sm = serverMarketRef.current;
+        const since = sm.connected && sm.lastTickSeq > 0 ? sm.lastTickSeq : null;
+        const snap = await fetchAuthoritativeMarket(since);
+        if (!disposed && snap) {
+          consecutiveMisses = 0;
+          ingestServerMarketPayload(snap);
+        } else {
+          consecutiveMisses = Math.min(10, consecutiveMisses + 1);
+        }
+      } finally {
+        pollInFlight = false;
+        scheduleNextPoll();
+      }
+    };
+
+    const stopPolling = () => {
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const startPolling = () => {
+      if (disposed || pollTimer !== null || pollInFlight) return;
+      void doPoll();
+    };
+
+    const connectSse = () => {
+      if (disposed) return;
+      const streamUrl = getMarketStreamUrl();
+      if (!streamUrl || typeof EventSource === 'undefined') {
+        startPolling();
+        return;
+      }
+      try {
+        es = new EventSource(streamUrl);
+        es.addEventListener('market', (ev) => {
+          if (disposed) return;
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data) as AuthoritativeMarketResponse;
+            if (parsed && parsed.ok) {
+              sseActive = true;
+              stopPolling();
+              ingestServerMarketPayload(parsed);
+            }
+          } catch {
+            // ignore malformed frame
+          }
+        });
+        es.onerror = () => {
+          sseActive = false;
+          if (es) {
+            es.close();
+            es = null;
+          }
+          startPolling();
+          if (!disposed && sseReconnectTimer === null) {
+            sseReconnectTimer = window.setTimeout(() => {
+              sseReconnectTimer = null;
+              if (!disposed) connectSse();
+            }, 30_000);
+          }
+        };
+        // Kick off an immediate snapshot fetch so prices sync instantly while SSE handshakes
+        void doPoll();
+      } catch {
+        startPolling();
+      }
+    };
+
+    connectSse();
+
+    return () => {
+      disposed = true;
+      stopPolling();
+      if (sseReconnectTimer !== null) window.clearTimeout(sseReconnectTimer);
+      if (es) es.close();
+    };
+  }, [ingestServerMarketPayload]);
+
+  // Market Price Tick (every 800ms):
+  // - Online: plays queued authoritative server ticks smoothly (0 divergence across all players).
+  // - Offline fallback: runs the exact same realistic market physics locally so offline mode never freezes.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (pausedRef.current) return;
+      const tickNowMs = Date.now();
+      const prevS = stateRef.current;
+      if (prevS.gameOverReason) return;
+
+      const sm = serverMarketRef.current;
+      if (sm.queue.length > 0) {
+        const frame = sm.queue.shift()!;
+        const nextCoins = coinsRef.current.map((c) => {
+          const nextP = frame.prices[c.id];
+          if (typeof nextP !== 'number') return c;
+          return {
+            ...c,
+            prevPrice: c.price,
+            price: nextP,
+            history: [...c.history, nextP].slice(-PRICE_HISTORY_LIMIT),
+          };
+        });
+        applyMarketTick(nextCoins, frame.tickSeq, tickNowMs, prevS.rngCounter, frame.news);
+        return;
+      }
+
+      // If connected to server recently (< 10s), stay synced to server feed without local drift
+      if (sm.connected && tickNowMs - sm.lastContactMs < 10_000) {
+        return;
+      }
+
+      // Pure offline fallback using the same realistic market physics
+      sm.connected = false;
+      const nextTickSeq = simSubTickRef.current + 1;
+      if (localRngSeedRef.current !== prevS.rngSeed) {
+        localRngSeedRef.current = prevS.rngSeed;
+        localRngCursorRef.current = prevS.rngCounter;
+      }
+      const baseCursor = Math.max(prevS.rngCounter, localRngCursorRef.current);
+      const tickRng = createCounterRng(prevS.rngSeed, baseCursor);
+      const newsChanged = pendingNewsShockRef.current;
+      pendingNewsShockRef.current = false;
+      if (newsChanged) {
+        localNewsAgeRef.current = 0;
+        localNewsTrapRef.current = tickRng.next() < 0.35;
+      } else {
+        localNewsAgeRef.current = Math.min(60, localNewsAgeRef.current + 1);
+      }
+
+      const activeNews = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length];
+      const whale = getWhaleWaveState(tickNowMs);
+      let activeWhaleDirection: 'pump' | 'dump' = whale.direction;
+      let activeWhalePhaseAge = 0;
+      let activeWhaleStopHunt = false;
+
+      if (whale.isActive) {
+        const prevPulse = whalePulseRef.current;
+        if (
+          !prevPulse ||
+          prevPulse.hourIndex !== whale.hourIndex ||
+          prevPulse.coinId !== whale.coinId ||
+          prevPulse.phaseAge >= prevPulse.phaseDur
+        ) {
+          const liveTarget = coinsRef.current.find((c) => c.id === whale.coinId);
+          const rolledDir = rollWhaleDirection(
+            whale.coinId,
+            liveTarget ? liveTarget.price : 0,
+            tickRng.next()
+          );
+          const phaseDur = 4 + Math.floor(tickRng.next() * 8);
+          const stopHunt = tickRng.next() < 0.3;
+          whalePulseRef.current = {
+            hourIndex: whale.hourIndex,
+            coinId: whale.coinId,
+            direction: rolledDir,
+            phaseAge: 0,
+            phaseDur,
+            stopHunt,
+          };
+          activeWhaleDirection = rolledDir;
+          activeWhalePhaseAge = 0;
+          activeWhaleStopHunt = stopHunt;
+        } else {
+          prevPulse.phaseAge += 1;
+          activeWhaleDirection = prevPulse.direction;
+          activeWhalePhaseAge = prevPulse.phaseAge;
+          activeWhaleStopHunt = prevPulse.stopHunt;
+        }
+      } else if (whalePulseRef.current) {
+        whalePulseRef.current = null;
+      }
+
+      const nextCoins = stepPrices(
+        coinsRef.current,
+        {
+          walk: true,
+          newsEffects: activeNews?.effects,
+          newsChanged,
+          newsAgeTicks: localNewsAgeRef.current,
+          newsSellTheNews: localNewsTrapRef.current,
+          whale: {
+            isActive: whale.isActive,
+            coinId: whale.coinId,
+            direction: activeWhaleDirection,
+            phaseAge: activeWhalePhaseAge,
+            stopHunt: activeWhaleStopHunt,
+          },
+          microState: localMicroStateRef.current,
+        },
+        tickRng
+      );
+      const nextCursor = tickRng.cursor();
+      localRngCursorRef.current = nextCursor;
+      applyMarketTick(nextCoins, nextTickSeq, tickNowMs, nextCursor);
     }, PRICE_TICK_MS);
 
     return () => window.clearInterval(id);
-  }, [notify, persist, playSfx, setCoins, setState, spawnFloater, stateRef, coinsRef]);
+  }, [applyMarketTick, coinsRef, stateRef]);
 
   // Exact 1s Game Clock Tick:
   // News timer, passive focus/stress/futures drain, offline catchup, side job payout,
@@ -399,23 +729,35 @@ export function useSimulationLoop({
       if (prevS.gameOverReason) return;
 
       const nextCoins = coinsRef.current;
-      const tickRng = createCounterRng(prevS.rngSeed, prevS.rngCounter);
+      if (localRngSeedRef.current !== prevS.rngSeed) {
+        localRngSeedRef.current = prevS.rngSeed;
+        localRngCursorRef.current = prevS.rngCounter;
+      }
+      const baseClockCursor = Math.max(prevS.rngCounter, localRngCursorRef.current);
+      const tickRng = createCounterRng(prevS.rngSeed, baseClockCursor);
       let nextNewsSec = prevS.newsSecLeft - 1;
       let nextNewsIdx = prevS.newsIndex;
       let nextNewsHistory = prevS.newsHistory;
 
-      if (nextNewsSec <= 0) {
-        pendingNewsShockRef.current = true;
-        const prevItem = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
-        nextNewsIdx = (prevS.newsIndex + 1) % NEWS_ITEMS.length;
-        nextNewsHistory = [
-          {
-            day: prevS.day,
-            text: prevS.lang === 'en' ? prevItem.en : prevItem.ru,
-          },
-          ...prevS.newsHistory,
-        ].slice(0, 10);
-        nextNewsSec = NEWS_INTERVAL_SEC;
+      const serverNewsActive =
+        serverMarketRef.current.connected && tickNowMs - serverMarketRef.current.lastContactMs < 10_000;
+      if (!serverNewsActive) {
+        if (nextNewsSec <= 0) {
+          pendingNewsShockRef.current = true;
+          const prevItem = NEWS_ITEMS[prevS.newsIndex % NEWS_ITEMS.length] || NEWS_ITEMS[0];
+          nextNewsIdx = (prevS.newsIndex + 1) % NEWS_ITEMS.length;
+          nextNewsHistory = [
+            {
+              day: prevS.day,
+              text: prevS.lang === 'en' ? prevItem.en : prevItem.ru,
+            },
+            ...prevS.newsHistory,
+          ].slice(0, 10);
+          nextNewsSec = NEWS_INTERVAL_SEC;
+        }
+      } else {
+        // Countdown smoothly between server market frames without rotating prematurely
+        nextNewsSec = Math.max(1, prevS.newsSecLeft - 1);
       }
 
       let s: GameState = {
@@ -745,7 +1087,9 @@ export function useSimulationLoop({
         s = { ...s, daySecLeft: nextDaySec };
       }
 
-      s = { ...s, rngCounter: tickRng.cursor() };
+      const nextClockCursor = Math.max(tickRng.cursor(), localRngCursorRef.current);
+      localRngCursorRef.current = nextClockCursor;
+      s = { ...s, rngCounter: nextClockCursor };
 
       // Track peak net worth & bankruptcy trigger
       const nw = getNetWorth(s, nextCoins);

@@ -191,57 +191,7 @@ export const VehicleArtwork: React.FC<VehicleArtworkProps> = ({
 
   if (carId === 'car_none') {
     if (mode === 'scene') {
-      if (!isOnBox) return null;
-      return (
-        <g>
-          <VehicleDefs uid={uid} />
-          <ellipse cx="0" cy="4" rx="38" ry="8" fill="rgba(0,0,0,0.52)" />
-          {/* Rolled sleeping mat strapped on top */}
-          <rect
-            x="-23"
-            y="-64"
-            width="46"
-            height="14"
-            rx="7"
-            fill="#0f766e"
-            stroke="#0f172a"
-            strokeWidth="2.4"
-          />
-          <ellipse cx="20" cy="-57" rx="4" ry="6.5" fill="#14b8a6" stroke="#0f172a" strokeWidth="1.8" />
-          <circle cx="20" cy="-57" r="2.2" fill="#0f766e" />
-          {/* Side insulated water bottle */}
-          <rect x="21" y="-28" width="9" height="22" rx="3" fill="#38bdf8" stroke="#0f172a" strokeWidth="2" />
-          <rect x="23" y="-32" width="5" height="5" rx="1" fill="#0f172a" />
-          {/* Main weathered hiker backpack */}
-          <path
-            d="M-25 2 L-23 -38 C-23 -50 -12 -55 0 -55 C12 -55 23 -50 23 -38 L25 2 Z"
-            fill={`url(#${uid}-packCanvas)`}
-            stroke="#0f172a"
-            strokeWidth="2.6"
-            strokeLinejoin="round"
-          />
-          {/* Top flap with highlight */}
-          <path
-            d="M-23 -36 C-16 -24 16 -24 23 -36 L21 -46 C13 -54 -13 -54 -21 -46 Z"
-            fill="#64748b"
-            stroke="#0f172a"
-            strokeWidth="2.3"
-          />
-          <path d="M-16 -47 Q0 -52 16 -47" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.8" strokeLinecap="round" />
-          {/* Leather straps & brass buckles */}
-          <rect x="-13" y="-65" width="5.5" height="47" rx="2" fill="#92400e" stroke="#0f172a" strokeWidth="1.6" />
-          <rect x="7.5" y="-65" width="5.5" height="47" rx="2" fill="#92400e" stroke="#0f172a" strokeWidth="1.6" />
-          <rect x="-14" y="-30" width="7.5" height="5" rx="1.2" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.2" />
-          <rect x="6.5" y="-30" width="7.5" height="5" rx="1.2" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.2" />
-          {/* Front zip pocket + crypto patch */}
-          <rect x="-15" y="-18" width="30" height="17" rx="4" fill="#334155" stroke="#0f172a" strokeWidth="2" />
-          <line x1="-11" y1="-13" x2="11" y2="-13" stroke="#cbd5e1" strokeWidth="1.6" strokeLinecap="round" />
-          <circle cx="8" cy="-6" r="5" fill="#f59e0b" stroke="#0f172a" strokeWidth="1.4" />
-          <text x="8" y="-3.2" textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#0f172a">
-            ₿
-          </text>
-        </g>
-      );
+      return null;
     }
 
     // Shop card icon for car_none: stylish Metro Pass + Urban Street Sneaker

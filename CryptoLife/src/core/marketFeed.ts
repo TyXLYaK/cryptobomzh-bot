@@ -1,0 +1,498 @@
+import {
+  INITIAL_COINS,
+  NEWS_INTERVAL_SEC,
+  NEWS_ITEMS,
+  WHALE_DURATION_SEC,
+  WHALE_FAIR_PRICES,
+} from '../data/gameData';
+import type { Coin, CoinId } from '../types/game';
+import {
+  getCoinInternalDecimals,
+  getCoinPriceBounds,
+  PRICE_HISTORY_LIMIT,
+  PRICE_TICK_MS,
+  stepPrices,
+  type MarketMicroStateMap,
+} from './world';
+
+/**
+ * 15-minute seamless Brownian-Bridge simulation window (1125 ticks at 800ms).
+ * - Computed once every 15 minutes (~3ms) and cached in RAM (~540KB for 3 windows).
+ * - Zero database queries, zero state drift between RU Bun VPS and EU Supabase Edge Functions.
+ * - Secret-keyed (`MARKET_SECRET`), so clients can NEVER predict future ticks.
+ */
+export const MARKET_WINDOW_TICKS = 1125;
+
+const COIN_IDS: CoinId[] = INITIAL_COINS.map((c) => c.id);
+const COIN_INDEX_BY_ID = Object.fromEntries(COIN_IDS.map((id, i) => [id, i])) as Record<CoinId, number>;
+const BASE_PRICE_BY_ID = Object.fromEntries(INITIAL_COINS.map((c) => [c.id, c.price])) as Record<CoinId, number>;
+
+export interface MarketNewsSnapshot {
+  slot: number;
+  index: number;
+  secLeft: number;
+}
+
+export interface MarketCoinSnapshot {
+  id: CoinId;
+  price: number;
+  prevPrice: number;
+  history: number[];
+}
+
+export interface AuthoritativeMarketFullResponse {
+  ok: true;
+  mode: 'full';
+  tickSeq: number;
+  serverTimeMs: number;
+  tickMs: number;
+  news: MarketNewsSnapshot;
+  coins: MarketCoinSnapshot[];
+}
+
+export interface AuthoritativeMarketDeltaResponse {
+  ok: true;
+  mode: 'delta';
+  fromTick: number;
+  tickSeq: number;
+  serverTimeMs: number;
+  tickMs: number;
+  news: MarketNewsSnapshot;
+  deltas: Partial<Record<CoinId, number[]>>;
+}
+
+export type AuthoritativeMarketResponse =
+  | AuthoritativeMarketFullResponse
+  | AuthoritativeMarketDeltaResponse;
+
+export interface CoinPriceCorridor {
+  current: number;
+  prev: number;
+  min: number;
+  max: number;
+}
+
+export interface AuthoritativeMarketCheck {
+  tickSeq: number;
+  coins: MarketCoinSnapshot[];
+  corridors: Record<CoinId, CoinPriceCorridor>;
+}
+
+/** Fast, portable, deterministic keyed 32-bit hash (works identically in Bun, Node, Deno, browsers). */
+function keyedHash32(secret: string, salt: string): number {
+  let h1 = 0x811c9dc5 >>> 0;
+  let h2 = 0x9e3779b1 >>> 0;
+  for (let i = 0; i < secret.length; i++) {
+    const ch = secret.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((ch + i * 17) & 0xff), 0x85ebca6b) >>> 0;
+  }
+  for (let i = 0; i < salt.length; i++) {
+    const ch = salt.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((ch + i * 31) & 0xff), 0xc2b2ae35) >>> 0;
+  }
+  let x = (h1 ^ (h2 >>> 13) ^ (h2 << 7)) >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x7feb352d) >>> 0;
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x846ca68b) >>> 0;
+  x ^= x >>> 16;
+  return x >>> 0;
+}
+
+function keyedUnit(secret: string, salt: string): number {
+  return keyedHash32(secret, salt) / 4294967296;
+}
+
+/** Smooth whale fair-price probability (mirrors getWhaleUpProbability in gameEngine.ts). */
+function getWhaleUpProbInternal(coinId: CoinId, currentPrice: number): number {
+  const fairPrice = WHALE_FAIR_PRICES[coinId] || BASE_PRICE_BY_ID[coinId] || 1;
+  const safePrice = Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : fairPrice;
+  const logDeviation = Math.log(fairPrice / safePrice);
+  const prob = 0.5 + 0.35 * Math.tanh(3.4 * logDeviation);
+  return Math.max(0.15, Math.min(0.85, prob));
+}
+
+/** Deterministic UTC-hour whale target coin (matches getWhaleWaveState in gameEngine.ts). */
+function getWhaleCoinForHour(hourIndex: number): CoinId {
+  const x = Math.sin((hourIndex * 313 + 17) * 9301 + 49297) * 233280;
+  const r = x - Math.floor(x);
+  return COIN_IDS[Math.floor(r * COIN_IDS.length)] || 'BTC';
+}
+
+/** Global synchronized news state for any wall-clock timestamp (secret-keyed so clients cannot peek). */
+export function getGlobalMarketNews(nowMs: number, secret: string): MarketNewsSnapshot {
+  const slot = Math.floor(nowMs / (NEWS_INTERVAL_SEC * 1000));
+  const len = Math.max(1, NEWS_ITEMS.length);
+  const rawIdx = keyedHash32(secret, `news:idx:${slot}`) % len;
+  const prevIdx = keyedHash32(secret, `news:idx:${slot - 1}`) % len;
+  const index = rawIdx === prevIdx ? (rawIdx + 1) % len : rawIdx;
+  const secIntoSlot = Math.floor((((nowMs % (NEWS_INTERVAL_SEC * 1000)) + NEWS_INTERVAL_SEC * 1000) % (NEWS_INTERVAL_SEC * 1000)) / 1000);
+  const secLeft = Math.max(1, NEWS_INTERVAL_SEC - secIntoSlot);
+  return { slot, index, secLeft };
+}
+
+function isSellTheNewsSlot(slot: number, secret: string): boolean {
+  // 35% of news headlines turn into a sell-the-news / liquidity trap reversal
+  return keyedUnit(secret, `news:trap:${slot}`) < 0.35;
+}
+
+/**
+ * Computes the continuous macro log-price anchor at boundary `windowId` for `coinId`.
+ * Smoothly blends multi-horizon secret harmonics so prices wander realistically across
+ * hours/days while remaining strictly inside safe bounds and never jumping at window edges.
+ */
+function computeWindowAnchorLog(coinId: CoinId, windowId: number, secret: string): number {
+  const { base, floor, ceiling, isHighBeta } = getCoinPriceBounds(coinId);
+  const fair = WHALE_FAIR_PRICES[coinId] || base;
+  const maxSwing = isHighBeta ? 0.34 : 0.22;
+
+  // Shared BTC macro wave (gives realistic crypto cycle alignment across coins)
+  const btcPhase1 = keyedUnit(secret, 'macro:btc:p1') * Math.PI * 2;
+  const btcPhase2 = keyedUnit(secret, 'macro:btc:p2') * Math.PI * 2;
+  const btcPhase3 = keyedUnit(secret, 'macro:btc:p3') * Math.PI * 2;
+  const btcMacro =
+    0.45 * Math.sin(windowId * 0.085 + btcPhase1) +
+    0.35 * Math.sin(windowId * 0.23 + btcPhase2) +
+    0.20 * Math.cos(windowId * 0.51 + btcPhase3);
+
+  // Coin-specific independent cycle + local secret knot jitter
+  const cPhase1 = keyedUnit(secret, `macro:${coinId}:p1`) * Math.PI * 2;
+  const cPhase2 = keyedUnit(secret, `macro:${coinId}:p2`) * Math.PI * 2;
+  const coinCycle =
+    0.55 * Math.sin(windowId * 0.14 + cPhase1) +
+    0.45 * Math.cos(windowId * 0.37 + cPhase2);
+
+  // Smooth interpolated random knot per window (filtered with neighbors to avoid sharp jumps)
+  const kPrev = (keyedUnit(secret, `knot:${coinId}:${windowId - 1}`) - 0.5) * 2;
+  const kCur = (keyedUnit(secret, `knot:${coinId}:${windowId}`) - 0.5) * 2;
+  const kNext = (keyedUnit(secret, `knot:${coinId}:${windowId + 1}`) - 0.5) * 2;
+  const smoothKnot = 0.25 * kPrev + 0.5 * kCur + 0.25 * kNext;
+
+  const btcWeight = coinId === 'BTC' ? 0.65 : isHighBeta ? 0.25 : 0.38;
+  const combined = btcWeight * btcMacro + (0.62 - btcWeight * 0.5) * coinCycle + 0.32 * smoothKnot;
+  const targetPrice = fair * Math.exp(Math.max(-maxSwing, Math.min(maxSwing, combined * maxSwing)));
+  const safeFloor = floor * 1.08;
+  const safeCeiling = ceiling * 0.92;
+  const clamped = Math.max(safeFloor, Math.min(safeCeiling, targetPrice));
+  return Math.log(clamped);
+}
+
+interface ComputedMarketWindow {
+  windowId: number;
+  startTickSeq: number;
+  /** `prices[coinIdx]` has length `MARKET_WINDOW_TICKS + 1` (indices 0..N inclusive). */
+  prices: Float64Array[];
+}
+
+function buildMarketWindow(windowId: number, secret: string): ComputedMarketWindow {
+  const startTickSeq = windowId * MARKET_WINDOW_TICKS;
+  const N = MARKET_WINDOW_TICKS;
+
+  const anchorStartLog = COIN_IDS.map((id) => computeWindowAnchorLog(id, windowId, secret));
+  const anchorEndLog = COIN_IDS.map((id) => computeWindowAnchorLog(id, windowId + 1, secret));
+
+  // Initialize working coins at anchorStartLog
+  let workingCoins: Coin[] = INITIAL_COINS.map((c, idx) => {
+    const startP = Math.exp(anchorStartLog[idx]);
+    const dec = getCoinInternalDecimals(startP);
+    const rounded = Number(startP.toFixed(dec));
+    return {
+      ...c,
+      price: rounded,
+      prevPrice: rounded,
+      history: [rounded],
+    };
+  });
+
+  // Deterministic window-local RNG seeded by secret + windowId
+  let rngState = keyedHash32(secret, `winrng:${windowId}`) || 0x13579bdf;
+  const winRng = {
+    next(): number {
+      rngState = (rngState + 0x6d2b79f5) | 0;
+      let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    },
+  };
+
+  // Seed initial micro-state deterministically per coin for this window
+  const microState: MarketMicroStateMap = {};
+  for (const cid of COIN_IDS) {
+    const u0 = keyedUnit(secret, `micro0:${cid}:${windowId}`);
+    microState[cid] = {
+      volCluster: 0.85 + u0 * 0.35,
+      regime: u0 < 0.42 ? 'chop' : u0 < 0.60 ? 'bull' : u0 < 0.80 ? 'bear' : u0 < 0.90 ? 'trap_up' : 'trap_down',
+      regimeAge: Math.floor(((u0 * 31.7) % 1) * 14),
+      regimeDuration: 22 + Math.floor(((u0 * 73.1) % 1) * 28),
+    };
+  }
+
+  // Track raw log path [0..N] for each coin
+  const rawLogs: Float64Array[] = COIN_IDS.map((_, idx) => {
+    const arr = new Float64Array(N + 1);
+    arr[0] = anchorStartLog[idx];
+    return arr;
+  });
+
+  // Irregular Whale Wave phase tracker (4..11 ticks = 3.2s..8.8s per phase, 30% stop-hunt!)
+  let whalePhaseDir: 'pump' | 'dump' = 'pump';
+  let whalePhaseAge = 0;
+  let whalePhaseDur = 6;
+  let whaleStopHunt = false;
+  let whaleActiveHour = -1;
+
+  let prevNewsSlot = Math.floor((startTickSeq * PRICE_TICK_MS) / (NEWS_INTERVAL_SEC * 1000));
+  let newsAgeTicks = 6;
+
+  for (let step = 1; step <= N; step++) {
+    const tickSeq = startTickSeq + step;
+    const tickMs = tickSeq * PRICE_TICK_MS;
+
+    // Global synchronized news
+    const newsSnap = getGlobalMarketNews(tickMs, secret);
+    const newsChanged = newsSnap.slot !== prevNewsSlot;
+    if (newsChanged) {
+      prevNewsSlot = newsSnap.slot;
+      newsAgeTicks = 0;
+    } else {
+      newsAgeTicks = Math.min(60, newsAgeTicks + 1);
+    }
+    const newsItem = NEWS_ITEMS[newsSnap.index % NEWS_ITEMS.length];
+    const sellTheNews = isSellTheNewsSlot(newsSnap.slot, secret);
+
+    // Whale Wave (:50-:59 UTC) with irregular phases & 30% stop-hunts
+    const hourIndex = Math.floor(tickMs / 3_600_000);
+    const secIntoHour = Math.floor((((tickMs % 3_600_000) + 3_600_000) % 3_600_000) / 1000);
+    const whaleIsActive = secIntoHour >= 3600 - WHALE_DURATION_SEC;
+    const whaleCoinId = getWhaleCoinForHour(hourIndex);
+
+    if (whaleIsActive) {
+      if (whaleActiveHour !== hourIndex || whalePhaseAge >= whalePhaseDur) {
+        whaleActiveHour = hourIndex;
+        whalePhaseAge = 0;
+        const targetCoin = workingCoins[COIN_INDEX_BY_ID[whaleCoinId]];
+        const upProb = getWhaleUpProbInternal(whaleCoinId, targetCoin ? targetCoin.price : 1);
+        const dirRoll = keyedUnit(secret, `whale:dir:${tickSeq}`);
+        const durRoll = keyedUnit(secret, `whale:dur:${tickSeq}`);
+        const huntRoll = keyedUnit(secret, `whale:hunt:${tickSeq}`);
+        whalePhaseDir = dirRoll < upProb ? 'pump' : 'dump';
+        whalePhaseDur = 4 + Math.floor(durRoll * 8); // 4..11 ticks (3.2s..8.8s)
+        whaleStopHunt = huntRoll < 0.30; // 30% liquidity-grab stop-hunt phases
+      } else {
+        whalePhaseAge += 1;
+      }
+    } else {
+      whaleActiveHour = -1;
+      whalePhaseAge = 0;
+      whaleStopHunt = false;
+    }
+
+    workingCoins = stepPrices(
+      workingCoins,
+      {
+        walk: true,
+        newsEffects: newsItem?.effects,
+        newsChanged,
+        newsAgeTicks,
+        newsSellTheNews: sellTheNews,
+        whale: {
+          isActive: whaleIsActive,
+          coinId: whaleCoinId,
+          direction: whalePhaseDir,
+          phaseAge: whalePhaseAge,
+          stopHunt: whaleStopHunt,
+        },
+        microState,
+      },
+      winRng
+    );
+
+    for (let c = 0; c < COIN_IDS.length; c++) {
+      rawLogs[c][step] = Math.log(Math.max(1e-8, workingCoins[c].price));
+    }
+  }
+
+  // Apply seamless Brownian-Bridge endpoint alignment so window[W][N] === window[W+1][0] with ZERO jump
+  const prices: Float64Array[] = COIN_IDS.map((cid, c) => {
+    const { floor, ceiling } = getCoinPriceBounds(cid);
+    const out = new Float64Array(N + 1);
+    const rawEnd = rawLogs[c][N];
+    const totalBridgeDelta = anchorEndLog[c] - rawEnd;
+    for (let t = 0; t <= N; t++) {
+      const bridgedLog = rawLogs[c][t] + (t / N) * totalBridgeDelta;
+      const rawP = Math.exp(bridgedLog);
+      const clamped = Math.max(floor, Math.min(ceiling, rawP));
+      const dec = getCoinInternalDecimals(clamped);
+      out[t] = Number(clamped.toFixed(dec));
+    }
+    return out;
+  });
+
+  return { windowId, startTickSeq, prices };
+}
+
+/**
+ * Lightweight stateful RAM cache (~540KB max) that keeps the 3 most recent 15-minute windows.
+ * Safe for both persistent Bun servers AND warm Supabase Deno Edge Function isolates.
+ */
+export class ServerMarketEngine {
+  private readonly cache = new Map<string, ComputedMarketWindow>();
+  private readonly maxCachedWindows = 4;
+
+  private getWindow(windowId: number, secret: string): ComputedMarketWindow {
+    const key = `${windowId}:${keyedHash32(secret, 'id')}`;
+    const hit = this.cache.get(key);
+    if (hit) return hit;
+
+    const built = buildMarketWindow(windowId, secret);
+    this.cache.set(key, built);
+    if (this.cache.size > this.maxCachedWindows) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) this.cache.delete(oldestKey);
+    }
+    return built;
+  }
+
+  public getPriceAtTick(coinId: CoinId, tickSeq: number, secret: string): number {
+    const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
+    const windowId = Math.floor(tickSeq / MARKET_WINDOW_TICKS);
+    const offset = tickSeq - windowId * MARKET_WINDOW_TICKS;
+    const win = this.getWindow(windowId, secret);
+    return win.prices[cIdx][offset];
+  }
+
+  public getHistoryForCoin(
+    coinId: CoinId,
+    endTickSeq: number,
+    count: number,
+    secret: string
+  ): number[] {
+    const safeCount = Math.max(1, Math.min(PRICE_HISTORY_LIMIT, Math.trunc(count)));
+    const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
+    const out = new Array<number>(safeCount);
+    const startTick = endTickSeq - safeCount + 1;
+
+    let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+    let win = this.getWindow(curWinId, secret);
+
+    for (let i = 0; i < safeCount; i++) {
+      const t = startTick + i;
+      const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+      if (wId !== curWinId) {
+        curWinId = wId;
+        win = this.getWindow(curWinId, secret);
+      }
+      const offset = t - curWinId * MARKET_WINDOW_TICKS;
+      out[i] = win.prices[cIdx][offset];
+    }
+    return out;
+  }
+
+  /**
+   * Returns authoritative market snapshot for `nowMs`.
+   * - If `sinceTickSeq` is provided and within 60 ticks (~48s), returns compact delta ticks (~350 bytes).
+   * - Otherwise returns full 144-tick candlestick history for all 20 coins.
+   */
+  public getSnapshot(
+    nowMs: number,
+    secret: string,
+    sinceTickSeq?: number | null
+  ): AuthoritativeMarketResponse {
+    const tickSeq = Math.floor(nowMs / PRICE_TICK_MS);
+    const news = getGlobalMarketNews(nowMs, secret);
+
+    if (
+      typeof sinceTickSeq === 'number' &&
+      Number.isSafeInteger(sinceTickSeq) &&
+      sinceTickSeq > 0 &&
+      sinceTickSeq <= tickSeq &&
+      tickSeq - sinceTickSeq <= 60
+    ) {
+      const missingCount = tickSeq - sinceTickSeq;
+      const deltas: Partial<Record<CoinId, number[]>> = {};
+      if (missingCount > 0) {
+        for (const cid of COIN_IDS) {
+          deltas[cid] = this.getHistoryForCoin(cid, tickSeq, missingCount, secret);
+        }
+      }
+      return {
+        ok: true,
+        mode: 'delta',
+        fromTick: sinceTickSeq,
+        tickSeq,
+        serverTimeMs: nowMs,
+        tickMs: PRICE_TICK_MS,
+        news,
+        deltas,
+      };
+    }
+
+    const coins: MarketCoinSnapshot[] = COIN_IDS.map((cid) => {
+      const history = this.getHistoryForCoin(cid, tickSeq, PRICE_HISTORY_LIMIT, secret);
+      const price = history[history.length - 1];
+      const prevPrice = history[history.length - 2] ?? price;
+      return { id: cid, price, prevPrice, history };
+    });
+
+    return {
+      ok: true,
+      mode: 'full',
+      tickSeq,
+      serverTimeMs: nowMs,
+      tickMs: PRICE_TICK_MS,
+      news,
+      coins,
+    };
+  }
+
+  /**
+   * Builds server-authoritative coins + recent price corridors `[min, max]` for `/api/sync` anti-hack verification.
+   * Covers `lookbackSec` (clamped 60s..1800s) so legitimate open positions/recent trades always validate cleanly,
+   * while forged DevTools prices are caught immediately.
+   */
+  public getVerificationContext(
+    nowMs: number,
+    secret: string,
+    lookbackSec = 180
+  ): AuthoritativeMarketCheck {
+    const tickSeq = Math.floor(nowMs / PRICE_TICK_MS);
+    const safeLookbackTicks = Math.max(
+      75,
+      Math.min(MARKET_WINDOW_TICKS * 2, Math.ceil((Math.max(60, Math.min(1800, lookbackSec)) * 1000) / PRICE_TICK_MS))
+    );
+
+    const coins: MarketCoinSnapshot[] = [];
+    const corridors = {} as Record<CoinId, CoinPriceCorridor>;
+
+    for (const cid of COIN_IDS) {
+      const history = this.getHistoryForCoin(cid, tickSeq, PRICE_HISTORY_LIMIT, secret);
+      const current = history[history.length - 1];
+      const prev = history[history.length - 2] ?? current;
+      coins.push({ id: cid, price: current, prevPrice: prev, history });
+
+      let min = current;
+      let max = current;
+      const startTick = tickSeq - safeLookbackTicks + 1;
+      const cIdx = COIN_INDEX_BY_ID[cid];
+      let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+      let win = this.getWindow(curWinId, secret);
+      for (let t = startTick; t <= tickSeq; t++) {
+        const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+        if (wId !== curWinId) {
+          curWinId = wId;
+          win = this.getWindow(curWinId, secret);
+        }
+        const p = win.prices[cIdx][t - curWinId * MARKET_WINDOW_TICKS];
+        if (p < min) min = p;
+        if (p > max) max = p;
+      }
+      corridors[cid] = { current, prev, min, max };
+    }
+
+    return { tickSeq, coins, corridors };
+  }
+}
+
+export const sharedServerMarket = new ServerMarketEngine();

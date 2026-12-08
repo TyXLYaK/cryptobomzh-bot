@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { closeDb, db, healthCheckDb, initSchema, withTransaction } from './db';
 import { assertAuthConfig, DEV_MODE, signToken, validateInitData, verifyToken } from './auth';
 import {
@@ -30,6 +30,8 @@ import { hydrateState, type SavedCoin } from '../src/core/save';
 import { ADMIN_ALL_MESSAGE_FRAME_IDS, applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
 import { normalizeTrafficSourceTag } from '../src/core/attribution';
 import { ANTI_CHEAT_BAN_THRESHOLD, sanitizeAndVerifySync } from '../src/core/antiCheat';
+import { sharedServerMarket } from '../src/core/marketFeed';
+import { PRICE_TICK_MS } from '../src/core/world';
 import {
   areAllNightActionsSubmitted,
   buildMafiaRolePool,
@@ -216,6 +218,9 @@ const SUPPORT_EMAIL_FROM = (
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
 const SUPPORT_WEBHOOK_URL = (process.env.SUPPORT_WEBHOOK_URL || '').trim();
 const SUPPORT_WEBHOOK_SECRET = (process.env.SUPPORT_WEBHOOK_SECRET || '').trim();
+const MARKET_SECRET =
+  (process.env.MARKET_SECRET || process.env.SESSION_SECRET || '').trim() ||
+  randomBytes(32).toString('hex');
 const ADMIN_USER_IDS = parseAdminUserIds(process.env.ADMIN_USER_IDS);
 const isAdminUser = (uid: number | null): boolean => {
   if (!uid) return false;
@@ -407,6 +412,68 @@ function recordLocalWebLoginFailure(email: string, nowMs = Date.now()): void {
   webLoginFailures.set(email, prev);
 }
 
+// Shared single-timer SSE broadcaster for live 800ms authoritative market ticks.
+// Encodes each tick ONCE for all connected clients (~0.02ms/tick total) and pauses when 0 clients are connected.
+const sseEncoder = new TextEncoder();
+interface MarketSseClient {
+  controller: ReadableStreamDefaultController<Uint8Array>;
+  lastTick: number;
+}
+const marketSseClients = new Set<MarketSseClient>();
+const MAX_MARKET_SSE_CLIENTS = 500;
+let marketSseTimer: ReturnType<typeof setInterval> | null = null;
+let marketSseLastBroadcastTick = 0;
+let marketSseHeartbeatCounter = 0;
+
+function stopMarketSseTimerIfIdle(): void {
+  if (marketSseClients.size === 0 && marketSseTimer !== null) {
+    clearInterval(marketSseTimer);
+    marketSseTimer = null;
+  }
+}
+
+function ensureMarketSseTimer(): void {
+  if (marketSseTimer !== null) return;
+  marketSseTimer = setInterval(() => {
+    if (marketSseClients.size === 0) {
+      stopMarketSseTimerIfIdle();
+      return;
+    }
+    const nowMs = Date.now();
+    const curTick = Math.floor(nowMs / PRICE_TICK_MS);
+    marketSseHeartbeatCounter += 1;
+
+    if (curTick > marketSseLastBroadcastTick) {
+      const fromTick =
+        marketSseLastBroadcastTick > 0 && curTick - marketSseLastBroadcastTick <= 10
+          ? marketSseLastBroadcastTick
+          : curTick - 1;
+      const snap = sharedServerMarket.getSnapshot(nowMs, MARKET_SECRET, fromTick);
+      marketSseLastBroadcastTick = curTick;
+      const frame = sseEncoder.encode(`event: market\ndata: ${JSON.stringify(snap)}\n\n`);
+      for (const client of marketSseClients) {
+        try {
+          client.controller.enqueue(frame);
+          client.lastTick = curTick;
+        } catch {
+          marketSseClients.delete(client);
+        }
+      }
+      stopMarketSseTimerIfIdle();
+    } else if (marketSseHeartbeatCounter % 25 === 0) {
+      const ping = sseEncoder.encode(': ping\n\n');
+      for (const client of marketSseClients) {
+        try {
+          client.controller.enqueue(ping);
+        } catch {
+          marketSseClients.delete(client);
+        }
+      }
+      stopMarketSseTimerIfIdle();
+    }
+  }, PRICE_TICK_MS);
+}
+
 const server = Bun.serve({
   port: PORT,
   hostname: '0.0.0.0',
@@ -437,6 +504,72 @@ const server = Bun.serve({
           },
           dbOk ? 200 : 503
         );
+      }
+
+      // --- authoritative global market feed (public read, zero DB load) -----
+      if (path === '/api/market' && req.method === 'GET') {
+        const sinceRaw = url.searchParams.get('since');
+        const sinceTick = sinceRaw !== null && sinceRaw !== '' ? Number(sinceRaw) : null;
+        const snapshot = sharedServerMarket.getSnapshot(
+          Date.now(),
+          MARKET_SECRET,
+          sinceTick !== null && Number.isSafeInteger(sinceTick) ? sinceTick : null
+        );
+        return new Response(JSON.stringify(snapshot), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            ...corsHeaders(origin),
+          },
+        });
+      }
+
+      if (path === '/api/market/stream' && req.method === 'GET') {
+        if (marketSseClients.size >= MAX_MARKET_SSE_CLIENTS) {
+          return sendJson({ ok: false, error: 'stream_busy' }, 503);
+        }
+        const nowMs = Date.now();
+        const initialSnap = sharedServerMarket.getSnapshot(nowMs, MARKET_SECRET, null);
+        let clientEntry: MarketSseClient | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            clientEntry = { controller, lastTick: initialSnap.tickSeq };
+            marketSseClients.add(clientEntry);
+            marketSseLastBroadcastTick = Math.max(marketSseLastBroadcastTick, initialSnap.tickSeq);
+            try {
+              controller.enqueue(
+                sseEncoder.encode(`event: market\ndata: ${JSON.stringify(initialSnap)}\n\n`)
+              );
+            } catch {
+              marketSseClients.delete(clientEntry);
+            }
+            ensureMarketSseTimer();
+            req.signal.addEventListener('abort', () => {
+              if (clientEntry) marketSseClients.delete(clientEntry);
+              stopMarketSseTimerIfIdle();
+              try {
+                controller.close();
+              } catch {
+                // already closed
+              }
+            });
+          },
+          cancel() {
+            if (clientEntry) marketSseClients.delete(clientEntry);
+            stopMarketSseTimerIfIdle();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+            ...corsHeaders(origin),
+          },
+        });
       }
 
       const extraRes = await handleExtraRoutes({
@@ -830,6 +963,10 @@ const server = Bun.serve({
         const isInClan = Boolean(
           typeof playerRow?.syndicate_tag === 'string' && playerRow.syndicate_tag.trim().length > 0
         );
+        const lookbackSec = existingSave
+          ? Math.max(180, Math.min(1800, Math.ceil((nowMs - existingUpdatedAtMs) / 1000) + 120))
+          : 180;
+        const authoritativeMarket = sharedServerMarket.getVerificationContext(nowMs, MARKET_SECRET, lookbackSec);
 
         const verified = sanitizeAndVerifySync({
           existingState,
@@ -841,6 +978,7 @@ const server = Bun.serve({
           serverReferralCode: playerRow?.referral_code ?? null,
           nowMs,
           isAdmin: isAdminUser(uid),
+          authoritativeMarket,
         });
 
         if (!verified.ok) {
@@ -1044,14 +1182,16 @@ const server = Bun.serve({
           [uid]
         );
         const save = result.rows[0] ?? null;
+        const market = sharedServerMarket.getSnapshot(Date.now(), MARKET_SECRET, null);
         return sendJson({
           save: save
             ? {
                 state: save.state,
-                coins: Array.isArray(save.coins) ? save.coins : [],
+                coins: market.mode === 'full' ? market.coins : Array.isArray(save.coins) ? save.coins : [],
                 updated_at: save.updated_at,
               }
             : null,
+          market,
         });
       }
 

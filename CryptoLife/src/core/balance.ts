@@ -112,6 +112,10 @@ export const BALANCE = {
     minStressReliefUsd: 20,
     sellStressRelief: 2,
   },
+  futures: {
+    /** Real exchange-style taker fee per side on notional (0.05% open + 0.05% close = 0.10% round-trip). */
+    takerFeeRate: 0.0005,
+  },
   p2p: {
     userOrderFeeRate: 0.015,
     maxPriceDeviation: 0.015,
@@ -164,9 +168,9 @@ export const BALANCE = {
     minStake: 10,
     maxStakeCap: 250,
     maxNetWorthShare: 0.25,
-    payout30s: 1.85,
-    payout60s: 1.88,
-    whaleSpreadPenalty: 0.13,
+    payout30s: 1.8,
+    payout60s: 1.83,
+    whaleSpreadPenalty: 0.14,
     entryStress30s: 3,
     entryStress60s: 2,
   },

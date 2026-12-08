@@ -32,6 +32,7 @@ import {
   getBankLoanLimit,
   getClanLevelProgress,
   getFuturesPnl,
+  getFuturesRawPnl,
   getMaxBankRepay,
   getMaxFocus,
   getMaxLimitOrders,
@@ -68,7 +69,6 @@ import {
   getDailyCashPacksUsed,
   getDonateSku,
   getPremiumAvatar,
-  getSideJobDurationMultiplier,
 } from './donate';
 import {
   canBindReferralCode,
@@ -526,21 +526,13 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
       const cfg = BALANCE.sideJob[cmd.job];
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
-      const m = getStatusModifiers(state);
-      const sb = getShopBonuses(state, nowMs);
-      const focusCost = Math.max(
-        BALANCE.sideJob.minFocusCost,
-        Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
-      );
-      const stressGain = Math.max(1, Math.round(cfg.stressGain * sb.stressMult * m.stressGainMult));
+      const focusCost = cfg.focusCost;
+      const stressGain = cfg.stressGain;
       if (state.focus < focusCost) {
         return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
       }
-      const payout = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
-      const durationSec = Math.max(
-        5,
-        Math.round(cfg.timeCostSec * getSideJobDurationMultiplier(state, nowMs))
-      );
+      const payout = cfg.payout;
+      const durationSec = cfg.timeCostSec;
       return {
         ok: true,
         sfx: 'click',
@@ -964,7 +956,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!pos) return fail(state, 'invalid');
       const coin = ctx.coins.find((c) => c.id === pos.coinId) || ctx.coins[0];
       const pnl = getFuturesPnl(pos, ctx.coins);
-      const meaningfulMove = Math.abs(pnl) >= 0.5;
+      const rawPricePnl = getFuturesRawPnl(pos, ctx.coins);
+      const meaningfulMove = Math.abs(rawPricePnl) >= 0.5;
       const stressDelta = pnl > 0 ? -3 : pnl < 0 ? 3 : 0;
       const tInfo = getTournamentBonusMult(state, 'futures', pos.coinId, cmd.nowMs);
       const nextUnlocked = [...state.unlockedCosmetics];

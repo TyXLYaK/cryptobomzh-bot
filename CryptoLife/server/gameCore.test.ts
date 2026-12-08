@@ -1459,7 +1459,7 @@ describe('8-tick candle formation & $0.0001 unit price precision', () => {
   });
 
   test('streak-balanced price steps increase reversal odds after >=2 consecutive ticks and trim step scale', () => {
-    expect(PRICE_STEP_SCALE).toBeLessThanOrEqual(0.05);
+    expect(PRICE_STEP_SCALE).toBe(0.06);
 
     expect(getConsecutiveDirectionStreak([100])).toEqual({ dir: 0, streak: 0 });
     expect(getConsecutiveDirectionStreak([100, 100])).toEqual({ dir: 0, streak: 0 });

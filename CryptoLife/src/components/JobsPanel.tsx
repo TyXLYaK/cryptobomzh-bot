@@ -1,16 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Briefcase, Clock } from 'lucide-react';
 import { BALANCE, SIDE_JOB_IDS, SIDE_JOB_META } from '../core/balance';
-import { getSideJobDurationMultiplier } from '../core/donate';
 import { I18N, SIDE_JOB_MAX_GROSS_ASSETS } from '../data/gameData';
 import type { Coin, GameState, SideJobId } from '../types/game';
-import {
-  canWorkSideJob,
-  formatUsd,
-  getGrossAssets,
-  getShopBonuses,
-  getStatusModifiers,
-} from '../utils/gameEngine';
+import { canWorkSideJob, formatUsd, getGrossAssets } from '../utils/gameEngine';
 
 interface JobsPanelProps {
   state: GameState;
@@ -42,9 +35,6 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
     return () => window.clearInterval(id);
   }, [activeJob]);
 
-  const m = getStatusModifiers(state);
-  const sb = getShopBonuses(state, nowMs);
-  const durMult = getSideJobDurationMultiplier(state, nowMs);
   const grossAssets = getGrossAssets(state, coins);
   const jobsUnlocked = canWorkSideJob(state, coins);
   const isEn = state.lang === 'en';
@@ -52,21 +42,14 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
   const jobCards = SIDE_JOB_IDS.map((id) => {
     const cfg = BALANCE.sideJob[id];
     const meta = SIDE_JOB_META[id];
-    const pay = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
-    const focusCost = Math.max(
-      BALANCE.sideJob.minFocusCost,
-      Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
-    );
-    const stressGain = Math.max(1, Math.round(cfg.stressGain * sb.stressMult * m.stressGainMult));
-    const durationSec = Math.max(5, Math.round(cfg.timeCostSec * durMult));
     return {
       id,
       icon: meta.icon,
       title: isEn ? meta.enTitle : meta.ruTitle,
-      pay,
-      durationSec,
-      focusCost,
-      stressGain,
+      pay: cfg.payout,
+      durationSec: cfg.timeCostSec,
+      focusCost: cfg.focusCost,
+      stressGain: cfg.stressGain,
     };
   });
 
@@ -84,7 +67,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
             <span>{t.sideJobTitle}</span>
           </div>
           <div className="text-xs text-slate-400 font-mono-num">
-            {isEn ? 'Rate' : 'Ставка'}: {Math.round(m.jobMult * 100)}%
+            {isEn ? 'Fixed pay' : 'Фикс. оплата'}
           </div>
         </div>
 
@@ -130,7 +113,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                     {card.icon} {card.title}
                   </span>
                   <span className="text-xs font-bold text-emerald-400 font-mono-num shrink-0">
-                    {isRunningThis ? `+$${payoutShown}` : `~$${payoutShown}`}
+                    +${payoutShown}
                   </span>
                 </div>
 

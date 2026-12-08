@@ -1,5 +1,5 @@
 import { CARS, HOUSING, UPGRADES } from '../data/gameData';
-import { createInitialState, getShopBonuses, getStatusModifiers } from '../utils/gameEngine';
+import { createInitialState } from '../utils/gameEngine';
 import type { GameState, SideJobId } from '../types/game';
 import { BALANCE, SIDE_JOB_IDS } from './balance';
 
@@ -15,17 +15,12 @@ export interface SideJobRow {
   incomeFromFullFocus: number;
 }
 
-export function sideJobTable(state: GameState = createInitialState()): SideJobRow[] {
-  const m = getStatusModifiers(state);
-  const sb = getShopBonuses(state);
+export function sideJobTable(_state: GameState = createInitialState()): SideJobRow[] {
   return SIDE_JOB_IDS.map((job) => {
     const cfg = BALANCE.sideJob[job];
-    const focusCost = Math.max(
-      BALANCE.sideJob.minFocusCost,
-      Math.round(cfg.focusCost * sb.jobFocusMult) + m.extraFocusCost
-    );
-    const payout = Math.max(BALANCE.sideJob.minPayout, Math.round(cfg.payout * m.jobMult));
-    const stressGain = Math.max(1, Math.round(cfg.stressGain * sb.stressMult * m.stressGainMult));
+    const focusCost = cfg.focusCost;
+    const payout = cfg.payout;
+    const stressGain = cfg.stressGain;
     const jobsFromFullFocus = Math.floor(100 / focusCost);
     return {
       job,

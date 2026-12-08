@@ -9,6 +9,7 @@ import type {
   BattleshipRoomView,
   BattleshipShip,
 } from '../core/battleship';
+import type { AuthoritativeMarketResponse } from '../core/marketFeed';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
 const RU_SESSION_KEY = 'cryptobomzh_session_ru_v1';
@@ -2554,6 +2555,47 @@ export async function updateTgNotificationsRemote(enabled: boolean): Promise<boo
     body: JSON.stringify({ enabled: Boolean(enabled) }),
   });
   return Boolean(res?.ok);
+}
+
+/**
+ * Fetches server-authoritative global coin prices & synchronized news.
+ * Pass `sinceTick` for a lightweight (~350B) delta update containing only new ticks.
+ */
+export async function fetchAuthoritativeMarket(
+  sinceTick?: number | null
+): Promise<AuthoritativeMarketResponse | null> {
+  const qs =
+    typeof sinceTick === 'number' && Number.isSafeInteger(sinceTick) && sinceTick > 0
+      ? `?since=${sinceTick}`
+      : '';
+  try {
+    const res = await apiFetch(`/market${qs}`, {
+      method: 'GET',
+      headers: {
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as AuthoritativeMarketResponse | null;
+    if (!data || !data.ok || typeof data.tickSeq !== 'number') return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns the live Server-Sent Events URL for persistent Bun servers (RU VPS / local Bun).
+ * Returns null for stateless Supabase Edge Functions, where lightweight delta polling is used instead.
+ */
+export function getMarketStreamUrl(): string | null {
+  if (activeServerRegion === 'ru' && RU_SERVER_URL) {
+    return buildStandaloneEndpoint(RU_SERVER_URL, '/market/stream');
+  }
+  if (SUPABASE_URLS.length === 0) {
+    return `${LOCAL_API_ROOT}/market/stream`;
+  }
+  return null;
 }
 
 

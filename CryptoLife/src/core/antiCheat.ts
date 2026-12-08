@@ -13,6 +13,7 @@ import {
 } from '../data/gameData';
 import type { CoinId } from '../types/game';
 import { PREMIUM_AVATARS } from './donate';
+import type { AuthoritativeMarketCheck } from './marketFeed';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
 export const VALID_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
@@ -67,7 +68,9 @@ export type SyncViolationReason =
   | 'time_warp_detected'
   | 'zero_activity_wealth_injection'
   | 'impossible_wealth_velocity'
-  | 'unearned_asset_injection';
+  | 'unearned_asset_injection'
+  | 'price_tamper_detected'
+  | 'forged_trade_price';
 
 export interface VerifySyncInput {
   existingState: Record<string, unknown> | null;
@@ -79,6 +82,8 @@ export interface VerifySyncInput {
   serverReferralCode?: string | null;
   nowMs?: number;
   isAdmin?: boolean;
+  /** Optional server-authoritative market snapshot & recent price corridors for anti-hack verification. */
+  authoritativeMarket?: AuthoritativeMarketCheck | null;
 }
 
 export interface VerifySyncResult {
@@ -308,7 +313,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   }
   nextState.holdings = cleanHoldings;
 
-  // Validate & sanitize incoming coins against world bounds
+  // Validate & sanitize incoming coins against world bounds (and server-authoritative market when present)
   const rawCoinMap = new Map<string, Record<string, unknown>>();
   for (const item of input.incomingCoins) {
     const c = asObj(item);
@@ -316,9 +321,42 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     const cid = String(c.id || '');
     if (VALID_COIN_SET.has(cid)) rawCoinMap.set(cid, c);
   }
+  const authMarket = input.authoritativeMarket ?? null;
+  const authCoinMap = authMarket
+    ? new Map(authMarket.coins.map((c) => [c.id, c]))
+    : null;
+  const dtSinceExistingSec = existing
+    ? Math.max(0, (nowMs - (input.existingUpdatedAtMs || nowMs)) / 1000)
+    : Number.POSITIVE_INFINITY;
+
   const verifiedCoins = INITIAL_COINS.map((baseC) => {
     const rawC = rawCoinMap.get(baseC.id);
     const { floor, ceiling } = getCoinPriceBounds(baseC.id);
+    const authCoin = authCoinMap?.get(baseC.id);
+    const corridor = authMarket?.corridors?.[baseC.id];
+
+    if (rawC) {
+      const rawPrice = finiteOrNaN(rawC.price);
+      if (!Number.isFinite(rawPrice) || rawPrice <= 0 || rawPrice < floor * 0.75 || rawPrice > ceiling * 1.25) {
+        flag('invalid_payload_values');
+      } else if (corridor && !isAdmin && dtSinceExistingSec <= 120) {
+        // Active session synced recently: incoming price far outside real server corridor indicates client tampering
+        if (rawPrice < corridor.min * 0.92 || rawPrice > corridor.max * 1.08) {
+          flag('price_tamper_detected');
+        }
+      }
+    }
+
+    // When server-authoritative market is active, ALWAYS store real server prices so client tampering cannot persist
+    if (authCoin) {
+      return {
+        id: baseC.id,
+        price: authCoin.price,
+        prevPrice: authCoin.prevPrice,
+        history: authCoin.history.slice(-PRICE_HISTORY_LIMIT),
+      };
+    }
+
     if (!rawC) {
       return {
         id: baseC.id,
@@ -328,9 +366,6 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       };
     }
     const rawPrice = finiteOrNaN(rawC.price);
-    if (!Number.isFinite(rawPrice) || rawPrice <= 0 || rawPrice < floor * 0.75 || rawPrice > ceiling * 1.25) {
-      flag('invalid_payload_values');
-    }
     const price = Number.isFinite(rawPrice) && rawPrice > 0 ? clamp(rawPrice, floor, ceiling) : baseC.price;
     const rawPrev = finiteOrNaN(rawC.prevPrice);
     const prevPrice = Number.isFinite(rawPrev) && rawPrev > 0 ? clamp(rawPrev, floor, ceiling) : price;
@@ -543,6 +578,17 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     ) {
       flag('invalid_payload_values');
       nextState.futuresPos = null;
+    } else if (authMarket && !isAdmin) {
+      const prevFut = asObj(existing?.futuresPos);
+      const isNewOrChangedFut =
+        !prevFut ||
+        String(prevFut.coinId || '') !== fCoin ||
+        Math.abs((Number(prevFut.entryPrice) || 0) - fEntry) > 1e-8;
+      const corridor = authMarket.corridors[fCoin as CoinId];
+      if (isNewOrChangedFut && corridor && (fEntry < corridor.min * 0.96 || fEntry > corridor.max * 1.04)) {
+        flag('forged_trade_price');
+        nextState.futuresPos = null;
+      }
     }
   }
 
@@ -617,9 +663,17 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const rawOptObj = asObj(nextState.activeOption);
   if (rawOptObj) {
     const st = finiteOrNaN(rawOptObj.stake);
+    const oCoin = String(rawOptObj.coinId || '');
+    const oEntry = finiteOrNaN(rawOptObj.entryPrice);
     if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
       flag('invalid_payload_values');
       nextState.activeOption = null;
+    } else if (authMarket && !isAdmin && VALID_COIN_SET.has(oCoin) && Number.isFinite(oEntry) && oEntry > 0) {
+      const corridor = authMarket.corridors[oCoin as CoinId];
+      if (corridor && (oEntry < corridor.min * 0.96 || oEntry > corridor.max * 1.04)) {
+        flag('forged_trade_price');
+        nextState.activeOption = null;
+      }
     }
   }
   const rawListObj = asObj(nextState.activeListing);
@@ -678,7 +732,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     // Proportional impossible wealth velocity check (blocks 2-sync millionaire jumps)
     const baseCapital = Math.max(100, prevMetrics.grossAssets);
     const maxVelocityGain =
-      Math.max(4_000, baseCapital * 6) + Math.min(250_000, dtSec * Math.max(150, baseCapital * 0.25));
+      Math.max(3_500, baseCapital * 4.5) + Math.min(200_000, dtSec * Math.max(120, baseCapital * 0.2));
     if (nwDelta > maxVelocityGain) {
       flag('impossible_wealth_velocity');
     }

@@ -594,14 +594,14 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const scammerMod = getStatusModifiers(scammerState);
 
     expect(eliteMod.spotFeeMult).toBeLessThan(neutralMod.spotFeeMult);
-    expect(eliteMod.jobMult).toBeGreaterThan(neutralMod.jobMult);
+    expect(eliteMod.jobMult).toBe(1);
     expect(eliteMod.stressGainMult).toBeLessThan(neutralMod.stressGainMult);
     expect(getBankLoanLimit('home_box', eliteState.p2pTrust)).toBeGreaterThan(
       getBankLoanLimit('home_box', neutralState.p2pTrust)
     );
 
     expect(scammerMod.spotFeeMult).toBeGreaterThan(neutralMod.spotFeeMult);
-    expect(scammerMod.jobMult).toBeLessThan(neutralMod.jobMult);
+    expect(scammerMod.jobMult).toBe(1);
     expect(scammerMod.stressGainMult).toBeGreaterThan(neutralMod.stressGainMult);
     expect(scammerMod.maxLeverage).toBe(10);
     expect(getBankLoanLimit('home_box', scammerState.p2pTrust)).toBeLessThan(
@@ -735,8 +735,71 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       expect(res.ok).toBe(true);
       expect(res.state.focus).toBe(100 - cfg.focusCost);
       expect(res.state.activeSideJob?.job).toBe(jobId);
+      expect(res.state.activeSideJob?.payout).toBe(cfg.payout);
+      expect(res.state.activeSideJob?.durationSec).toBe(cfg.timeCostSec);
       expect(res.state.activeSideJob?.stressGain).toBe(cfg.stressGain);
     }
+
+    // Nothing in shop, cars, clothes, clan upgrades, donate boosts, or P2P trust modifies side jobs
+    for (const u of UPGRADES) {
+      expect(u.bonus.jobMult).toBeUndefined();
+      expect(u.bonus.jobFocusMult).toBeUndefined();
+    }
+    for (const c of CARS) {
+      expect(c.bonus.jobMult).toBeUndefined();
+      expect(c.bonus.jobFocusMult).toBeUndefined();
+    }
+    for (const cl of CLOTHES) {
+      expect(cl.bonus.jobMult).toBeUndefined();
+      expect(cl.bonus.jobFocusMult).toBeUndefined();
+    }
+    const nowMs = 1_700_000_000_000;
+    const boostedState = {
+      ...createInitialState(),
+      balance: 100,
+      focus: 100,
+      stress: 55,
+      upgrades: { upg_ebike_tune: true },
+      carId: 'car_sedan',
+      clothingId: 'cloth_jacket',
+      syndicateId: 'syn_custom',
+      customSyndicate: {
+        name: 'Ops',
+        tag: 'OPS',
+        icon: '⚙️',
+        motto: '',
+        role: 'leader' as const,
+        isFounder: true,
+        roleLabels: {},
+        createdAtMs: 1,
+      },
+      clanUpgrades: {
+        clan_job_1: true,
+        clan_job_2: true,
+        clan_job_agency: true,
+        clan_job_4: true,
+        clan_job_5: true,
+      },
+      p2pTrust: { ratingPct: 99, ratedDeals: 15, scamStrikes: 0, dealsToday: 0 },
+      donate: {
+        ...createInitialState().donate,
+        activeBoosts: { boost_job_24h: nowMs + 86_400_000, boost_vip_7d: nowMs + 86_400_000 },
+      },
+    };
+    const sbBoosted = getShopBonuses(boostedState, nowMs);
+    expect(sbBoosted.jobMult).toBe(1);
+    expect(sbBoosted.jobFocusMult).toBe(1);
+    expect(sbBoosted.foodFocusBonus).toBeGreaterThan(0);
+    expect(sbBoosted.p2pEdge).toBeGreaterThan(0);
+    expect(sbBoosted.tradeEdge).toBeGreaterThan(0);
+    const sampleJobId = SIDE_JOB_IDS[1];
+    const sampleJobCfg = BALANCE.sideJob[sampleJobId];
+    const boostedJob = applyCommand(boostedState, { type: 'sideJob', job: sampleJobId, nowMs }, { coins });
+    expect(boostedJob.ok).toBe(true);
+    expect(boostedJob.state.activeSideJob?.payout).toBe(sampleJobCfg.payout);
+    expect(boostedJob.state.activeSideJob?.durationSec).toBe(sampleJobCfg.timeCostSec);
+    expect(boostedJob.state.activeSideJob?.stressGain).toBe(sampleJobCfg.stressGain);
+    expect(boostedJob.state.focus).toBe(100 - sampleJobCfg.focusCost);
   });
 
   test('donate boosts add clean integer energy/stress limits without fractional stressMult', () => {

@@ -678,14 +678,14 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
             {myProfile.isBuffed ? (
               <span>
                 {en
-                  ? `Trust Buffs: Spot fee ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Jobs +${Math.round((myProfile.jobMult - 1) * 100)}% · Stress ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Bank +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
-                  : `Бафы доверия: Комиссия спота ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Подработки +${Math.round((myProfile.jobMult - 1) * 100)}% · Стресс ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Банк +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
+                  ? `Trust Buffs: Spot fee ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Stress ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Bank +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
+                  : `Бафы доверия: Комиссия спота ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Стресс ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Банк +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
               </span>
             ) : (
               <span>
                 {en
-                  ? `Trust Debuffs: Spot fee +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Jobs ${Math.round((myProfile.jobMult - 1) * 100)}% · Stress +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Max lev ${myProfile.maxLeverageCap}x · Bank ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
-                  : `Дебафы репутации: Спот +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Подработки ${Math.round((myProfile.jobMult - 1) * 100)}% · Стресс +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Плечо ≤${myProfile.maxLeverageCap}x · Банк ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
+                  ? `Trust Debuffs: Spot fee +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Stress +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Max lev ${myProfile.maxLeverageCap}x · Bank ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
+                  : `Дебафы репутации: Спот +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Стресс +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Плечо ≤${myProfile.maxLeverageCap}x · Банк ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
               </span>
             )}
           </div>
@@ -1604,12 +1604,12 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                     <div className="text-[10px] text-slate-400 mt-1">
                       {tier.isBuffed
                         ? en
-                          ? `Buffs: Spot fee ${Math.round((tier.spotFeeMult - 1) * 100)}%, Jobs +${Math.round((tier.jobMult - 1) * 100)}%, Stress ${Math.round((tier.stressGainMult - 1) * 100)}%, Options +${tier.optionPayoutDelta}x, Bank +${Math.round((tier.bankLoanMult - 1) * 100)}%`
-                          : `Бафы: Спот ${Math.round((tier.spotFeeMult - 1) * 100)}%, Подработки +${Math.round((tier.jobMult - 1) * 100)}%, Стресс ${Math.round((tier.stressGainMult - 1) * 100)}%, Опционы +${tier.optionPayoutDelta}x, Банк +${Math.round((tier.bankLoanMult - 1) * 100)}%`
+                          ? `Buffs: Spot fee ${Math.round((tier.spotFeeMult - 1) * 100)}%, Stress ${Math.round((tier.stressGainMult - 1) * 100)}%, Options +${tier.optionPayoutDelta}x, Bank +${Math.round((tier.bankLoanMult - 1) * 100)}%`
+                          : `Бафы: Спот ${Math.round((tier.spotFeeMult - 1) * 100)}%, Стресс ${Math.round((tier.stressGainMult - 1) * 100)}%, Опционы +${tier.optionPayoutDelta}x, Банк +${Math.round((tier.bankLoanMult - 1) * 100)}%`
                         : tier.isDebuffed
                           ? en
-                            ? `Debuffs: Spot fee +${Math.round((tier.spotFeeMult - 1) * 100)}%, Slip +${(tier.spotSlipAdd * 100).toFixed(1)}%, Jobs ${Math.round((tier.jobMult - 1) * 100)}%, Stress +${Math.round((tier.stressGainMult - 1) * 100)}%, Lev ≤${tier.maxLeverageCap}x, Bank ${Math.round((tier.bankLoanMult - 1) * 100)}%`
-                            : `Дебафы: Спот +${Math.round((tier.spotFeeMult - 1) * 100)}%, Проскальз. +${(tier.spotSlipAdd * 100).toFixed(1)}%, Подработки ${Math.round((tier.jobMult - 1) * 100)}%, Стресс +${Math.round((tier.stressGainMult - 1) * 100)}%, Плечо ≤${tier.maxLeverageCap}x, Банк ${Math.round((tier.bankLoanMult - 1) * 100)}%`
+                            ? `Debuffs: Spot fee +${Math.round((tier.spotFeeMult - 1) * 100)}%, Slip +${(tier.spotSlipAdd * 100).toFixed(1)}%, Stress +${Math.round((tier.stressGainMult - 1) * 100)}%, Lev ≤${tier.maxLeverageCap}x, Bank ${Math.round((tier.bankLoanMult - 1) * 100)}%`
+                            : `Дебафы: Спот +${Math.round((tier.spotFeeMult - 1) * 100)}%, Проскальз. +${(tier.spotSlipAdd * 100).toFixed(1)}%, Стресс +${Math.round((tier.stressGainMult - 1) * 100)}%, Плечо ≤${tier.maxLeverageCap}x, Банк ${Math.round((tier.bankLoanMult - 1) * 100)}%`
                           : en
                             ? 'Neutral game modifiers (build 10+ reviews to unlock Elite buffs)'
                             : 'Нейтральные модификаторы (набери 10+ отзывов для бафов)'}

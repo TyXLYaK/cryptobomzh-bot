@@ -50,9 +50,10 @@ import { DEFAULT_P2P_TRUST, getP2PTrustProfile } from '../core/p2pTrust';
 import { createInitialReferralState } from '../core/referral';
 import { defaultRng, pickIndex, randomSeed, type Rng } from '../core/rng';
 import {
+  getCoinInternalDecimals,
   getConsecutiveDirectionStreak,
   PRICE_STEP_SCALE,
-  sampleStreakBalancedTriangular,
+  sampleHeavyTailedStep,
 } from '../core/world';
 
 /** 24 hours (1 full day) cooldown before joining/founding a new clan after leaving one. */
@@ -77,18 +78,34 @@ export function formatDurationHhMmSs(ms: number, lang: 'ru' | 'en' = 'ru'): stri
 
 export function createInitialCoins(rng: Rng = defaultRng): Coin[] {
   return INITIAL_COINS.map((c) => {
-    const rev: number[] = [c.price];
+    const raw: number[] = [c.price];
     let p = c.price;
-    const decimals = c.price < 0.001 ? 7 : c.price < 0.01 ? 6 : 4;
+    let volCluster = 0.85 + rng.next() * 0.4;
+    let regimeDrift = 0;
+    let regimeLeft = 10 + Math.floor(rng.next() * 20);
     for (let i = 0; i < 143; i++) {
-      const { dir, streak } = getConsecutiveDirectionStreak(rev);
-      const tri = sampleStreakBalancedTriangular(rng.next(), dir, streak);
-      const pull = Math.log(Math.max(0.000001, p) / c.price) * -0.012;
-      const delta = tri * c.vol * 0.75 * PRICE_STEP_SCALE + pull;
-      p = Math.max(c.price * 0.65, Math.min(c.price * 1.45, Number((p * Math.exp(delta)).toFixed(decimals))));
-      rev.push(p);
+      if (--regimeLeft <= 0) {
+        const u = rng.next();
+        regimeDrift = u < 0.45 ? 0 : u < 0.72 ? 0.095 * c.vol * PRICE_STEP_SCALE : -0.105 * c.vol * PRICE_STEP_SCALE;
+        regimeLeft = 14 + Math.floor(rng.next() * 24);
+      }
+      const { dir, streak } = getConsecutiveDirectionStreak(raw);
+      const stepFactor = sampleHeavyTailedStep(rng.next(), dir, streak);
+      const pull = Math.log(Math.max(0.000001, p) / c.price) * -0.004;
+      const rawStep = stepFactor * c.vol * volCluster * PRICE_STEP_SCALE + regimeDrift + pull;
+      const clampedStep = Math.max(-0.026 * PRICE_STEP_SCALE, Math.min(0.026 * PRICE_STEP_SCALE, rawStep));
+      const normShock = Math.abs(clampedStep) / Math.max(1e-7, c.vol * PRICE_STEP_SCALE);
+      volCluster = Math.max(0.65, Math.min(2.15, 0.87 * volCluster + 0.13 * (0.72 + 1.55 * normShock)));
+      p = Math.max(c.price * 0.6, Math.min(c.price * 1.5, p * Math.exp(clampedStep)));
+      raw.push(p);
     }
-    const arr = rev.reverse();
+    // Smoothly rescale so the final point lands cleanly on c.price while keeping natural wicks & swings
+    const scaleFactor = raw[raw.length - 1] > 0 ? c.price / raw[raw.length - 1] : 1;
+    const arr = raw.map((val, idx) => {
+      if (idx === raw.length - 1) return c.price;
+      const scaled = val * scaleFactor;
+      return Number(scaled.toFixed(getCoinInternalDecimals(scaled)));
+    });
     return {
       ...c,
       prevPrice: arr[arr.length - 2] ?? c.price,
@@ -356,25 +373,25 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
       b.p2pEdge += 0.015;
     }
 
-    // Branch 5: Street Logistics (Логистика)
+    // Branch 5: Ops & Comfort (Операции и комфорт)
     if (cu.clan_job_1) {
-      b.jobMult *= 1.04;
+      b.foodFocusBonus += 2;
+      b.foodStressRelief += 2;
     }
     if (cu.clan_job_2) {
-      b.jobMult *= 1.04;
-      b.jobFocusMult *= 0.95;
+      b.dayFocusBonus += 3;
+      b.dayStressRelief += 3;
     }
     if (cu.clan_job_agency) {
-      b.jobMult *= 1.08;
-      b.jobFocusMult *= 0.92;
+      b.slipCut = Math.max(b.slipCut, 0.12);
+      b.tradeEdge += 0.005;
     }
     if (cu.clan_job_4) {
-      b.jobMult *= 1.08;
-      b.dayFocusBonus += 3;
+      b.dayFocusBonus += 4;
+      b.sleepStressRelief += 4;
     }
     if (cu.clan_job_5) {
-      b.jobMult *= 1.1;
-      b.jobFocusMult *= 0.92;
+      b.sleepFocusBonus += 5;
     }
   }
 
@@ -407,7 +424,10 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     b.dayStressRelief += DONATE_CONFIG.energyBoost.dayStressRelief;
   }
   if (isBoostActive(state.donate, 'boost_job_24h', nowMs)) {
-    b.jobMult *= DONATE_CONFIG.jobBoost.jobMult;
+    b.p2pEdge += DONATE_CONFIG.jobBoost.p2pEdge;
+    b.tradeEdge += DONATE_CONFIG.jobBoost.tradeEdge;
+    b.foodFocusBonus += DONATE_CONFIG.jobBoost.foodFocusBonus;
+    b.sleepStressRelief += DONATE_CONFIG.jobBoost.sleepStressRelief;
   }
   if (isBoostActive(state.donate, 'boost_trader_24h', nowMs)) {
     donateFocusCapBonus += DONATE_CONFIG.traderBoost.maxFocusBonus;
@@ -420,7 +440,7 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
     donateStressCapBonus += DONATE_CONFIG.vipBoost.maxStressBonus;
     b.dayFocusBonus += DONATE_CONFIG.vipBoost.dayFocusBonus;
     b.dayStressRelief += DONATE_CONFIG.vipBoost.dayStressRelief;
-    b.jobMult *= DONATE_CONFIG.vipBoost.jobMult;
+    b.tradeEdge += DONATE_CONFIG.vipBoost.tradeEdge;
     donateFocusSecCut += DONATE_CONFIG.vipBoost.focusRegenSecCut;
     donateFocusAmtBonus += DONATE_CONFIG.vipBoost.focusRegenAmountBonus;
     donateStressSecCut += DONATE_CONFIG.vipBoost.stressReliefSecCut;
@@ -433,8 +453,8 @@ export function getShopBonuses(state: GameState, nowMs = Date.now()): Required<S
   b.focusRegenAmountBonus = nonDonateFocusAmtBonus + Math.max(0, Math.min(1, Math.round(donateFocusAmtBonus)));
   b.stressReliefSecCut = nonDonateStressSecCut + Math.max(0, Math.min(15, Math.round(donateStressSecCut)));
   b.stressReliefAmountBonus = nonDonateStressAmtBonus + Math.max(0, Math.min(1, Math.round(donateStressAmtBonus)));
-  b.jobMult = Math.min(1.3, Number(b.jobMult.toFixed(4)));
-  b.jobFocusMult = Math.max(0.75, Math.min(1, Number(b.jobFocusMult.toFixed(4))));
+  b.jobMult = 1;
+  b.jobFocusMult = 1;
   b.tradeEdge = Math.min(0.1, Number(b.tradeEdge.toFixed(4)));
   b.p2pEdge = Math.min(0.04, Number(b.p2pEdge.toFixed(4)));
   b.stressMult = 1;
@@ -517,17 +537,8 @@ export function getStatusModifiers(state: GameState) {
   else if (isDrained) slipAdd += 0.012;
   else if (isTired) slipAdd += 0.004;
 
-  // Side jobs payout multiplier
-  let jobMult = dailyEv.jobBonusMult;
-  if (isTilt) jobMult -= 0.40;
-  else if (isPanicked) jobMult -= 0.25;
-  else if (isTense) jobMult -= 0.10;
-
-  if (isBurnout) jobMult -= 0.50;
-  else if (isDrained) jobMult -= 0.25;
-  else if (isTired) jobMult -= 0.10;
-
-  jobMult = Math.max(0.2, Math.min(1.55, Number((jobMult * sb.jobMult * trustProfile.jobMult).toFixed(2))));
+  // Side jobs use fixed base payouts — no upgrades, events, status, or trust modify them
+  const jobMult = 1;
 
   // Risky P2P scam chance bonus
   let p2pScamBonus = dailyEv.scamBonus;
@@ -665,11 +676,18 @@ export function getActionFocusCost(state: GameState, baseCost: number): number {
   return baseCost + getStatusModifiers(state).extraFocusCost;
 }
 
-export function getFuturesPnl(pos: FuturesPosition | null, coins: Coin[]): number {
+export function getFuturesRawPnl(pos: FuturesPosition | null, coins: Coin[]): number {
   if (!pos) return 0;
   const coin = coins.find((c) => c.id === pos.coinId) || coins[0];
   const pctMove = (coin.price - pos.entryPrice) / pos.entryPrice;
   return Number((pos.margin * (pos.side === 'long' ? pctMove : -pctMove) * pos.leverage).toFixed(2));
+}
+
+export function getFuturesPnl(pos: FuturesPosition | null, coins: Coin[]): number {
+  if (!pos) return 0;
+  const rawPnl = getFuturesRawPnl(pos, coins);
+  const roundTripFee = pos.margin * pos.leverage * BALANCE.futures.takerFeeRate * 2;
+  return Number((rawPnl - roundTripFee).toFixed(2));
 }
 
 export function getWeeklyUpkeep(state: GameState): number {
@@ -693,6 +711,7 @@ export function getSpotFeeRate(state: GameState): number {
     if (cu.clan_trade_4) discounted *= 0.94;
     if (cu.clan_citadel) discounted *= 0.9;
     if (cu.clan_p2p_5) discounted *= 0.95;
+    if (cu.clan_job_5) discounted *= 0.94;
   }
   return Math.max(BALANCE.spot.minFeeRate, Number(discounted.toFixed(4)));
 }
@@ -1135,6 +1154,7 @@ export interface ClanResearchTotalSummary {
   sleepFocusBonus: number;
   sleepStressRelief: number;
   foodFocusBonus: number;
+  foodStressRelief: number;
   p2pEdgePct: number;
   jobPayoutPct: number;
   jobFocusSavePct: number;
@@ -1154,7 +1174,8 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
     (cu.clan_p2p_4 ? 3 : 0) +
     (cu.clan_whale_1 ? 3 : 0) +
     (cu.clan_whale_4 ? 5 : 0) +
-    (cu.clan_whale_5 ? 6 : 0);
+    (cu.clan_whale_5 ? 6 : 0) +
+    (cu.clan_job_5 ? 4 : 0);
   const totalWarPnlPct = baseWarPnlPct + levelWarPnlPct + techWarPnlPct;
 
   const whaleWaveTechPnlPct =
@@ -1167,14 +1188,22 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
   if (cu.clan_trade_4) feeMult *= 0.94;
   if (cu.clan_citadel) feeMult *= 0.9;
   if (cu.clan_p2p_5) feeMult *= 0.95;
+  if (cu.clan_job_5) feeMult *= 0.94;
   const spotFeeDiscountPct = Math.round((1 - feeMult) * 100);
 
-  const slipCutPct = cu.clan_slip_desk ? 20 : cu.clan_trade_2 ? 10 : 0;
+  const slipCutPct = cu.clan_slip_desk
+    ? 20
+    : cu.clan_job_agency
+      ? 12
+      : cu.clan_trade_2
+        ? 10
+        : 0;
   const tradeEdgePct = Number(
     (
       (cu.clan_trade_2 ? 0.5 : 0) +
       (cu.clan_slip_desk ? 1.0 : 0) +
-      (cu.clan_trade_4 ? 0.5 : 0)
+      (cu.clan_trade_4 ? 0.5 : 0) +
+      (cu.clan_job_agency ? 0.5 : 0)
     ).toFixed(1)
   );
 
@@ -1200,16 +1229,24 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
   const morningFocusBonus =
     (cu.clan_stress_lounge ? 3 : 0) +
     (cu.clan_vip_lounge ? 5 : 0) +
-    (cu.clan_job_4 ? 3 : 0);
-  const morningStressRelief = cu.clan_mind_2 ? 3 : 0;
+    (cu.clan_job_2 ? 3 : 0) +
+    (cu.clan_job_4 ? 4 : 0);
+  const morningStressRelief =
+    (cu.clan_mind_2 ? 3 : 0) +
+    (cu.clan_job_2 ? 3 : 0);
   const sleepFocusBonus =
     (cu.clan_sleep_suite ? 6 : 0) +
-    (cu.clan_mind_5 ? 6 : 0);
+    (cu.clan_mind_5 ? 6 : 0) +
+    (cu.clan_job_5 ? 5 : 0);
   const sleepStressRelief =
     (cu.clan_sleep_suite ? 5 : 0) +
     (cu.clan_mind_5 ? 5 : 0) +
-    (cu.clan_p2p_3 ? 3 : 0);
-  const foodFocusBonus = cu.clan_mind_2 ? 3 : 0;
+    (cu.clan_p2p_3 ? 3 : 0) +
+    (cu.clan_job_4 ? 4 : 0);
+  const foodFocusBonus =
+    (cu.clan_mind_2 ? 3 : 0) +
+    (cu.clan_job_1 ? 2 : 0);
+  const foodStressRelief = cu.clan_job_1 ? 2 : 0;
 
   const p2pEdgePct = Number(
     (
@@ -1221,20 +1258,6 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
       (cu.clan_citadel ? 1.0 : 0)
     ).toFixed(1)
   );
-
-  let jobMult = 1;
-  if (cu.clan_job_1) jobMult *= 1.04;
-  if (cu.clan_job_2) jobMult *= 1.04;
-  if (cu.clan_job_agency) jobMult *= 1.08;
-  if (cu.clan_job_4) jobMult *= 1.08;
-  if (cu.clan_job_5) jobMult *= 1.1;
-  const jobPayoutPct = Math.round((jobMult - 1) * 100);
-
-  let jobFocusMult = 1;
-  if (cu.clan_job_2) jobFocusMult *= 0.95;
-  if (cu.clan_job_agency) jobFocusMult *= 0.92;
-  if (cu.clan_job_5) jobFocusMult *= 0.92;
-  const jobFocusSavePct = Math.round((1 - jobFocusMult) * 100);
 
   return {
     baseWarPnlPct,
@@ -1256,9 +1279,10 @@ export function getClanResearchTotalSummary(state: GameState): ClanResearchTotal
     sleepFocusBonus,
     sleepStressRelief,
     foodFocusBonus,
+    foodStressRelief,
     p2pEdgePct,
-    jobPayoutPct,
-    jobFocusSavePct,
+    jobPayoutPct: 0,
+    jobFocusSavePct: 0,
   };
 }
 
@@ -1280,6 +1304,7 @@ export function getTournamentBonusMult(
     if (cu.clan_whale_1) mult += 0.03;
     if (cu.clan_whale_4) mult += 0.05;
     if (cu.clan_whale_5) mult += 0.06;
+    if (cu.clan_job_5) mult += 0.04;
   }
 
   const whale = getWhaleWaveState(nowMs);

@@ -1489,21 +1489,15 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   </span>
                 )}
 
+                {researchSummary.foodStressRelief > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
+                    {isEn ? `-${researchSummary.foodStressRelief}🧠/food` : `-${researchSummary.foodStressRelief}🧠/еда`}
+                  </span>
+                )}
+
                 {researchSummary.p2pEdgePct > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
                     +{researchSummary.p2pEdgePct}% P2P
-                  </span>
-                )}
-
-                {researchSummary.jobPayoutPct > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
-                    {isEn ? `+${researchSummary.jobPayoutPct}% jobs` : `+${researchSummary.jobPayoutPct}% смены`}
-                  </span>
-                )}
-
-                {researchSummary.jobFocusSavePct > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
-                    {isEn ? `-${researchSummary.jobFocusSavePct}% ⚡/job` : `-${researchSummary.jobFocusSavePct}% ⚡/смен`}
                   </span>
                 )}
               </div>
@@ -1511,8 +1505,8 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
               {boughtUpgradesCount === 0 && (
                 <div className="text-[10px] text-slate-400">
                   {isEn
-                    ? 'Research technologies below to unlock additional trading, P2P, psychology, whale radar, and shift bonuses for all clan members.'
-                    : 'Изучайте технологии ниже, чтобы открыть дополнительные бонусы к торговле, P2P, фокусу, китам и сменам для всего клана.'}
+                    ? 'Research technologies below to unlock additional trading, P2P, psychology, whale radar, and ops bonuses for all clan members.'
+                    : 'Изучайте технологии ниже, чтобы открыть дополнительные бонусы к торговле, P2P, фокусу, китам и операциям для всего клана.'}
                 </div>
               )}
             </div>

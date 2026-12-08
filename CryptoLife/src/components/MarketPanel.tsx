@@ -313,24 +313,24 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     const rawSpan = Math.max(0, rawMax - rawMin);
     const mid = (rawMax + rawMin) / 2 || activeCoin.price;
 
-    // Enforce a comfortable Y-range floor + vertical breathing room so routine moves
-    // render as proportional candles instead of stretching to fill the chart height.
+    // Keep a modest floor scaled to PRICE_STEP_SCALE so live candles and line charts
+    // fill the plot comfortably with readable bodies and wicks instead of flattening out.
     const minFloorSpan = Math.max(
-      mid * Math.max(0.008, activeCoin.vol * 0.7),
-      activeCoin.price < 0.001 ? 0.000005 : activeCoin.price < 0.01 ? 0.00002 : 0.0001
+      mid * Math.max(0.0008, activeCoin.vol * 0.09),
+      activeCoin.price < 0.001 ? 0.000001 : activeCoin.price < 0.01 ? 0.000005 : 0.00005
     );
-    const paddedSpan = Math.max(rawSpan, minFloorSpan) * 1.32;
+    const paddedSpan = Math.max(rawSpan, minFloorSpan) * 1.16;
     const targetMin = mid - paddedSpan / 2;
     const targetMax = mid + paddedSpan / 2;
 
-    // Smooth Y-axis damping: expand immediately on real breakouts, ease slowly on contractions
+    // Smooth Y-axis damping: expand immediately on breakouts, zoom back in promptly on contractions
     const scaleKey = `${activeCoin.id}:${state.chartStyle}`;
     const prevScale = chartScaleRef.current;
     let viewMin = targetMin;
     let viewMax = targetMax;
     if (prevScale && prevScale.key === scaleKey) {
-      viewMin = rawMin < prevScale.min ? targetMin : prevScale.min + (targetMin - prevScale.min) * 0.08;
-      viewMax = rawMax > prevScale.max ? targetMax : prevScale.max + (targetMax - prevScale.max) * 0.08;
+      viewMin = rawMin < prevScale.min ? targetMin : prevScale.min + (targetMin - prevScale.min) * 0.18;
+      viewMax = rawMax > prevScale.max ? targetMax : prevScale.max + (targetMax - prevScale.max) * 0.18;
       if (rawMin < viewMin) viewMin = targetMin;
       if (rawMax > viewMax) viewMax = targetMax;
     }
@@ -339,7 +339,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     const span = Math.max(viewMax - viewMin, minFloorSpan);
 
     const padX = 10;
-    const padY = h < 175 ? 14 : 18;
+    const padY = h < 175 ? 12 : 16;
     const plotW = Math.max(10, w - padX * 2);
     const plotH = Math.max(10, h - padY * 2);
     const toY = (val: number) => padY + (1 - (val - viewMin) / span) * plotH;
@@ -358,7 +358,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     if (state.chartStyle === 'candles') {
       const slotCount = Math.max(16, candles.length);
       const stepW = plotW / slotCount;
-      const bodyW = Math.max(4, Math.min(13, stepW * 0.6));
+      const bodyW = Math.max(5, Math.min(14, stepW * 0.66));
       const startOffset = (slotCount - candles.length) * stepW;
 
       candles.forEach((cd, idx) => {
@@ -370,7 +370,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         const yOpen = toY(cd.open);
         const yClose = toY(cd.close);
         const top = Math.min(yOpen, yClose);
-        const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+        const bodyH = Math.max(2.5, Math.abs(yClose - yOpen));
 
         if (cd.isLive) {
           ctx.fillStyle = up ? 'rgba(52, 211, 153, 0.12)' : 'rgba(251, 113, 133, 0.12)';
@@ -378,7 +378,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         }
 
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(cx, yHigh);
         ctx.lineTo(cx, yLow);
