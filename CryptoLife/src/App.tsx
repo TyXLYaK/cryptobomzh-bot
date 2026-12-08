@@ -2797,8 +2797,6 @@ export default function App() {
             }}
             onSwitchServerRegion={handleSwitchServerRegion}
             onTransferFromPeerServer={handleTransferFromPeerServer}
-            onForceCloudSync={social.handleForceCloudSync}
-            onPullCloudSave={social.handlePullCloudSave}
             onSignOutWeb={() => {
               playSfx('click');
               if (hasSession()) {

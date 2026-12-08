@@ -702,7 +702,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
           )}
 
           {/* Subtle Skip / Offline link */}
-          <div className="pt-0.5 text-center space-y-2">
+          <div className="pt-0.5 text-center">
             <button
               type="button"
               disabled={anyBusy}
@@ -711,21 +711,6 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             >
               {en ? 'Continue offline without account' : 'Продолжить без входа (офлайн)'}
             </button>
-            <div className="flex items-center justify-center gap-2 pt-1 border-t border-slate-800/70">
-              <a
-                href="/downloads/cryptobomzh-full-project.zip"
-                download="cryptobomzh-full-project.zip"
-                className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[10px] font-bold text-emerald-200 no-underline"
-              >
-                📦 Скачать ZIP (7.2 МБ)
-              </a>
-              <a
-                href="/downloads/copy-game-api.html"
-                className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-[10px] font-bold text-sky-200 no-underline"
-              >
-                📋 Панель кодов
-              </a>
-            </div>
           </div>
         </div>
       </div>

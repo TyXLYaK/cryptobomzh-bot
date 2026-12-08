@@ -45,9 +45,6 @@ import {
   Globe2,
   ArrowRightLeft,
   RefreshCw,
-  Cloud,
-  UploadCloud,
-  DownloadCloud,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -1284,8 +1281,6 @@ interface SettingsModalProps {
   onReplayTutorial?: () => void;
   onOpenAdmin?: () => void;
   onResetLocalTest?: () => void;
-  onForceCloudSync?: () => Promise<{ ok: boolean; message: string }>;
-  onPullCloudSave?: () => Promise<{ ok: boolean; message: string }>;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -1313,8 +1308,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onReplayTutorial,
   onOpenAdmin,
   onResetLocalTest,
-  onForceCloudSync,
-  onPullCloudSave,
 }) => {
   const [confirmLocalReset, setConfirmLocalReset] = useState(false);
   const [confirmTransfer, setConfirmTransfer] = useState(false);
@@ -1322,8 +1315,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [transferError, setTransferError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [legacyEuTransferReady, setLegacyEuTransferReady] = useState(false);
-  const [syncBusy, setSyncBusy] = useState(false);
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   const ruAvailable = isRuServerConfigured();
   const euAvailable = isEuServerConfigured();
@@ -1623,80 +1614,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* Cloud Sync Actions */}
-          {hasOnlineSession && (onForceCloudSync || onPullCloudSave) && (
-            <div className="rounded-xl bg-[#080b14] border border-slate-800/90 p-2.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold text-slate-200 flex items-center gap-1.5">
-                  <Cloud className="w-3.5 h-3.5 text-sky-400" />
-                  <span>{en ? 'Cloud Save' : 'Облачный сейв'}</span>
-                </span>
-                <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>{en ? 'Connected' : 'Подключено'}</span>
-                </span>
-              </div>
-
-              {syncMessage && (
-                <div className="text-[11px] text-sky-200 bg-sky-950/40 border border-sky-500/30 rounded-lg px-2.5 py-1.5 font-medium leading-snug">
-                  {syncMessage}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-1.5">
-                {onForceCloudSync && (
-                  <button
-                    type="button"
-                    disabled={syncBusy}
-                    onClick={async () => {
-                      setSyncBusy(true);
-                      setSyncMessage(null);
-                      try {
-                        const res = await onForceCloudSync();
-                        setSyncMessage(res.message);
-                      } finally {
-                        setSyncBusy(false);
-                      }
-                    }}
-                    className="h-8 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-[11px] font-extrabold text-sky-200 flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                  >
-                    {syncBusy ? (
-                      <RefreshCw className="w-3 h-3 animate-spin text-sky-300" />
-                    ) : (
-                      <UploadCloud className="w-3.5 h-3.5 text-sky-300" />
-                    )}
-                    <span>{en ? 'Sync to Cloud' : 'Отправить в облако'}</span>
-                  </button>
-                )}
-
-                {onPullCloudSave && (
-                  <button
-                    type="button"
-                    disabled={syncBusy}
-                    onClick={async () => {
-                      setSyncBusy(true);
-                      setSyncMessage(null);
-                      try {
-                        const res = await onPullCloudSave();
-                        setSyncMessage(res.message);
-                      } finally {
-                        setSyncBusy(false);
-                      }
-                    }}
-                    className="h-8 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-extrabold text-slate-200 flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                  >
-                    {syncBusy ? (
-                      <RefreshCw className="w-3 h-3 animate-spin text-slate-300" />
-                    ) : (
-                      <DownloadCloud className="w-3.5 h-3.5 text-slate-300" />
-                    )}
-                    <span>{en ? 'Load from Cloud' : 'Загрузить из облака'}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Compact Quick Toggles Grid */}
           <div className={`grid gap-1.5 ${onToggleTgNotifications ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <button
@@ -1776,33 +1693,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </span>
               <ChevronRight className="w-4 h-4 text-amber-300" />
             </button>
-          )}
-
-          {/* Direct In-App Project Archive & Code Downloads */}
-          {!tgActive && (
-            <div className="rounded-xl bg-[#080b14] border border-slate-800/90 p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold text-slate-200 flex items-center gap-1.5">
-                  <DownloadCloud className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{en ? 'Project Archive & Code' : 'Архив проекта и коды'}</span>
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <a
-                  href="/downloads/cryptobomzh-full-project.zip"
-                  download="cryptobomzh-full-project.zip"
-                  className="h-8 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[11px] font-extrabold text-emerald-200 flex items-center justify-center gap-1.5 transition no-underline"
-                >
-                  <span>📦 Скачать ZIP</span>
-                </a>
-                <a
-                  href="/downloads/copy-game-api.html"
-                  className="h-8 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-[11px] font-extrabold text-sky-200 flex items-center justify-center gap-1.5 transition no-underline"
-                >
-                  <span>📋 Панель кодов</span>
-                </a>
-              </div>
-            </div>
           )}
 
           {!tgActive && onResetLocalTest && (
