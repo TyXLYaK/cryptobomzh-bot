@@ -1059,34 +1059,59 @@ const server = Bun.serve({
       if (path === '/api/leaderboard' && req.method === 'GET') {
         const rawLimit = Number(url.searchParams.get('limit') || 100);
         const rawSeason = Number(url.searchParams.get('season') || 1);
+        const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'season';
         const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100));
         const seasonNumber = Math.max(1, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1);
         const uid = authUserId(req);
 
         const [rowsRes, countRes] = await Promise.all([
-          db.query<{
-            user_id: string;
-            display_name: string;
-            avatar: string | null;
-            season_points: number;
-            net_worth: number;
-            league_id: string | null;
-            syndicate_tag: string | null;
-            updated_at: string;
-          }>(
-            `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at
-             from players
-             where season_number = $1 and score_verified = true and is_banned = false
-             order by season_points desc, net_worth desc, updated_at desc
-             limit $2`,
-            [seasonNumber, limit]
-          ),
-          db.query<{ cnt: string }>(
-            `select count(*)::text as cnt
-             from players
-             where season_number = $1 and score_verified = true and is_banned = false`,
-            [seasonNumber]
-          ),
+          scope === 'all'
+            ? db.query<{
+                user_id: string;
+                display_name: string;
+                avatar: string | null;
+                season_points: number;
+                net_worth: number;
+                league_id: string | null;
+                syndicate_tag: string | null;
+                updated_at: string;
+              }>(
+                `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at
+                 from players
+                 where score_verified = true and is_banned = false
+                 order by net_worth desc, season_points desc, updated_at desc
+                 limit $1`,
+                [limit]
+              )
+            : db.query<{
+                user_id: string;
+                display_name: string;
+                avatar: string | null;
+                season_points: number;
+                net_worth: number;
+                league_id: string | null;
+                syndicate_tag: string | null;
+                updated_at: string;
+              }>(
+                `select user_id, display_name, avatar, season_points, net_worth, league_id, syndicate_tag, updated_at
+                 from players
+                 where season_number = $1 and score_verified = true and is_banned = false
+                 order by season_points desc, net_worth desc, updated_at desc
+                 limit $2`,
+                [seasonNumber, limit]
+              ),
+          scope === 'all'
+            ? db.query<{ cnt: string }>(
+                `select count(*)::text as cnt
+                 from players
+                 where score_verified = true and is_banned = false`
+              )
+            : db.query<{ cnt: string }>(
+                `select count(*)::text as cnt
+                 from players
+                 where season_number = $1 and score_verified = true and is_banned = false`,
+                [seasonNumber]
+              ),
         ]);
 
         const nowMs = Date.now();
@@ -1095,6 +1120,7 @@ const server = Bun.serve({
           display_name: string;
           avatar: string | null;
           season_points: number;
+          net_worth: number;
           league_id: string | null;
           syndicate_tag: string | null;
           updated_at: string;
@@ -1106,6 +1132,7 @@ const server = Bun.serve({
             avatar: r.avatar || '👤',
             tag: r.syndicate_tag || '',
             points: Number(r.season_points) || 0,
+            netWorth: Number(r.net_worth) || 0,
             leagueId: r.league_id,
             isPlayer: uid != null && String(r.user_id) === String(uid),
             isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
@@ -1138,17 +1165,34 @@ const server = Bun.serve({
             [uid]
           );
           const meRow = meRes.rows[0];
-          if (meRow && !meRow.is_banned && meRow.score_verified && Number(meRow.season_number) === seasonNumber) {
-            const aheadRes = await db.query<{ cnt: string }>(
-              `select count(*)::text as cnt
-               from players
-               where season_number = $1 and score_verified = true and is_banned = false
-                 and (
-                   season_points > $2
-                   or (season_points = $2 and net_worth > $3)
-                 )`,
-              [seasonNumber, Number(meRow.season_points) || 0, Number(meRow.net_worth) || 0]
-            );
+          if (
+            meRow &&
+            !meRow.is_banned &&
+            meRow.score_verified &&
+            (scope === 'all' || Number(meRow.season_number) === seasonNumber)
+          ) {
+            const aheadRes =
+              scope === 'all'
+                ? await db.query<{ cnt: string }>(
+                    `select count(*)::text as cnt
+                     from players
+                     where score_verified = true and is_banned = false
+                       and (
+                         net_worth > $1
+                         or (net_worth = $1 and season_points > $2)
+                       )`,
+                    [Number(meRow.net_worth) || 0, Number(meRow.season_points) || 0]
+                  )
+                : await db.query<{ cnt: string }>(
+                    `select count(*)::text as cnt
+                     from players
+                     where season_number = $1 and score_verified = true and is_banned = false
+                       and (
+                         season_points > $2
+                         or (season_points = $2 and net_worth > $3)
+                       )`,
+                    [seasonNumber, Number(meRow.season_points) || 0, Number(meRow.net_worth) || 0]
+                  );
             myRank = Math.max(mappedRows.length + 1, (Number(aheadRes.rows[0]?.cnt) || 0) + 1);
             myEntry = mapRow(meRow);
           }
@@ -1157,6 +1201,7 @@ const server = Bun.serve({
         const totalPlayers = Math.max(mappedRows.length, Number(countRes.rows[0]?.cnt) || mappedRows.length);
         return sendJson({
           season: seasonNumber,
+          scope,
           totalPlayers,
           rows: mappedRows,
           myRank,

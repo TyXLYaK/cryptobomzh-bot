@@ -142,6 +142,8 @@ export function useSocialSync({
   const [dmLoading, setDmLoading] = useState(false);
   const [liveTop, setLiveTop] = useState<LeaderRow[] | null>(null);
   const [liveTopMeta, setLiveTopMeta] = useState<Omit<LeaderboardSnapshot, 'rows'> | null>(null);
+  const [liveAllTimeTop, setLiveAllTimeTop] = useState<LeaderRow[] | null>(null);
+  const [liveAllTimeTopMeta, setLiveAllTimeTopMeta] = useState<Omit<LeaderboardSnapshot, 'rows'> | null>(null);
   const [liveCopyTraders, setLiveCopyTraders] = useState<CopyTraderProfile[] | null>(null);
   const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
   const [liveClanRoster, setLiveClanRoster] = useState<RemoteClanMember[] | null>(null);
@@ -195,6 +197,16 @@ export function useSocialSync({
               totalPlayers: snap.totalPlayers,
               myRank: snap.myRank,
               myEntry: snap.myEntry,
+            });
+          }
+        });
+        void fetchLeaderboardSnapshot(season, 200, 'all').then((allSnap) => {
+          if (!isCancelled() && allSnap) {
+            setLiveAllTimeTop(allSnap.rows);
+            setLiveAllTimeTopMeta({
+              totalPlayers: allSnap.totalPlayers,
+              myRank: allSnap.myRank,
+              myEntry: allSnap.myEntry,
             });
           }
         });
@@ -363,13 +375,24 @@ export function useSocialSync({
           }
           const ok = await syncNow(buildSyncPayload(stateToSync, coinsToSync));
           if (ok && !isCancelled()) {
-            const freshSnap = await fetchLeaderboardSnapshot(season, 200);
+            const [freshSnap, freshAllSnap] = await Promise.all([
+              fetchLeaderboardSnapshot(season, 200),
+              fetchLeaderboardSnapshot(season, 200, 'all'),
+            ]);
             if (!isCancelled() && freshSnap) {
               setLiveTop(freshSnap.rows);
               setLiveTopMeta({
                 totalPlayers: freshSnap.totalPlayers,
                 myRank: freshSnap.myRank,
                 myEntry: freshSnap.myEntry,
+              });
+            }
+            if (!isCancelled() && freshAllSnap) {
+              setLiveAllTimeTop(freshAllSnap.rows);
+              setLiveAllTimeTopMeta({
+                totalPlayers: freshAllSnap.totalPlayers,
+                myRank: freshAllSnap.myRank,
+                myEntry: freshAllSnap.myEntry,
               });
             }
           }
@@ -397,6 +420,10 @@ export function useSocialSync({
     clearSession(clearPersisted);
     setSessionReady(false);
     setHydratingAuth(false);
+    setLiveTop(null);
+    setLiveTopMeta(null);
+    setLiveAllTimeTop(null);
+    setLiveAllTimeTopMeta(null);
     setLiveClanRoster(null);
     setClanCapacityInfo(null);
     setClanInvites([]);
@@ -589,8 +616,9 @@ export function useSocialSync({
     const load = async (initial = false) => {
       if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const season = getSeasonClockState(Date.now()).seasonNumber;
-      const [snap, traders] = await Promise.all([
+      const [snap, allSnap, traders] = await Promise.all([
         fetchLeaderboardSnapshot(season, 200),
+        viewingTop ? fetchLeaderboardSnapshot(season, 200, 'all') : Promise.resolve(null),
         viewingCopy ? fetchCopyTraders(season, 12) : Promise.resolve(null),
       ]);
       if (!cancelled && snap) {
@@ -599,6 +627,14 @@ export function useSocialSync({
           totalPlayers: snap.totalPlayers,
           myRank: snap.myRank,
           myEntry: snap.myEntry,
+        });
+      }
+      if (!cancelled && allSnap) {
+        setLiveAllTimeTop(allSnap.rows);
+        setLiveAllTimeTopMeta({
+          totalPlayers: allSnap.totalPlayers,
+          myRank: allSnap.myRank,
+          myEntry: allSnap.myEntry,
         });
       }
       if (!cancelled && traders) setLiveCopyTraders(traders);
@@ -1807,6 +1843,8 @@ export function useSocialSync({
     dmLoading,
     liveTop,
     liveTopMeta,
+    liveAllTimeTop,
+    liveAllTimeTopMeta,
     liveCopyTraders,
     liveClans,
     liveClanRoster,

@@ -250,12 +250,15 @@ function setActiveSupabaseUrlIndex(idx: number): void {
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 const LOCAL_API_ROOT = '/api';
 
+export type LeaderboardScope = 'season' | 'all';
+
 export interface LeaderRow {
   id: string;
   nick: string;
   avatar: string;
   tag: string;
   points: number;
+  netWorth?: number;
   isPlayer: boolean;
   isOnline?: boolean;
   lastSeenAt?: string | null;
@@ -1131,12 +1134,13 @@ export function queueSync(payload: SyncPayload, immediate = false): void {
   }, delay);
 }
 
-/** Топ игроков сезона с сервера (со списком, общим числом игроков и позицией игрока). */
+/** Топ игроков сезона или за всё время с сервера (со списком, общим числом игроков и позицией игрока). */
 export async function fetchLeaderboardSnapshot(
   season: number,
-  limit = 200
+  limit = 200,
+  scope: LeaderboardScope = 'season'
 ): Promise<LeaderboardSnapshot | null> {
-  const res = await request(`/leaderboard?season=${season}&limit=${limit}`);
+  const res = await request(`/leaderboard?season=${season}&limit=${limit}&scope=${scope}`);
   if (!res || !Array.isArray(res.rows)) return null;
   const rows = res.rows as LeaderRow[];
   const totalPlayers = Math.max(rows.length, Number(res.totalPlayers) || rows.length);
@@ -1150,8 +1154,12 @@ export async function fetchLeaderboardSnapshot(
 }
 
 /** Топ игроков сезона с сервера. null — если сервер недоступен. */
-export async function fetchLeaderboard(season: number, limit = 200): Promise<LeaderRow[] | null> {
-  const snap = await fetchLeaderboardSnapshot(season, limit);
+export async function fetchLeaderboard(
+  season: number,
+  limit = 200,
+  scope: LeaderboardScope = 'season'
+): Promise<LeaderRow[] | null> {
+  const snap = await fetchLeaderboardSnapshot(season, limit, scope);
   return snap ? snap.rows : null;
 }
 

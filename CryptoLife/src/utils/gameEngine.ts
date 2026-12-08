@@ -49,7 +49,11 @@ import { createInitialDonateState, DONATE_CONFIG, isBoostActive } from '../core/
 import { DEFAULT_P2P_TRUST, getP2PTrustProfile } from '../core/p2pTrust';
 import { createInitialReferralState } from '../core/referral';
 import { defaultRng, pickIndex, randomSeed, type Rng } from '../core/rng';
-import { PRICE_STEP_SCALE } from '../core/world';
+import {
+  getConsecutiveDirectionStreak,
+  PRICE_STEP_SCALE,
+  sampleStreakBalancedTriangular,
+} from '../core/world';
 
 /** 24 hours (1 full day) cooldown before joining/founding a new clan after leaving one. */
 export const CLAN_REJOIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -77,8 +81,8 @@ export function createInitialCoins(rng: Rng = defaultRng): Coin[] {
     let p = c.price;
     const decimals = c.price < 0.001 ? 7 : c.price < 0.01 ? 6 : 4;
     for (let i = 0; i < 143; i++) {
-      const u = Math.max(0, Math.min(1, rng.next()));
-      const tri = u < 0.5 ? (Math.sqrt(2 * u) - 1) * 0.5 : (1 - Math.sqrt(2 * (1 - u))) * 0.5;
+      const { dir, streak } = getConsecutiveDirectionStreak(rev);
+      const tri = sampleStreakBalancedTriangular(rng.next(), dir, streak);
       const pull = Math.log(Math.max(0.000001, p) / c.price) * -0.012;
       const delta = tri * c.vol * 0.75 * PRICE_STEP_SCALE + pull;
       p = Math.max(c.price * 0.65, Math.min(c.price * 1.45, Number((p * Math.exp(delta)).toFixed(decimals))));

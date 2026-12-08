@@ -2454,6 +2454,8 @@ export default function App() {
                   nowMs={nowMs}
                   liveTop={social.liveTop}
                   liveTopMeta={social.liveTopMeta}
+                  liveAllTimeTop={social.liveAllTimeTop}
+                  liveAllTimeTopMeta={social.liveAllTimeTopMeta}
                   liveClans={social.liveClans}
                   onSetSubtab={(sub: SocialSubtab) => {
                     playSfx('click');

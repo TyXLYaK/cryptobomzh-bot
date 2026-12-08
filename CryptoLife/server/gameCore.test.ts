@@ -24,7 +24,11 @@ import {
   CANDLE_TICKS,
   getCoinPriceBounds,
   getCoinPriceDecimals,
+  getConsecutiveDirectionStreak,
+  getStreakReversalProbability,
   PRICE_HISTORY_LIMIT,
+  PRICE_STEP_SCALE,
+  sampleStreakBalancedTriangular,
   stepPrices,
 } from '../src/core/world';
 import {
@@ -1452,6 +1456,47 @@ describe('8-tick candle formation & $0.0001 unit price precision', () => {
     );
     expect(placed.ok).toBe(true);
     expect(placed.state.spotLimitOrders[0].targetPrice).toBe(preciseTarget);
+  });
+
+  test('streak-balanced price steps increase reversal odds after >=2 consecutive ticks and trim step scale', () => {
+    expect(PRICE_STEP_SCALE).toBeLessThanOrEqual(0.05);
+
+    expect(getConsecutiveDirectionStreak([100])).toEqual({ dir: 0, streak: 0 });
+    expect(getConsecutiveDirectionStreak([100, 100])).toEqual({ dir: 0, streak: 0 });
+    expect(getConsecutiveDirectionStreak([100, 101])).toEqual({ dir: 1, streak: 1 });
+    expect(getConsecutiveDirectionStreak([100, 101, 102])).toEqual({ dir: 1, streak: 2 });
+    expect(getConsecutiveDirectionStreak([105, 103, 102, 100])).toEqual({ dir: -1, streak: 3 });
+    expect(getConsecutiveDirectionStreak([100, 101, 102], 103)).toEqual({ dir: 1, streak: 3 });
+
+    const p1 = getStreakReversalProbability(1);
+    const p2 = getStreakReversalProbability(2);
+    const p3 = getStreakReversalProbability(3);
+    const p4 = getStreakReversalProbability(4);
+    const p5 = getStreakReversalProbability(5);
+    expect(p1).toBe(0.5);
+    expect(p2).toBeCloseTo(0.525, 6);
+    expect(p3).toBeCloseTo(0.54, 6);
+    expect(p4).toBeCloseTo(0.555, 6);
+    expect(p5).toBeCloseTo(0.57, 6);
+    expect(getStreakReversalProbability(40)).toBeCloseTo(0.9, 6);
+
+    // Uniform sweep across 1000 points verifies exact reversal fraction and bounds [-0.5, +0.5]
+    let upStreakDownCount = 0;
+    let downStreakUpCount = 0;
+    const N = 1000;
+    for (let i = 0; i < N; i++) {
+      const u = (i + 0.5) / N;
+      const triUp = sampleStreakBalancedTriangular(u, 1, 3);
+      const triDown = sampleStreakBalancedTriangular(u, -1, 3);
+      expect(triUp).toBeGreaterThanOrEqual(-0.5);
+      expect(triUp).toBeLessThanOrEqual(0.5);
+      expect(triDown).toBeGreaterThanOrEqual(-0.5);
+      expect(triDown).toBeLessThanOrEqual(0.5);
+      if (triUp < 0) upStreakDownCount++;
+      if (triDown > 0) downStreakUpCount++;
+    }
+    expect(upStreakDownCount / N).toBeCloseTo(p3, 2);
+    expect(downStreakUpCount / N).toBeCloseTo(p3, 2);
   });
 });
 

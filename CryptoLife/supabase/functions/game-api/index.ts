@@ -4654,24 +4654,33 @@ Deno.serve(async (request) => {
       return json({ save: playerSave }, 200, origin);
     }
 
-    // --- Live season leaderboard --------------------------------------------
+    // --- Live season & all-time leaderboard ---------------------------------
     if (action === 'leaderboard' && request.method === 'GET') {
       const rawSeason = Number(url.searchParams.get('season') || 1);
       const rawLimit = Number(url.searchParams.get('limit') || 100);
+      const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'season';
       const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
       const limit = Math.max(1, Math.min(500, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100));
-      const { data: scores, error, count } = await db
+      let query = db
         .from('players')
         .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at', {
           count: 'exact',
         })
-        .eq('season_number', season)
         .eq('is_banned', false)
-        .eq('score_verified', true)
-        .order('season_points', { ascending: false })
-        .order('net_worth', { ascending: false })
-        .order('updated_at', { ascending: false })
-        .limit(limit);
+        .eq('score_verified', true);
+      if (scope === 'all') {
+        query = query
+          .order('net_worth', { ascending: false })
+          .order('season_points', { ascending: false })
+          .order('updated_at', { ascending: false });
+      } else {
+        query = query
+          .eq('season_number', season)
+          .order('season_points', { ascending: false })
+          .order('net_worth', { ascending: false })
+          .order('updated_at', { ascending: false });
+      }
+      const { data: scores, error, count } = await query.limit(limit);
       if (error) throw error;
 
       const nowMs = Date.now();
@@ -4681,6 +4690,7 @@ Deno.serve(async (request) => {
         avatar?: string | null;
         syndicate_tag?: string | null;
         season_points?: number | null;
+        net_worth?: number | null;
         updated_at?: string | null;
       }) => {
         const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
@@ -4691,6 +4701,7 @@ Deno.serve(async (request) => {
           avatar: score.avatar || '👤',
           tag: score.syndicate_tag || '',
           points: Number(score.season_points || 0),
+          netWorth: Number(score.net_worth || 0),
           isPlayer: String(score.user_id) === String(userId),
           isOnline,
           lastSeenAt: score.updated_at || null,
@@ -4708,16 +4719,27 @@ Deno.serve(async (request) => {
           .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at, is_banned, score_verified')
           .eq('user_id', userId)
           .maybeSingle();
-        if (meRow && !meRow.is_banned && meRow.score_verified && Number(meRow.season_number) === season) {
+        if (
+          meRow &&
+          !meRow.is_banned &&
+          meRow.score_verified &&
+          (scope === 'all' || Number(meRow.season_number) === season)
+        ) {
           const myPts = Number(meRow.season_points || 0);
           const myNw = Number(meRow.net_worth || 0);
-          const { count: aheadCount } = await db
+          let aheadQuery = db
             .from('players')
             .select('user_id', { count: 'exact', head: true })
-            .eq('season_number', season)
             .eq('is_banned', false)
-            .eq('score_verified', true)
-            .or(`season_points.gt.${myPts},and(season_points.eq.${myPts},net_worth.gt.${myNw})`);
+            .eq('score_verified', true);
+          if (scope === 'all') {
+            aheadQuery = aheadQuery.or(`net_worth.gt.${myNw},and(net_worth.eq.${myNw},season_points.gt.${myPts})`);
+          } else {
+            aheadQuery = aheadQuery
+              .eq('season_number', season)
+              .or(`season_points.gt.${myPts},and(season_points.eq.${myPts},net_worth.gt.${myNw})`);
+          }
+          const { count: aheadCount } = await aheadQuery;
           myRank = Math.max(rows.length + 1, (Number(aheadCount) || 0) + 1);
           myEntry = mapRow(meRow);
         }
@@ -4726,6 +4748,7 @@ Deno.serve(async (request) => {
       return json(
         {
           season,
+          scope,
           totalPlayers: Math.max(rows.length, Number(count) || rows.length),
           rows,
           myRank,

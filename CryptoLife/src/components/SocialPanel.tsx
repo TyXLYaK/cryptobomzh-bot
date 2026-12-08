@@ -53,6 +53,8 @@ interface SocialPanelProps {
   nowMs: number;
   liveTop?: LeaderRow[] | null;
   liveTopMeta?: Omit<LeaderboardSnapshot, 'rows'> | null;
+  liveAllTimeTop?: LeaderRow[] | null;
+  liveAllTimeTopMeta?: Omit<LeaderboardSnapshot, 'rows'> | null;
   liveClans?: RemoteClan[] | null;
   onSetSubtab: (tab: SocialSubtab) => void;
   onShare: () => void;
@@ -67,6 +69,7 @@ type TopRow = {
   tag: string;
   avatar: string;
   points: number;
+  netWorth?: number;
   isPlayer: boolean;
   isOnline?: boolean;
   cosmeticId?: string;
@@ -105,6 +108,8 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   nowMs,
   liveTop,
   liveTopMeta,
+  liveAllTimeTop,
+  liveAllTimeTopMeta,
   liveClans,
   onSetSubtab,
   onShare,
@@ -117,7 +122,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   const [showAchievements, setShowAchievements] = useState(false);
   const [showFullPlayers, setShowFullPlayers] = useState(false);
   const [showFullClans, setShowFullClans] = useState(false);
-  const [topBoardMode, setTopBoardMode] = useState<'players' | 'clans'>('players');
+  const [topBoardMode, setTopBoardMode] = useState<'players' | 'all_time' | 'clans'>('players');
   const [rewardBoardMode, setRewardBoardMode] = useState<'players' | 'clans'>('players');
   const [previewModal, setPreviewModal] = useState<RewardPreviewModalState | null>(null);
 
@@ -175,6 +180,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
         tag: r.tag,
         avatar: r.avatar,
         points: r.points,
+        netWorth: r.isPlayer ? playerNetWorth : undefined,
         isPlayer: r.isPlayer,
         cosmeticId: r.cosmeticId,
         roiPct: r.roiPct,
@@ -189,6 +195,44 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
     usingLiveTop && liveTopMeta?.totalPlayers
       ? Math.max(topRows.length, liveTopMeta.totalPlayers)
       : topRows.length;
+
+  const usingLiveAllTime = Boolean(liveAllTimeTop && liveAllTimeTop.length);
+  const allTimeRows: TopRow[] = usingLiveAllTime
+    ? (liveAllTimeTop as LeaderRow[])
+    : [...seasonRows]
+        .map((r) => ({
+          id: r.id,
+          nick: r.nick,
+          tag: r.tag,
+          avatar: r.avatar,
+          points: r.points,
+          netWorth: r.isPlayer ? playerNetWorth : Math.max(100, Math.round(r.points + 100)),
+          isPlayer: r.isPlayer,
+          cosmeticId: r.cosmeticId,
+          roiPct: r.roiPct,
+        }))
+        .sort((a, b) => (b.netWorth ?? 0) - (a.netWorth ?? 0));
+  const idxInAllTimeRows = allTimeRows.findIndex((r) => r.isPlayer);
+  const playerAllTimeRank =
+    idxInAllTimeRows >= 0
+      ? idxInAllTimeRows + 1
+      : usingLiveAllTime && liveAllTimeTopMeta?.myRank
+        ? liveAllTimeTopMeta.myRank
+        : 0;
+  const myAllTimeRow =
+    (idxInAllTimeRows >= 0 ? allTimeRows[idxInAllTimeRows] : null) ??
+    (usingLiveAllTime ? liveAllTimeTopMeta?.myEntry ?? null : null);
+  const totalAllTimePlayers =
+    usingLiveAllTime && liveAllTimeTopMeta?.totalPlayers
+      ? Math.max(allTimeRows.length, liveAllTimeTopMeta.totalPlayers)
+      : allTimeRows.length;
+
+  const isAllTimeMode = topBoardMode === 'all_time';
+  const activePlayerRows = isAllTimeMode ? allTimeRows : topRows;
+  const activeUsingLive = isAllTimeMode ? usingLiveAllTime : usingLiveTop;
+  const activePlayerRank = isAllTimeMode ? playerAllTimeRank : playerSeasonRank;
+  const activeMyTopRow = isAllTimeMode ? myAllTimeRow : myTopRow;
+  const activeTotalPlayers = isAllTimeMode ? totalAllTimePlayers : totalLivePlayers;
 
   const localClanRows = getSyndicateLeaderboard(state, nowMs, seasonPoints);
   const rawClanRows: ClanRankRow[] =
@@ -240,7 +284,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
     return 'bg-slate-900 border-slate-800 text-slate-400';
   };
 
-  const renderPlayerRow = (r: TopRow, rank: number) => {
+  const renderPlayerRow = (r: TopRow, rank: number, allTime = false) => {
     const cos = getCosmeticDef(r.cosmeticId);
     const canInspect = Boolean(onInspectPlayer && (r.isPlayer || /^\d+$/.test(r.id)));
     const hiddenSelf = r.isPlayer && state.profileHidden;
@@ -314,12 +358,12 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                       [{r.tag}]
                     </span>
                   )}
-                  {usingLiveTop && (
+                  {activeUsingLive && (
                     <span className={r.isOnline ? 'text-emerald-400 font-medium' : 'text-slate-500'}>
                       {r.isOnline ? (isEn ? 'Online' : 'Онлайн') : isEn ? 'Offline' : 'Офлайн'}
                     </span>
                   )}
-                  {!usingLiveTop && r.isPlayer && (
+                  {!activeUsingLive && r.isPlayer && (
                     <span className="text-emerald-300 font-semibold">
                       {isEn ? 'You' : 'Вы'}
                     </span>
@@ -332,19 +376,34 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="text-right font-mono-num">
-            <div className="text-xs font-extrabold text-emerald-400 whitespace-nowrap">
-              {r.points.toLocaleString('en-US')}{' '}
-              <span className="text-[10px] font-semibold text-emerald-300/80">pts</span>
-            </div>
-            {typeof r.roiPct === 'number' && (
-              <div
-                className={`text-[10px] font-semibold whitespace-nowrap ${
-                  r.roiPct >= 0 ? 'text-sky-300' : 'text-rose-400'
-                }`}
-              >
-                {r.roiPct >= 0 ? '+' : ''}
-                {r.roiPct}% {t.roiLabel}
-              </div>
+            {allTime ? (
+              <>
+                <div className="text-xs font-extrabold text-amber-300 whitespace-nowrap">
+                  {formatUsd(r.netWorth ?? 0, 0)}
+                </div>
+                {r.points > 0 && (
+                  <div className="text-[10px] font-semibold text-emerald-300/80 whitespace-nowrap">
+                    {r.points.toLocaleString('en-US')} pts
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-extrabold text-emerald-400 whitespace-nowrap">
+                  {r.points.toLocaleString('en-US')}{' '}
+                  <span className="text-[10px] font-semibold text-emerald-300/80">pts</span>
+                </div>
+                {typeof r.roiPct === 'number' && (
+                  <div
+                    className={`text-[10px] font-semibold whitespace-nowrap ${
+                      r.roiPct >= 0 ? 'text-sky-300' : 'text-rose-400'
+                    }`}
+                  >
+                    {r.roiPct >= 0 ? '+' : ''}
+                    {r.roiPct}% {t.roiLabel}
+                  </div>
+                )}
+              </>
             )}
           </div>
           {canInspect && <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
@@ -403,15 +462,16 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
     </div>
   );
 
-  const playerPodium = topRows.length >= 3 ? [topRows[1], topRows[0], topRows[2]] : [];
+  const playerPodium =
+    activePlayerRows.length >= 3 ? [activePlayerRows[1], activePlayerRows[0], activePlayerRows[2]] : [];
   const clanPodium = seasonClanRows.length >= 3 ? [seasonClanRows[1], seasonClanRows[0], seasonClanRows[2]] : [];
 
   const visiblePlayers =
-    topRows.length >= 3
+    activePlayerRows.length >= 3
       ? showFullPlayers
-        ? topRows.slice(3)
-        : topRows.slice(3, 10)
-      : topRows;
+        ? activePlayerRows.slice(3)
+        : activePlayerRows.slice(3, 10)
+      : activePlayerRows;
 
   const visibleClans =
     seasonClanRows.length >= 3
@@ -517,33 +577,46 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                 {topBoardMode === 'players'
                   ? isEn
                     ? 'Season Players'
-                    : 'Топ игроков'
-                  : isEn
-                    ? 'Season Clans'
-                    : 'Топ кланов'}
+                    : 'Топ сезона'
+                  : topBoardMode === 'all_time'
+                    ? isEn
+                      ? 'All-Time Top'
+                      : 'Общий рейтинг'
+                    : isEn
+                      ? 'Season Clans'
+                      : 'Топ кланов'}
               </span>
             </div>
             <span className="text-[11px] text-amber-300/90 font-semibold font-mono-num flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Clock className="w-3 h-3" />
-              {isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
+              {topBoardMode === 'all_time'
+                ? isEn
+                  ? `All Seasons · ${activeTotalPlayers}`
+                  : `Все сезоны · ${activeTotalPlayers}`
+                : isEn
+                  ? `Season #${seasonClock.seasonNumber}`
+                  : `Сезон #${seasonClock.seasonNumber}`}
             </span>
           </div>
 
-          {/* Players / Clans Switcher */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+          {/* Season / All-Time / Clans Switcher */}
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
             <button
               type="button"
-              onClick={() => setTopBoardMode('players')}
-              className={`min-h-[40px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              onClick={() => {
+                setTopBoardMode('players');
+                setShowFullPlayers(false);
+              }}
+              className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'players'
                   ? 'bg-amber-500/20 border border-amber-400/45 text-amber-100'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Crown className="w-3.5 h-3.5 shrink-0" />
-              <span>{isEn ? 'Players' : 'Игроки'}</span>
+              <span>{isEn ? 'Season' : 'Сезон'}</span>
               {playerSeasonRank > 0 && (
-                <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-black/30 text-amber-200">
+                <span className="text-[10px] font-mono-num px-1 py-0.5 rounded bg-black/30 text-amber-200">
                   #{playerSeasonRank}
                 </span>
               )}
@@ -551,8 +624,29 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                setTopBoardMode('all_time');
+                setShowFullPlayers(false);
+              }}
+              className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                topBoardMode === 'all_time'
+                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 shrink-0" />
+              <span>{isEn ? 'All-Time' : 'Общий'}</span>
+              {playerAllTimeRank > 0 && (
+                <span className="text-[10px] font-mono-num px-1 py-0.5 rounded bg-black/30 text-emerald-200">
+                  #{playerAllTimeRank}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTopBoardMode('clans')}
-              className={`min-h-[40px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                 topBoardMode === 'clans'
                   ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
                   : 'text-slate-400 hover:text-slate-200'
@@ -561,14 +655,14 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
               <Users className="w-3.5 h-3.5 shrink-0" />
               <span>{isEn ? 'Clans' : 'Кланы'}</span>
               {playerClanSeasonRank > 0 && (
-                <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-black/30 text-sky-200">
+                <span className="text-[10px] font-mono-num px-1 py-0.5 rounded bg-black/30 text-sky-200">
                   #{playerClanSeasonRank}
                 </span>
               )}
             </button>
           </div>
 
-          {topBoardMode === 'players' ? (
+          {topBoardMode === 'players' || topBoardMode === 'all_time' ? (
             <>
               {/* Top-3 Visual Podium */}
               {playerPodium.length === 3 && (
@@ -632,8 +726,14 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                             {!hiddenSelf && r.tag ? `[${r.tag}]` : r.isPlayer ? (isEn ? 'You' : 'Вы') : '\u00A0'}
                           </div>
                         </div>
-                        <div className="mt-1 text-[11px] font-extrabold font-mono-num text-emerald-400 whitespace-nowrap">
-                          {r.points.toLocaleString('en-US')} pts
+                        <div
+                          className={`mt-1 text-[11px] font-extrabold font-mono-num whitespace-nowrap ${
+                            isAllTimeMode ? 'text-amber-300' : 'text-emerald-400'
+                          }`}
+                        >
+                          {isAllTimeMode
+                            ? formatUsd(r.netWorth ?? 0, 0)
+                            : `${r.points.toLocaleString('en-US')} pts`}
                         </div>
                       </button>
                     );
@@ -644,23 +744,23 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
               {/* Remaining Players List */}
               <div className="space-y-2">
                 {visiblePlayers.map((r, i) =>
-                  renderPlayerRow(r, topRows.length >= 3 ? i + 4 : i + 1)
+                  renderPlayerRow(r, activePlayerRows.length >= 3 ? i + 4 : i + 1, isAllTimeMode)
                 )}
               </div>
 
               {/* Pinned Own Row if outside visible slice */}
-              {myTopRow &&
-                ((!showFullPlayers && playerSeasonRank > 10) ||
-                  (showFullPlayers && playerSeasonRank > topRows.length)) && (
+              {activeMyTopRow &&
+                ((!showFullPlayers && activePlayerRank > 10) ||
+                  (showFullPlayers && activePlayerRank > activePlayerRows.length)) && (
                   <div className="pt-1 border-t border-slate-800/80 space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 px-1">
                       {isEn ? 'Your position' : 'Твоя позиция'}
                     </div>
-                    {renderPlayerRow(myTopRow, playerSeasonRank)}
+                    {renderPlayerRow(activeMyTopRow, activePlayerRank, isAllTimeMode)}
                   </div>
                 )}
 
-              {topRows.length > 10 && (
+              {activePlayerRows.length > 10 && (
                 <button
                   type="button"
                   onClick={() => setShowFullPlayers((v) => !v)}
@@ -670,13 +770,13 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                     ? isEn
                       ? 'Show Top-10 Only'
                       : 'Свернуть до Топ-10'
-                    : totalLivePlayers > topRows.length
+                    : activeTotalPlayers > activePlayerRows.length
                       ? isEn
-                        ? `Show Top-${topRows.length} (of ${totalLivePlayers})`
-                        : `Показать всех (${topRows.length} из ${totalLivePlayers})`
+                        ? `Show Top-${activePlayerRows.length} (of ${activeTotalPlayers})`
+                        : `Показать всех (${activePlayerRows.length} из ${activeTotalPlayers})`
                       : isEn
-                        ? `Show All Players (${topRows.length})`
-                        : `Показать всех игроков (${topRows.length})`}
+                        ? `Show All Players (${activePlayerRows.length})`
+                        : `Показать всех игроков (${activePlayerRows.length})`}
                 </button>
               )}
             </>
