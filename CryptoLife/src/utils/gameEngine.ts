@@ -75,8 +75,8 @@ export function createInitialCoins(rng: Rng = defaultRng): Coin[] {
   return INITIAL_COINS.map((c) => {
     const arr: number[] = [];
     let p = c.price * 0.96;
-    const decimals = c.price < 0.001 ? 7 : c.price < 0.01 ? 6 : c.price < 1 ? 4 : 2;
-    for (let i = 0; i < 80; i++) {
+    const decimals = c.price < 0.001 ? 7 : c.price < 0.01 ? 6 : 4;
+    for (let i = 0; i < 143; i++) {
       const delta = (rng.next() - 0.48) * c.vol * 0.7 * PRICE_STEP_SCALE;
       p = Math.max(c.price * 0.4, Number((p * (1 + delta)).toFixed(decimals)));
       arr.push(p);
@@ -804,8 +804,8 @@ export function formatCoinQty(qty: number, coinId: CoinId): string {
 export function formatUsdUnit(price: number): string {
   const p = Number(price || 0);
   return `$${p.toLocaleString('en-US', {
-    minimumFractionDigits: p < 0.001 ? 6 : p < 0.01 ? 5 : p < 1 ? 4 : 2,
-    maximumFractionDigits: p < 0.001 ? 7 : p < 0.01 ? 6 : p < 1 ? 4 : 2,
+    minimumFractionDigits: p < 0.001 ? 6 : p < 0.01 ? 5 : 4,
+    maximumFractionDigits: p < 0.001 ? 7 : p < 0.01 ? 6 : 4,
   })}`;
 }
 

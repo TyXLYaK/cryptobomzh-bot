@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { db, initSchema } from './db';
+import { closeDb, db, healthCheckDb, initSchema, withTransaction } from './db';
 import { assertAuthConfig, DEV_MODE, signToken, validateInitData, verifyToken } from './auth';
 import {
   approveTelegramAuthLinkFromWebhook,
@@ -375,6 +375,19 @@ assertAuthConfig();
 await initSchema();
 
 const webLoginFailures = new Map<string, number[]>();
+const MAX_WEB_LOGIN_TRACKED_EMAILS = 2000;
+function pruneWebLoginFailures(nowMs = Date.now()): void {
+  for (const [k, list] of webLoginFailures.entries()) {
+    const recent = list.filter((ts) => nowMs - ts < 300_000);
+    if (recent.length === 0) webLoginFailures.delete(k);
+    else if (recent.length !== list.length) webLoginFailures.set(k, recent);
+  }
+  while (webLoginFailures.size > MAX_WEB_LOGIN_TRACKED_EMAILS) {
+    const oldestKey = webLoginFailures.keys().next().value;
+    if (oldestKey === undefined) break;
+    webLoginFailures.delete(oldestKey);
+  }
+}
 function isLocalWebLoginLimited(email: string, nowMs = Date.now()): boolean {
   const prev = webLoginFailures.get(email);
   if (!prev || prev.length === 0) return false;
@@ -386,6 +399,9 @@ function isLocalWebLoginLimited(email: string, nowMs = Date.now()): boolean {
   return recent.length >= 8;
 }
 function recordLocalWebLoginFailure(email: string, nowMs = Date.now()): void {
+  if (webLoginFailures.size >= MAX_WEB_LOGIN_TRACKED_EMAILS && !webLoginFailures.has(email)) {
+    pruneWebLoginFailures(nowMs);
+  }
   const prev = (webLoginFailures.get(email) || []).filter((ts) => nowMs - ts < 300_000);
   prev.push(nowMs);
   webLoginFailures.set(email, prev);
@@ -409,13 +425,18 @@ const server = Bun.serve({
     try {
       // --- health -----------------------------------------------------------
       if (path === '/api/health' || path === '/health') {
-        return sendJson({
-          ok: true,
-          mode: DEV_MODE ? 'dev' : 'prod',
-          paymentsEnabled: Boolean(BOT_TOKEN && !DEV_MODE),
-          paddleEnabled: Boolean(PADDLE_API_KEY && PADDLE_WEBHOOK_SECRET),
-          paddleEnv: PADDLE_ENV,
-        });
+        const dbOk = await healthCheckDb(2500);
+        return sendJson(
+          {
+            ok: dbOk,
+            db: dbOk ? 'ok' : 'down',
+            mode: DEV_MODE ? 'dev' : 'prod',
+            paymentsEnabled: Boolean(BOT_TOKEN && !DEV_MODE),
+            paddleEnabled: Boolean(PADDLE_API_KEY && PADDLE_WEBHOOK_SECRET),
+            paddleEnv: PADDLE_ENV,
+          },
+          dbOk ? 200 : 503
+        );
       }
 
       const extraRes = await handleExtraRoutes({
@@ -589,20 +610,17 @@ const server = Bun.serve({
         const passwordHash = await hashWebPassword(body.password);
         const referralCode = generateReferralCode(newUserId, 0);
 
-        await db.query(
-          `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
-           values ($1, null, $2, $3, $4, $5)`,
-          [newUserId, displayName, referralCode, incomingSource, authSeasonNum]
-        );
-        try {
-          await db.query(
+        await withTransaction(async (tx) => {
+          await tx.query(
+            `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
+             values ($1, null, $2, $3, $4, $5)`,
+            [newUserId, displayName, referralCode, incomingSource, authSeasonNum]
+          );
+          await tx.query(
             `insert into web_accounts (user_id, email, password_hash) values ($1, $2, $3)`,
             [newUserId, email, passwordHash]
           );
-        } catch (err) {
-          await db.query(`delete from players where user_id = $1`, [newUserId]);
-          throw err;
-        }
+        });
 
         return sendJson({
           ok: true,
@@ -852,57 +870,59 @@ const server = Bun.serve({
           );
         }
 
-        await db.query(
-          `insert into saves (user_id, state, coins, updated_at)
-           values ($1, $2::jsonb, $3::jsonb, now())
-           on conflict (user_id) do update set
-             state = excluded.state, coins = excluded.coins, updated_at = now()`,
-          [uid, JSON.stringify(verified.verifiedState), JSON.stringify(verified.verifiedCoins)]
-        );
-
         const tgNotifParam =
           typeof snapshotState.tgNotificationsEnabled === 'boolean'
             ? snapshotState.tgNotificationsEnabled
             : null;
-        await db.query(
-          `update players
-           set lang = $2,
-               balance = $3,
-               net_worth = $4,
-               season_points = $5,
-               season_number = $6,
-               league_id = $7,
-               syndicate_tag = $8,
-               avatar = coalesce($9, avatar),
-               score_verified = true,
-               first_trades_count = greatest(first_trades_count, $10),
-               tg_notifications_enabled = coalesce($11, tg_notifications_enabled),
-               last_verified_at = now(),
-               updated_at = now()
-           where user_id = $1`,
-          [
-            uid,
-            verified.lang,
-            verified.balance,
-            verified.netWorth,
-            verified.seasonPoints,
-            verified.seasonNumber,
-            verified.leagueId,
-            verified.syndicateTag || null,
-            verified.avatar,
-            Math.max(0, Math.trunc(Number(verified.tradesCount) || 0)),
-            tgNotifParam,
-          ]
-        );
-
-        if (Math.trunc(Number(verified.tradesCount) || 0) >= 3 || verified.netWorth >= 150) {
-          await db.query(
-            `update referrals
-             set qualified = true, qualified_at = coalesce(qualified_at, now())
-             where invitee_user_id = $1 and qualified = false`,
-            [uid]
+        await withTransaction(async (tx) => {
+          await tx.query(
+            `insert into saves (user_id, state, coins, updated_at)
+             values ($1, $2::jsonb, $3::jsonb, now())
+             on conflict (user_id) do update set
+               state = excluded.state, coins = excluded.coins, updated_at = now()`,
+            [uid, JSON.stringify(verified.verifiedState), JSON.stringify(verified.verifiedCoins)]
           );
-        }
+
+          await tx.query(
+            `update players
+             set lang = $2,
+                 balance = $3,
+                 net_worth = $4,
+                 season_points = $5,
+                 season_number = $6,
+                 league_id = $7,
+                 syndicate_tag = $8,
+                 avatar = coalesce($9, avatar),
+                 score_verified = true,
+                 first_trades_count = greatest(first_trades_count, $10),
+                 tg_notifications_enabled = coalesce($11, tg_notifications_enabled),
+                 last_verified_at = now(),
+                 updated_at = now()
+             where user_id = $1`,
+            [
+              uid,
+              verified.lang,
+              verified.balance,
+              verified.netWorth,
+              verified.seasonPoints,
+              verified.seasonNumber,
+              verified.leagueId,
+              verified.syndicateTag || null,
+              verified.avatar,
+              Math.max(0, Math.trunc(Number(verified.tradesCount) || 0)),
+              tgNotifParam,
+            ]
+          );
+
+          if (Math.trunc(Number(verified.tradesCount) || 0) >= 3 || verified.netWorth >= 150) {
+            await tx.query(
+              `update referrals
+               set qualified = true, qualified_at = coalesce(qualified_at, now())
+               where invitee_user_id = $1 and qualified = false`,
+              [uid]
+            );
+          }
+        });
 
         return sendJson({ ok: true, authoritative: true });
       }
@@ -1294,6 +1314,7 @@ const server = Bun.serve({
         const payload = JSON.stringify({ skuId: sku.id, userId: uid });
         const tgRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/createInvoiceLink`, {
           method: 'POST',
+          signal: AbortSignal.timeout(7_000),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: sku.ruTitle,
@@ -1371,6 +1392,7 @@ const server = Bun.serve({
           }
           await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/answerPreCheckoutQuery`, {
             method: 'POST',
+            signal: AbortSignal.timeout(7_000),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(
               valid
@@ -1407,6 +1429,7 @@ const server = Bun.serve({
               : '⏳ Ссылка для входа устарела или уже использована. Запроси новую в приложении.';
             await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
               method: 'POST',
+              signal: AbortSignal.timeout(6_000),
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ chat_id: tgUid, text: replyText }),
             }).catch(() => null);
@@ -1565,6 +1588,7 @@ const server = Bun.serve({
 
         const paddleRes = await fetch(`${apiBase}/transactions`, {
           method: 'POST',
+          signal: AbortSignal.timeout(10_000),
           headers: {
             Authorization: `Bearer ${PADDLE_API_KEY}`,
             'Content-Type': 'application/json',
@@ -2201,13 +2225,16 @@ const server = Bun.serve({
 
         const founderName = (meRes.rows[0]?.display_name || 'CryptoBum').slice(0, 48);
 
-        const insRes = await db.query<{ created_at: string }>(
-          `insert into clans (tag, name, icon, motto, founder_user_id, founder_name, role_labels, member_roles)
-           values ($1, $2, $3, $4, $5, $6, '{}'::jsonb, '{}'::jsonb)
-           returning created_at`,
-          [tag, name, icon, motto, uid, founderName]
-        );
-        await db.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, tag]);
+        const insRes = await withTransaction(async (tx) => {
+          const created = await tx.query<{ created_at: string }>(
+            `insert into clans (tag, name, icon, motto, founder_user_id, founder_name, role_labels, member_roles)
+             values ($1, $2, $3, $4, $5, $6, '{}'::jsonb, '{}'::jsonb)
+             returning created_at`,
+            [tag, name, icon, motto, uid, founderName]
+          );
+          await tx.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, tag]);
+          return created;
+        });
 
         return sendJson({
           ok: true,
@@ -2310,80 +2337,82 @@ const server = Bun.serve({
         );
         if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const prevTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
-        if (prevTag) {
-          const cRes = await db.query<{ founder_user_id: string; founder_name: string; member_roles: unknown }>(
-            `select founder_user_id, founder_name, member_roles from clans where tag = $1`,
-            [prevTag]
-          );
-          const clanRow = cRes.rows[0];
-          const isFounder = clanRow && String(clanRow.founder_user_id) === String(uid);
-
-          if (isFounder) {
-            const otherRes = await db.query<{
-              user_id: string;
-              display_name: string;
-              season_points: number;
-              balance: number;
-              net_worth: number;
-              state: Record<string, unknown> | null;
-            }>(
-              `select p.user_id, p.display_name, p.season_points, p.balance, p.net_worth, s.state
-               from players p
-               left join saves s on s.user_id = p.user_id
-               where p.syndicate_tag = $1 and p.user_id != $2 and p.is_banned = false`,
-              [prevTag, uid]
+        await withTransaction(async (tx) => {
+          if (prevTag) {
+            const cRes = await tx.query<{ founder_user_id: string; founder_name: string; member_roles: unknown }>(
+              `select founder_user_id, founder_name, member_roles from clans where tag = $1`,
+              [prevTag]
             );
+            const clanRow = cRes.rows[0];
+            const isFounder = clanRow && String(clanRow.founder_user_id) === String(uid);
 
-            if (otherRes.rows.length === 0) {
-              await db.query(`delete from clans where tag = $1`, [prevTag]);
-              await db.query(`delete from clan_invites where clan_tag = $1`, [prevTag]);
-            } else {
-              const currentRoles =
-                clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
-                  ? { ...(clanRow.member_roles as Record<string, unknown>) }
-                  : {};
-              delete currentRoles[String(uid)];
-
-              const candidates = otherRes.rows.map((cand) => {
-                const targetUidStr = String(cand.user_id);
-                const roleId = normalizeClanRole(currentRoles[targetUidStr]);
-                const rank = CLAN_ROLE_RANK[roleId] || 1;
-                const contrib = Math.max(0, Math.round(Number(cand.state?.clanContribTotal || 0)));
-                const seasonPoints = Math.max(0, Math.round(Number(cand.season_points || 0)));
-                const netWorth = Math.max(0, Math.round(Number(cand.net_worth || 0)));
-                return {
-                  ...cand,
-                  roleId,
-                  rank,
-                  contrib,
-                  seasonPoints,
-                  netWorth,
-                };
-              });
-
-              candidates.sort(
-                (a, b) =>
-                  b.rank - a.rank ||
-                  b.contrib - a.contrib ||
-                  b.seasonPoints - a.seasonPoints ||
-                  b.netWorth - a.netWorth
+            if (isFounder) {
+              const otherRes = await tx.query<{
+                user_id: string;
+                display_name: string;
+                season_points: number;
+                balance: number;
+                net_worth: number;
+                state: Record<string, unknown> | null;
+              }>(
+                `select p.user_id, p.display_name, p.season_points, p.balance, p.net_worth, s.state
+                 from players p
+                 left join saves s on s.user_id = p.user_id
+                 where p.syndicate_tag = $1 and p.user_id != $2 and p.is_banned = false`,
+                [prevTag, uid]
               );
 
-              const successor = candidates[0];
-              delete currentRoles[String(successor.user_id)];
+              if (otherRes.rows.length === 0) {
+                await tx.query(`delete from clans where tag = $1`, [prevTag]);
+                await tx.query(`delete from clan_invites where clan_tag = $1`, [prevTag]);
+              } else {
+                const currentRoles =
+                  clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+                    ? { ...(clanRow.member_roles as Record<string, unknown>) }
+                    : {};
+                delete currentRoles[String(uid)];
 
-              await db.query(
-                `update clans set founder_user_id = $2, founder_name = $3, member_roles = $4::jsonb where tag = $1`,
-                [prevTag, successor.user_id, successor.display_name || 'CryptoBum', JSON.stringify(currentRoles)]
-              );
+                const candidates = otherRes.rows.map((cand) => {
+                  const targetUidStr = String(cand.user_id);
+                  const roleId = normalizeClanRole(currentRoles[targetUidStr]);
+                  const rank = CLAN_ROLE_RANK[roleId] || 1;
+                  const contrib = Math.max(0, Math.round(Number(cand.state?.clanContribTotal || 0)));
+                  const seasonPoints = Math.max(0, Math.round(Number(cand.season_points || 0)));
+                  const netWorth = Math.max(0, Math.round(Number(cand.net_worth || 0)));
+                  return {
+                    ...cand,
+                    roleId,
+                    rank,
+                    contrib,
+                    seasonPoints,
+                    netWorth,
+                  };
+                });
+
+                candidates.sort(
+                  (a, b) =>
+                    b.rank - a.rank ||
+                    b.contrib - a.contrib ||
+                    b.seasonPoints - a.seasonPoints ||
+                    b.netWorth - a.netWorth
+                );
+
+                const successor = candidates[0];
+                delete currentRoles[String(successor.user_id)];
+
+                await tx.query(
+                  `update clans set founder_user_id = $2, founder_name = $3, member_roles = $4::jsonb where tag = $1`,
+                  [prevTag, successor.user_id, successor.display_name || 'CryptoBum', JSON.stringify(currentRoles)]
+                );
+              }
+            } else if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
+              const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
+              delete nextRoles[String(uid)];
+              await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [prevTag, JSON.stringify(nextRoles)]);
             }
-          } else if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
-            const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
-            delete nextRoles[String(uid)];
-            await db.query(`update clans set member_roles = $2::jsonb where tag = $1`, [prevTag, JSON.stringify(nextRoles)]);
           }
-        }
-        await db.query(`update players set syndicate_tag = null where user_id = $1`, [uid]);
+          await tx.query(`update players set syndicate_tag = null where user_id = $1`, [uid]);
+        });
         return sendJson({ ok: true });
       }
 
@@ -2510,30 +2539,32 @@ const server = Bun.serve({
             ? { ...(clanRow.member_roles as Record<string, unknown>) }
             : {};
         delete nextRoles[String(targetUserId)];
-        await db.query(`update clans set member_roles = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(nextRoles)]);
-        await db.query(`update players set syndicate_tag = null where user_id = $1`, [targetUserId]);
+        await withTransaction(async (tx) => {
+          await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(nextRoles)]);
+          await tx.query(`update players set syndicate_tag = null where user_id = $1`, [targetUserId]);
 
-        const tSave = await db.query<{ state: Record<string, unknown> | null }>(
-          `select state from saves where user_id = $1`,
-          [targetUserId]
-        );
-        if (tSave.rows[0]?.state && typeof tSave.rows[0].state === 'object') {
-          const nextState = {
-            ...tSave.rows[0].state,
-            syndicateId: '',
-            customSyndicate: null,
-            clanXp: 0,
-            clanTreasury: 0,
-            clanContribTotal: 0,
-            clanUpgrades: {},
-            clanChatMessages: [],
-            unreadClanChat: false,
-          };
-          await db.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
-            targetUserId,
-            JSON.stringify(nextState),
-          ]);
-        }
+          const tSave = await tx.query<{ state: Record<string, unknown> | null }>(
+            `select state from saves where user_id = $1`,
+            [targetUserId]
+          );
+          if (tSave.rows[0]?.state && typeof tSave.rows[0].state === 'object') {
+            const nextState = {
+              ...tSave.rows[0].state,
+              syndicateId: '',
+              customSyndicate: null,
+              clanXp: 0,
+              clanTreasury: 0,
+              clanContribTotal: 0,
+              clanUpgrades: {},
+              clanChatMessages: [],
+              unreadClanChat: false,
+            };
+            await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
+              targetUserId,
+              JSON.stringify(nextState),
+            ]);
+          }
+        });
         return sendJson({ ok: true });
       }
 
@@ -3323,6 +3354,58 @@ const server = Bun.serve({
           : Array.isArray(existingSave.rows[0]?.coins)
             ? existingSave.rows[0].coins
             : [];
+        if (isResetAccount) {
+          const prevTag = (targetCheck.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+          const resetBal =
+            typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
+              ? applied.state.balance
+              : 100;
+          await withTransaction(async (tx) => {
+            await tx.query(
+              `insert into saves (user_id, state, coins, updated_at)
+               values ($1, $2::jsonb, $3::jsonb, now())
+               on conflict (user_id) do update set
+                 state = excluded.state, coins = excluded.coins, updated_at = now()`,
+              [targetUserId, JSON.stringify(applied.state), JSON.stringify(coinsJson)]
+            );
+            if (prevTag) {
+              const cRes = await tx.query<{ member_roles: unknown }>(
+                `select member_roles from clans where tag = $1`,
+                [prevTag]
+              );
+              if (cRes.rows[0]?.member_roles && typeof cRes.rows[0].member_roles === 'object') {
+                const nextRoles = { ...(cRes.rows[0].member_roles as Record<string, unknown>) };
+                delete nextRoles[String(targetUserId)];
+                await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [
+                  prevTag,
+                  JSON.stringify(nextRoles),
+                ]);
+              }
+            }
+            await tx.query(
+              `delete from clan_invites where invitee_user_id = $1 or inviter_user_id = $1`,
+              [targetUserId]
+            );
+            await tx.query(
+              `update players
+               set avatar = '👤',
+                   balance = $2,
+                   net_worth = $2,
+                   season_points = 0,
+                   league_id = 'league_bronze',
+                   syndicate_tag = null,
+                   cheat_strikes = 0,
+                   cheat_reason = null,
+                   is_banned = false,
+                   score_verified = true,
+                   updated_at = now()
+               where user_id = $1`,
+              [targetUserId, resetBal]
+            );
+          });
+          return sendJson({ ok: true, targetUserId, state: applied.state, resetAccount: true });
+        }
+
         await db.query(
           `insert into saves (user_id, state, coins, updated_at)
            values ($1, $2::jsonb, $3::jsonb, now())
@@ -3330,49 +3413,6 @@ const server = Bun.serve({
              state = excluded.state, coins = excluded.coins, updated_at = now()`,
           [targetUserId, JSON.stringify(applied.state), JSON.stringify(coinsJson)]
         );
-
-        if (isResetAccount) {
-          const prevTag = (targetCheck.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
-          if (prevTag) {
-            const cRes = await db.query<{ member_roles: unknown }>(
-              `select member_roles from clans where tag = $1`,
-              [prevTag]
-            );
-            if (cRes.rows[0]?.member_roles && typeof cRes.rows[0].member_roles === 'object') {
-              const nextRoles = { ...(cRes.rows[0].member_roles as Record<string, unknown>) };
-              delete nextRoles[String(targetUserId)];
-              await db.query(`update clans set member_roles = $2::jsonb where tag = $1`, [
-                prevTag,
-                JSON.stringify(nextRoles),
-              ]);
-            }
-          }
-          await db.query(
-            `delete from clan_invites where invitee_user_id = $1 or inviter_user_id = $1`,
-            [targetUserId]
-          );
-          const resetBal =
-            typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
-              ? applied.state.balance
-              : 100;
-          await db.query(
-            `update players
-             set avatar = '👤',
-                 balance = $2,
-                 net_worth = $2,
-                 season_points = 0,
-                 league_id = 'league_bronze',
-                 syndicate_tag = null,
-                 cheat_strikes = 0,
-                 cheat_reason = null,
-                 is_banned = false,
-                 score_verified = true,
-                 updated_at = now()
-             where user_id = $1`,
-            [targetUserId, resetBal]
-          );
-          return sendJson({ ok: true, targetUserId, state: applied.state, resetAccount: true });
-        }
 
         const nextAvatar =
           typeof applied.state.avatar === 'string' && applied.state.avatar
@@ -3579,6 +3619,7 @@ const server = Bun.serve({
             Array.from(ADMIN_USER_IDS).map((aid) =>
               fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
                 method: 'POST',
+                signal: AbortSignal.timeout(6_000),
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ chat_id: aid, text: tgText }),
               }).catch(() => null)
@@ -5185,3 +5226,35 @@ const server = Bun.serve({
 });
 
 console.log(`[api] CryptoBomzh backend on http://localhost:${server.port} (${DEV_MODE ? 'dev' : 'prod'} mode)`);
+
+const maintenanceTimer = setInterval(() => {
+  pruneWebLoginFailures(Date.now());
+  void db
+    .query(`delete from telegram_auth_links where expires_at < now() - interval '1 hour'`)
+    .catch(() => {});
+}, 10 * 60_000);
+if (typeof maintenanceTimer.unref === 'function') {
+  maintenanceTimer.unref();
+}
+
+let shuttingDown = false;
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[api] ${signal} received, shutting down gracefully...`);
+  clearInterval(maintenanceTimer);
+  try {
+    server.stop(false);
+  } catch {
+    // ignore stop errors
+  }
+  await closeDb();
+  process.exit(0);
+}
+
+process.on('SIGINT', () => {
+  void gracefulShutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void gracefulShutdown('SIGTERM');
+});

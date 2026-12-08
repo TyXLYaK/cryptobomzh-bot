@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LazyErrorBoundary, lazyRetry } from './utils/lazyRetry';
 import { applyCommand, type CommandResult, type GameCommand } from './core/commands';
 import { logEvent } from './core/eventLog';
@@ -883,8 +883,12 @@ export default function App() {
   // Keep live personal and clan season ranks available for season rollover rewards
   const myPersonalRankIdx = (social.liveTop ?? []).findIndex((entry) => entry.isPlayer);
   const myClanTag = state.customSyndicate?.tag || (state.syndicateId ? state.syndicateId.toUpperCase() : '');
-  const sortedSeasonClans = [...(social.liveClans ?? [])].sort(
-    (a, b) => (b.totalPoints || 0) - (a.totalPoints || 0) || b.members - a.members
+  const sortedSeasonClans = useMemo(
+    () =>
+      [...(social.liveClans ?? [])].sort(
+        (a, b) => (b.totalPoints || 0) - (a.totalPoints || 0) || b.members - a.members
+      ),
+    [social.liveClans]
   );
   const myClanRankIdx = myClanTag
     ? sortedSeasonClans.findIndex((c) => c.tag.toUpperCase() === myClanTag.toUpperCase())

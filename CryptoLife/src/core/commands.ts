@@ -761,7 +761,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
       const cleanQty = Number(cmd.qty.toFixed(6));
-      const cleanPrice = Number(cmd.targetPrice.toFixed(coin.price < 1 ? 6 : 2));
+      const cleanPrice = Number(cmd.targetPrice.toFixed(coin.price < 0.01 ? 6 : 4));
       if (cleanQty <= 0 || cleanPrice <= 0 || round2(cleanQty * cleanPrice) < 0.01) {
         return fail(state, 'invalid', {
           ru: 'Укажи количество и целевую цену',
@@ -1090,7 +1090,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         });
       }
       const cleanQty = Number(cmd.qty.toFixed(6));
-      const cleanRate = Number(cmd.rate.toFixed(coin.price < 1 ? 6 : 2));
+      const cleanRate = Number(cmd.rate.toFixed(coin.price < 0.01 ? 6 : 4));
       const totalUsd = round2(cleanQty * cleanRate);
       if (totalUsd <= 0) return fail(state, 'invalid');
       const focusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pOrder);

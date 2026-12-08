@@ -17,7 +17,16 @@ import {
 import { getListingRoundOutcome } from '../src/core/listing';
 import { REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
+import { createCounterRng } from '../src/core/rng';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures } from '../src/core/unlocks';
+import {
+  buildCandleBuckets,
+  CANDLE_TICKS,
+  getCoinPriceBounds,
+  getCoinPriceDecimals,
+  PRICE_HISTORY_LIMIT,
+  stepPrices,
+} from '../src/core/world';
 import {
   AVATARS,
   CLAN_ICONS,
@@ -40,6 +49,7 @@ import {
   canWorkSideJob,
   createInitialCoins,
   createInitialState,
+  formatUsdUnit,
   getClanRoleIcon,
   getClanRoleLabel,
   getGrossAssets,
@@ -48,6 +58,7 @@ import {
   getSpotFeeRate,
   hasClan,
 } from '../src/utils/gameEngine';
+import { closeDb, db, healthCheckDb, withTransaction } from './db';
 
 describe('gross assets & anti-hiding invariants', () => {
   test('locking cash in limit orders or P2P orders cannot hide wealth to farm side jobs', () => {
@@ -1345,5 +1356,138 @@ describe('busy-state settlements & rollover balance invariants', () => {
     );
     expect(at5Mafia.upgrades['ach_a10']).toBe(true);
     expect(at5Mafia.balance).toBe(hydratedOff.state.balance);
+  });
+});
+
+describe('8-tick candle formation & $0.0001 unit price precision', () => {
+  test('CANDLE_TICKS is 8, history limit holds 18 full candles, and buildCandleBuckets freezes closed candles while updating live bucket', () => {
+    expect(CANDLE_TICKS).toBe(8);
+    expect(PRICE_HISTORY_LIMIT).toBe(144);
+
+    // 3 ticks of bucket 0 (partial leading bucket) + 8 ticks of bucket 1 + 8 ticks of bucket 2 + 2 live ticks of bucket 3
+    // tickSeq = 26 -> indices: 6..26 (length 21) -> bucketId = Math.floor(tickIdx / 8)
+    // bucket 0: 6,7 (2 pts - dropped!)
+    // bucket 1: 8..15 (8 pts)
+    // bucket 2: 16..23 (8 pts)
+    // bucket 3: 24..26 (3 pts - live)
+    const series = [
+      90, 91, // bucket 0 (partial left remnant)
+      100, 104, 98, 102, 101, 105, 99, 103, // bucket 1 (8 ticks)
+      106, 108, 102, 107, 109, 104, 105, 110, // bucket 2 (8 ticks)
+      111, 115, 112, // bucket 3 (live)
+    ];
+    const candles = buildCandleBuckets(series, 26, CANDLE_TICKS);
+    expect(candles).toHaveLength(3);
+    expect(candles[0]).toEqual({
+      open: 100,
+      high: 105,
+      low: 98,
+      close: 103,
+      isLive: false,
+    });
+    expect(candles[1]).toEqual({
+      open: 103, // chained from prevClose
+      high: 110,
+      low: 102,
+      close: 110,
+      isLive: false,
+    });
+    expect(candles[2]).toEqual({
+      open: 110,
+      high: 115,
+      low: 110,
+      close: 112,
+      isLive: true,
+    });
+
+    // Adding the 4th tick into the live bucket does not mutate closed candles
+    const nextCandles = buildCandleBuckets([...series, 108], 27, CANDLE_TICKS);
+    expect(nextCandles).toHaveLength(3);
+    expect(nextCandles[0]).toEqual(candles[0]);
+    expect(nextCandles[1]).toEqual(candles[1]);
+    expect(nextCandles[2].close).toBe(108);
+    expect(nextCandles[2].isLive).toBe(true);
+  });
+
+  test('unit prices preserve ten-thousandths ($0.0001) for >= $0.01 coins and 6-7 decimals for sub-cent meme coins', () => {
+    expect(getCoinPriceDecimals(62000)).toBe(4);
+    expect(getCoinPriceDecimals(6.4)).toBe(4);
+    expect(getCoinPriceDecimals(0.16)).toBe(4);
+    expect(getCoinPriceDecimals(0.0012)).toBe(6);
+    expect(getCoinPriceDecimals(0.00024)).toBe(7);
+
+    expect(formatUsdUnit(145.1234)).toBe('$145.1234');
+    expect(formatUsdUnit(0.4815)).toBe('$0.4815');
+    expect(formatUsdUnit(0.001234)).toBe('$0.001234');
+
+    const bounds = getCoinPriceBounds('TON');
+    expect(Math.round(bounds.ceiling * 10000)).toBe(Math.round(bounds.base * 1.6 * 10000));
+
+    // stepPrices retains 4th decimal place on $0.14 TRX and $6.40 TON
+    const rng = createCounterRng(42, 0);
+    let coins = createInitialCoins(rng);
+    expect(coins[0].history.length).toBe(144);
+    for (let i = 0; i < 10; i++) {
+      coins = stepPrices(
+        coins,
+        { walk: true, newsChanged: false, whale: { isActive: false, coinId: 'BTC', direction: 'pump' } },
+        rng
+      );
+    }
+    const hasSubCentPrecision = coins.some((c) => {
+      if (c.price < 0.01) return false;
+      const frac = Math.round((c.price * 10000) % 100);
+      return frac !== 0;
+    });
+    expect(hasSubCentPrecision).toBe(true);
+
+    // createLimitOrder preserves $0.0001 precision on >= $0.01 coins
+    const base = { ...createInitialState(), balance: 1000, selectedCoin: 'XRP' as const };
+    const xrpPrice = coins.find((c) => c.id === 'XRP')!.price;
+    const preciseTarget = Number((xrpPrice * 0.98 + 0.0001).toFixed(4));
+    const placed = applyCommand(
+      base,
+      { type: 'createLimitOrder', side: 'buy', qty: 100, targetPrice: preciseTarget, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(placed.ok).toBe(true);
+    expect(placed.state.spotLimitOrders[0].targetPrice).toBe(preciseTarget);
+  });
+});
+
+describe('server DB transaction & health reliability', () => {
+  test('withTransaction commits on success, rolls back on error, and healthCheckDb succeeds', async () => {
+    const prevPgliteDir = process.env.PGLITE_DIR;
+    process.env.PGLITE_DIR = 'memory://cryptobomzh-tx-test';
+    try {
+      await closeDb();
+      expect(await healthCheckDb(2500)).toBe(true);
+      await db.exec(`create table if not exists tx_probe (id integer primary key, note text not null)`);
+
+      // Rollback case
+      let caught = false;
+      try {
+        await withTransaction(async (tx) => {
+          await tx.query(`insert into tx_probe (id, note) values ($1, $2)`, [1, 'should_rollback']);
+          throw new Error('forced_failure');
+        });
+      } catch {
+        caught = true;
+      }
+      expect(caught).toBe(true);
+      const afterRollback = await db.query<{ id: number }>(`select id from tx_probe where id = 1`);
+      expect(afterRollback.rows).toHaveLength(0);
+
+      // Commit case
+      await withTransaction(async (tx) => {
+        await tx.query(`insert into tx_probe (id, note) values ($1, $2)`, [2, 'committed']);
+      });
+      const afterCommit = await db.query<{ note: string }>(`select note from tx_probe where id = 2`);
+      expect(afterCommit.rows).toEqual([{ note: 'committed' }]);
+    } finally {
+      await closeDb();
+      if (prevPgliteDir === undefined) delete process.env.PGLITE_DIR;
+      else process.env.PGLITE_DIR = prevPgliteDir;
+    }
   });
 });

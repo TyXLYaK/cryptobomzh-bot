@@ -197,7 +197,7 @@ export function useSimulationLoop({
                 side: 'buy',
                 coinId: ord.coinId,
                 qty: filledQty,
-                price: Number(effectiveBuyPrice.toFixed(fillPrice < 1 ? 6 : 2)),
+                price: Number(effectiveBuyPrice.toFixed(fillPrice < 0.01 ? 6 : 4)),
                 pnlUsd: null,
                 day: s.day,
                 time: formatShortTime(),
@@ -215,7 +215,7 @@ export function useSimulationLoop({
                 side: 'sell',
                 coinId: ord.coinId,
                 qty: ord.qty,
-                price: Number(effectiveSellPrice.toFixed(fillPrice < 1 ? 6 : 2)),
+                price: Number(effectiveSellPrice.toFixed(fillPrice < 0.01 ? 6 : 4)),
                 pnlUsd: realizedPnl,
                 day: s.day,
                 time: formatShortTime(),
@@ -354,9 +354,12 @@ export function useSimulationLoop({
         }
       }
 
-      s = { ...s, rngCounter: tickRng.cursor() };
       const nw = getNetWorth(s, nextCoins);
-      if (nw > s.peakNetWorth) s = { ...s, peakNetWorth: nw };
+      const peakUpdated = nw > s.peakNetWorth;
+      const visibleStateChanged = s !== prevS || peakUpdated || shouldPersistNow;
+      s = peakUpdated
+        ? { ...s, rngCounter: tickRng.cursor(), peakNetWorth: nw }
+        : { ...s, rngCounter: tickRng.cursor() };
 
       if (shouldPersistNow) {
         const pName =
@@ -369,7 +372,9 @@ export function useSimulationLoop({
       }
 
       stateRef.current = s;
-      setState(s);
+      if (visibleStateChanged) {
+        setState(s);
+      }
       if (shouldPersistNow) {
         persist(s, nextCoins);
       }

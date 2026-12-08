@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { db } from './db';
+import { db, withTransaction, type DbAdapter } from './db';
 import {
   DEV_MODE,
   signBridgeToken,
@@ -62,7 +62,9 @@ export async function resolveTelegramBotUsername(botToken: string): Promise<stri
   if (cachedBotUsername) return cachedBotUsername;
   if (!botToken) return '';
   try {
-    const res = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/getMe`, {
+      signal: AbortSignal.timeout(5_000),
+    });
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;
       result?: { username?: unknown };
@@ -267,30 +269,37 @@ function getPlayerDealsToday(
   return Math.max(0, Math.floor(Number(row.p2p_deals_today) || 0));
 }
 
-async function bumpPlayerP2PDealsToday(targetUserId: number, todayKey: string): Promise<number> {
-  const res = await db.query<{ p2p_deals_today: number | null; p2p_deals_date: string | null }>(
+async function bumpPlayerP2PDealsToday(
+  targetUserId: number,
+  todayKey: string,
+  executor: DbAdapter = db
+): Promise<number> {
+  const res = await executor.query<{ p2p_deals_today: number | null; p2p_deals_date: string | null }>(
     `select p2p_deals_today, p2p_deals_date from players where user_id = $1`,
     [targetUserId]
   );
   const nextCount = getPlayerDealsToday(res.rows[0], todayKey) + 1;
-  await db.query(
+  await executor.query(
     `update players set p2p_deals_today = $2, p2p_deals_date = $3 where user_id = $1`,
     [targetUserId, nextCount, todayKey]
   );
   return nextCount;
 }
 
-async function recomputePlayerP2PTrust(targetUserId: number): Promise<{
+async function recomputePlayerP2PTrust(
+  targetUserId: number,
+  executor: DbAdapter = db
+): Promise<{
   ratingPct: number | null;
   ratedDeals: number;
   scamStrikes: number;
 }> {
   const [playerRes, reviewsRes] = await Promise.all([
-    db.query<{ p2p_scam_strikes: number | null }>(
+    executor.query<{ p2p_scam_strikes: number | null }>(
       `select p2p_scam_strikes from players where user_id = $1`,
       [targetUserId]
     ),
-    db.query<{
+    executor.query<{
       reviewer_user_id: string | number;
       rating: number;
       is_scam_flag: boolean;
@@ -346,7 +355,7 @@ async function recomputePlayerP2PTrust(targetUserId: number): Promise<{
     ratingPct = Math.max(0, 45 - scamStrikes * 10);
   }
 
-  await db.query(
+  await executor.query(
     `update players
      set p2p_trust_score = $2,
          p2p_rated_deals = $3,
@@ -365,7 +374,8 @@ async function applyP2PSaveMutation(
     coinDeltas?: Record<string, number>;
     dealsCountDelta?: number;
     requireSufficient?: boolean;
-  }
+  },
+  executor: DbAdapter = db
 ): Promise<
   | {
       ok: true;
@@ -378,7 +388,7 @@ async function applyP2PSaveMutation(
     }
   | { ok: false; error: string }
 > {
-  const saveRes = await db.query<{ state: unknown; coins: unknown }>(
+  const saveRes = await executor.query<{ state: unknown; coins: unknown }>(
     `select state, coins from saves where user_id = $1`,
     [targetUserId]
   );
@@ -463,7 +473,7 @@ async function applyP2PSaveMutation(
   };
 
   const coinsSnapshot = Array.isArray(saveRow?.coins) ? saveRow.coins : [];
-  await db.query(
+  await executor.query(
     `insert into saves (user_id, state, coins, updated_at)
      values ($1, $2::jsonb, $3::jsonb, now())
      on conflict (user_id) do update set
@@ -473,7 +483,7 @@ async function applyP2PSaveMutation(
     [targetUserId, JSON.stringify(nextState), JSON.stringify(coinsSnapshot)]
   );
 
-  await db.query(`update players set balance = $2, updated_at = now() where user_id = $1`, [
+  await executor.query(`update players set balance = $2, updated_at = now() where user_id = $1`, [
     targetUserId,
     nextBal,
   ]);
@@ -565,6 +575,7 @@ async function notifyPlayerViaTelegramBot(
     if (pref.rows[0] && pref.rows[0].tg_notifications_enabled === false) return;
     await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: 'POST',
+      signal: AbortSignal.timeout(6_000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: targetUserId, text: text.slice(0, 900) }),
     });
@@ -836,6 +847,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     const callbackUrl = `${callbackOrigin}/api/auth/google/callback`;
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
+      signal: AbortSignal.timeout(8_000),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
@@ -853,6 +865,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     }
 
     const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      signal: AbortSignal.timeout(8_000),
       headers: { Authorization: `Bearer ${tokenJson.access_token}` },
     });
     const gUser = (await userRes.json().catch(() => null)) as {
@@ -901,6 +914,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       rawMetaName = typeof bridge.name === 'string' ? bridge.name : '';
     } else {
       const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        signal: AbortSignal.timeout(8_000),
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (!userRes.ok) {
@@ -985,20 +999,17 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     );
     const referralCode = generateReferralCode(newUserId, 0);
 
-    await db.query(
-      `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
-       values ($1, null, $2, $3, $4, $5)`,
-      [newUserId, displayName, referralCode, incomingSource, authSeasonNum]
-    );
-    try {
-      await db.query(
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `insert into players (user_id, username, display_name, referral_code, traffic_source, season_number)
+         values ($1, null, $2, $3, $4, $5)`,
+        [newUserId, displayName, referralCode, incomingSource, authSeasonNum]
+      );
+      await tx.query(
         `insert into web_accounts (user_id, email, password_hash) values ($1, $2, $3)`,
         [newUserId, email, `oauth:google:${subId}`]
       );
-    } catch (err) {
-      await db.query(`delete from players where user_id = $1`, [newUserId]);
-      throw err;
-    }
+    });
 
     return sendJson({
       ok: true,
@@ -1439,40 +1450,45 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     }
 
     const safeQty = Number(qty.toFixed(6));
-    const safeRate = Number(rate.toFixed(rate < 1 ? 6 : 2));
+    const safeRate = Number(rate.toFixed(rate < 0.01 ? 6 : 4));
     const lockedUsd = side === 'buy' ? usdTotal : 0;
     const lockedCoinQty = side === 'sell' ? safeQty : 0;
 
-    const debit = await applyP2PSaveMutation(userId, {
-      balanceDelta: lockedUsd > 0 ? -lockedUsd : 0,
-      coinDeltas: lockedCoinQty > 0 ? { [coinId]: -lockedCoinQty } : {},
-      requireSufficient: true,
-    });
-    if (!debit.ok) return sendJson({ ok: false, error: debit.error }, 400);
+    const txRes = await withTransaction(async (tx) => {
+      const debit = await applyP2PSaveMutation(
+        userId,
+        {
+          balanceDelta: lockedUsd > 0 ? -lockedUsd : 0,
+          coinDeltas: lockedCoinQty > 0 ? { [coinId]: -lockedCoinQty } : {},
+          requireSufficient: true,
+        },
+        tx
+      );
+      if (!debit.ok) return { ok: false as const, error: debit.error };
 
-    try {
-      const ins = await db.query<Record<string, any>>(
+      const ins = await tx.query<Record<string, any>>(
         `insert into p2p_orders
            (maker_user_id, side, coin_id, qty, rate, usd_total, method, locked_usd, locked_coin_qty, status)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'open')
          returning id, side, coin_id, qty, rate, usd_total, method, status, created_at`,
         [userId, side, coinId, safeQty, safeRate, usdTotal, method, lockedUsd, lockedCoinQty]
       );
-      return sendJson({
-        ok: true,
+      return {
+        ok: true as const,
         order: ins.rows[0],
-        adminRevision: debit.adminRevision,
-        balanceDelta: debit.appliedBalanceDelta,
-        coinDeltas: debit.appliedCoinDeltas,
-        seasonP2pProfit: debit.seasonP2pProfit,
-      });
-    } catch (err) {
-      await applyP2PSaveMutation(userId, {
-        balanceDelta: lockedUsd,
-        coinDeltas: lockedCoinQty > 0 ? { [coinId]: lockedCoinQty } : {},
-      });
-      throw err;
-    }
+        debit,
+      };
+    });
+
+    if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, 400);
+    return sendJson({
+      ok: true,
+      order: txRes.order,
+      adminRevision: txRes.debit.adminRevision,
+      balanceDelta: txRes.debit.appliedBalanceDelta,
+      coinDeltas: txRes.debit.appliedCoinDeltas,
+      seasonP2pProfit: txRes.debit.seasonP2pProfit,
+    });
   }
 
   if (path === '/api/p2p/orders/cancel' && req.method === 'POST') {
@@ -1482,44 +1498,54 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       return sendJson({ ok: false, error: 'invalid_order_id' }, 400);
     }
 
-    const cancelRes = await db.query<{
-      id: number;
-      coin_id: string;
-      locked_usd: number;
-      locked_coin_qty: number;
-    }>(
-      `update p2p_orders
-       set status = 'cancelled', updated_at = now()
-       where id = $1 and maker_user_id = $2 and status = 'open'
-       returning id, coin_id, locked_usd, locked_coin_qty`,
-      [orderId, userId]
-    );
-    const cancelled = cancelRes.rows[0];
-    if (!cancelled) return sendJson({ ok: false, error: 'order_not_open' }, 404);
+    const cancelTx = await withTransaction(async (tx) => {
+      const cancelRes = await tx.query<{
+        id: number;
+        coin_id: string;
+        locked_usd: number;
+        locked_coin_qty: number;
+      }>(
+        `update p2p_orders
+         set status = 'cancelled', updated_at = now()
+         where id = $1 and maker_user_id = $2 and status = 'open'
+         returning id, coin_id, locked_usd, locked_coin_qty`,
+        [orderId, userId]
+      );
+      const cancelled = cancelRes.rows[0];
+      if (!cancelled) return null;
 
-    const refundUsd = Number(cancelled.locked_usd) || 0;
-    const refundQty = Number(cancelled.locked_coin_qty) || 0;
-    const coinId = String(cancelled.coin_id);
+      const refundUsd = Number(cancelled.locked_usd) || 0;
+      const refundQty = Number(cancelled.locked_coin_qty) || 0;
+      const coinId = String(cancelled.coin_id);
 
-    const refund = await applyP2PSaveMutation(userId, {
-      balanceDelta: refundUsd,
-      coinDeltas: refundQty > 0 ? { [coinId]: refundQty } : {},
+      const refund = await applyP2PSaveMutation(
+        userId,
+        {
+          balanceDelta: refundUsd,
+          coinDeltas: refundQty > 0 ? { [coinId]: refundQty } : {},
+        },
+        tx
+      );
+
+      await tx.query(
+        `insert into p2p_settlements
+           (user_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason, claimed_at)
+         values ($1, $2, $3, $4, $5, 0, $6, now())`,
+        [userId, orderId, refundUsd, refundQty > 0 ? coinId : null, refundQty, `Отмена ордера #${orderId}`]
+      );
+
+      return refund;
     });
 
-    await db.query(
-      `insert into p2p_settlements
-         (user_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason, claimed_at)
-       values ($1, $2, $3, $4, $5, 0, $6, now())`,
-      [userId, orderId, refundUsd, refundQty > 0 ? coinId : null, refundQty, `Отмена ордера #${orderId}`]
-    );
+    if (!cancelTx) return sendJson({ ok: false, error: 'order_not_open' }, 404);
 
     return sendJson({
       ok: true,
       orderId,
-      adminRevision: refund.ok ? refund.adminRevision : undefined,
-      balanceDelta: refund.ok ? refund.appliedBalanceDelta : 0,
-      coinDeltas: refund.ok ? refund.appliedCoinDeltas : {},
-      seasonP2pProfit: refund.ok ? refund.seasonP2pProfit : undefined,
+      adminRevision: cancelTx.ok ? cancelTx.adminRevision : undefined,
+      balanceDelta: cancelTx.ok ? cancelTx.appliedBalanceDelta : 0,
+      coinDeltas: cancelTx.ok ? cancelTx.appliedCoinDeltas : {},
+      seasonP2pProfit: cancelTx.ok ? cancelTx.seasonP2pProfit : undefined,
     });
   }
 
@@ -1571,65 +1597,65 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       return sendJson({ ok: false, error: 'deal_limit_exceeded', maxDealUsd: takerProfile.maxDealUsd }, 400);
     }
 
-    const lockedRes = await db.query<Record<string, any>>(
-      `update p2p_orders
-       set status = 'matched', updated_at = now()
-       where id = $1 and status = 'open' and maker_user_id <> $2
-       returning id, maker_user_id, side, coin_id, qty, rate, usd_total, method`,
-      [orderId, userId]
-    );
-    const lockedOrder = lockedRes.rows[0];
-    if (!lockedOrder) return sendJson({ ok: false, error: 'order_already_taken' }, 409);
-
-    const makerUserId = Number(lockedOrder.maker_user_id);
-    const makerRes = await db.query<Record<string, any>>(
-      `select p2p_trust_score, p2p_rated_deals, p2p_scam_strikes from players where user_id = $1`,
-      [makerUserId]
-    );
-    const makerPlayer = makerRes.rows[0];
-    const makerProfile = getServerP2PTrustProfile({
-      ratingPct:
-        makerPlayer?.p2p_trust_score === null || makerPlayer?.p2p_trust_score === undefined
-          ? null
-          : Number(makerPlayer.p2p_trust_score),
-      ratedDeals: Math.max(0, Math.floor(Number(makerPlayer?.p2p_rated_deals) || 0)),
-      scamStrikes: Math.max(0, Math.floor(Number(makerPlayer?.p2p_scam_strikes) || 0)),
-    });
-
-    const buyerUserId = lockedOrder.side === 'sell' ? userId : makerUserId;
-    const sellerUserId = lockedOrder.side === 'sell' ? makerUserId : userId;
-    const expiresAtIso = new Date(Date.now() + P2P_DEAL_WINDOW_MS).toISOString();
-
-    const dealRes = await db.query<Record<string, any>>(
-      `insert into p2p_deals
-         (order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id,
-          coin_id, qty, rate, usd_total, fee_rate, method, maker_escrow_locked,
-          taker_escrow_locked, status, expires_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, false, 'active', $12)
-       returning *`,
-      [
-        Number(lockedOrder.id),
-        makerUserId,
-        userId,
-        buyerUserId,
-        sellerUserId,
-        String(lockedOrder.coin_id),
-        Number(lockedOrder.qty),
-        Number(lockedOrder.rate),
-        Number(lockedOrder.usd_total),
-        makerProfile.p2pFeeRate,
-        String(lockedOrder.method),
-        expiresAtIso,
-      ]
-    );
-    const deal = dealRes.rows[0];
-    const dealId = Number(deal.id);
     const takerNick = String(takerPlayer?.display_name || takerPlayer?.username || `Trader#${userId}`);
+    const takeTx = await withTransaction(async (tx) => {
+      const lockedRes = await tx.query<Record<string, any>>(
+        `update p2p_orders
+         set status = 'matched', updated_at = now()
+         where id = $1 and status = 'open' and maker_user_id <> $2
+         returning id, maker_user_id, side, coin_id, qty, rate, usd_total, method`,
+        [orderId, userId]
+      );
+      const lockedOrder = lockedRes.rows[0];
+      if (!lockedOrder) return null;
 
-    await Promise.all([
-      bumpPlayerP2PDealsToday(userId, todayKey),
-      bumpPlayerP2PDealsToday(makerUserId, todayKey),
-      db.query(
+      const makerUserId = Number(lockedOrder.maker_user_id);
+      const makerRes = await tx.query<Record<string, any>>(
+        `select p2p_trust_score, p2p_rated_deals, p2p_scam_strikes from players where user_id = $1`,
+        [makerUserId]
+      );
+      const makerPlayer = makerRes.rows[0];
+      const makerProfile = getServerP2PTrustProfile({
+        ratingPct:
+          makerPlayer?.p2p_trust_score === null || makerPlayer?.p2p_trust_score === undefined
+            ? null
+            : Number(makerPlayer.p2p_trust_score),
+        ratedDeals: Math.max(0, Math.floor(Number(makerPlayer?.p2p_rated_deals) || 0)),
+        scamStrikes: Math.max(0, Math.floor(Number(makerPlayer?.p2p_scam_strikes) || 0)),
+      });
+
+      const buyerUserId = lockedOrder.side === 'sell' ? userId : makerUserId;
+      const sellerUserId = lockedOrder.side === 'sell' ? makerUserId : userId;
+      const expiresAtIso = new Date(Date.now() + P2P_DEAL_WINDOW_MS).toISOString();
+
+      const dealRes = await tx.query<Record<string, any>>(
+        `insert into p2p_deals
+           (order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id,
+            coin_id, qty, rate, usd_total, fee_rate, method, maker_escrow_locked,
+            taker_escrow_locked, status, expires_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, false, 'active', $12)
+         returning *`,
+        [
+          Number(lockedOrder.id),
+          makerUserId,
+          userId,
+          buyerUserId,
+          sellerUserId,
+          String(lockedOrder.coin_id),
+          Number(lockedOrder.qty),
+          Number(lockedOrder.rate),
+          Number(lockedOrder.usd_total),
+          makerProfile.p2pFeeRate,
+          String(lockedOrder.method),
+          expiresAtIso,
+        ]
+      );
+      const deal = dealRes.rows[0];
+      const dealId = Number(deal.id);
+
+      await bumpPlayerP2PDealsToday(userId, todayKey, tx);
+      await bumpPlayerP2PDealsToday(makerUserId, todayKey, tx);
+      await tx.query(
         `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
          values ($1, $2, true, $3)`,
         [
@@ -1637,8 +1663,13 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
           userId,
           `🤝 ${takerNick} взял ордер #${lockedOrder.id} в исполнение. Активы создателя заморожены в эскроу сервера.`,
         ]
-      ),
-    ]);
+      );
+
+      return { lockedOrder, makerUserId, deal, dealId };
+    });
+
+    if (!takeTx) return sendJson({ ok: false, error: 'order_already_taken' }, 409);
+    const { lockedOrder, makerUserId, deal, dealId } = takeTx;
 
     const sideText = lockedOrder.side === 'sell' ? 'продажу' : 'покупку';
     void notifyPlayerViaTelegramBot(
@@ -1745,62 +1776,73 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     }
 
     const takerIsBuyer = Number(deal.buyer_user_id) === userId;
-    let debitRes:
-      | {
-          ok: true;
-          adminRevision: number;
-          appliedBalanceDelta: number;
-          appliedCoinDeltas: Record<string, number>;
-          seasonP2pProfit?: number;
-        }
-      | { ok: false; error: string };
-    let scamCollateral = 0;
+    const scamCollateral = attemptScam
+      ? Number(Math.max(P2P_MIN_SCAM_FINE_USD, Number(deal.usd_total) * P2P_SCAM_FINE_RATE).toFixed(2))
+      : 0;
 
-    if (!attemptScam) {
-      debitRes = await applyP2PSaveMutation(userId, {
-        balanceDelta: takerIsBuyer ? -Number(deal.usd_total) : 0,
-        coinDeltas: takerIsBuyer ? {} : { [String(deal.coin_id)]: -Number(deal.qty) },
-        requireSufficient: true,
-      });
-      if (!debitRes.ok) return sendJson({ ok: false, error: debitRes.error }, 400);
-    } else {
-      scamCollateral = Number(
-        Math.max(P2P_MIN_SCAM_FINE_USD, Number(deal.usd_total) * P2P_SCAM_FINE_RATE).toFixed(2)
-      );
-      debitRes = { ok: true, adminRevision: 0, appliedBalanceDelta: 0, appliedCoinDeltas: {} };
-    }
+    const markPaidTx = await withTransaction(async (tx) => {
+      let debitRes:
+        | {
+            ok: true;
+            adminRevision: number;
+            appliedBalanceDelta: number;
+            appliedCoinDeltas: Record<string, number>;
+            seasonP2pProfit?: number;
+          }
+        | { ok: false; error: string };
 
-    const upd = await db.query<{ id: number }>(
-      `update p2p_deals
-       set status = 'paid',
-           taker_escrow_locked = $2,
-           is_scam_attempt = $3,
-           scam_collateral_usd = $4,
-           payer_marked_paid_at = now(),
-           updated_at = now()
-       where id = $1 and status = 'active'
-       returning id`,
-      [dealId, !attemptScam, attemptScam, scamCollateral]
-    );
-    if (upd.rows.length === 0) {
       if (!attemptScam) {
-        await applyP2PSaveMutation(userId, {
-          balanceDelta: takerIsBuyer ? Number(deal.usd_total) : 0,
-          coinDeltas: takerIsBuyer ? {} : { [String(deal.coin_id)]: Number(deal.qty) },
-        });
+        debitRes = await applyP2PSaveMutation(
+          userId,
+          {
+            balanceDelta: takerIsBuyer ? -Number(deal.usd_total) : 0,
+            coinDeltas: takerIsBuyer ? {} : { [String(deal.coin_id)]: -Number(deal.qty) },
+            requireSufficient: true,
+          },
+          tx
+        );
+        if (!debitRes.ok) return { ok: false as const, status: 400, error: debitRes.error };
+      } else {
+        debitRes = { ok: true, adminRevision: 0, appliedBalanceDelta: 0, appliedCoinDeltas: {} };
       }
-      return sendJson({ ok: false, error: 'deal_already_updated' }, 409);
-    }
 
-    await db.query(
-      `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
-       values ($1, $2, true, $3)`,
-      [
-        dealId,
-        userId,
-        '💸 Контрагент отметил перевод средств. Создатель ордера может проверить перевод или подтвердить отпуск активов.',
-      ]
-    );
+      const upd = await tx.query<{ id: number }>(
+        `update p2p_deals
+         set status = 'paid',
+             taker_escrow_locked = $2,
+             is_scam_attempt = $3,
+             scam_collateral_usd = $4,
+             payer_marked_paid_at = now(),
+             updated_at = now()
+         where id = $1 and status = 'active'
+         returning id`,
+        [dealId, !attemptScam, attemptScam, scamCollateral]
+      );
+      if (upd.rows.length === 0) {
+        throw new Error('P2P_CONFLICT_ALREADY_UPDATED');
+      }
+
+      await tx.query(
+        `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
+         values ($1, $2, true, $3)`,
+        [
+          dealId,
+          userId,
+          '💸 Контрагент отметил перевод средств. Создатель ордера может проверить перевод или подтвердить отпуск активов.',
+        ]
+      );
+      return { ok: true as const, debitRes };
+    }).catch((err) => {
+      if (err instanceof Error && err.message === 'P2P_CONFLICT_ALREADY_UPDATED') {
+        return { ok: false as const, status: 409, error: 'deal_already_updated' };
+      }
+      throw err;
+    });
+
+    if (!markPaidTx.ok) {
+      return sendJson({ ok: false, error: markPaidTx.error }, markPaidTx.status);
+    }
+    const debitRes = markPaidTx.debitRes;
 
     void notifyPlayerViaTelegramBot(
       botToken,
@@ -1834,20 +1876,6 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
 
     const isScam = Boolean(deal.is_scam_attempt);
     const nextStatus = isScam ? 'completed_scam' : 'completed';
-
-    const trans = await db.query<{ id: number }>(
-      `update p2p_deals
-       set status = $2, settled_at = now(), updated_at = now()
-       where id = $1 and status = 'paid'
-       returning id`,
-      [dealId, nextStatus]
-    );
-    if (trans.rows.length === 0) return sendJson({ ok: false, error: 'deal_already_settled' }, 409);
-
-    await db.query(`update p2p_orders set status = 'completed', updated_at = now() where id = $1`, [
-      Number(deal.order_id),
-    ]);
-
     const makerIsSeller = Number(deal.seller_user_id) === userId;
     const takerUserId = Number(deal.taker_user_id);
     const feeRate = Math.max(0, Math.min(0.1, Number(deal.fee_rate) || 0.015));
@@ -1855,89 +1883,115 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     const netQty = Number((Number(deal.qty) * (1 - feeRate)).toFixed(6));
     const coinId = String(deal.coin_id);
 
-    if (!isScam) {
-      const makerMutation = await applyP2PSaveMutation(userId, {
-        balanceDelta: makerIsSeller ? netUsd : 0,
-        coinDeltas: makerIsSeller ? {} : { [coinId]: netQty },
-        dealsCountDelta: 1,
-      });
+    const releaseTx = await withTransaction(async (tx) => {
+      const trans = await tx.query<{ id: number }>(
+        `update p2p_deals
+         set status = $2, settled_at = now(), updated_at = now()
+         where id = $1 and status = 'paid'
+         returning id`,
+        [dealId, nextStatus]
+      );
+      if (trans.rows.length === 0) return { ok: false as const };
 
-      await db.query(
-        `insert into p2p_settlements
-           (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason, claimed_at)
-         values ($1, $2, $3, $4, $5, $6, 1, $7, now()),
-                ($8, $2, $3, $9, $10, $11, 1, $7, null)`,
-        [
+      await tx.query(`update p2p_orders set status = 'completed', updated_at = now() where id = $1`, [
+        Number(deal.order_id),
+      ]);
+
+      if (!isScam) {
+        const makerMutation = await applyP2PSaveMutation(
           userId,
+          {
+            balanceDelta: makerIsSeller ? netUsd : 0,
+            coinDeltas: makerIsSeller ? {} : { [coinId]: netQty },
+            dealsCountDelta: 1,
+          },
+          tx
+        );
+
+        await tx.query(
+          `insert into p2p_settlements
+             (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason, claimed_at)
+           values ($1, $2, $3, $4, $5, $6, 1, $7, now()),
+                  ($8, $2, $3, $9, $10, $11, 1, $7, null)`,
+          [
+            userId,
+            dealId,
+            Number(deal.order_id),
+            makerIsSeller ? netUsd : 0,
+            makerIsSeller ? null : coinId,
+            makerIsSeller ? 0 : netQty,
+            `Сделка #${dealId} завершена`,
+            takerUserId,
+            makerIsSeller ? 0 : netUsd,
+            makerIsSeller ? coinId : null,
+            makerIsSeller ? netQty : 0,
+          ]
+        );
+
+        await tx.query(
+          `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
+           values ($1, $2, true, $3)`,
+          [
+            dealId,
+            userId,
+            '✅ Эскроу отпущен! Активы успешно зачислены обеим сторонам. Оставьте отзыв о сделке.',
+          ]
+        );
+
+        return { ok: true as const, scammed: false as const, makerMutation };
+      }
+
+      await tx.query(
+        `insert into p2p_settlements
+           (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason)
+         values ($1, $2, $3, $4, $5, $6, 1, $7)`,
+        [
+          takerUserId,
           dealId,
           Number(deal.order_id),
-          makerIsSeller ? netUsd : 0,
-          makerIsSeller ? null : coinId,
-          makerIsSeller ? 0 : netQty,
-          `Сделка #${dealId} завершена`,
-          takerUserId,
-          makerIsSeller ? 0 : netUsd,
+          makerIsSeller ? 0 : Number(deal.usd_total),
           makerIsSeller ? coinId : null,
-          makerIsSeller ? netQty : 0,
+          makerIsSeller ? Number(deal.qty) : 0,
+          `Сделка #${dealId} (скам — записан страйк доверия)`,
         ]
       );
-
-      await db.query(
+      await tx.query(
+        `update players set p2p_scam_strikes = coalesce(p2p_scam_strikes, 0) + 1 where user_id = $1`,
+        [takerUserId]
+      );
+      await recomputePlayerP2PTrust(takerUserId, tx);
+      await tx.query(
         `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
          values ($1, $2, true, $3)`,
         [
           dealId,
           userId,
-          '✅ Эскроу отпущен! Активы успешно зачислены обеим сторонам. Оставьте отзыв о сделке.',
+          '🚨 КИДОК! Перевод оказался фейком — вы отпустили эскроу без проверки. Нарушителю выдан страйк доверия, вы можете оставить 1★ жалобу!',
         ]
       );
+      return { ok: true as const, scammed: true as const };
+    });
 
+    if (!releaseTx.ok) return sendJson({ ok: false, error: 'deal_already_settled' }, 409);
+
+    if (!releaseTx.scammed) {
       void notifyPlayerViaTelegramBot(
         botToken,
         takerUserId,
         `✅ P2P-сделка #${dealId} завершена! Ваша часть (${makerIsSeller ? `${netQty} ${coinId}` : `$${netUsd}`}) зачислена.`
       );
-
+      const mm = releaseTx.makerMutation;
       return sendJson({
         ok: true,
         status: 'completed',
         scammed: false,
-        adminRevision: makerMutation.ok ? makerMutation.adminRevision : undefined,
-        balanceDelta: makerMutation.ok ? makerMutation.appliedBalanceDelta : 0,
-        coinDeltas: makerMutation.ok ? makerMutation.appliedCoinDeltas : {},
-        seasonP2pProfit: makerMutation.ok ? makerMutation.seasonP2pProfit : undefined,
+        adminRevision: mm.ok ? mm.adminRevision : undefined,
+        balanceDelta: mm.ok ? mm.appliedBalanceDelta : 0,
+        coinDeltas: mm.ok ? mm.appliedCoinDeltas : {},
+        seasonP2pProfit: mm.ok ? mm.seasonP2pProfit : undefined,
         dealsCountDelta: 1,
       });
     }
-
-    await db.query(
-      `insert into p2p_settlements
-         (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason)
-       values ($1, $2, $3, $4, $5, $6, 1, $7)`,
-      [
-        takerUserId,
-        dealId,
-        Number(deal.order_id),
-        makerIsSeller ? 0 : Number(deal.usd_total),
-        makerIsSeller ? coinId : null,
-        makerIsSeller ? Number(deal.qty) : 0,
-        `Сделка #${dealId} (скам — записан страйк доверия)`,
-      ]
-    );
-    await db.query(
-      `update players set p2p_scam_strikes = coalesce(p2p_scam_strikes, 0) + 1 where user_id = $1`,
-      [takerUserId]
-    );
-    await recomputePlayerP2PTrust(takerUserId);
-    await db.query(
-      `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
-       values ($1, $2, true, $3)`,
-      [
-        dealId,
-        userId,
-        '🚨 КИДОК! Перевод оказался фейком — вы отпустили эскроу без проверки. Нарушителю выдан страйк доверия, вы можете оставить 1★ жалобу!',
-      ]
-    );
 
     return sendJson({
       ok: true,
@@ -1986,19 +2040,6 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       return sendJson({ ok: true, verifiedHonest: true, status: 'paid' });
     }
 
-    const trans = await db.query<{ id: number }>(
-      `update p2p_deals
-       set status = 'disputed_scam_caught', settled_at = now(), updated_at = now()
-       where id = $1 and status = 'paid'
-       returning id`,
-      [dealId]
-    );
-    if (trans.rows.length === 0) return sendJson({ ok: false, error: 'deal_already_settled' }, 409);
-
-    await db.query(`update p2p_orders set status = 'cancelled', updated_at = now() where id = $1`, [
-      Number(deal.order_id),
-    ]);
-
     const makerIsBuyer = Number(deal.buyer_user_id) === userId;
     const takerUserId = Number(deal.taker_user_id);
     const fineUsd = Math.max(
@@ -2008,61 +2049,85 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     const rewardUsd = Number((fineUsd * 0.5).toFixed(2));
     const coinId = String(deal.coin_id);
 
-    const makerRefund = await applyP2PSaveMutation(userId, {
-      balanceDelta: (makerIsBuyer ? Number(deal.usd_total) : 0) + rewardUsd,
-      coinDeltas: makerIsBuyer ? {} : { [coinId]: Number(deal.qty) },
+    const disputeTx = await withTransaction(async (tx) => {
+      const trans = await tx.query<{ id: number }>(
+        `update p2p_deals
+         set status = 'disputed_scam_caught', settled_at = now(), updated_at = now()
+         where id = $1 and status = 'paid'
+         returning id`,
+        [dealId]
+      );
+      if (trans.rows.length === 0) return { ok: false as const };
+
+      await tx.query(`update p2p_orders set status = 'cancelled', updated_at = now() where id = $1`, [
+        Number(deal.order_id),
+      ]);
+
+      const makerRefund = await applyP2PSaveMutation(
+        userId,
+        {
+          balanceDelta: (makerIsBuyer ? Number(deal.usd_total) : 0) + rewardUsd,
+          coinDeltas: makerIsBuyer ? {} : { [coinId]: Number(deal.qty) },
+        },
+        tx
+      );
+
+      await tx.query(
+        `insert into p2p_settlements
+           (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason, claimed_at)
+         values ($1, $2, $3, $4, $5, $6, 0, $7, now()),
+                ($8, $2, $3, $9, null, 0, 0, $10, null)`,
+        [
+          userId,
+          dealId,
+          Number(deal.order_id),
+          (makerIsBuyer ? Number(deal.usd_total) : 0) + rewardUsd,
+          makerIsBuyer ? null : coinId,
+          makerIsBuyer ? 0 : Number(deal.qty),
+          `Кидала пойман по сделке #${dealId} (+$${rewardUsd} компенсация)`,
+          takerUserId,
+          -fineUsd,
+          `Штраф за попытку кидка по сделке #${dealId}`,
+        ]
+      );
+
+      await tx.query(
+        `update players set p2p_scam_strikes = coalesce(p2p_scam_strikes, 0) + 1 where user_id = $1`,
+        [takerUserId]
+      );
+      await tx.query(
+        `insert into p2p_reviews
+           (deal_id, reviewer_user_id, target_user_id, rating, is_scam_flag, weight, comment, verified_outcome)
+         values ($1, $2, $3, 1, true, 1.5, 'Попытка фейк-перевода (выявлено сервером)', 'disputed_scam_caught')
+         on conflict (deal_id, reviewer_user_id) do nothing`,
+        [dealId, userId, takerUserId]
+      );
+      await recomputePlayerP2PTrust(takerUserId, tx);
+      await tx.query(
+        `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
+         values ($1, $2, true, $3)`,
+        [
+          dealId,
+          userId,
+          `🛡️ СКАМ ВЫЯВЛЕН! Эскроу возвращён создателю ордера + компенсация $${rewardUsd}. Кидала оштрафован на $${fineUsd} и получил страйк доверия.`,
+        ]
+      );
+
+      return { ok: true as const, makerRefund };
     });
 
-    await db.query(
-      `insert into p2p_settlements
-         (user_id, deal_id, order_id, balance_delta, coin_id, coin_delta, deals_count_delta, reason, claimed_at)
-       values ($1, $2, $3, $4, $5, $6, 0, $7, now()),
-              ($8, $2, $3, $9, null, 0, 0, $10, null)`,
-      [
-        userId,
-        dealId,
-        Number(deal.order_id),
-        (makerIsBuyer ? Number(deal.usd_total) : 0) + rewardUsd,
-        makerIsBuyer ? null : coinId,
-        makerIsBuyer ? 0 : Number(deal.qty),
-        `Кидала пойман по сделке #${dealId} (+$${rewardUsd} компенсация)`,
-        takerUserId,
-        -fineUsd,
-        `Штраф за попытку кидка по сделке #${dealId}`,
-      ]
-    );
+    if (!disputeTx.ok) return sendJson({ ok: false, error: 'deal_already_settled' }, 409);
 
-    await db.query(
-      `update players set p2p_scam_strikes = coalesce(p2p_scam_strikes, 0) + 1 where user_id = $1`,
-      [takerUserId]
-    );
-    await db.query(
-      `insert into p2p_reviews
-         (deal_id, reviewer_user_id, target_user_id, rating, is_scam_flag, weight, comment, verified_outcome)
-       values ($1, $2, $3, 1, true, 1.5, 'Попытка фейк-перевода (выявлено сервером)', 'disputed_scam_caught')
-       on conflict (deal_id, reviewer_user_id) do nothing`,
-      [dealId, userId, takerUserId]
-    );
-    await recomputePlayerP2PTrust(takerUserId);
-    await db.query(
-      `insert into p2p_deal_messages (deal_id, sender_user_id, is_system, text)
-       values ($1, $2, true, $3)`,
-      [
-        dealId,
-        userId,
-        `🛡️ СКАМ ВЫЯВЛЕН! Эскроу возвращён создателю ордера + компенсация $${rewardUsd}. Кидала оштрафован на $${fineUsd} и получил страйк доверия.`,
-      ]
-    );
-
+    const mr = disputeTx.makerRefund;
     return sendJson({
       ok: true,
       status: 'disputed_scam_caught',
       scamCaught: true,
       rewardUsd,
-      adminRevision: makerRefund.ok ? makerRefund.adminRevision : undefined,
-      balanceDelta: makerRefund.ok ? makerRefund.appliedBalanceDelta : 0,
-      coinDeltas: makerRefund.ok ? makerRefund.appliedCoinDeltas : {},
-      seasonP2pProfit: makerRefund.ok ? makerRefund.seasonP2pProfit : undefined,
+      adminRevision: mr.ok ? mr.adminRevision : undefined,
+      balanceDelta: mr.ok ? mr.appliedBalanceDelta : 0,
+      coinDeltas: mr.ok ? mr.appliedCoinDeltas : {},
+      seasonP2pProfit: mr.ok ? mr.seasonP2pProfit : undefined,
     });
   }
 
@@ -2145,61 +2210,70 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
   }
 
   if (path === '/api/p2p/settlements/claim' && req.method === 'POST') {
-    const claimedRes = await db.query<{
-      id: string | number;
-      balance_delta: number;
-      coin_id: string | null;
-      coin_delta: number;
-      deals_count_delta: number;
-      reason: string;
-    }>(
-      `update p2p_settlements
-       set claimed_at = now()
-       where id in (
-         select id from p2p_settlements
-         where user_id = $1 and claimed_at is null
-         order by id asc
-         limit 50
-       )
-         and user_id = $1
-         and claimed_at is null
-       returning id, balance_delta, coin_id, coin_delta, deals_count_delta, reason`,
-      [userId]
-    );
-    const claimed = claimedRes.rows;
-    if (claimed.length === 0) {
+    const claimTx = await withTransaction(async (tx) => {
+      const claimedRes = await tx.query<{
+        id: string | number;
+        balance_delta: number;
+        coin_id: string | null;
+        coin_delta: number;
+        deals_count_delta: number;
+        reason: string;
+      }>(
+        `update p2p_settlements
+         set claimed_at = now()
+         where id in (
+           select id from p2p_settlements
+           where user_id = $1 and claimed_at is null
+           order by id asc
+           limit 50
+         )
+           and user_id = $1
+           and claimed_at is null
+         returning id, balance_delta, coin_id, coin_delta, deals_count_delta, reason`,
+        [userId]
+      );
+      const claimed = claimedRes.rows;
+      if (claimed.length === 0) return null;
+
+      let totalBal = 0;
+      let totalDeals = 0;
+      const coinDeltas: Record<string, number> = {};
+      const reasons: string[] = [];
+
+      for (const r of claimed) {
+        totalBal += Number(r.balance_delta) || 0;
+        totalDeals += Math.max(0, Math.floor(Number(r.deals_count_delta) || 0));
+        if (typeof r.coin_id === 'string' && VALID_COIN_SET.has(r.coin_id) && Number(r.coin_delta)) {
+          coinDeltas[r.coin_id] = Number(((coinDeltas[r.coin_id] || 0) + Number(r.coin_delta)).toFixed(6));
+        }
+        if (typeof r.reason === 'string' && r.reason) reasons.push(r.reason);
+      }
+
+      const mutation = await applyP2PSaveMutation(
+        userId,
+        {
+          balanceDelta: Number(totalBal.toFixed(2)),
+          coinDeltas,
+          dealsCountDelta: totalDeals,
+        },
+        tx
+      );
+      return { claimedCount: claimed.length, totalDeals, reasons, mutation };
+    });
+
+    if (!claimTx) {
       return sendJson({ ok: true, claimedCount: 0, balanceDelta: 0, coinDeltas: {}, dealsCountDelta: 0 });
     }
 
-    let totalBal = 0;
-    let totalDeals = 0;
-    const coinDeltas: Record<string, number> = {};
-    const reasons: string[] = [];
-
-    for (const r of claimed) {
-      totalBal += Number(r.balance_delta) || 0;
-      totalDeals += Math.max(0, Math.floor(Number(r.deals_count_delta) || 0));
-      if (typeof r.coin_id === 'string' && VALID_COIN_SET.has(r.coin_id) && Number(r.coin_delta)) {
-        coinDeltas[r.coin_id] = Number(((coinDeltas[r.coin_id] || 0) + Number(r.coin_delta)).toFixed(6));
-      }
-      if (typeof r.reason === 'string' && r.reason) reasons.push(r.reason);
-    }
-
-    const mutation = await applyP2PSaveMutation(userId, {
-      balanceDelta: Number(totalBal.toFixed(2)),
-      coinDeltas,
-      dealsCountDelta: totalDeals,
-    });
-
     return sendJson({
       ok: true,
-      claimedCount: claimed.length,
-      adminRevision: mutation.ok ? mutation.adminRevision : undefined,
-      balanceDelta: mutation.ok ? mutation.appliedBalanceDelta : 0,
-      coinDeltas: mutation.ok ? mutation.appliedCoinDeltas : {},
-      seasonP2pProfit: mutation.ok ? mutation.seasonP2pProfit : undefined,
-      dealsCountDelta: totalDeals,
-      reasons,
+      claimedCount: claimTx.claimedCount,
+      adminRevision: claimTx.mutation.ok ? claimTx.mutation.adminRevision : undefined,
+      balanceDelta: claimTx.mutation.ok ? claimTx.mutation.appliedBalanceDelta : 0,
+      coinDeltas: claimTx.mutation.ok ? claimTx.mutation.appliedCoinDeltas : {},
+      seasonP2pProfit: claimTx.mutation.ok ? claimTx.mutation.seasonP2pProfit : undefined,
+      dealsCountDelta: claimTx.totalDeals,
+      reasons: claimTx.reasons,
     });
   }
 
@@ -2329,41 +2403,43 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       migratedAtMs: nowMs,
     };
 
-    await db.query(
-      `insert into saves (user_id, state, coins, updated_at)
-       values ($1, $2::jsonb, $3::jsonb, now())
-       on conflict (user_id) do update set
-         state = excluded.state, coins = excluded.coins, updated_at = now()`,
-      [userId, JSON.stringify(finalState), JSON.stringify(verified.verifiedCoins)]
-    );
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `insert into saves (user_id, state, coins, updated_at)
+         values ($1, $2::jsonb, $3::jsonb, now())
+         on conflict (user_id) do update set
+           state = excluded.state, coins = excluded.coins, updated_at = now()`,
+        [userId, JSON.stringify(finalState), JSON.stringify(verified.verifiedCoins)]
+      );
 
-    await db.query(
-      `update players
-       set lang = $2,
-           balance = $3,
-           net_worth = $4,
-           season_points = $5,
-           season_number = $6,
-           league_id = $7,
-           syndicate_tag = '',
-           avatar = coalesce($8, avatar),
-           score_verified = true,
-           first_trades_count = greatest(first_trades_count, $9),
-           last_verified_at = now(),
-           updated_at = now()
-       where user_id = $1`,
-      [
-        userId,
-        verified.lang,
-        verified.balance,
-        verified.netWorth,
-        verified.seasonPoints,
-        verified.seasonNumber,
-        verified.leagueId,
-        verified.avatar,
-        verified.tradesCount,
-      ]
-    );
+      await tx.query(
+        `update players
+         set lang = $2,
+             balance = $3,
+             net_worth = $4,
+             season_points = $5,
+             season_number = $6,
+             league_id = $7,
+             syndicate_tag = '',
+             avatar = coalesce($8, avatar),
+             score_verified = true,
+             first_trades_count = greatest(first_trades_count, $9),
+             last_verified_at = now(),
+             updated_at = now()
+         where user_id = $1`,
+        [
+          userId,
+          verified.lang,
+          verified.balance,
+          verified.netWorth,
+          verified.seasonPoints,
+          verified.seasonNumber,
+          verified.leagueId,
+          verified.avatar,
+          verified.tradesCount,
+        ]
+      );
+    });
 
     return sendJson({
       ok: true,

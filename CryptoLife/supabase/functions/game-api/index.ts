@@ -1239,7 +1239,7 @@ function acCoinBounds(coinId: string): { base: number; floor: number; ceiling: n
   const base = AC_COIN_BASES[coinId] || 1;
   const hb = AC_HIGH_BETA.has(coinId);
   const floor = Math.max(0.000005, Number((base * (hb ? 0.32 : 0.5)).toFixed(6)));
-  const ceiling = Number((base * (hb ? 2.1 : 1.6)).toFixed(base < 1 ? 6 : 2));
+  const ceiling = Number((base * (hb ? 2.1 : 1.6)).toFixed(base < 0.01 ? 6 : 4));
   return { base, floor, ceiling };
 }
 
@@ -7696,7 +7696,7 @@ Deno.serve(async (request) => {
           side,
           coin_id: coinId,
           qty: safeQty,
-          rate: Number(rate.toFixed(rate < 1 ? 6 : 2)),
+          rate: Number(rate.toFixed(rate < 0.01 ? 6 : 4)),
           usd_total: usdTotal,
           method,
           locked_usd: lockedUsd,

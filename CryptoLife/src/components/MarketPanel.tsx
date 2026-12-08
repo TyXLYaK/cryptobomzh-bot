@@ -19,7 +19,7 @@ import {
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { BALANCE } from '../core/balance';
-import { PRICE_TICK_MS } from '../core/world';
+import { buildCandleBuckets, CANDLE_TICKS } from '../core/world';
 import { getOptionHardCap, getOptionMaxStake, getOptionPayoutMult } from '../core/options';
 import type {
   ChartStyle,
@@ -243,7 +243,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       setSpotQty(0);
     }
     const mult = spotSide === 'buy' ? 0.97 : 1.03;
-    const suggested = Number((activeCoin.price * mult).toFixed(activeCoin.price < 1 ? 6 : 2));
+    const suggested = Number((activeCoin.price * mult).toFixed(activeCoin.price < 0.01 ? 6 : 4));
     setLimitPriceInput(String(suggested));
   }, [state.selectedCoin, spotSide]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -282,59 +282,34 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     }
     activeCoinLimits.forEach((o) => refPrices.push(o.targetPrice));
 
-    // Build fixed-bucket candles (always 4s per candle = 4000 / PRICE_TICK_MS ticks) aligned to priceTickSeq
-    // so closed candles stay frozen and only the rightmost candle forms live.
-    const CANDLE_TICKS = Math.max(1, Math.round(4000 / PRICE_TICK_MS));
-    const candles: Array<{ open: number; high: number; low: number; close: number; isLive: boolean }> = [];
-    if (state.chartStyle === 'candles') {
-      const grouped = new Map<number, number[]>();
-      const orderedBuckets: number[] = [];
+    // Build fixed 8-tick candles aligned to priceTickSeq so closed candles stay frozen
+    // and only the rightmost candle forms live.
+    const candles =
+      state.chartStyle === 'candles'
+        ? buildCandleBuckets(series, priceTickSeq, CANDLE_TICKS)
+        : [];
+
+    let rawMin = Number.POSITIVE_INFINITY;
+    let rawMax = Number.NEGATIVE_INFINITY;
+    if (state.chartStyle === 'candles' && candles.length > 0) {
+      for (let i = 0; i < candles.length; i++) {
+        if (candles[i].low < rawMin) rawMin = candles[i].low;
+        if (candles[i].high > rawMax) rawMax = candles[i].high;
+      }
+    } else {
       for (let i = 0; i < series.length; i++) {
-        const tickIdx = priceTickSeq - (series.length - 1 - i);
-        const bucketId = Math.floor(tickIdx / CANDLE_TICKS);
-        let arr = grouped.get(bucketId);
-        if (!arr) {
-          arr = [];
-          grouped.set(bucketId, arr);
-          orderedBuckets.push(bucketId);
-        }
-        arr.push(series[i]);
+        if (series[i] < rawMin) rawMin = series[i];
+        if (series[i] > rawMax) rawMax = series[i];
       }
-
-      // Drop partial remnant bucket on the far left so the leftmost candle never shrinks/flickers
-      if (orderedBuckets.length > 2) {
-        const firstBucket = grouped.get(orderedBuckets[0]);
-        if (firstBucket && firstBucket.length < CANDLE_TICKS) {
-          orderedBuckets.shift();
-        }
-      }
-
-      let prevClose: number | null = null;
-      orderedBuckets.forEach((bId, idx) => {
-        const pts = grouped.get(bId);
-        if (!pts || pts.length === 0) return;
-        const open = prevClose ?? pts[0];
-        const close = pts[pts.length - 1];
-        const high = Math.max(open, ...pts);
-        const low = Math.min(open, ...pts);
-        prevClose = close;
-        candles.push({
-          open,
-          high,
-          low,
-          close,
-          isLive: idx === orderedBuckets.length - 1,
-        });
-      });
     }
-
-    const dataVals =
-      state.chartStyle === 'candles' && candles.length > 0
-        ? candles.flatMap((cd) => [cd.high, cd.low])
-        : series;
-    const allVals = [...dataVals, ...refPrices];
-    const rawMin = Math.min(...allVals);
-    const rawMax = Math.max(...allVals);
+    for (let i = 0; i < refPrices.length; i++) {
+      if (refPrices[i] < rawMin) rawMin = refPrices[i];
+      if (refPrices[i] > rawMax) rawMax = refPrices[i];
+    }
+    if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) {
+      rawMin = activeCoin.price * 0.98;
+      rawMax = activeCoin.price * 1.02;
+    }
     const rawSpan = Math.max(0, rawMax - rawMin);
     const mid = (rawMax + rawMin) / 2 || activeCoin.price;
 
@@ -1493,7 +1468,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     type="button"
                     onClick={() => {
                       const val = Number(
-                        (activeCoin.price * (1 + pct)).toFixed(activeCoin.price < 1 ? 6 : 2)
+                        (activeCoin.price * (1 + pct)).toFixed(activeCoin.price < 0.01 ? 6 : 4)
                       );
                       setLimitPriceInput(String(val));
                     }}

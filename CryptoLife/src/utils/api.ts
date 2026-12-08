@@ -22,6 +22,15 @@ const RU_SAVE_OWNER_KEY = 'cryptobomzh_save_owner_ru_v1';
 const BACKEND_PREF_TTL_MS = 12 * 60 * 60 * 1000;
 const SYNC_MIN_INTERVAL_MS = 5000;
 const FAILOVER_TIMEOUT_MS = 3500;
+const REQUEST_TIMEOUT_MS = 12_000;
+
+function withDefaultSignal(init?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): RequestInit | undefined {
+  if (init?.signal) return init;
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { ...(init || {}), signal: AbortSignal.timeout(timeoutMs) };
+  }
+  return init;
+}
 
 export type ServerRegion = 'ru' | 'eu';
 
@@ -422,10 +431,13 @@ async function fetchWithFailoverTimeout(
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   if (activeServerRegion === 'ru' && RU_SERVER_URL) {
-    return fetch(buildStandaloneEndpoint(RU_SERVER_URL, path), stripApikeyHeader(init));
+    return fetch(
+      buildStandaloneEndpoint(RU_SERVER_URL, path),
+      withDefaultSignal(stripApikeyHeader(init))
+    );
   }
   if (SUPABASE_URLS.length === 0) {
-    return fetch(`${LOCAL_API_ROOT}${path}`, init);
+    return fetch(`${LOCAL_API_ROOT}${path}`, withDefaultSignal(init));
   }
   const primaryIdx = activeSupabaseUrlIndex;
   const hasFallback = SUPABASE_URLS.length > 1;
@@ -829,7 +841,10 @@ export async function checkGoogleOAuthStatus(): Promise<GoogleOAuthStatus> {
   if (activeServerRegion === 'ru') {
     if (!RU_SERVER_URL) return 'not_configured';
     try {
-      const res = await fetch(buildStandaloneEndpoint(RU_SERVER_URL, '/auth/providers'));
+      const res = await fetch(
+        buildStandaloneEndpoint(RU_SERVER_URL, '/auth/providers'),
+        withDefaultSignal(undefined, 6000)
+      );
       if (!res.ok) return 'network_error';
       const data = (await res.json().catch(() => null)) as { google?: unknown } | null;
       return data?.google === true ? 'enabled' : 'disabled';
@@ -1219,14 +1234,20 @@ export async function transferProgressFromPeerServer(
           : '';
     if (sourceUrl) {
       try {
-        const authRes = await fetch(sourceUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(sourceRegion === 'eu' && SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
-          },
-          body: JSON.stringify({ initData: tgInitData }),
-        });
+        const authRes = await fetch(
+          sourceUrl,
+          withDefaultSignal(
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(sourceRegion === 'eu' && SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+              },
+              body: JSON.stringify({ initData: tgInitData }),
+            },
+            10_000
+          )
+        );
         const authJson = (await authRes.json().catch(() => null)) as Record<string, unknown> | null;
         if (authRes.ok && typeof authJson?.token === 'string' && authJson.token) {
           sourceToken = authJson.token;

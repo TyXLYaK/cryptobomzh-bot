@@ -18,12 +18,20 @@ export const IS_EXTERNAL_POSTGRES = Boolean(DATABASE_URL);
 let pgPool: Pool | null = null;
 let pglitePromise: Promise<PGlite> | null = null;
 
+let pgliteTxChain: Promise<void> = Promise.resolve();
+
 if (DATABASE_URL) {
   pgPool = new Pool({
     connectionString: DATABASE_URL,
     max: Math.max(4, Math.min(50, Number(process.env.PG_POOL_MAX) || 20)),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    statement_timeout: 15_000,
+    idle_in_transaction_session_timeout: 15_000,
+    query_timeout: 15_000,
+  });
+  pgPool.on('error', (err) => {
+    console.error('[db] unexpected pool error', err);
   });
 }
 
@@ -59,6 +67,102 @@ export const db: DbAdapter = {
     await client.exec(sql);
   },
 };
+
+export async function withTransaction<T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> {
+  if (pgPool) {
+    const client = await pgPool.connect();
+    const tx: DbAdapter = {
+      async query<R = Record<string, any>>(
+        text: string,
+        params?: unknown[]
+      ): Promise<DbQueryResult<R>> {
+        const res = await client.query(text, params as any[] | undefined);
+        return { rows: res.rows as R[], rowCount: res.rowCount };
+      },
+      async exec(sql: string): Promise<void> {
+        await client.query(sql);
+      },
+    };
+    try {
+      await client.query('begin');
+      const out = await fn(tx);
+      await client.query('commit');
+      return out;
+    } catch (err) {
+      await client.query('rollback').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  let releaseMutex!: () => void;
+  const prevLock = pgliteTxChain;
+  pgliteTxChain = new Promise<void>((resolveLock) => {
+    releaseMutex = resolveLock;
+  });
+  await prevLock;
+
+  const client = await getPgliteClient();
+  const tx: DbAdapter = {
+    async query<R = Record<string, any>>(
+      text: string,
+      params?: unknown[]
+    ): Promise<DbQueryResult<R>> {
+      const res = await client.query<R>(text, params);
+      return { rows: res.rows, rowCount: res.affectedRows ?? res.rows.length };
+    },
+    async exec(sql: string): Promise<void> {
+      await client.exec(sql);
+    },
+  };
+  try {
+    await client.query('begin');
+    const out = await fn(tx);
+    await client.query('commit');
+    return out;
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    releaseMutex();
+  }
+}
+
+export async function healthCheckDb(timeoutMs = 2500): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const ok = await Promise.race<boolean>([
+      db.query('select 1 as ok').then(() => true),
+      new Promise<boolean>((resolveCheck) => {
+        timer = setTimeout(() => resolveCheck(false), timeoutMs);
+      }),
+    ]);
+    return ok;
+  } catch {
+    return false;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+export async function closeDb(): Promise<void> {
+  if (pgPool) {
+    const pool = pgPool;
+    pgPool = null;
+    await pool.end().catch(() => {});
+  }
+  if (pglitePromise) {
+    const p = pglitePromise;
+    pglitePromise = null;
+    try {
+      const client = await p;
+      await client.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+}
 
 // identity + агрегаты для лидерборда
 const SCHEMA_PLAYERS = `
