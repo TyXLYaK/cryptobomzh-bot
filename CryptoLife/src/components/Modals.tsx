@@ -223,6 +223,9 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
   const def = FEATURE_UNLOCKS[featureId];
   const en = lang === 'en';
   const steps = en ? def.enSteps : def.ruSteps;
+  const hasInteractiveChart = Boolean(
+    CONTEXT_TOURS[def.tourContextId]?.some((s) => Boolean(s.practiceScenario))
+  );
 
   return (
     <div
@@ -230,10 +233,10 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-amber-400/55 flex flex-col overflow-hidden shadow-2xl unlock-enter">
-        <div className="px-4 py-3.5 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-transparent border-b border-slate-800 flex items-center justify-between gap-3">
+      <div className="w-full sm:max-w-md max-h-[90dvh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-amber-400/55 flex flex-col overflow-hidden shadow-2xl unlock-enter">
+        <div className="px-4 py-3 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-transparent border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-2xl shrink-0">
+            <span className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-xl shrink-0">
               {def.icon}
             </span>
             <div className="min-w-0">
@@ -249,41 +252,36 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
             type="button"
             onClick={() => onDismiss('skip')}
             aria-label="Close"
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 space-y-3.5 overflow-y-auto custom-scroll">
+        <div className="p-3.5 sm:p-4 space-y-3 overflow-y-auto custom-scroll">
           <p className="text-xs sm:text-[13px] text-slate-100 leading-relaxed font-medium">
             {en ? def.enSummary : def.ruSummary}
           </p>
 
-          <div className="space-y-2">
-            <div className="text-[11px] font-bold text-slate-400">
-              {en ? 'How it works' : 'Как это работает'}
-            </div>
-            <div className="space-y-2">
-              {steps.map((line, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2.5 flex items-start gap-2.5"
-                >
-                  <span className="w-5 h-5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-extrabold font-mono-num flex items-center justify-center shrink-0 mt-0.5">
-                    {idx + 1}
-                  </span>
-                  <p className="text-xs text-slate-200 leading-relaxed">{line}</p>
-                </div>
-              ))}
-            </div>
+          <div className="space-y-1.5">
+            {steps.map((line, idx) => (
+              <div
+                key={idx}
+                className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-start gap-2.5"
+              >
+                <span className="w-5 h-5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-extrabold font-mono-num flex items-center justify-center shrink-0 mt-0.5">
+                  {idx + 1}
+                </span>
+                <p className="text-xs text-slate-200 leading-snug">{line}</p>
+              </div>
+            ))}
           </div>
 
-          <div className="rounded-xl bg-amber-950/25 border border-amber-500/35 px-3 py-2.5 space-y-0.5">
-            <div className="text-[11px] font-bold text-amber-300">
-              {en ? 'Next step' : 'Следующий шаг'}
-            </div>
-            <p className="text-xs text-amber-100/90 leading-snug">{en ? def.enTip : def.ruTip}</p>
+          <div className="rounded-xl bg-amber-950/25 border border-amber-500/35 px-3 py-2 text-xs text-amber-100/90 leading-snug">
+            <span className="font-bold text-amber-300 mr-1">
+              {en ? 'Next:' : 'Дальше:'}
+            </span>
+            {en ? def.enTip : def.ruTip}
           </div>
 
           <div className="space-y-2 pt-0.5">
@@ -294,7 +292,13 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
             >
               <GraduationCap className="w-4 h-4 shrink-0" />
               <span>
-                {en ? 'Start Smart Interactive Guide' : 'Перейти к подробному обучению'}
+                {hasInteractiveChart
+                  ? en
+                    ? 'Practice on Mini-Chart + Guide'
+                    : 'Пройти практику на графике'
+                  : en
+                    ? 'Start Interactive Guide'
+                    : 'Пройти быстрое обучение'}
               </span>
             </button>
 
@@ -304,7 +308,7 @@ export const FeatureUnlockModal: React.FC<FeatureUnlockModalProps> = ({
                 onClick={() => onDismiss('skip')}
                 className="min-h-[42px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition"
               >
-                {en ? 'Got it (Skip)' : 'Понятно'}
+                {en ? 'Later' : 'Позже'}
               </button>
               <button
                 type="button"
@@ -343,7 +347,7 @@ const CHEAT_SHEET_META: Record<
   mafia: { icon: '🎭', ruTitle: 'Крипто-Мафия', enTitle: 'Crypto Mafia' },
   battleship: { icon: '⚓', ruTitle: 'Морской бой 1×1', enTitle: 'Battleship 1v1' },
   race: { icon: '🏎️', ruTitle: 'Крипто Гран-При', enTitle: 'Crypto Grand Prix' },
-  donate: { icon: '⭐', ruTitle: 'Магазин Stars', enTitle: 'Stars Store' },
+  donate: { icon: '⭐', ruTitle: 'Премиум магазин', enTitle: 'Premium Shop' },
   referral: { icon: '🎁', ruTitle: 'Рефералы', enTitle: 'Referrals' },
 };
 

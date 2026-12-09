@@ -346,22 +346,15 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
         <>
           {/* Top Leaderboard Traders Roster */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-sky-300 shrink-0" />
-                  <h2 className="text-base font-extrabold text-white truncate">
-                    {isEn ? 'Copy Top Traders' : 'Копитрейд из Топа'}
-                  </h2>
-                </div>
-                <p className="text-xs text-slate-400 leading-relaxed mt-1">
-                  {isEn
-                    ? 'Mirror trades of real Top leaderboard players (up to 6 trades · 30s step) with Stop-Loss protection.'
-                    : 'Копируй сделки реальных лидеров из Топа (до 6 сделок · шаг 30с) со стоп-лоссом. Доля — только с чистой прибыли.'}
-                </p>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Users className="w-4 h-4 text-sky-300 shrink-0" />
+                <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+                  {isEn ? 'Copy Top Traders' : 'Копитрейд из Топа'}
+                </h2>
               </div>
               <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap shrink-0">
-                {BALANCE.copy.maxTradesPerSession} × 30s
+                {BALANCE.copy.maxTradesPerSession} × 30s · SL
               </span>
             </div>
 
@@ -374,13 +367,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                 <div className="text-xs font-bold text-slate-200">
                   {isEn
                     ? 'No other traders in the Top yet'
-                    : 'В топе пока нет других трейдеров'}
+                    : 'В Топе пока нет других трейдеров'}
                 </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed max-w-sm mx-auto">
-                  {isEn
-                    ? 'Copy trading mirrors real players from the seasonal Top leaderboard. Check back once more players climb the ranks!'
-                    : 'Копитрейдинг подтягивает реальных игроков из сезонного рейтинга. Как только в Топе появятся другие игроки, их можно будет копировать здесь.'}
-                </p>
                 {onOpenTop && (
                   <button
                     type="button"

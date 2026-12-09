@@ -24,6 +24,8 @@ import {
   Megaphone,
   Trash2,
   Bell,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import {
   CLAN_ICONS,
@@ -104,6 +106,7 @@ interface ClanPanelProps {
   onSetClanMemberRole?: (targetUserId: string, role: ClanRoleId) => Promise<boolean>;
   onTransferClanLeader?: (targetUserId: string, targetNick: string) => Promise<boolean>;
   onUpdateClanRoleNames?: (labels: ClanRoleLabels) => Promise<boolean>;
+  onDisbandClan?: (confirmTag: string) => Promise<boolean>;
 }
 
 const DONATE_PRESETS = [25, 50, 100, 250];
@@ -138,6 +141,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   onSetClanMemberRole,
   onTransferClanLeader,
   onUpdateClanRoleNames,
+  onDisbandClan,
 }) => {
   const t = I18N[state.lang];
   const isEn = state.lang === 'en';
@@ -152,6 +156,9 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   const [customIcon, setCustomIcon] = useState(CLAN_ICONS[0]);
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [disbandModalOpen, setDisbandModalOpen] = useState(false);
+  const [disbandTagInput, setDisbandTagInput] = useState('');
+  const [disbanding, setDisbanding] = useState(false);
 
   // Clan management UI state
   const [editingMotto, setEditingMotto] = useState(false);
@@ -1270,19 +1277,58 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
               )}
             </div>
 
-            {/* Block 5: Slim Leave Clan Row */}
-            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
-              <div className="text-[11px] text-slate-400 truncate">
-                {isEn ? 'Leave clan (24h rejoin cooldown)' : 'Покинуть клан (кд 24ч на новый)'}
+            {/* Block 5: Leave Clan & Leader Disband Zone */}
+            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/80 overflow-hidden">
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-200 truncate">
+                    {isEn ? 'Leave clan' : 'Покинуть клан'}
+                  </div>
+                  <div className="text-[11px] text-slate-400 leading-snug">
+                    {myRoleId === 'leader'
+                      ? isEn
+                        ? 'Leadership passes to longest-serving Deputy · 24h rejoin cooldown'
+                        : 'Лидерство перейдёт заму со стажем · кд 24ч на новый клан'
+                      : isEn
+                        ? 'Clan level & treasury stay intact · 24h rejoin cooldown'
+                        : 'Уровень и казна клана сохранятся · кд 24ч на новый клан'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmLeaveOpen(true)}
+                  className="min-h-[36px] px-3 rounded-xl bg-rose-950/40 hover:bg-rose-950/65 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Leave' : 'Выйти'}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setConfirmLeaveOpen(true)}
-                className="h-6.5 px-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-950/65 border border-rose-500/40 text-rose-200 text-[10px] font-bold flex items-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap"
-              >
-                <LogOut className="w-3 h-3" />
-                <span>{isEn ? 'Leave' : 'Выйти'}</span>
-              </button>
+
+              {myRoleId === 'leader' && onDisbandClan && (
+                <div className="px-3.5 py-2.5 bg-rose-950/15 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-rose-200 truncate">
+                      {isEn ? 'Disband clan permanently' : 'Распустить клан навсегда'}
+                    </div>
+                    <div className="text-[11px] text-rose-300/75 leading-snug">
+                      {isEn
+                        ? 'Removes all members, chat, research & treasury. Tag confirmation required.'
+                        : 'Удалит клан, чат, науку и казну. Потребуется ввод тега для подтверждения.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDisbandTagInput('');
+                      setDisbandModalOpen(true);
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/55 text-rose-100 text-xs font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Disband' : 'Распустить'}</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -1868,7 +1914,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                     </button>
 
                     {(showRolePicker || showKickBtn || showTransferBtn) && (
-                      <div className="px-2.5 py-1 bg-[#090d17] border-t border-slate-800/70 flex items-center justify-between gap-1.5 flex-nowrap">
+                      <div className="px-3 py-2 bg-[#090d17] border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2">
                         {showRolePicker ? (
                           <select
                             disabled={isBusy}
@@ -1881,7 +1927,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                               await onSetClanMemberRole(m.id, nextRole);
                               setBusyMemberId(null);
                             }}
-                            className="h-6 max-w-[155px] sm:max-w-[190px] truncate rounded-md bg-slate-900 border border-slate-700/90 px-1.5 text-[10px] font-semibold text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
+                            className="min-h-[34px] max-w-[185px] sm:max-w-[215px] truncate rounded-lg bg-slate-900 border border-slate-700/90 px-2.5 text-[11px] font-semibold text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
                           >
                             {assignableRoles.map((r) => {
                               const isDeputyFull =
@@ -1912,23 +1958,23 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                           <span />
                         )}
 
-                        <div className="flex items-center gap-1 ml-auto shrink-0">
+                        <div className="flex items-center gap-1.5 ml-auto shrink-0">
                           {showTransferBtn && !confirmingKick && (
                             <button
                               type="button"
                               disabled={isBusy || transferring}
                               onClick={() => setTransferTarget({ id: m.id, nick: m.nick })}
-                              className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-bold flex items-center gap-1 transition disabled:opacity-50 whitespace-nowrap"
+                              className="min-h-[34px] px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
                               title={isEn ? 'Transfer leadership' : 'Передать пост лидера'}
                             >
-                              <Crown className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                              <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                               <span>{isEn ? 'Leader' : 'Лидерство'}</span>
                             </button>
                           )}
 
                           {showKickBtn && (
                             confirmingKick ? (
-                              <div className="flex items-center gap-1">
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -1939,7 +1985,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                                     setBusyMemberId(null);
                                     setKickConfirmId(null);
                                   }}
-                                  className="h-6 px-2 rounded-md bg-rose-600/35 hover:bg-rose-600/50 border border-rose-400/60 text-rose-100 text-[10px] font-bold disabled:opacity-50"
+                                  className="min-h-[34px] px-3 rounded-lg bg-rose-600/35 hover:bg-rose-600/50 border border-rose-400/60 text-rose-100 text-[11px] font-bold disabled:opacity-50"
                                 >
                                   {isEn ? 'Kick!' : 'Кик!'}
                                 </button>
@@ -1947,7 +1993,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => setKickConfirmId(null)}
-                                  className="h-6 px-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-300 text-[10px] font-bold"
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-bold"
                                 >
                                   ✕
                                 </button>
@@ -1958,9 +2004,9 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                                 disabled={isBusy}
                                 onClick={() => setKickConfirmId(m.id)}
                                 title={isEn ? 'Kick member' : 'Исключить из клана'}
-                                className="h-6 px-2 rounded-md bg-rose-950/45 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[10px] font-bold flex items-center gap-1 transition disabled:opacity-50 whitespace-nowrap"
+                                className="min-h-[34px] px-2.5 rounded-lg bg-rose-950/45 hover:bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
                               >
-                                <UserMinus className="w-2.5 h-2.5 shrink-0" />
+                                <UserMinus className="w-3.5 h-3.5 shrink-0" />
                                 <span>{isEn ? 'Kick' : 'Кик'}</span>
                               </button>
                             )
@@ -2028,10 +2074,6 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 </div>
               </div>
             </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {whale.isActive ? t.whalePanelActiveDesc : t.whalePanelWaitDesc}
-            </p>
 
             <button
               type="button"
@@ -2394,9 +2436,13 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
         open={confirmLeaveOpen}
         title={isEn ? 'Leave current clan?' : 'Выйти из текущего клана?'}
         body={
-          isEn
-            ? 'You will lose active clan perks and treasury progress. You can join or create a new clan only after 24 hours.'
-            : 'Ты потеряешь текущие клановые бонусы и прогресс казны. Вступить в новый клан или создать свой можно будет только через 24 часа.'
+          myRoleId === 'leader'
+            ? isEn
+              ? 'Leadership will automatically pass to the Deputy who has been in the clan the longest (or the highest-ranked longest-serving member). The clan level, XP, and treasury stay intact; the clan only closes if you are the last member. You will get a 24-hour cooldown before joining or creating another clan.'
+              : 'Лидерство автоматически перейдёт к Заместителю, который состоит в клане дольше всех (или к старшему по званию и стажу участнику). Уровень, опыт и казна клана полностью сохранятся — клан закроется, только если в нём никого не останется. После выхода будет кд 24 часа на вступление в новый клан.'
+            : isEn
+              ? 'You will lose active clan perks and receive a 24-hour cooldown before joining or founding a new clan. The clan’s level, XP, and treasury remain intact.'
+              : 'Ты потеряешь активные бонусы клана и получишь кд 24 часа на вступление или создание нового клана. Уровень, опыт и казна клана при твоём выходе не снизятся.'
         }
         confirmLabel={isEn ? 'Leave clan' : 'Выйти из клана'}
         cancelLabel={t.cancelBtn}
@@ -2458,6 +2504,128 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
         }}
         onCancel={() => setConfirmResetResearchOpen(false)}
       />
+
+      {disbandModalOpen && myRoleId === 'leader' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => {
+            if (!disbanding) setDisbandModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#0d1220] border border-rose-500/45 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3.5 bg-rose-950/35 border-b border-rose-500/30 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/45 flex items-center justify-center text-rose-300 shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-white truncate">
+                    {isEn ? `Disband [${mySyndicate.tag}]?` : `Распустить клан [${mySyndicate.tag}]?`}
+                  </h3>
+                  <div className="text-[11px] text-rose-200/80 truncate">
+                    {isEn ? 'Irreversible leader action' : 'Необратимое действие лидера'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={disbanding}
+                onClick={() => setDisbandModalOpen(false)}
+                aria-label={isEn ? 'Close' : 'Закрыть'}
+                className="w-8 h-8 rounded-xl bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              <div className="rounded-xl bg-rose-950/25 border border-rose-500/30 p-3 text-xs text-rose-100/90 leading-relaxed space-y-1.5">
+                <p>
+                  {isEn
+                    ? `Disbanding [${mySyndicate.tag}] will immediately remove all members, delete the clan chat, and permanently wipe all clan XP, treasury, and researched technologies.`
+                    : `Роспуск клана [${mySyndicate.tag}] немедленно исключит всех участников, удалит клановый чат и навсегда сотрёт опыт, казну и все исследования клана.`}
+                </p>
+                <p className="text-rose-200/80 text-[11px]">
+                  {isEn
+                    ? 'Tip: If you only want to step down while keeping the clan alive, use "Leave" instead — leadership will pass to your longest-serving Deputy.'
+                    : 'Совет: если хочешь просто уйти и сохранить клан, используй «Выйти» — лидерство автоматически перейдёт заму со стажем.'}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-200">
+                  {isEn ? (
+                    <>
+                      Type clan tag <span className="font-mono-num text-rose-300 font-bold">{mySyndicate.tag}</span> to confirm:
+                    </>
+                  ) : (
+                    <>
+                      Введи тег клана <span className="font-mono-num text-rose-300 font-bold">{mySyndicate.tag}</span> для подтверждения:
+                    </>
+                  )}
+                </label>
+                <input
+                  type="text"
+                  value={disbandTagInput}
+                  disabled={disbanding}
+                  onChange={(e) => setDisbandTagInput(e.target.value.toUpperCase().slice(0, 8))}
+                  placeholder={mySyndicate.tag}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 focus:border-rose-400 px-3.5 text-sm font-mono-num font-bold tracking-wider text-white uppercase placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={disbanding}
+                  onClick={() => setDisbandModalOpen(false)}
+                  className="min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition disabled:opacity-50"
+                >
+                  {t.cancelBtn}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    disbanding ||
+                    !onDisbandClan ||
+                    disbandTagInput.trim().toUpperCase() !== (mySyndicate.tag || '').trim().toUpperCase()
+                  }
+                  onClick={async () => {
+                    if (!onDisbandClan || disbanding) return;
+                    const expected = (mySyndicate.tag || '').trim().toUpperCase();
+                    if (!expected || disbandTagInput.trim().toUpperCase() !== expected) return;
+                    setDisbanding(true);
+                    const ok = await onDisbandClan(disbandTagInput.trim().toUpperCase());
+                    setDisbanding(false);
+                    if (ok) {
+                      setDisbandModalOpen(false);
+                      setDisbandTagInput('');
+                      onSetClanView('browse');
+                    }
+                  }}
+                  className="min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-rose-950/40 disabled:text-rose-300/40 disabled:border-rose-900/50 border border-rose-400/60 text-white text-xs font-extrabold transition flex items-center justify-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    {disbanding
+                      ? isEn
+                        ? 'Disbanding...'
+                        : 'Распускаем...'
+                      : isEn
+                        ? 'Disband Clan'
+                        : 'Распустить клан'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

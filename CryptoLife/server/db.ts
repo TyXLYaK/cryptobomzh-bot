@@ -604,6 +604,7 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists p2p_manual_offline boolean not null default false;`);
   await db.exec(`alter table players add column if not exists p2p_likes integer not null default 0;`);
   await db.exec(`alter table players add column if not exists p2p_dislikes integer not null default 0;`);
+  await db.exec(`alter table players add column if not exists clan_joined_at timestamptz;`);
   await db.exec(SCHEMA_WEB_ACCOUNTS);
   await db.exec(SCHEMA_TELEGRAM_AUTH_LINKS);
   await db.exec(SCHEMA_SAVES);
@@ -617,6 +618,34 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_CLANS);
   await db.exec(`alter table clans add column if not exists role_labels jsonb not null default '{}'::jsonb;`);
   await db.exec(`alter table clans add column if not exists member_roles jsonb not null default '{}'::jsonb;`);
+  await db.exec(`alter table clans add column if not exists clan_xp integer not null default 100;`);
+  await db.exec(`alter table clans add column if not exists treasury_usd double precision not null default 50;`);
+  await db.exec(`
+    update players
+    set clan_joined_at = coalesce(clan_joined_at, created_at, now())
+    where syndicate_tag is not null and btrim(syndicate_tag) <> '' and clan_joined_at is null;
+  `);
+  await db.exec(`
+    update clans c
+    set clan_xp = greatest(
+          coalesce(c.clan_xp, 100),
+          coalesce((
+            select max(greatest(0, coalesce((s.state->>'clanXp')::int, 0)))
+            from players p
+            left join saves s on s.user_id = p.user_id
+            where upper(btrim(coalesce(p.syndicate_tag, ''))) = upper(c.tag) and p.is_banned = false
+          ), 100)
+        ),
+        treasury_usd = greatest(
+          coalesce(c.treasury_usd, 50),
+          coalesce((
+            select max(greatest(0, coalesce((s.state->>'clanTreasury')::double precision, 0)))
+            from players p
+            left join saves s on s.user_id = p.user_id
+            where upper(btrim(coalesce(p.syndicate_tag, ''))) = upper(c.tag) and p.is_banned = false
+          ), 50)
+        );
+  `);
   await db.exec(SCHEMA_DIRECT_MESSAGES);
   await db.exec(`alter table direct_messages add column if not exists message_frame_id text not null default 'msg_default';`);
   await db.exec(SCHEMA_CLAN_INVITES);
@@ -633,4 +662,5 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_BATTLESHIP_ROOMS);
   await db.exec(SCHEMA_BATTLESHIP_MESSAGES);
   await db.exec(SCHEMA_INDEX);
+  await db.exec(`create index if not exists players_clan_joined_idx on players (syndicate_tag, clan_joined_at asc) where syndicate_tag is not null;`);
 }

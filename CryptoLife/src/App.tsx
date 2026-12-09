@@ -250,6 +250,33 @@ function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'mafia'):
   return 'market:spot';
 }
 
+const SEEN_AUTO_TOURS_STORAGE_PREFIX = 'cryptobum_seen_tab_tours_v1:';
+
+function readSeenAutoTours(saveKey: string): Set<TourContextId> {
+  try {
+    const raw = localStorage.getItem(`${SEEN_AUTO_TOURS_STORAGE_PREFIX}${saveKey}`);
+    if (!raw) return new Set<TourContextId>();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set<TourContextId>(parsed.filter((x): x is TourContextId => typeof x === 'string'));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return new Set<TourContextId>();
+}
+
+function writeSeenAutoTours(saveKey: string, set: Set<TourContextId>) {
+  try {
+    localStorage.setItem(
+      `${SEEN_AUTO_TOURS_STORAGE_PREFIX}${saveKey}`,
+      JSON.stringify(Array.from(set))
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export default function App() {
   const initialData = useRef<LoadedGame | null>(null);
   if (!initialData.current) {
@@ -1112,16 +1139,84 @@ export default function App() {
     notify(getFeatureUnlockHint(id, stateRef.current, coinsRef.current));
   };
 
-  const launchSmartTour = (ctx: TourContextId) => {
-    if (ctx === 'market:limit') {
-      setRequestedSpotMode((prev) => ({ mode: 'limit', seq: (prev?.seq ?? 0) + 1 }));
-    } else if (ctx === 'market:spot') {
-      setRequestedSpotMode((prev) => ({ mode: 'market', seq: (prev?.seq ?? 0) + 1 }));
-    } else if (ctx === 'market:futures') {
-      setRequestedTpSl((prev) => ({ open: true, seq: (prev?.seq ?? 0) + 1 }));
+  const seenAutoToursRef = useRef<Set<TourContextId>>(readSeenAutoTours(getActiveSaveStorageKey()));
+
+  const markAutoTourSeen = useCallback((ctx: TourContextId) => {
+    const set = seenAutoToursRef.current;
+    if (!set.has(ctx)) {
+      set.add(ctx);
+      writeSeenAutoTours(getActiveSaveStorageKey(), set);
     }
-    setTourContext(ctx);
-  };
+  }, []);
+
+  const launchSmartTour = useCallback(
+    (ctx: TourContextId) => {
+      markAutoTourSeen(ctx);
+      if (ctx === 'market:limit') {
+        setRequestedSpotMode((prev) => ({ mode: 'limit', seq: (prev?.seq ?? 0) + 1 }));
+      } else if (ctx === 'market:spot') {
+        setRequestedSpotMode((prev) => ({ mode: 'market', seq: (prev?.seq ?? 0) + 1 }));
+      } else if (ctx === 'market:futures') {
+        setRequestedTpSl((prev) => ({ open: true, seq: (prev?.seq ?? 0) + 1 }));
+      }
+      setTourContext(ctx);
+    },
+    [markAutoTourSeen]
+  );
+
+  // Sync seen auto-tours when switching account save slot & avoid re-running Spot tour right after initial onboarding
+  useEffect(() => {
+    seenAutoToursRef.current = readSeenAutoTours(getActiveSaveStorageKey());
+    if (state.tutorialDone) {
+      markAutoTourSeen('market:spot');
+    }
+  }, [state.tutorialDone, markAutoTourSeen]);
+
+  // Automatically launch interactive tour the very first time player opens any new tab or subtab
+  useEffect(() => {
+    if (
+      !state.tutorialDone ||
+      tgServerGateActive ||
+      showStartupAuthGate ||
+      welcomePlaqueOpen ||
+      nicknameModalOpen ||
+      storyModalOpen ||
+      Boolean(pendingUnlockId) ||
+      helpOpen ||
+      dailyOpen ||
+      roadmapOpen ||
+      moreMenuOpen ||
+      Boolean(tourContext)
+    ) {
+      return;
+    }
+    const ctx = resolveTourContext(state, activeMinigame);
+    if (seenAutoToursRef.current.has(ctx)) return;
+    const timer = window.setTimeout(() => {
+      if (seenAutoToursRef.current.has(ctx)) return;
+      launchSmartTour(ctx);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [
+    state.tutorialDone,
+    state.activeTab,
+    state.marketTradeTab,
+    state.citySubtab,
+    state.socialSubtab,
+    activeMinigame,
+    tgServerGateActive,
+    showStartupAuthGate,
+    welcomePlaqueOpen,
+    nicknameModalOpen,
+    storyModalOpen,
+    pendingUnlockId,
+    helpOpen,
+    dailyOpen,
+    roadmapOpen,
+    moreMenuOpen,
+    tourContext,
+    launchSmartTour,
+  ]);
 
   const handleDismissFeatureUnlock = (mode: 'skip' | 'open' | 'tour') => {
     if (!pendingUnlockId) return;
@@ -1539,21 +1634,7 @@ export default function App() {
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
 
-  // Clan & Donate handlers
-  const handleContributeClan = (amountUsd: number) =>
-    dispatch({ type: 'contributeClan', amountUsd });
-  const handleBuyClanUpgrade = (upgradeId: string) => {
-    const res = dispatch({ type: 'buyClanUpgrade', upgradeId });
-    if (res.ok) {
-      social.handleSyncClanResearch(res.state.clanUpgrades);
-    }
-  };
-  const handleResetClanResearch = () => {
-    const res = dispatch({ type: 'resetClanResearch' });
-    if (res.ok) {
-      social.handleSyncClanResearch(res.state.clanUpgrades);
-    }
-  };
+  // Donate cosmetic handlers
   const handleEquipCosmetic = (cosmeticId: string) =>
     dispatch({ type: 'equipCosmetic', cosmeticId });
   const handleEquipMessageFrame = (frameId: string) =>
@@ -2325,6 +2406,16 @@ export default function App() {
                       requestedSpotMode={requestedSpotMode}
                       requestedTpSl={requestedTpSl}
                       tourSandboxActive={isTourSandbox}
+                      onSpotOrderModeChange={(mode) => {
+                        if (
+                          mode === 'limit' &&
+                          stateRef.current.tutorialDone &&
+                          !seenAutoToursRef.current.has('market:limit') &&
+                          !tourContext
+                        ) {
+                          window.setTimeout(() => launchSmartTour('market:limit'), 140);
+                        }
+                      }}
                     />
                   )}
                 </div>
@@ -2491,10 +2582,11 @@ export default function App() {
                   joiningTag={social.joiningClanTag}
                   onJoinSyndicate={social.handleJoinSyndicate}
                   onLeaveSyndicate={social.handleLeaveSyndicate}
+                  onDisbandClan={social.handleDisbandClan}
                   onCreateSyndicate={social.handleCreateCustomSyndicate}
-                  onContributeClan={handleContributeClan}
-                  onBuyClanUpgrade={handleBuyClanUpgrade}
-                  onResetClanResearch={handleResetClanResearch}
+                  onContributeClan={social.handleContributeClan}
+                  onBuyClanUpgrade={social.handleBuyClanUpgrade}
+                  onResetClanResearch={social.handleResetClanResearch}
                   onOpenClanChat={social.handleOpenClanChat}
                   onJumpToWhale={handleJumpToWhale}
                   onInspectPlayer={social.handleInspectPlayer}

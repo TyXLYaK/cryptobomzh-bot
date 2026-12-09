@@ -1707,177 +1707,232 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
         <div className="sm:hidden pt-2 pb-0.5 bg-[#070a12] flex justify-center">
           <span className="w-10 h-1 rounded-full bg-slate-600/70" />
         </div>
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-extrabold text-sm text-white">
-            <span>🎭</span>
-            <span>{isEn ? 'Create Table · Mafia' : 'Создать стол · Мафия'}</span>
+        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-lg shrink-0">
+              🎭
+            </div>
+            <div className="min-w-0">
+              <div className="font-extrabold text-sm text-white leading-tight truncate">
+                {isEn ? 'New Mafia Table' : 'Новый стол · Мафия'}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {isEn ? 'Configure seats, timers and rules' : 'Настрой состав, таймеры и правила'}
+              </div>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => setCreateOpen(false)}
             aria-label={isEn ? 'Close' : 'Закрыть'}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
+            className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 space-y-3 overflow-y-auto custom-scroll">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-              {isEn ? 'Table name' : 'Название стола'}
-            </label>
-            <input
-              type="text"
-              maxLength={40}
-              value={createTitle}
-              onChange={(e) => setCreateTitle(e.target.value)}
-              placeholder={isEn ? 'Crypto Mafia' : 'Крипто-Мафия'}
-              className="w-full h-10 px-3 rounded-xl bg-[#070a12] border border-slate-700 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="p-4 space-y-4 overflow-y-auto custom-scroll">
+          {/* Room title & access */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-                {isEn ? 'Visibility' : 'Доступ'}
+              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
+                {isEn ? 'Table name' : 'Название стола'}
               </label>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800">
+              <input
+                type="text"
+                maxLength={40}
+                value={createTitle}
+                onChange={(e) => setCreateTitle(e.target.value)}
+                placeholder={isEn ? 'Crypto Mafia' : 'Крипто-Мафия'}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-rose-400 outline-none text-xs font-semibold text-white placeholder:text-slate-500 transition"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                {isEn ? 'Access mode' : 'Доступ к столу'}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setCreateIsPublic(true)}
-                  className={`h-8 rounded-lg text-[11px] font-bold transition ${
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
                     createIsPublic
-                      ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/45'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-emerald-500/18 border-emerald-400/55 text-emerald-100'
+                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {isEn ? 'Public' : 'Открытый'}
+                  <div className="text-xs font-extrabold">{isEn ? 'Public' : 'Открытый'}</div>
+                  <div className="text-[10px] opacity-75">
+                    {isEn ? 'Visible in lobby' : 'Виден всем в лобби'}
+                  </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setCreateIsPublic(false)}
-                  className={`h-8 rounded-lg text-[11px] font-bold transition ${
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
                     !createIsPublic
-                      ? 'bg-purple-500/25 text-purple-200 border border-purple-400/45'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-purple-500/18 border-purple-400/55 text-purple-100'
+                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {isEn ? 'By code' : 'По коду'}
+                  <div className="text-xs font-extrabold">{isEn ? 'Private' : 'По коду'}</div>
+                  <div className="text-[10px] opacity-75">
+                    {isEn ? 'Invite code only' : 'Только по коду'}
+                  </div>
                 </button>
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-                {isEn ? 'Password (optional)' : 'Пароль (опционально)'}
+              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
+                {isEn ? 'Password (optional)' : 'Пароль (необязательно)'}
               </label>
               <input
                 type="text"
                 maxLength={24}
                 value={createPassword}
                 onChange={(e) => setCreatePassword(e.target.value)}
-                placeholder={isEn ? 'Leave empty for none' : 'Без пароля'}
-                className="w-full h-10 px-3 rounded-xl bg-[#070a12] border border-slate-700 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500"
+                placeholder={isEn ? 'No password' : 'Без пароля'}
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-                {isEn ? 'Players' : 'Игроки'}
-              </label>
-              <div className="grid grid-cols-3 gap-1">
-                {[6, 8, 10].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setCreateMaxPlayers(n)}
-                    className={`h-9 rounded-lg border text-xs font-mono-num font-bold transition ${
-                      createMaxPlayers === n
-                        ? 'bg-indigo-500/25 border-indigo-400/55 text-indigo-100'
-                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
+          {/* Table size */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                {isEn ? 'Seats' : 'Игроков за столом'}
+              </span>
+              <span className="text-[11px] font-mono-num font-bold text-indigo-300">
+                {createMaxPlayers} {isEn ? 'players' : 'мест'}
+              </span>
             </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { n: 6, ru: '1 мафия', en: '1 Mafia' },
+                { n: 8, ru: '2 мафии', en: '2 Mafia' },
+                { n: 10, ru: '3 мафии', en: '3 Mafia' },
+              ].map((opt) => (
+                <button
+                  key={opt.n}
+                  type="button"
+                  onClick={() => setCreateMaxPlayers(opt.n)}
+                  className={`min-h-[52px] px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
+                    createMaxPlayers === opt.n
+                      ? 'bg-indigo-500/20 border-indigo-400/60 text-indigo-100'
+                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span className="text-sm font-extrabold font-mono-num leading-none">{opt.n}</span>
+                  <span className="text-[10px] opacity-80 leading-none">{isEn ? opt.en : opt.ru}</span>
+                </button>
+              ))}
+            </div>
+          </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-                {isEn ? 'Day (s)' : 'День (с)'}
-              </label>
-              <div className="grid grid-cols-3 gap-1">
+          {/* Phase timers */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  ☀️ {isEn ? 'Day discussion' : 'Дневное обсуждение'}
+                </span>
+                <span className="text-[11px] font-mono-num font-bold text-amber-300">
+                  {createDiscussSec}{isEn ? 's' : 'с'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
                 {MAFIA_ALLOWED_DISCUSS_SEC.map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setCreateDiscussSec(s)}
-                    className={`h-9 rounded-lg border text-xs font-mono-num font-bold transition ${
+                    className={`min-h-[42px] rounded-xl border text-xs font-mono-num font-extrabold transition active:scale-[0.98] ${
                       createDiscussSec === s
-                        ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
-                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {s}
+                    {s}{isEn ? 's' : 'с'}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-                {isEn ? 'Night (s)' : 'Ночь (с)'}
-              </label>
-              <div className="grid grid-cols-3 gap-1">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  🌙 {isEn ? 'Night actions' : 'Ночная фаза'}
+                </span>
+                <span className="text-[11px] font-mono-num font-bold text-purple-300">
+                  {createNightSec}{isEn ? 's' : 'с'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
                 {MAFIA_ALLOWED_NIGHT_SEC.map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setCreateNightSec(s)}
-                    className={`h-9 rounded-lg border text-xs font-mono-num font-bold transition ${
+                    className={`min-h-[42px] rounded-xl border text-xs font-mono-num font-extrabold transition active:scale-[0.98] ${
                       createNightSec === s
-                        ? 'bg-purple-500/25 border-purple-400/55 text-purple-100'
-                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                        ? 'bg-purple-500/20 border-purple-400/60 text-purple-100'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {s}
+                    {s}{isEn ? 's' : 'с'}
                   </button>
                 ))}
               </div>
             </div>
           </div>
 
-          <label className="flex items-center justify-between gap-3 rounded-xl bg-[#070a12] border border-slate-800 px-3 py-2.5 cursor-pointer">
-            <span className="text-xs text-slate-200 font-semibold leading-snug">
-              {isEn
-                ? 'Reveal player role upon elimination'
-                : 'Раскрывать роль игрока при выбытии'}
+          {/* Custom toggle switch for role reveal */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={createRevealOnDeath}
+            onClick={() => setCreateRevealOnDeath((v) => !v)}
+            className="w-full flex items-center justify-between gap-3 rounded-2xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700 px-3.5 py-3 text-left transition"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white leading-snug">
+                {isEn ? 'Reveal role on elimination' : 'Раскрывать роль при выбытии'}
+              </div>
+              <div className="text-[11px] text-slate-400 leading-snug">
+                {createRevealOnDeath
+                  ? isEn
+                    ? 'Everyone sees eliminated player’s role'
+                    : 'Все увидят роль выбывшего игрока'
+                  : isEn
+                    ? 'Roles stay hidden until game over'
+                    : 'Роли скрыты до конца партии'}
+              </div>
+            </div>
+            <span
+              className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                createRevealOnDeath ? 'bg-rose-500 justify-end' : 'bg-slate-700 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow" />
             </span>
-            <input
-              type="checkbox"
-              checked={createRevealOnDeath}
-              onChange={(e) => setCreateRevealOnDeath(e.target.checked)}
-              className="accent-rose-500 w-4 h-4 shrink-0"
-            />
-          </label>
+          </button>
         </div>
 
         <div className="px-4 py-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
           <button
             type="button"
             onClick={() => setCreateOpen(false)}
-            className="h-10 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
+            className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
           >
             {isEn ? 'Cancel' : 'Отмена'}
           </button>
           <button
             type="submit"
             disabled={submittingCreate || !hasOnlineSession}
-            className="flex-1 h-10 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
+            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
           >
             {submittingCreate
               ? isEn

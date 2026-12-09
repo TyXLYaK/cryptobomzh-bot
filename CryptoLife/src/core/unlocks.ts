@@ -386,23 +386,23 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     ruBadge: 'Этап 9 · Финал прогрессии',
     enBadge: 'Stage 9 · Endgame Teamplay',
     ruSummary:
-      'Объединяйся с живыми игроками: качай клан до 20 уровня, изучай ветки баффов казны и борись за Топ-10 кланов сезона.',
+      'Объединяйся с игроками: качай клан до 20 уровня, открывай баффы казны и борись за Топ-10 кланов сезона.',
     enSummary:
-      'Team up with real players: level clans up to Lv.20, research treasury perks, and battle for Season Top-10 rewards.',
+      'Team up with real players: level clans to Lv.20, unlock treasury perks, and battle for Season Top-10.',
     ruSteps: [
-      'Нажми на кнопку «Клан» в панели меню: вступи в активный клан или создай свой за $50 с тегом и девизом.',
-      'Пополняй казну и прокачивай ветки исследований — это снижает комиссии и даёт клановые баффы всем участникам.',
-      'Участвуй в волнах китов и турнирах дня — сезонный Топ-10 кланов забирает эксклюзивные рамки, кэш и опыт!',
+      'Вступи в активный клан или создай свой за $50 с тегом и девизом.',
+      'Пополняй казну и закрывай прибыльные сделки от $10 — уровень клана не откатывается, даже если участники уходят.',
+      'Баффы казны режут комиссии и повышают лимит ⚡/🧠 до 220, а при уходе главы власть переходит старшему заму.',
     ],
     enSteps: [
-      'Open Clan in the navigation bar to join an active team or create your own for $50.',
-      'Contribute to the treasury and unlock research perks to lower fees for the entire squad.',
-      'Score PnL during Whale Waves & daily tournaments — Season Top-10 clans win exclusive frames and cash!',
+      'Join an active clan or found your own for $50 with a custom tag and motto.',
+      'Fund the treasury and close profitable $10+ trades — clan level never rolls back when members leave.',
+      'Treasury perks cut fees and raise ⚡/🧠 caps to 220; leadership auto-passes to the senior deputy if the leader leaves.',
     ],
     ruTip:
-      'В сильном клане торговать выгоднее: баффы снижают спред и комиссии, а в клановом чате всегда подскажут по рынку.',
+      'В сильном клане ниже комиссии, выше лимиты и проще выходить в Топ-10 сезона.',
     enTip:
-      'Trading in a leveled clan pays off — team perks lower fees and clan chat helps spot market waves faster.',
+      'A leveled clan lowers fees, boosts stat caps, and helps you push into Season Top-10.',
     ruCta: 'Открыть Кланы',
     enCta: 'Open Clans',
     targetTab: 'clans',

@@ -85,7 +85,13 @@ import {
   type BattleshipRoomView,
 } from '../src/core/battleship';
 import type { ClanRoleId, ClanRoleLabels } from '../src/types/game';
-import { CLAN_LEVELS, CLAN_ROLE_LIMITS, getClanMaxMembers } from '../src/data/gameData';
+import {
+  CLAN_LEVELS,
+  CLAN_MAX_RESEARCH_NODES,
+  CLAN_ROLE_LIMITS,
+  CLAN_UPGRADES,
+  getClanMaxMembers,
+} from '../src/data/gameData';
 
 function getClanLevelFromXp(xp: number): number {
   const safeXp = Math.max(0, Number(xp) || 0);
@@ -1052,13 +1058,37 @@ const server = Bun.serve({
             ]
           );
 
-          if (Math.trunc(Number(verified.tradesCount) || 0) >= 3 || verified.netWorth >= 150) {
+          if (
+            verified.day >= 2 &&
+            Math.trunc(Number(verified.tradesCount) || 0) >= 3 &&
+            verified.grossAssets >= 150
+          ) {
             await tx.query(
               `update referrals
                set qualified = true, qualified_at = coalesce(qualified_at, now())
                where invitee_user_id = $1 and qualified = false`,
               [uid]
             );
+          }
+
+          // Persist legitimate profitable-trade Clan XP gains onto the clan row so XP never rolls back on leave
+          if (verified.syndicateTag && existingState && typeof existingState === 'object') {
+            const prevClanXp = Math.max(0, Math.round(Number((existingState as Record<string, unknown>).clanXp) || 0));
+            const nextClanXp = Math.max(0, Math.round(Number(verified.verifiedState.clanXp) || 0));
+            const prevContrib = Math.max(0, Number((existingState as Record<string, unknown>).clanContribTotal) || 0);
+            const nextContrib = Math.max(0, Number(verified.verifiedState.clanContribTotal) || 0);
+            const prevTrades = Math.max(
+              0,
+              Number(((existingState as Record<string, unknown>).stats as Record<string, unknown> | undefined)?.tradesCount) || 0
+            );
+            const nextTrades = Math.max(0, Math.trunc(Number(verified.tradesCount) || 0));
+            if (nextTrades > prevTrades && nextContrib <= prevContrib && nextClanXp > prevClanXp) {
+              const tradeXpDelta = Math.min(80, nextClanXp - prevClanXp);
+              await tx.query(`update clans set clan_xp = clan_xp + $2 where tag = $1`, [
+                verified.syndicateTag,
+                tradeXpDelta,
+              ]);
+            }
           }
         });
 
@@ -2200,9 +2230,11 @@ const server = Bun.serve({
           founder_user_id: string;
           founder_name: string;
           role_labels: unknown;
+          clan_xp: number;
+          treasury_usd: number;
           created_at: string;
         }>(
-          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at
+          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, clan_xp, treasury_usd, created_at
            from clans order by created_at desc limit 100`
         );
 
@@ -2220,28 +2252,28 @@ const server = Bun.serve({
         );
 
         const nowMs = Date.now();
-        const statsMap = new Map<string, { members: number; onlineCount: number; teamPnl: number; totalPoints: number; maxXp: number }>();
+        const statsMap = new Map<string, { members: number; onlineCount: number; teamPnl: number; totalPoints: number }>();
         for (const m of membersRes.rows) {
           const tag = (m.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
           if (!tag) continue;
-          const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0, maxXp: 0 };
+          const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
           const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
           const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
           const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
-          const memberXp = Math.max(0, Number(m.state?.clanXp || 0));
           statsMap.set(tag, {
             members: prev.members + 1,
             onlineCount: prev.onlineCount + (isOnline ? 1 : 0),
             teamPnl: Math.round((prev.teamPnl + (Number.isFinite(dailyPnl) ? dailyPnl : 0)) * 100) / 100,
             totalPoints: prev.totalPoints + Math.max(0, Math.round(Number(m.season_points || 0))),
-            maxXp: Math.max(prev.maxXp, memberXp),
           });
         }
 
         const clans = clanRes.rows
           .map((c) => {
-            const st = statsMap.get(c.tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0, maxXp: 0 };
-            const level = getClanLevelFromXp(st.maxXp);
+            const st = statsMap.get(c.tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
+            const clanXp = Math.max(0, Math.round(Number(c.clan_xp ?? 100)));
+            const clanTreasury = Math.max(0, Math.round(Number(c.treasury_usd ?? 50) * 100) / 100);
+            const level = getClanLevelFromXp(clanXp);
             const maxMembers = getClanMaxMembers(level);
             return {
               tag: c.tag,
@@ -2253,6 +2285,8 @@ const server = Bun.serve({
               roleLabels: sanitizeRoleLabels(c.role_labels),
               createdAt: c.created_at,
               level,
+              clanXp,
+              clanTreasury,
               maxMembers,
               ...st,
             };
@@ -2277,12 +2311,15 @@ const server = Bun.serve({
 
         const clanInfoRes = await db.query<{
           founder_user_id: string;
+          founder_name: string;
           motto: string;
           icon: string;
           role_labels: unknown;
           member_roles: unknown;
+          clan_xp: number;
+          treasury_usd: number;
         }>(
-          `select founder_user_id, motto, icon, role_labels, member_roles from clans where tag = $1`,
+          `select founder_user_id, founder_name, motto, icon, role_labels, member_roles, clan_xp, treasury_usd from clans where tag = $1`,
           [clanTag]
         );
         const clanInfo = clanInfoRes.rows[0];
@@ -2295,9 +2332,11 @@ const server = Bun.serve({
           display_name: string;
           avatar: string | null;
           updated_at: string;
+          clan_joined_at: string | null;
+          created_at: string;
           state: Record<string, unknown> | null;
         }>(
-          `select p.user_id, p.display_name, p.avatar, p.updated_at, s.state
+          `select p.user_id, p.display_name, p.avatar, p.updated_at, p.clan_joined_at, p.created_at, s.state
            from players p
            left join saves s on s.user_id = p.user_id
            where p.syndicate_tag = $1 and p.is_banned = false
@@ -2306,7 +2345,6 @@ const server = Bun.serve({
         );
 
         const nowMs = Date.now();
-        let maxXp = 0;
         let deputyCount = 0;
         let officerCount = 0;
         const currentRoles = (clanInfo?.member_roles && typeof clanInfo.member_roles === 'object' && !Array.isArray(clanInfo.member_roles))
@@ -2330,8 +2368,6 @@ const server = Bun.serve({
             const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
             const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
             const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
-            const xp = Math.max(0, Number(m.state?.clanXp || 0));
-            if (xp > maxXp) maxXp = xp;
 
             return {
               id: String(m.user_id),
@@ -2346,6 +2382,7 @@ const server = Bun.serve({
               isOnline: hidden ? false : isOnline,
               isFounder,
               hidden,
+              joinedAt: m.clan_joined_at || m.created_at || null,
             };
           })
           .sort(
@@ -2355,7 +2392,9 @@ const server = Bun.serve({
               b.contrib - a.contrib
           );
 
-        const clanLevel = getClanLevelFromXp(maxXp);
+        const clanXp = Math.max(0, Math.round(Number(clanInfo?.clan_xp ?? 100)));
+        const clanTreasury = Math.max(0, Math.round(Number(clanInfo?.treasury_usd ?? 50) * 100) / 100);
+        const clanLevel = getClanLevelFromXp(clanXp);
         const maxMembers = getClanMaxMembers(clanLevel);
         const isMember = myTag === clanTag;
         const myRole = isMember ? getMemberRoleFromClan(founderId, memberRoles, String(uid)) : undefined;
@@ -2364,12 +2403,15 @@ const server = Bun.serve({
           members,
           clanMotto: clanInfo?.motto || '',
           clanIcon: clanInfo?.icon || '⚔️',
+          founderUserId: founderId || undefined,
+          founderName: clanInfo?.founder_name || undefined,
           roleLabels,
           myRole,
           myTag,
           isMember,
           clanLevel,
-          clanXp: maxXp,
+          clanXp,
+          clanTreasury,
           maxMembers,
           deputyCount,
           officerCount,
@@ -2412,12 +2454,12 @@ const server = Bun.serve({
 
         const insRes = await withTransaction(async (tx) => {
           const created = await tx.query<{ created_at: string }>(
-            `insert into clans (tag, name, icon, motto, founder_user_id, founder_name, role_labels, member_roles)
-             values ($1, $2, $3, $4, $5, $6, '{}'::jsonb, '{}'::jsonb)
+            `insert into clans (tag, name, icon, motto, founder_user_id, founder_name, role_labels, member_roles, clan_xp, treasury_usd)
+             values ($1, $2, $3, $4, $5, $6, '{}'::jsonb, '{}'::jsonb, 100, 50)
              returning created_at`,
             [tag, name, icon, motto, uid, founderName]
           );
-          await tx.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, tag]);
+          await tx.query(`update players set syndicate_tag = $2, clan_joined_at = now() where user_id = $1`, [uid, tag]);
           return created;
         });
 
@@ -2431,6 +2473,10 @@ const server = Bun.serve({
             founderUserId: String(uid),
             founderName,
             roleLabels: {},
+            clanXp: 100,
+            clanTreasury: 50,
+            level: getClanLevelFromXp(100),
+            maxMembers: getClanMaxMembers(getClanLevelFromXp(100)),
             members: 1,
             onlineCount: 1,
             teamPnl: 0,
@@ -2466,30 +2512,30 @@ const server = Bun.serve({
           founder_user_id: string;
           founder_name: string;
           role_labels: unknown;
+          clan_xp: number;
+          treasury_usd: number;
           created_at: string;
         }>(
-          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at from clans where tag = $1`,
+          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, clan_xp, treasury_usd, created_at from clans where tag = $1`,
           [tag]
         );
         const row = clanRes.rows[0];
         if (!row) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
 
-        const memCountRes = await db.query<{ count: number; max_xp: number | null }>(
-          `select count(*)::int as count, max(coalesce((s.state->>'clanXp')::int, 0)) as max_xp
-           from players p
-           left join saves s on s.user_id = p.user_id
-           where p.syndicate_tag = $1 and p.is_banned = false`,
+        const memCountRes = await db.query<{ count: number }>(
+          `select count(*)::int as count from players where syndicate_tag = $1 and is_banned = false`,
           [row.tag]
         );
         const currentMembers = memCountRes.rows[0]?.count || 0;
-        const clanXp = memCountRes.rows[0]?.max_xp || 0;
+        const clanXp = Math.max(0, Math.round(Number(row.clan_xp ?? 100)));
+        const clanTreasury = Math.max(0, Math.round(Number(row.treasury_usd ?? 50) * 100) / 100);
         const clanLevel = getClanLevelFromXp(clanXp);
         const maxMembers = getClanMaxMembers(clanLevel);
         if (currentMembers >= maxMembers) {
           return sendJson({ ok: false, error: 'clan_full', maxMembers, currentMembers }, 409);
         }
 
-        await db.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, row.tag]);
+        await db.query(`update players set syndicate_tag = $2, clan_joined_at = now() where user_id = $1`, [uid, row.tag]);
         await db.query(
           `update clan_invites set status = 'accepted' where clan_tag = $1 and invitee_user_id = $2 and status = 'pending'`,
           [row.tag, uid]
@@ -2504,6 +2550,10 @@ const server = Bun.serve({
             founderUserId: String(row.founder_user_id),
             founderName: row.founder_name,
             roleLabels: sanitizeRoleLabels(row.role_labels),
+            clanXp,
+            clanTreasury,
+            level: clanLevel,
+            maxMembers,
             members: currentMembers + 1,
             onlineCount: 1,
             teamPnl: 0,
@@ -2522,6 +2572,10 @@ const server = Bun.serve({
         );
         if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
         const prevTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        let disbanded = false;
+        let newLeaderId: string | undefined;
+        let newLeaderName: string | undefined;
+
         await withTransaction(async (tx) => {
           if (prevTag) {
             const cRes = await tx.query<{ founder_user_id: string; founder_name: string; member_roles: unknown }>(
@@ -2538,9 +2592,11 @@ const server = Bun.serve({
                 season_points: number;
                 balance: number;
                 net_worth: number;
+                clan_joined_at: string | null;
+                created_at: string;
                 state: Record<string, unknown> | null;
               }>(
-                `select p.user_id, p.display_name, p.season_points, p.balance, p.net_worth, s.state
+                `select p.user_id, p.display_name, p.season_points, p.balance, p.net_worth, p.clan_joined_at, p.created_at, s.state
                  from players p
                  left join saves s on s.user_id = p.user_id
                  where p.syndicate_tag = $1 and p.user_id != $2 and p.is_banned = false`,
@@ -2548,8 +2604,10 @@ const server = Bun.serve({
               );
 
               if (otherRes.rows.length === 0) {
-                await tx.query(`delete from clans where tag = $1`, [prevTag]);
+                await tx.query(`delete from chat_messages where channel = 'clan' and clan_tag = $1`, [prevTag]);
                 await tx.query(`delete from clan_invites where clan_tag = $1`, [prevTag]);
+                await tx.query(`delete from clans where tag = $1`, [prevTag]);
+                disbanded = true;
               } else {
                 const currentRoles =
                   clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
@@ -2561,33 +2619,38 @@ const server = Bun.serve({
                   const targetUidStr = String(cand.user_id);
                   const roleId = normalizeClanRole(currentRoles[targetUidStr]);
                   const rank = CLAN_ROLE_RANK[roleId] || 1;
+                  const joinedRaw = cand.clan_joined_at || cand.created_at;
+                  const joinedAtMs = joinedRaw ? Date.parse(joinedRaw) : Number.MAX_SAFE_INTEGER;
                   const contrib = Math.max(0, Math.round(Number(cand.state?.clanContribTotal || 0)));
                   const seasonPoints = Math.max(0, Math.round(Number(cand.season_points || 0)));
-                  const netWorth = Math.max(0, Math.round(Number(cand.net_worth || 0)));
                   return {
                     ...cand,
                     roleId,
                     rank,
+                    joinedAtMs: Number.isFinite(joinedAtMs) ? joinedAtMs : Number.MAX_SAFE_INTEGER,
                     contrib,
                     seasonPoints,
-                    netWorth,
                   };
                 });
 
+                // Priority: Deputy (rank 4) first (else highest remaining rank), then longest time in clan (earliest clan_joined_at)
                 candidates.sort(
                   (a, b) =>
                     b.rank - a.rank ||
+                    a.joinedAtMs - b.joinedAtMs ||
                     b.contrib - a.contrib ||
                     b.seasonPoints - a.seasonPoints ||
-                    b.netWorth - a.netWorth
+                    Number(a.user_id) - Number(b.user_id)
                 );
 
                 const successor = candidates[0];
                 delete currentRoles[String(successor.user_id)];
+                newLeaderId = String(successor.user_id);
+                newLeaderName = successor.display_name || 'CryptoBum';
 
                 await tx.query(
                   `update clans set founder_user_id = $2, founder_name = $3, member_roles = $4::jsonb where tag = $1`,
-                  [prevTag, successor.user_id, successor.display_name || 'CryptoBum', JSON.stringify(currentRoles)]
+                  [prevTag, successor.user_id, newLeaderName, JSON.stringify(currentRoles)]
                 );
               }
             } else if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
@@ -2596,9 +2659,269 @@ const server = Bun.serve({
               await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [prevTag, JSON.stringify(nextRoles)]);
             }
           }
-          await tx.query(`update players set syndicate_tag = null where user_id = $1`, [uid]);
+          await tx.query(`update players set syndicate_tag = null, clan_joined_at = null where user_id = $1`, [uid]);
         });
-        return sendJson({ ok: true });
+        return sendJson({ ok: true, disbanded, newLeaderId, newLeaderName });
+      }
+
+      if (path === '/api/clans/disband' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const confirmTag = (typeof body?.confirmTag === 'string' ? body.confirmTag : '')
+          .replace(/[^A-Z0-9А-ЯЁ]/gi, '')
+          .toUpperCase()
+          .slice(0, 4);
+
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
+          [uid]
+        );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const cRes = await db.query<{ founder_user_id: string }>(
+          `select founder_user_id from clans where tag = $1`,
+          [clanTag]
+        );
+        const clanRow = cRes.rows[0];
+        if (!clanRow) return sendJson({ ok: false, error: 'clan_not_found' }, 404);
+        if (String(clanRow.founder_user_id || '') !== String(uid)) {
+          return sendJson({ ok: false, error: 'leader_only' }, 403);
+        }
+        if (!confirmTag || confirmTag !== clanTag) {
+          return sendJson({ ok: false, error: 'confirm_tag_mismatch' }, 400);
+        }
+
+        await withTransaction(async (tx) => {
+          const memRows = await tx.query<{ user_id: string }>(
+            `select user_id from players where syndicate_tag = $1`,
+            [clanTag]
+          );
+          const memberIds = memRows.rows.map((r) => Number(r.user_id)).filter((n) => Number.isSafeInteger(n) && n > 0);
+          await tx.query(`update players set syndicate_tag = null, clan_joined_at = null where syndicate_tag = $1`, [clanTag]);
+
+          for (const mid of memberIds) {
+            const mSave = await tx.query<{ state: Record<string, unknown> | null }>(
+              `select state from saves where user_id = $1`,
+              [mid]
+            );
+            if (mSave.rows[0]?.state && typeof mSave.rows[0].state === 'object') {
+              const nextState = {
+                ...mSave.rows[0].state,
+                syndicateId: '',
+                customSyndicate: null,
+                clanXp: 0,
+                clanTreasury: 0,
+                clanContribTotal: 0,
+                clanUpgrades: {},
+                clanChatMessages: [],
+                unreadClanChat: false,
+              };
+              await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
+                mid,
+                JSON.stringify(nextState),
+              ]);
+            }
+          }
+
+          await tx.query(`delete from chat_messages where channel = 'clan' and clan_tag = $1`, [clanTag]);
+          await tx.query(`delete from clan_invites where clan_tag = $1`, [clanTag]);
+          await tx.query(`delete from clans where tag = $1`, [clanTag]);
+        });
+
+        return sendJson({ ok: true, disbandedTag: clanTag });
+      }
+
+      if (path === '/api/clans/contribute' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const amt = Math.round(Number(body?.amountUsd || 0) * 100) / 100;
+        if (!Number.isFinite(amt) || amt < 10 || amt > 5_000) {
+          return sendJson({ ok: false, error: 'invalid_amount' }, 400);
+        }
+
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
+          [uid]
+        );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const gainedXp = Math.max(5, Math.round(amt * 0.6));
+        const gainedSeasonPts = Math.max(2, Math.round(amt * 0.2));
+
+        const out = await withTransaction(async (tx) => {
+          const saveRes = await tx.query<{ state: Record<string, unknown> | null }>(
+            `select state from saves where user_id = $1`,
+            [uid]
+          );
+          const snap = saveRes.rows[0]?.state;
+          if (!snap || typeof snap !== 'object') {
+            return { ok: false as const, error: 'save_not_found' };
+          }
+          const curBal = Math.round(Number(snap.balance || 0) * 100) / 100;
+          if (!Number.isFinite(curBal) || curBal < amt) {
+            return { ok: false as const, error: 'insufficient_balance' };
+          }
+
+          const updClan = await tx.query<{ clan_xp: number; treasury_usd: number }>(
+            `update clans
+             set clan_xp = clan_xp + $2,
+                 treasury_usd = round((treasury_usd + $3)::numeric, 2)::double precision
+             where tag = $1
+             returning clan_xp, treasury_usd`,
+            [clanTag, gainedXp, amt]
+          );
+          if (!updClan.rows[0]) {
+            return { ok: false as const, error: 'clan_not_found' };
+          }
+
+          const nextBalance = Math.max(0, Math.round((curBal - amt) * 100) / 100);
+          const nextContrib = Math.round((Math.max(0, Number(snap.clanContribTotal || 0)) + amt) * 100) / 100;
+          const nextBonusPts = Math.max(0, Math.round(Number(snap.seasonBonusPoints || 0))) + gainedSeasonPts;
+          const nextStress = Math.max(0, Math.round(Number(snap.stress || 0)) - 2);
+          const nextClanXp = Math.max(0, Math.round(Number(updClan.rows[0].clan_xp || 0)));
+          const nextClanTreasury = Math.max(0, Math.round(Number(updClan.rows[0].treasury_usd || 0) * 100) / 100);
+
+          const nextState = {
+            ...snap,
+            balance: nextBalance,
+            clanXp: nextClanXp,
+            clanTreasury: nextClanTreasury,
+            clanContribTotal: nextContrib,
+            seasonBonusPoints: nextBonusPts,
+            stress: nextStress,
+          };
+          await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
+            uid,
+            JSON.stringify(nextState),
+          ]);
+          await tx.query(`update players set balance = $2, updated_at = now() where user_id = $1`, [uid, nextBalance]);
+
+          return {
+            ok: true as const,
+            amountUsd: amt,
+            gainedXp,
+            gainedSeasonPts,
+            clanXp: nextClanXp,
+            clanTreasury: nextClanTreasury,
+            balance: nextBalance,
+            clanContribTotal: nextContrib,
+            seasonBonusPoints: nextBonusPts,
+            stress: nextStress,
+          };
+        });
+
+        if (!out.ok) {
+          return sendJson({ ok: false, error: out.error }, out.error === 'clan_not_found' ? 404 : 400);
+        }
+        return sendJson(out);
+      }
+
+      if (path === '/api/clans/research' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const op = body?.action === 'reset' ? 'reset' : body?.action === 'buy' ? 'buy' : '';
+        if (!op) return sendJson({ ok: false, error: 'invalid_action' }, 400);
+
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
+          [uid]
+        );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const out = await withTransaction(async (tx) => {
+          const cRes = await tx.query<{
+            founder_user_id: string;
+            member_roles: unknown;
+            role_labels: unknown;
+            clan_xp: number;
+            treasury_usd: number;
+          }>(
+            `select founder_user_id, member_roles, role_labels, clan_xp, treasury_usd from clans where tag = $1`,
+            [clanTag]
+          );
+          const clanRow = cRes.rows[0];
+          if (!clanRow) return { ok: false as const, status: 404, error: 'clan_not_found' };
+
+          const myRole = getMemberRoleFromClan(String(clanRow.founder_user_id || ''), clanRow.member_roles, String(uid));
+          if (myRole !== 'leader' && myRole !== 'deputy') {
+            return { ok: false as const, status: 403, error: 'forbidden' };
+          }
+
+          const nextLabels = sanitizeRoleLabels(clanRow.role_labels);
+          const currentResearch = new Set<string>(Array.isArray(nextLabels.__research) ? nextLabels.__research : []);
+          const clanXp = Math.max(0, Math.round(Number(clanRow.clan_xp ?? 100)));
+          const curTreasury = Math.max(0, Math.round(Number(clanRow.treasury_usd ?? 50) * 100) / 100);
+
+          if (op === 'reset') {
+            const ownedNodes = CLAN_UPGRADES.filter((u) => currentResearch.has(u.id));
+            if (ownedNodes.length === 0) {
+              return { ok: false as const, status: 400, error: 'nothing_to_reset' };
+            }
+            const refund = Math.round(ownedNodes.reduce((sum, u) => sum + u.costTreasury, 0) * 0.5);
+            const nextTreasury = Math.round((curTreasury + refund) * 100) / 100;
+            delete nextLabels.__research;
+            await tx.query(
+              `update clans set treasury_usd = $2, role_labels = $3::jsonb where tag = $1`,
+              [clanTag, nextTreasury, JSON.stringify(nextLabels)]
+            );
+            return {
+              ok: true as const,
+              clanXp,
+              clanTreasury: nextTreasury,
+              research: [] as string[],
+              roleLabels: nextLabels,
+              refund,
+            };
+          }
+
+          const upgradeId = typeof body?.upgradeId === 'string' ? body.upgradeId.trim() : '';
+          const upg = CLAN_UPGRADES.find((u) => u.id === upgradeId);
+          if (!upg) return { ok: false as const, status: 400, error: 'invalid_upgrade' };
+          if (currentResearch.has(upg.id)) return { ok: false as const, status: 409, error: 'already_researched' };
+          if (currentResearch.size >= CLAN_MAX_RESEARCH_NODES) {
+            return { ok: false as const, status: 409, error: 'research_cap_reached' };
+          }
+          if (upg.requiresId && !currentResearch.has(upg.requiresId)) {
+            return { ok: false as const, status: 400, error: 'missing_prerequisite' };
+          }
+          const clanLevel = getClanLevelFromXp(clanXp);
+          if (clanLevel < upg.minLevel) {
+            return { ok: false as const, status: 400, error: 'level_too_low' };
+          }
+          if (curTreasury < upg.costTreasury) {
+            return { ok: false as const, status: 400, error: 'insufficient_treasury' };
+          }
+
+          const nextTreasury = Math.round((curTreasury - upg.costTreasury) * 100) / 100;
+          currentResearch.add(upg.id);
+          const researchList = Array.from(currentResearch);
+          nextLabels.__research = researchList;
+          await tx.query(
+            `update clans set treasury_usd = $2, role_labels = $3::jsonb where tag = $1`,
+            [clanTag, nextTreasury, JSON.stringify(nextLabels)]
+          );
+          return {
+            ok: true as const,
+            clanXp,
+            clanTreasury: nextTreasury,
+            research: researchList,
+            roleLabels: nextLabels,
+          };
+        });
+
+        if (!out.ok) {
+          return sendJson({ ok: false, error: out.error }, out.status);
+        }
+        return sendJson(out);
       }
 
       if (path === '/api/clans/update' && req.method === 'POST') {
@@ -2648,21 +2971,6 @@ const server = Bun.serve({
             delete nextLabels.__announcement;
             delete nextLabels.__announcementBy;
             delete nextLabels.__announcementAt;
-          }
-        }
-
-        if (Array.isArray(body.research)) {
-          const cleanRes = Array.from(
-            new Set(
-              (body.research as unknown[])
-                .filter((x): x is string => typeof x === 'string' && /^clan_[a-z0-9_]{2,24}$/.test(x))
-                .slice(0, 15)
-            )
-          );
-          if (cleanRes.length > 0) {
-            nextLabels.__research = cleanRes;
-          } else {
-            delete nextLabels.__research;
           }
         }
 
@@ -2726,7 +3034,7 @@ const server = Bun.serve({
         delete nextRoles[String(targetUserId)];
         await withTransaction(async (tx) => {
           await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [clanTag, JSON.stringify(nextRoles)]);
-          await tx.query(`update players set syndicate_tag = null where user_id = $1`, [targetUserId]);
+          await tx.query(`update players set syndicate_tag = null, clan_joined_at = null where user_id = $1`, [targetUserId]);
 
           const tSave = await tx.query<{ state: Record<string, unknown> | null }>(
             `select state from saves where user_id = $1`,
@@ -2959,8 +3267,8 @@ const server = Bun.serve({
         const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
         if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
 
-        const cRes = await db.query<{ founder_user_id: string; member_roles: unknown }>(
-          `select founder_user_id, member_roles from clans where tag = $1`,
+        const cRes = await db.query<{ founder_user_id: string; member_roles: unknown; clan_xp: number }>(
+          `select founder_user_id, member_roles, clan_xp from clans where tag = $1`,
           [clanTag]
         );
         const clanRow = cRes.rows[0];
@@ -2971,15 +3279,12 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'forbidden' }, 403);
         }
 
-        const memCountRes = await db.query<{ count: number; max_xp: number | null }>(
-          `select count(*)::int as count, max(coalesce((s.state->>'clanXp')::int, 0)) as max_xp
-           from players p
-           left join saves s on s.user_id = p.user_id
-           where p.syndicate_tag = $1 and p.is_banned = false`,
+        const memCountRes = await db.query<{ count: number }>(
+          `select count(*)::int as count from players where syndicate_tag = $1 and is_banned = false`,
           [clanTag]
         );
         const currentMembers = memCountRes.rows[0]?.count || 0;
-        const clanXp = memCountRes.rows[0]?.max_xp || 0;
+        const clanXp = Math.max(0, Math.round(Number(clanRow.clan_xp ?? 100)));
         const clanLevel = getClanLevelFromXp(clanXp);
         const maxMembers = getClanMaxMembers(clanLevel);
         if (currentMembers >= maxMembers) {
@@ -3091,9 +3396,11 @@ const server = Bun.serve({
           founder_user_id: string;
           founder_name: string;
           role_labels: unknown;
+          clan_xp: number;
+          treasury_usd: number;
           created_at: string;
         }>(
-          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at from clans where tag = $1`,
+          `select tag, name, icon, motto, founder_user_id, founder_name, role_labels, clan_xp, treasury_usd, created_at from clans where tag = $1`,
           [invRow.clan_tag]
         );
         const clanRow = cRes.rows[0];
@@ -3102,22 +3409,20 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'clan_not_found' }, 404);
         }
 
-        const memCountRes = await db.query<{ count: number; max_xp: number | null }>(
-          `select count(*)::int as count, max(coalesce((s.state->>'clanXp')::int, 0)) as max_xp
-           from players p
-           left join saves s on s.user_id = p.user_id
-           where p.syndicate_tag = $1 and p.is_banned = false`,
+        const memCountRes = await db.query<{ count: number }>(
+          `select count(*)::int as count from players where syndicate_tag = $1 and is_banned = false`,
           [clanRow.tag]
         );
         const currentMembers = memCountRes.rows[0]?.count || 0;
-        const clanXp = memCountRes.rows[0]?.max_xp || 0;
+        const clanXp = Math.max(0, Math.round(Number(clanRow.clan_xp ?? 100)));
+        const clanTreasury = Math.max(0, Math.round(Number(clanRow.treasury_usd ?? 50) * 100) / 100);
         const clanLevel = getClanLevelFromXp(clanXp);
         const maxMembers = getClanMaxMembers(clanLevel);
         if (currentMembers >= maxMembers) {
           return sendJson({ ok: false, error: 'clan_full', maxMembers, currentMembers }, 409);
         }
 
-        await db.query(`update players set syndicate_tag = $2 where user_id = $1`, [uid, clanRow.tag]);
+        await db.query(`update players set syndicate_tag = $2, clan_joined_at = now() where user_id = $1`, [uid, clanRow.tag]);
         await db.query(`update clan_invites set status = 'accepted' where id = $1`, [inviteId]);
         await db.query(
           `update clan_invites set status = 'declined' where invitee_user_id = $1 and status = 'pending'`,
@@ -3134,6 +3439,10 @@ const server = Bun.serve({
             founderUserId: String(clanRow.founder_user_id),
             founderName: clanRow.founder_name,
             roleLabels: sanitizeRoleLabels(clanRow.role_labels),
+            clanXp,
+            clanTreasury,
+            level: clanLevel,
+            maxMembers,
             members: currentMembers + 1,
             onlineCount: 1,
             teamPnl: 0,

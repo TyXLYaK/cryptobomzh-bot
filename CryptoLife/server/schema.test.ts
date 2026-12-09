@@ -98,6 +98,10 @@ const raceGrandPrixMigrationUrl = new URL(
   '../supabase/migrations/202612090019_race_grand_prix.sql',
   import.meta.url
 );
+const clanSuccessionBankMigrationUrl = new URL(
+  '../supabase/migrations/202612090020_clan_succession_and_bank.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -123,6 +127,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(nicknameLimitMigrationUrl, 'utf8'));
       await db.exec(await readFile(p2pV2MigrationUrl, 'utf8'));
       await db.exec(await readFile(raceGrandPrixMigrationUrl, 'utf8'));
+      await db.exec(await readFile(clanSuccessionBankMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
@@ -182,6 +187,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('clans.founder_user_id')).toBe(true);
       expect(names.has('clans.role_labels')).toBe(true);
       expect(names.has('clans.member_roles')).toBe(true);
+      expect(names.has('clans.clan_xp')).toBe(true);
+      expect(names.has('clans.treasury_usd')).toBe(true);
+      expect(names.has('players.clan_joined_at')).toBe(true);
       expect(names.has('clan_invites.clan_tag')).toBe(true);
       expect(names.has('clan_invites.inviter_user_id')).toBe(true);
       expect(names.has('clan_invites.invitee_user_id')).toBe(true);
@@ -505,6 +513,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes("'auth/login'")).toBe(true);
     expect(indexSource.includes("'paddle/create-checkout'")).toBe(true);
     expect(indexSource.includes("'paddle/webhook'")).toBe(true);
+    expect(indexSource.includes("'clans/disband'")).toBe(true);
+    expect(indexSource.includes("'clans/contribute'")).toBe(true);
+    expect(indexSource.includes("'clans/research'")).toBe(true);
     expect(indexSource.includes('CAPACITOR_APP_ORIGINS')).toBe(true);
     expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
     expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);

@@ -1588,101 +1588,140 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         <div className="sm:hidden pt-2 pb-0.5 bg-[#070a12] flex justify-center">
           <span className="w-10 h-1 rounded-full bg-slate-600/70" />
         </div>
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-extrabold text-sm text-white">
-            <span>⚓</span>
-            <span>{isEn ? 'Create Table · Battleship' : 'Создать стол · Морской бой'}</span>
+        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-lg shrink-0">
+              ⚓
+            </div>
+            <div className="min-w-0">
+              <div className="font-extrabold text-sm text-white leading-tight truncate">
+                {isEn ? 'New Battleship Table' : 'Новый стол · Морской бой'}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {isEn ? 'Classic 10×10 naval duel' : 'Классическая дуэль 10×10'}
+              </div>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => setCreateOpen(false)}
             aria-label={isEn ? 'Close' : 'Закрыть'}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
+            className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 space-y-3 overflow-y-auto custom-scroll">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-              {isEn ? 'Table name' : 'Название стола'}
-            </label>
-            <input
-              type="text"
-              maxLength={36}
-              value={createTitle}
-              onChange={(e) => setCreateTitle(e.target.value)}
-              placeholder={isEn ? 'Naval Duel' : 'Морская дуэль'}
-              className="w-full h-10 px-3 rounded-xl bg-[#070a12] border border-slate-700 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="p-4 space-y-4 overflow-y-auto custom-scroll">
+          {/* Name & access */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-                {isEn ? 'Visibility' : 'Доступ'}
+              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
+                {isEn ? 'Table name' : 'Название стола'}
               </label>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800">
+              <input
+                type="text"
+                maxLength={36}
+                value={createTitle}
+                onChange={(e) => setCreateTitle(e.target.value)}
+                placeholder={isEn ? 'Naval Duel' : 'Морская дуэль'}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-sky-400 outline-none text-xs font-semibold text-white placeholder:text-slate-500 transition"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                {isEn ? 'Access mode' : 'Доступ к столу'}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setCreateIsPublic(true)}
-                  className={`h-8 rounded-lg text-[11px] font-bold transition ${
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
                     createIsPublic
-                      ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/45'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-emerald-500/18 border-emerald-400/55 text-emerald-100'
+                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {isEn ? 'Public' : 'Открытый'}
+                  <div className="text-xs font-extrabold">{isEn ? 'Public' : 'Открытый'}</div>
+                  <div className="text-[10px] opacity-75">
+                    {isEn ? 'Visible in lobby' : 'Виден всем в лобби'}
+                  </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setCreateIsPublic(false)}
-                  className={`h-8 rounded-lg text-[11px] font-bold transition ${
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
                     !createIsPublic
-                      ? 'bg-sky-500/25 text-sky-200 border border-sky-400/45'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-sky-500/18 border-sky-400/55 text-sky-100'
+                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {isEn ? 'By code' : 'По коду'}
+                  <div className="text-xs font-extrabold">{isEn ? 'Private' : 'По коду'}</div>
+                  <div className="text-[10px] opacity-75">
+                    {isEn ? 'Invite code only' : 'Только по коду'}
+                  </div>
                 </button>
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-                {isEn ? 'Password (optional)' : 'Пароль (опционально)'}
+              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
+                {isEn ? 'Password (optional)' : 'Пароль (необязательно)'}
               </label>
               <input
                 type="text"
                 maxLength={24}
                 value={createPassword}
                 onChange={(e) => setCreatePassword(e.target.value)}
-                placeholder={isEn ? 'Leave empty for none' : 'Без пароля'}
-                className="w-full h-10 px-3 rounded-xl bg-[#070a12] border border-slate-700 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500"
+                placeholder={isEn ? 'No password' : 'Без пароля'}
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
-              {isEn ? 'Turn timer' : 'Таймер хода'}
-            </label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {BS_ALLOWED_TURN_SEC.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setCreateTurnSec(s)}
-                  className={`h-9 rounded-lg border text-xs font-mono-num font-bold transition ${
-                    createTurnSec === s
-                      ? 'bg-sky-500/25 border-sky-400/55 text-sky-100'
-                      : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  ⏱ {s}{secUnit}
-                </button>
-              ))}
+          {/* Turn timer cards */}
+          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                ⏱ {isEn ? 'Turn timer' : 'Таймер хода'}
+              </span>
+              <span className="text-[11px] font-mono-num font-bold text-sky-300">
+                {createTurnSec}{secUnit}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {BS_ALLOWED_TURN_SEC.map((s, idx) => {
+                const paceLabel =
+                  idx === 0
+                    ? isEn
+                      ? 'Blitz'
+                      : 'Блиц'
+                    : idx === 1
+                      ? isEn
+                        ? 'Standard'
+                        : 'Стандарт'
+                      : isEn
+                        ? 'Relaxed'
+                        : 'Спокойно';
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setCreateTurnSec(s)}
+                    className={`min-h-[52px] px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
+                      createTurnSec === s
+                        ? 'bg-sky-500/20 border-sky-400/60 text-sky-100'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span className="text-sm font-extrabold font-mono-num leading-none">
+                      {s}{secUnit}
+                    </span>
+                    <span className="text-[10px] opacity-80 leading-none">{paceLabel}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1691,14 +1730,14 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           <button
             type="button"
             onClick={() => setCreateOpen(false)}
-            className="h-10 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
+            className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
           >
             {isEn ? 'Cancel' : 'Отмена'}
           </button>
           <button
             type="submit"
             disabled={submittingCreate || !hasOnlineSession}
-            className="flex-1 h-10 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
+            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
           >
             {submittingCreate
               ? isEn

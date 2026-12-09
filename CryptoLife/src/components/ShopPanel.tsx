@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coffee, Wrench, Home, Car, Shirt, Check, Lock } from 'lucide-react';
+import { Coffee, Wrench, Home, Car, Shirt, Check, Lock, BookOpen } from 'lucide-react';
 import { CARS, CLOTHES, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
@@ -78,59 +78,60 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const visibleUpgrades =
     upgradeFilter === 'avail' ? UPGRADES.filter((u) => !state.upgrades[u.id]) : UPGRADES;
 
-  const categoryCards: Array<{
-    id: ShopCategory;
+  const isStoryTab = category === 'housing' || category === 'cars' || category === 'clothes';
+  const storyUnlockedCount = activeHomeIdx + 1 + (activeCarIdx + 1) + (maxClothIdx + 1);
+  const storyTotalCount = HOUSING.length + CARS.length + CLOTHES.length;
+  const [lastStorySubcat, setLastStorySubcat] = useState<'housing' | 'cars' | 'clothes'>('housing');
+
+  useEffect(() => {
+    if (category === 'housing' || category === 'cars' || category === 'clothes') {
+      setLastStorySubcat(category);
+    }
+  }, [category]);
+
+  const topTabs: Array<{
+    id: 'consumables' | 'upgrades' | 'story';
     label: string;
     meta: string;
     icon: React.ReactNode;
+    active: boolean;
     activeCardCls: string;
     activeIconCls: string;
     inactiveIconCls: string;
+    onClick: () => void;
   }> = [
     {
       id: 'consumables',
       label: t.shopTabTone,
       meta: `${CONSUMABLES.length} ${en ? 'items' : 'поз.'}`,
       icon: <Coffee className="w-4 h-4 sm:w-5 sm:h-5" />,
+      active: category === 'consumables',
       activeCardCls: 'bg-amber-500/15 border-amber-400/60 text-amber-100 shadow-[0_6px_20px_rgba(245,158,11,0.12)]',
       activeIconCls: 'bg-amber-500/20 border-amber-400/50 text-amber-300',
       inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-amber-300/75',
+      onClick: () => setCategory('consumables'),
     },
     {
       id: 'upgrades',
       label: t.shopTabUpgrades,
       meta: `${ownedCount}/${UPGRADES.length}`,
       icon: <Wrench className="w-4 h-4 sm:w-5 sm:h-5" />,
+      active: category === 'upgrades',
       activeCardCls: 'bg-indigo-500/15 border-indigo-400/60 text-indigo-100 shadow-[0_6px_20px_rgba(99,102,241,0.14)]',
       activeIconCls: 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300',
       inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-indigo-300/75',
+      onClick: () => setCategory('upgrades'),
     },
     {
-      id: 'housing',
-      label: t.shopTabHousing,
-      meta: `${activeHomeIdx + 1}/${HOUSING.length}`,
-      icon: <Home className="w-4 h-4 sm:w-5 sm:h-5" />,
-      activeCardCls: 'bg-sky-500/15 border-sky-400/60 text-sky-100 shadow-[0_6px_20px_rgba(56,189,248,0.12)]',
-      activeIconCls: 'bg-sky-500/20 border-sky-400/50 text-sky-300',
-      inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-sky-300/75',
-    },
-    {
-      id: 'cars',
-      label: t.shopTabCars,
-      meta: `${activeCarIdx + 1}/${CARS.length}`,
-      icon: <Car className="w-4 h-4 sm:w-5 sm:h-5" />,
-      activeCardCls: 'bg-emerald-500/15 border-emerald-400/60 text-emerald-100 shadow-[0_6px_20px_rgba(16,185,129,0.12)]',
+      id: 'story',
+      label: en ? 'Story' : 'Сюжет',
+      meta: `${storyUnlockedCount}/${storyTotalCount}`,
+      icon: <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />,
+      active: isStoryTab,
+      activeCardCls: 'bg-emerald-500/15 border-emerald-400/60 text-emerald-100 shadow-[0_6px_20px_rgba(16,185,129,0.14)]',
       activeIconCls: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
       inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-emerald-300/75',
-    },
-    {
-      id: 'clothes',
-      label: t.shopTabClothes,
-      meta: `${maxClothIdx + 1}/${CLOTHES.length}`,
-      icon: <Shirt className="w-4 h-4 sm:w-5 sm:h-5" />,
-      activeCardCls: 'bg-fuchsia-500/15 border-fuchsia-400/60 text-fuchsia-100 shadow-[0_6px_20px_rgba(217,70,239,0.12)]',
-      activeIconCls: 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-300',
-      inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-fuchsia-300/75',
+      onClick: () => setCategory(isStoryTab ? category : lastStorySubcat),
     },
   ];
 
@@ -138,46 +139,94 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-3">
-      {/* 5 Category Cards */}
+      {/* 3 Clean Category Cards: Тонус, Апгрейды, Сюжет */}
       <div
-        className="grid grid-cols-5 gap-1.5 sm:gap-2"
+        className="grid grid-cols-3 gap-2"
         data-tour="shop-tabs"
       >
-        {categoryCards.map((card) => {
-          const active = category === card.id;
-          return (
-            <button
-              key={card.id}
-              type="button"
-              onClick={() => setCategory(card.id)}
-              aria-pressed={active}
-              className={`min-h-[82px] sm:min-h-[88px] rounded-2xl border px-1 py-1.5 sm:p-2.5 flex flex-col items-center justify-center gap-1 sm:gap-1.5 transition active:scale-[0.97] ${
-                active
-                  ? card.activeCardCls
-                  : 'bg-[#0c101b] border-slate-800/90 text-slate-300 hover:border-slate-700 hover:bg-slate-900/80'
+        {topTabs.map((card) => (
+          <button
+            key={card.id}
+            type="button"
+            onClick={card.onClick}
+            aria-pressed={card.active}
+            className={`min-h-[78px] sm:min-h-[84px] rounded-2xl border px-2 py-2 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97] ${
+              card.active
+                ? card.activeCardCls
+                : 'bg-[#0c101b] border-slate-800/90 text-slate-300 hover:border-slate-700 hover:bg-slate-900/80'
+            }`}
+          >
+            <div
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center shrink-0 transition ${
+                card.active ? card.activeIconCls : card.inactiveIconCls
               }`}
             >
-              <div
-                className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center shrink-0 transition ${
-                  active ? card.activeIconCls : card.inactiveIconCls
-                }`}
-              >
-                {card.icon}
-              </div>
-              <span className="text-[10px] sm:text-xs font-extrabold leading-tight text-center">
-                {card.label}
-              </span>
-              <span
-                className={`text-[10px] font-mono-num leading-none ${
-                  active ? 'text-slate-200/90' : 'text-slate-500'
-                }`}
-              >
-                {card.meta}
-              </span>
-            </button>
-          );
-        })}
+              {card.icon}
+            </div>
+            <span className="text-xs font-extrabold leading-tight text-center">
+              {card.label}
+            </span>
+            <span
+              className={`text-[10px] font-mono-num leading-none ${
+                card.active ? 'text-slate-200/90' : 'text-slate-500'
+              }`}
+            >
+              {card.meta}
+            </span>
+          </button>
+        ))}
       </div>
+
+      {/* Inner Story Sub-Switcher (Жильё / Авто / Одежда) */}
+      {isStoryTab && (
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90">
+          <button
+            type="button"
+            onClick={() => setCategory('housing')}
+            className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+              category === 'housing'
+                ? 'bg-sky-500/20 border border-sky-400/50 text-sky-100'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Home className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.shopTabHousing}</span>
+            <span className="text-[10px] font-mono-num opacity-80">
+              {activeHomeIdx + 1}/{HOUSING.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCategory('cars')}
+            className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+              category === 'cars'
+                ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-100'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Car className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.shopTabCars}</span>
+            <span className="text-[10px] font-mono-num opacity-80">
+              {activeCarIdx + 1}/{CARS.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCategory('clothes')}
+            className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+              category === 'clothes'
+                ? 'bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-100'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Shirt className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.shopTabClothes}</span>
+            <span className="text-[10px] font-mono-num opacity-80">
+              {maxClothIdx + 1}/{CLOTHES.length}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Category 1: Consumables */}
       {category === 'consumables' && (
@@ -349,7 +398,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         </div>
       )}
 
-      {/* Category 3: Housing (Sequential 1..8) */}
+      {/* Story Subview: Housing (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'housing' && (
         <div className="rounded-2xl bg-[#0c101b] border border-sky-500/25 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -358,32 +407,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               {activeHome.icon} {en ? activeHome.enName : activeHome.ruName} ({activeHomeIdx + 1}/{HOUSING.length})
             </span>
           </div>
-
-          <div className="text-[11px] text-slate-400">
-            {en
-              ? 'Housing and vehicles alternate in story order (#2 Moped → #2 Basement → #3 Hatchback → #3 Dorm...).'
-              : 'Жильё и транспорт открываются по очереди глав сюжета (сначала #2 Мопед → затем #2 Подвал → #3 Хэтчбек → #3 Общага...).'}
-          </div>
-
-          {activeHomeIdx + 1 < HOUSING.length && activeCarIdx <= activeHomeIdx && (
-            <button
-              type="button"
-              onClick={() =>
-                redirectToStoryItem('cars', CARS[activeCarIdx + 1]?.id)
-              }
-              className="w-full rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left text-xs text-amber-100 transition active:scale-[0.99]"
-            >
-              <span>
-                {CARS[activeCarIdx + 1]?.icon}{' '}
-                {en
-                  ? `Next by story order: Vehicle #${activeCarIdx + 2} "${CARS[activeCarIdx + 1]?.enName}" ($${CARS[activeCarIdx + 1]?.price.toLocaleString('en-US')})`
-                  : `Следующий шаг по сюжету: машина #${activeCarIdx + 2} «${CARS[activeCarIdx + 1]?.ruName}» ($${CARS[activeCarIdx + 1]?.price.toLocaleString('en-US')})`}
-              </span>
-              <span className="font-extrabold text-amber-300 shrink-0">
-                {en ? 'Go to Cars →' : 'К машинам →'}
-              </span>
-            </button>
-          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {HOUSING.map((home, idx) => {
@@ -510,8 +533,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       <span>{gate.requiredIcon}</span>
                       <span>
                         {en
-                          ? `Story: Buy Car #${gate.requiredStepNum} "${gate.requiredNameEn}" →`
-                          : `По сюжету: к машине #${gate.requiredStepNum} «${gate.requiredNameRu}» →`}
+                          ? `First: ${gate.requiredNameEn} →`
+                          : `Сначала: ${gate.requiredNameRu} →`}
                       </span>
                     </button>
                   ) : (
@@ -537,7 +560,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         </div>
       )}
 
-      {/* Category 4: Cars (Sequential 1..8 interleaved with Housing by Story Order) */}
+      {/* Story Subview: Cars (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'cars' && (
         <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/25 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -546,32 +569,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               {activeCar.icon} {en ? activeCar.enName : activeCar.ruName} ({activeCarIdx + 1}/{CARS.length})
             </span>
           </div>
-
-          <div className="text-[11px] text-slate-400">
-            {en
-              ? 'Vehicles alternate with housing in story chapter order (#2 Moped → #2 Basement → #3 Hatchback → #3 Dorm...).'
-              : 'Машины чередуются с покупкой жилья по сюжету (#2 Мопед → #2 Подвал → #3 Хэтчбек → #3 Общага...) и паркуются на главной.'}
-          </div>
-
-          {activeCarIdx + 1 < CARS.length && activeHomeIdx < activeCarIdx && (
-            <button
-              type="button"
-              onClick={() =>
-                redirectToStoryItem('housing', HOUSING[activeHomeIdx + 1]?.id)
-              }
-              className="w-full rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left text-xs text-amber-100 transition active:scale-[0.99]"
-            >
-              <span>
-                {HOUSING[activeHomeIdx + 1]?.icon}{' '}
-                {en
-                  ? `Next by story order: Housing #${activeHomeIdx + 2} "${HOUSING[activeHomeIdx + 1]?.enName}" ($${HOUSING[activeHomeIdx + 1]?.price.toLocaleString('en-US')})`
-                  : `Следующий шаг по сюжету: жильё #${activeHomeIdx + 2} «${HOUSING[activeHomeIdx + 1]?.ruName}» ($${HOUSING[activeHomeIdx + 1]?.price.toLocaleString('en-US')})`}
-              </span>
-              <span className="font-extrabold text-amber-300 shrink-0">
-                {en ? 'Go to Housing →' : 'К жилью →'}
-              </span>
-            </button>
-          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {CARS.map((car, idx) => {
@@ -691,8 +688,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       <span>{gate.requiredIcon}</span>
                       <span>
                         {en
-                          ? `Story: Buy Home #${gate.requiredStepNum} "${gate.requiredNameEn}" →`
-                          : `По сюжету: к жилью #${gate.requiredStepNum} «${gate.requiredNameRu}» →`}
+                          ? `First: ${gate.requiredNameEn} →`
+                          : `Сначала: ${gate.requiredNameRu} →`}
                       </span>
                     </button>
                   ) : (
@@ -718,7 +715,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         </div>
       )}
 
-      {/* Category 5: Clothes (Sequential 1..10 + Re-equip any owned outfit) */}
+      {/* Story Subview: Clothes (Sequential 1..10 + Re-equip any owned outfit) */}
       {category === 'clothes' && (
         <div className="rounded-2xl bg-[#0c101b] border border-fuchsia-500/25 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -726,12 +723,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             <span className="text-fuchsia-300 font-semibold truncate">
               {activeCloth.icon} {en ? activeCloth.enName : activeCloth.ruName} ({maxClothIdx + 1}/{CLOTHES.length})
             </span>
-          </div>
-
-          <div className="text-[11px] text-slate-400">
-            {en
-              ? 'Outfits unlock in order. Stat bonuses always come from your highest unlocked tier, and you can freely wear any owned look.'
-              : 'Одежда открывается по ступеням. Бонусы всегда работают от лучшего купленного образа, а надеть на героя можно любой открытый.'}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -847,8 +838,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       <span>{gate.requiredIcon}</span>
                       <span>
                         {en
-                          ? `Story: Need ${gate.redirectCategory === 'cars' ? 'Ride' : 'Home'} "${gate.requiredNameEn}" →`
-                          : `По сюжету: к ${gate.redirectCategory === 'cars' ? 'машине' : 'жилью'} «${gate.requiredNameRu}» →`}
+                          ? `First: ${gate.requiredNameEn} →`
+                          : `Сначала: ${gate.requiredNameRu} →`}
                       </span>
                     </button>
                   ) : (

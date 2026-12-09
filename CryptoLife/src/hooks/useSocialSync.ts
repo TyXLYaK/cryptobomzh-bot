@@ -20,7 +20,9 @@ import {
   bindReferralRemote,
   clearSession,
   consumeInitialAuthSave,
+  contributeClanRemote,
   createClanRemote,
+  disbandClanRemote,
   fetchChatMessages,
   fetchClanInvites,
   fetchClanRosterDetails,
@@ -43,6 +45,7 @@ import {
   kickClanMemberRemote,
   leaveClanRemote,
   queueSync,
+  researchClanRemote,
   respondClanInviteRemote,
   sendChatMessage,
   sendDirectMessage,
@@ -718,34 +721,64 @@ export function useSocialSync({
         const nextIcon = details.clanIcon || curSyn.icon;
         const nextRole = details.myRole || curSyn.role;
         const nextLabels = details.roleLabels ?? curSyn.roleLabels;
-        const remoteResearch = Array.isArray(nextLabels?.__research) ? nextLabels.__research : null;
+        const nextFounderId = details.founderUserId || curSyn.founderUserId;
+        const nextFounderName = details.founderName || curSyn.founderName;
+        const hasRemoteLabels = details.roleLabels !== undefined;
+        const remoteResearch = hasRemoteLabels
+          ? Array.isArray(nextLabels?.__research)
+            ? nextLabels.__research
+            : []
+          : null;
         const prevAnn = (curSyn.roleLabels?.__announcement || '').trim();
         const nextAnn = (nextLabels?.__announcement || '').trim();
         const prevAnnAt = curSyn.roleLabels?.__announcementAt || '';
         const nextAnnAt = nextLabels?.__announcementAt || '';
         const isFreshIncomingAnnouncement =
           Boolean(nextAnn) && (nextAnn !== prevAnn || (nextAnnAt && nextAnnAt !== prevAnnAt));
+        const nextClanXp =
+          typeof details.clanXp === 'number' && Number.isFinite(details.clanXp)
+            ? Math.max(0, Math.round(details.clanXp))
+            : stateRef.current.clanXp;
+        const nextClanTreasury =
+          typeof details.clanTreasury === 'number' && Number.isFinite(details.clanTreasury)
+            ? Math.max(0, Math.round(details.clanTreasury * 100) / 100)
+            : stateRef.current.clanTreasury;
+        const nextResearchKey = remoteResearch ? [...remoteResearch].sort().join(',') : null;
+        const curResearchKey = Object.keys(stateRef.current.clanUpgrades || {})
+          .filter((k) => Boolean(stateRef.current.clanUpgrades[k]))
+          .sort()
+          .join(',');
         const changed =
           nextMotto !== curSyn.motto ||
           nextIcon !== curSyn.icon ||
           nextRole !== curSyn.role ||
+          nextFounderId !== curSyn.founderUserId ||
+          nextFounderName !== curSyn.founderName ||
+          (nextRole === 'leader') !== Boolean(curSyn.isFounder) ||
+          nextClanXp !== stateRef.current.clanXp ||
+          nextClanTreasury !== stateRef.current.clanTreasury ||
+          (nextResearchKey !== null && nextResearchKey !== curResearchKey) ||
           JSON.stringify(nextLabels || {}) !== JSON.stringify(curSyn.roleLabels || {});
-        if (changed || remoteResearch) {
+        if (changed) {
           updateAndSave((prev) => {
             if (!prev.customSyndicate || prev.customSyndicate.tag !== tag) return prev;
             const nextClanUpgrades: Record<string, boolean> =
-              remoteResearch && remoteResearch.length > 0
+              remoteResearch !== null
                 ? Object.fromEntries(remoteResearch.map((id) => [id, true]))
                 : prev.clanUpgrades;
             return {
               ...prev,
+              clanXp: nextClanXp,
+              clanTreasury: nextClanTreasury,
               clanUpgrades: nextClanUpgrades,
               customSyndicate: {
                 ...prev.customSyndicate,
                 motto: nextMotto,
                 icon: nextIcon,
                 role: nextRole,
-                isFounder: nextRole === 'leader' ? true : prev.customSyndicate.isFounder,
+                founderUserId: nextFounderId,
+                founderName: nextFounderName,
+                isFounder: nextRole === 'leader',
                 roleLabels: nextLabels,
               },
             };
@@ -1294,6 +1327,7 @@ export function useSocialSync({
     }
 
     let nextClan: CustomSyndicate = clan;
+    let joinedRemoteClan: RemoteClan | undefined;
     if (hasSession()) {
       setJoiningClanTag(clan.tag);
       const remote = await joinClanRemote(clan.tag);
@@ -1315,6 +1349,7 @@ export function useSocialSync({
         }
         return;
       }
+      joinedRemoteClan = remote.clan;
       nextClan = {
         tag: remote.clan.tag,
         name: remote.clan.name,
@@ -1335,6 +1370,24 @@ export function useSocialSync({
       nowMs: Date.now(),
     });
     if (res.ok) {
+      if (joinedRemoteClan) {
+        const remoteXp = typeof joinedRemoteClan.clanXp === 'number' ? joinedRemoteClan.clanXp : undefined;
+        const remoteTreasury =
+          typeof joinedRemoteClan.clanTreasury === 'number' ? joinedRemoteClan.clanTreasury : undefined;
+        const remoteResIds = Array.isArray(joinedRemoteClan.roleLabels?.__research)
+          ? joinedRemoteClan.roleLabels.__research
+          : undefined;
+        if (remoteXp !== undefined || remoteTreasury !== undefined || remoteResIds !== undefined) {
+          updateAndSave((prev) => ({
+            ...prev,
+            ...(remoteXp !== undefined ? { clanXp: remoteXp } : {}),
+            ...(remoteTreasury !== undefined ? { clanTreasury: remoteTreasury } : {}),
+            ...(remoteResIds !== undefined
+              ? { clanUpgrades: Object.fromEntries(remoteResIds.map((id) => [id, true])) }
+              : {}),
+          }));
+        }
+      }
       setClanInvites([]);
       queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
       if (hasSession()) {
@@ -1344,18 +1397,238 @@ export function useSocialSync({
     }
   };
 
-  const handleLeaveSyndicate = () => {
+  const handleLeaveSyndicate = async () => {
+    const wasLeader = Boolean(
+      stateRef.current.customSyndicate?.isFounder || stateRef.current.customSyndicate?.role === 'leader'
+    );
+    const lang = stateRef.current.lang;
     const res = dispatch({ type: 'leaveSyndicate', nowMs: Date.now() });
     if (res.ok) {
       setLiveClanRoster(null);
       setClanCapacityInfo(null);
       queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
       if (hasSession()) {
-        void leaveClanRemote().then(() => {
-          void fetchClans().then((list) => list && setLiveClans(list));
-        });
+        const remote = await leaveClanRemote();
+        if (wasLeader && remote.ok) {
+          if (remote.disbanded) {
+            notify(
+              lang === 'en'
+                ? 'You left the clan as its last member — the clan was closed.'
+                : 'Ты вышел из клана последним — клан был закрыт.'
+            );
+          } else if (remote.newLeaderName) {
+            notify(
+              lang === 'en'
+                ? `Leadership automatically transferred to ${remote.newLeaderName}.`
+                : `Лидерство автоматически передано игроку ${remote.newLeaderName}.`
+            );
+          }
+        }
+        void fetchClans().then((list) => list && setLiveClans(list));
       }
     }
+  };
+
+  const handleDisbandClan = async (confirmTag: string): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !cur.customSyndicate) return false;
+    const cleanConfirm = confirmTag.replace(/[^A-Z0-9А-ЯЁ]/gi, '').toUpperCase().slice(0, 4);
+    if (cleanConfirm !== cur.customSyndicate.tag.toUpperCase()) {
+      playSfx('loss');
+      notify(
+        cur.lang === 'en'
+          ? `Enter [${cur.customSyndicate.tag}] to confirm disbanding.`
+          : `Введи тег [${cur.customSyndicate.tag}] для подтверждения роспуска.`
+      );
+      return false;
+    }
+
+    if (hasSession()) {
+      const remote = await disbandClanRemote(cleanConfirm);
+      if (!remote.ok) {
+        playSfx('loss');
+        const msg =
+          remote.error === 'leader_only'
+            ? cur.lang === 'en'
+              ? 'Only the clan leader can disband the clan.'
+              : 'Только глава клана может распустить клан.'
+            : cur.lang === 'en'
+              ? 'Could not disband the clan. Try again.'
+              : 'Не удалось распустить клан. Попробуй снова.';
+        notify(msg);
+        return false;
+      }
+    }
+
+    const clanTag = cur.customSyndicate.tag;
+    setLiveClanRoster(null);
+    setClanCapacityInfo(null);
+    updateAndSave((prev) => ({
+      ...prev,
+      syndicateId: '',
+      customSyndicate: null,
+      clanXp: 0,
+      clanTreasury: 0,
+      clanContribTotal: 0,
+      clanUpgrades: {},
+      clanChatMessages: [],
+      unreadClanChat: false,
+      clanCooldownUntilMs: Date.now() + 24 * 60 * 60 * 1000,
+    }));
+    playSfx('click');
+    notify(
+      cur.lang === 'en'
+        ? `Clan [${clanTag}] has been disbanded.`
+        : `Клан [${clanTag}] распущен.`
+    );
+    queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+    if (hasSession()) {
+      void fetchClans().then((list) => list && setLiveClans(list));
+    }
+    return true;
+  };
+
+  const handleContributeClan = async (amountUsd: number): Promise<void> => {
+    const cur = stateRef.current;
+    const amt = Math.round(Number(amountUsd) * 100) / 100;
+    if (!hasClan(cur) || !Number.isFinite(amt) || amt < 10) return;
+    if (!hasSession()) {
+      dispatch({ type: 'contributeClan', amountUsd: amt });
+      return;
+    }
+    if (cur.balance < amt) {
+      playSfx('loss');
+      notify(cur.lang === 'en' ? 'Not enough cash for contribution.' : 'Не хватает наличных для взноса.');
+      return;
+    }
+
+    // Flush latest balance to server first so contribution validates against current cash
+    await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
+    const remote = await contributeClanRemote(amt);
+    if (!remote.ok) {
+      playSfx('loss');
+      if (remote.error === 'insufficient_balance') {
+        notify(cur.lang === 'en' ? 'Not enough cash on server balance.' : 'Недостаточно средств для взноса.');
+      } else {
+        notify(
+          cur.lang === 'en'
+            ? 'Could not process clan contribution. Try again.'
+            : 'Не удалось внести средства в казну. Попробуй снова.'
+        );
+      }
+      return;
+    }
+
+    playSfx('win');
+    updateAndSave((prev) => ({
+      ...prev,
+      balance: typeof remote.balance === 'number' ? remote.balance : Math.max(0, Math.round((prev.balance - amt) * 100) / 100),
+      clanXp: typeof remote.clanXp === 'number' ? remote.clanXp : prev.clanXp + (remote.gainedXp || 0),
+      clanTreasury: typeof remote.clanTreasury === 'number' ? remote.clanTreasury : prev.clanTreasury + amt,
+      clanContribTotal:
+        typeof remote.clanContribTotal === 'number' ? remote.clanContribTotal : prev.clanContribTotal + amt,
+      seasonBonusPoints:
+        typeof remote.seasonBonusPoints === 'number'
+          ? remote.seasonBonusPoints
+          : prev.seasonBonusPoints + (remote.gainedSeasonPts || 0),
+      stress: typeof remote.stress === 'number' ? remote.stress : Math.max(0, prev.stress - 2),
+    }));
+    notify(
+      cur.lang === 'en'
+        ? `Treasury +$${amt} · Clan XP +${remote.gainedXp || 0}`
+        : `Казна +$${amt} · Опыт клана +${remote.gainedXp || 0}`
+    );
+    if (cur.customSyndicate?.tag) {
+      void syncClanRoster(cur.customSyndicate.tag);
+    }
+    void fetchClans().then((list) => list && setLiveClans(list));
+  };
+
+  const handleBuyClanUpgrade = async (upgradeId: string): Promise<void> => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !cur.customSyndicate) return;
+    if (!hasSession()) {
+      dispatch({ type: 'buyClanUpgrade', upgradeId });
+      return;
+    }
+    const remote = await researchClanRemote({ action: 'buy', upgradeId });
+    if (!remote.ok) {
+      playSfx('loss');
+      const errMap: Record<string, { ru: string; en: string }> = {
+        forbidden: { ru: 'Только глава и замы могут запускать исследования.', en: 'Only leader and deputies can research.' },
+        insufficient_treasury: { ru: 'Недостаточно средств в казне клана.', en: 'Not enough funds in clan treasury.' },
+        level_too_low: { ru: 'Уровень клана пока слишком низкий.', en: 'Clan level is too low.' },
+        missing_prerequisite: { ru: 'Сначала изучите предыдущую технологию ветки.', en: 'Research the previous node in this branch first.' },
+        research_cap_reached: { ru: 'Достигнут лимит технологий клана (15/15).', en: 'Clan research cap reached (15/15).' },
+        already_researched: { ru: 'Эта технология уже изучена.', en: 'Already researched.' },
+      };
+      const m = errMap[remote.error || ''] || {
+        ru: 'Не удалось изучить технологию.',
+        en: 'Could not unlock clan research.',
+      };
+      notify(cur.lang === 'en' ? m.en : m.ru);
+      return;
+    }
+    playSfx('win');
+    const resIds = Array.isArray(remote.research) ? remote.research : [];
+    updateAndSave((prev) => {
+      if (!prev.customSyndicate) return prev;
+      return {
+        ...prev,
+        clanXp: typeof remote.clanXp === 'number' ? remote.clanXp : prev.clanXp,
+        clanTreasury: typeof remote.clanTreasury === 'number' ? remote.clanTreasury : prev.clanTreasury,
+        clanUpgrades: Object.fromEntries(resIds.map((id) => [id, true])),
+        customSyndicate: {
+          ...prev.customSyndicate,
+          roleLabels: remote.roleLabels ?? { ...(prev.customSyndicate.roleLabels || {}), __research: resIds },
+        },
+      };
+    });
+    notify(cur.lang === 'en' ? 'Clan research unlocked!' : 'Клановая технология изучена!');
+    void syncClanRoster(cur.customSyndicate.tag);
+  };
+
+  const handleResetClanResearch = async (): Promise<void> => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !cur.customSyndicate) return;
+    if (!hasSession()) {
+      dispatch({ type: 'resetClanResearch' });
+      return;
+    }
+    const remote = await researchClanRemote({ action: 'reset' });
+    if (!remote.ok) {
+      playSfx('loss');
+      notify(
+        remote.error === 'forbidden'
+          ? cur.lang === 'en'
+            ? 'Only leader and deputies can reset research.'
+            : 'Только глава и замы могут сбрасывать науку.'
+          : cur.lang === 'en'
+            ? 'Could not reset clan research.'
+            : 'Не удалось сбросить исследования.'
+      );
+      return;
+    }
+    playSfx('click');
+    updateAndSave((prev) => {
+      if (!prev.customSyndicate) return prev;
+      return {
+        ...prev,
+        clanXp: typeof remote.clanXp === 'number' ? remote.clanXp : prev.clanXp,
+        clanTreasury: typeof remote.clanTreasury === 'number' ? remote.clanTreasury : prev.clanTreasury,
+        clanUpgrades: {},
+        customSyndicate: {
+          ...prev.customSyndicate,
+          roleLabels: remote.roleLabels ?? prev.customSyndicate.roleLabels,
+        },
+      };
+    });
+    notify(
+      cur.lang === 'en'
+        ? `Research reset! Treasury refunded +$${remote.refund || 0}.`
+        : `Наука сброшена! В казну возвращено +$${remote.refund || 0}.`
+    );
+    void syncClanRoster(cur.customSyndicate.tag);
   };
 
   const handleCreateCustomSyndicate = async (
@@ -1741,6 +2014,21 @@ export function useSocialSync({
         nowMs: Date.now(),
       });
       if (joinRes.ok) {
+        const remoteXp = typeof res.clan.clanXp === 'number' ? res.clan.clanXp : undefined;
+        const remoteTreasury = typeof res.clan.clanTreasury === 'number' ? res.clan.clanTreasury : undefined;
+        const remoteResIds = Array.isArray(res.clan.roleLabels?.__research)
+          ? res.clan.roleLabels.__research
+          : undefined;
+        if (remoteXp !== undefined || remoteTreasury !== undefined || remoteResIds !== undefined) {
+          updateAndSave((prev) => ({
+            ...prev,
+            ...(remoteXp !== undefined ? { clanXp: remoteXp } : {}),
+            ...(remoteTreasury !== undefined ? { clanTreasury: remoteTreasury } : {}),
+            ...(remoteResIds !== undefined
+              ? { clanUpgrades: Object.fromEntries(remoteResIds.map((id) => [id, true])) }
+              : {}),
+          }));
+        }
         setClanInvites([]);
         queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
         void fetchClans().then((list) => list && setLiveClans(list));
@@ -1749,31 +2037,6 @@ export function useSocialSync({
     } else {
       playSfx('click');
       notify(cur.lang === 'en' ? 'Invitation declined.' : 'Приглашение отклонено.');
-    }
-  };
-
-  const handleSyncClanResearch = (nextUpgrades: Record<string, boolean>) => {
-    const cur = stateRef.current;
-    if (!hasClan(cur) || !cur.customSyndicate) return;
-    const researchIds = Object.keys(nextUpgrades).filter((k) => Boolean(nextUpgrades[k]));
-    updateAndSave((prev) => {
-      if (!prev.customSyndicate) return prev;
-      const nextLabels: ClanRoleLabels = { ...(prev.customSyndicate.roleLabels || {}) };
-      if (researchIds.length > 0) {
-        nextLabels.__research = researchIds;
-      } else {
-        delete nextLabels.__research;
-      }
-      return {
-        ...prev,
-        customSyndicate: {
-          ...prev.customSyndicate,
-          roleLabels: nextLabels,
-        },
-      };
-    });
-    if (hasSession()) {
-      void updateClanRemote({ research: researchIds });
     }
   };
 
@@ -1868,10 +2131,13 @@ export function useSocialSync({
     handleSendChat,
     handleJoinSyndicate,
     handleLeaveSyndicate,
+    handleDisbandClan,
+    handleContributeClan,
+    handleBuyClanUpgrade,
+    handleResetClanResearch,
     handleCreateCustomSyndicate,
     handleUpdateClanMotto,
     handleUpdateClanAnnouncement,
-    handleSyncClanResearch,
     handleSendGlobalClanRecruitment,
     handleJoinClanTagFromChat,
     handleKickClanMember,

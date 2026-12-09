@@ -503,6 +503,11 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       const pay = Math.min(getMaxBankRepay(state.debt, state.balance), cmd.amount);
       if (!(pay > 0)) return fail(state, 'noMoney', noMoneyMsg);
+      if (state.debt >= 1 && pay < 1) {
+        return fail(state, 'invalid', { ru: 'Мин. платёж $1', en: 'Min repayment $1' });
+      }
+      const nextDebt = Math.max(0, round2(state.debt - pay));
+      const earnsRelief = pay >= 20 || (nextDebt === 0 && pay >= 5);
       return {
         ok: true,
         sfx: 'win',
@@ -510,8 +515,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           balance: round2(state.balance - pay),
-          debt: Math.max(0, round2(state.debt - pay)),
-          stress: Math.max(0, state.stress - BALANCE.bank.repayStressRelief),
+          debt: nextDebt,
+          stress: earnsRelief ? Math.max(0, state.stress - BALANCE.bank.repayStressRelief) : state.stress,
         },
       };
     }
@@ -623,7 +628,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const executionPrices = getSpotExecutionPrices(coin.price, m.spotSlipRate + impactSlip, feeRate);
       const timeStr = formatShortTime(new Date(cmd.nowMs));
 
-      const MIN_COUNTED_TRADE_USD = 1;
+      const MIN_COUNTED_TRADE_USD = 10;
 
       if (cmd.side === 'buy') {
         if (isAtMaxStress(state)) return fail(state, 'maxStress', maxStressMsg);
@@ -722,8 +727,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           dailyTournamentPnl: round2(state.dailyTournamentPnl + realizedPnl * tInfo.mult),
           seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(realizedPnl * 0.25)),
           clanXp:
-            hasClan(state) && countsAsTrade
-              ? state.clanXp + (realizedPnl > 0 ? Math.max(4, Math.min(28, Math.round(realizedPnl * 0.4))) : 2)
+            hasClan(state) && countsAsTrade && realizedPnl > 0
+              ? state.clanXp + Math.max(4, Math.min(28, Math.round(realizedPnl * 0.4)))
               : state.clanXp,
           tradeHistory: [
             {
@@ -994,8 +999,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           dailyTournamentPnl: round2(state.dailyTournamentPnl + pnl * tInfo.mult),
           seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnl * 0.25)),
           clanXp:
-            hasClan(state) && meaningfulMove
-              ? state.clanXp + (pnl > 0 ? Math.max(5, Math.min(35, Math.round(pnl * 0.45))) : 3)
+            hasClan(state) && meaningfulMove && pnl > 0
+              ? state.clanXp + Math.max(5, Math.min(35, Math.round(pnl * 0.45)))
               : state.clanXp,
           dailyStats: {
             ...state.dailyStats,
@@ -1887,12 +1892,6 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           en: 'Friend has not qualified yet (3 trades, Day 2+, $150+)',
         });
       }
-      if (ref.totalClaimedInvitees >= REFERRAL_CONFIG.maxLifetimeClaims) {
-        return fail(state, 'limit', {
-          ru: `Достигнут лимит аккаунта (${REFERRAL_CONFIG.maxLifetimeClaims} наград)`,
-          en: `Account cap reached (${REFERRAL_CONFIG.maxLifetimeClaims} referral rewards)`,
-        });
-      }
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       const todayUtc = getUtcDateKey(nowMs);
       const usedToday = getDailyReferralClaimsUsed(ref, nowMs);
@@ -2252,8 +2251,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           dailyTournamentPnl: round2(state.dailyTournamentPnl + pnlUsd),
           seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnlUsd * 0.25)),
           clanXp:
-            hasClan(state) && meaningfulMove
-              ? state.clanXp + (pnlUsd > 0 ? Math.max(4, Math.min(25, Math.round(pnlUsd * 0.35))) : 2)
+            hasClan(state) && meaningfulMove && pnlUsd > 0
+              ? state.clanXp + Math.max(4, Math.min(25, Math.round(pnlUsd * 0.35)))
               : state.clanXp,
           dailyStats: {
             ...state.dailyStats,
@@ -2460,8 +2459,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           dailyTournamentPnl: round2(state.dailyTournamentPnl + pnlUsd),
           seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnlUsd * 0.25)),
           clanXp:
-            hasClan(state) && counted
-              ? state.clanXp + (outcome === 'win' ? Math.max(3, Math.min(20, Math.round(pnlUsd * 0.35))) : 1)
+            hasClan(state) && counted && outcome === 'win'
+              ? state.clanXp + Math.max(3, Math.min(20, Math.round(pnlUsd * 0.35)))
               : state.clanXp,
           dailyStats: {
             ...state.dailyStats,
@@ -2628,9 +2627,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           dailyTournamentPnl: round2(state.dailyTournamentPnl + computed.pnlUsd),
           seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(computed.pnlUsd * 0.25)),
           clanXp:
-            hasClan(state) && counted
-              ? state.clanXp +
-                (computed.pnlUsd > 0 ? Math.max(4, Math.min(25, Math.round(computed.pnlUsd * 0.35))) : 2)
+            hasClan(state) && counted && computed.pnlUsd > 0
+              ? state.clanXp + Math.max(4, Math.min(25, Math.round(computed.pnlUsd * 0.35)))
               : state.clanXp,
           dailyStats: {
             ...state.dailyStats,

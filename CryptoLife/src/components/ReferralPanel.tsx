@@ -7,7 +7,6 @@ import {
   Gift,
   Lock,
   Share2,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
 import type { Coin, GameState } from '../types/game';
@@ -62,8 +61,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
   );
   const canClaimInviterNow =
     claimCooldownLeftMs === 0 &&
-    dailyClaimsUsed < REFERRAL_CONFIG.maxClaimsPerUtcDay &&
-    refState.totalClaimedInvitees < REFERRAL_CONFIG.maxLifetimeClaims;
+    dailyClaimsUsed < REFERRAL_CONFIG.maxClaimsPerUtcDay;
 
   return (
     <div className="screen-enter space-y-3">
@@ -72,16 +70,14 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
         data-tour="referral-code"
         className="rounded-2xl bg-[#0c101b] border border-indigo-500/35 p-3.5 sm:p-4 space-y-3"
       >
-        <div className="space-y-1">
-          <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-white flex items-center gap-1.5 min-w-0">
             <Gift className="w-4 h-4 text-indigo-300 shrink-0" />
-            <span className="truncate">{isEn ? 'Referral Program' : 'Реферальная программа'}</span>
+            <span className="truncate">{isEn ? 'Referrals' : 'Рефералы'}</span>
           </h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            {isEn
-              ? `For each active friend: +$${REFERRAL_CONFIG.inviterPerFriendCash} and +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts. Friend gets +$${REFERRAL_CONFIG.inviteeRewardCash} and +${REFERRAL_CONFIG.inviteeRewardFocus} energy.`
-              : `Тебе за активного друга: +$${REFERRAL_CONFIG.inviterPerFriendCash} и +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} очк. Другу: +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии.`}
-          </p>
+          <span className="text-[11px] font-mono-num font-bold text-emerald-300 shrink-0 whitespace-nowrap">
+            +${REFERRAL_CONFIG.inviterPerFriendCash} · +{REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts
+          </span>
         </div>
 
         <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
@@ -124,7 +120,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
           </div>
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-2 text-center min-w-0">
             <div className="text-[10px] text-slate-400 leading-tight">
-              {isEn ? 'Daily cap' : 'Лимит/день'}
+              {isEn ? 'Today' : 'Сегодня'}
             </div>
             <div className="text-sm font-extrabold text-sky-300 mt-0.5 tabular-nums">
               {dailyClaimsUsed}/{REFERRAL_CONFIG.maxClaimsPerUtcDay}
@@ -132,12 +128,24 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
           </div>
           <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 py-2 text-center min-w-0">
             <div className="text-[10px] text-slate-400 leading-tight">
-              {isEn ? 'Paid out' : 'Выплачено'}
+              {isEn ? 'Paid total' : 'Выплачено'}
             </div>
             <div className="text-sm font-extrabold text-amber-300 mt-0.5 tabular-nums">
-              {refState.totalClaimedInvitees}/{REFERRAL_CONFIG.maxLifetimeClaims}
+              {refState.totalClaimedInvitees}
             </div>
           </div>
+        </div>
+        <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2 pt-0.5">
+          <span>
+            {isEn
+              ? `Friend bonus: +$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus}⚡`
+              : `Бонус другу: +$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus}⚡`}
+          </span>
+          <span className="font-mono-num text-slate-500 shrink-0 whitespace-nowrap">
+            {isEn
+              ? `${REFERRAL_CONFIG.maxClaimsPerUtcDay}/day · no total cap`
+              : `${REFERRAL_CONFIG.maxClaimsPerUtcDay}/день · без общего лимита`}
+          </span>
         </div>
       </div>
 
@@ -157,11 +165,11 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
         {!refState.referredByCode ? (
           bindCheck.allowed ? (
             <div className="space-y-2">
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <div className="text-[11px] text-slate-400 font-mono-num">
                 {isEn
-                  ? `Enter a friend's code while your account is new (Day ≤ ${REFERRAL_CONFIG.bindMaxDay}, < ${REFERRAL_CONFIG.bindMaxTrades} trades).`
-                  : `Введи код друга, пока аккаунт новый (День ≤ ${REFERRAL_CONFIG.bindMaxDay}, < ${REFERRAL_CONFIG.bindMaxTrades} сделок).`}
-              </p>
+                  ? `New accounts only: Day ≤ ${REFERRAL_CONFIG.bindMaxDay}, < ${REFERRAL_CONFIG.bindMaxTrades} trades`
+                  : `Только для новых: День ≤ ${REFERRAL_CONFIG.bindMaxDay}, < ${REFERRAL_CONFIG.bindMaxTrades} сделок`}
+              </div>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
@@ -356,10 +364,10 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
         </div>
 
         {refState.invitees.length === 0 ? (
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 text-xs text-slate-400 leading-relaxed">
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 text-xs text-slate-400">
             {isEn
-              ? 'No referred friends yet. Share your link — friends appear here after they join via your code and pass activation.'
-              : 'Пока нет приглашённых друзей. Поделись ссылкой — друзья появятся здесь, как только зайдут по твоему коду.'}
+              ? `No friends yet. Activation: ${REFERRAL_CONFIG.qualifyMinTrades} trades, Day ${REFERRAL_CONFIG.qualifyMinDay}, $${REFERRAL_CONFIG.qualifyMinNetWorth}.`
+              : `Пока никого. Активация друга: ${REFERRAL_CONFIG.qualifyMinTrades} сделки, День ${REFERRAL_CONFIG.qualifyMinDay}, $${REFERRAL_CONFIG.qualifyMinNetWorth}.`}
           </div>
         ) : (
           <div className="space-y-2">
@@ -455,31 +463,6 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
             })}
           </div>
         )}
-      </div>
-
-      {/* Anti-Abuse Fair Play Rules */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 sm:p-4 space-y-2">
-        <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{isEn ? 'Anti-Abuse Rules' : 'Защита от накрутки'}</span>
-        </div>
-        <ul className="space-y-1 text-[11px] text-slate-400 leading-relaxed">
-          <li>
-            {isEn
-              ? `• Code entry is blocked for self-invites and accounts past Day ${REFERRAL_CONFIG.bindMaxDay} or ${REFERRAL_CONFIG.bindMaxTrades}+ trades.`
-              : `• Самоприглашение и старые аккаунты (День > ${REFERRAL_CONFIG.bindMaxDay} или ${REFERRAL_CONFIG.bindMaxTrades}+ сделок) блокируются.`}
-          </li>
-          <li>
-            {isEn
-              ? `• Rewards unlock after real play: ${REFERRAL_CONFIG.qualifyMinTrades} trades, Day ${REFERRAL_CONFIG.qualifyMinDay}, $${REFERRAL_CONFIG.qualifyMinNetWorth} capital.`
-              : `• Награда открывается после игры: ${REFERRAL_CONFIG.qualifyMinTrades} сделки, День ${REFERRAL_CONFIG.qualifyMinDay}, капитал $${REFERRAL_CONFIG.qualifyMinNetWorth}.`}
-          </li>
-          <li>
-            {isEn
-              ? `• Payout cap: ${REFERRAL_CONFIG.maxClaimsPerUtcDay}/day (10m cooldown) and up to ${REFERRAL_CONFIG.maxLifetimeClaims} total.`
-              : `• Лимит выплат: ${REFERRAL_CONFIG.maxClaimsPerUtcDay}/день (пауза 10 мин) и до ${REFERRAL_CONFIG.maxLifetimeClaims} всего.`}
-          </li>
-        </ul>
       </div>
     </div>
   );

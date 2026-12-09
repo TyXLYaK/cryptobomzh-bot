@@ -17,6 +17,7 @@ import {
   type TourContextId,
 } from '../data/gameData';
 import type { GameState } from '../types/game';
+import { TradingPracticeChart, type PracticeScenarioId } from './TradingPracticeChart';
 
 const TOUR_CONTEXT_TITLES: Record<TourContextId, { icon: string; ru: string; en: string }> = {
   home: { icon: '🏠', ru: 'Дом и социальный лифт', en: 'Home & Social Ladder' },
@@ -37,7 +38,7 @@ const TOUR_CONTEXT_TITLES: Record<TourContextId, { icon: string; ru: string; en:
   mafia: { icon: '🎭', ru: 'Крипто-Мафия', en: 'Crypto Mafia' },
   battleship: { icon: '⚓', ru: 'Морской бой', en: 'Battleship' },
   race: { icon: '🏎️', ru: 'Крипто Гран-При', en: 'Crypto Grand Prix' },
-  donate: { icon: '⭐', ru: 'Магазин Stars', en: 'Stars Store' },
+  donate: { icon: '⭐', ru: 'Премиум магазин', en: 'Premium Shop' },
   referral: { icon: '🎁', ru: 'Рефералы', en: 'Referrals' },
 };
 
@@ -50,6 +51,8 @@ interface NormalizedStep {
   tour?: string;
   fallbackTour?: string;
   requiresAction: boolean;
+  practiceScenario?: PracticeScenarioId;
+  terms?: Array<{ sym: string; label: string }>;
 }
 
 interface HoleRect {
@@ -143,20 +146,26 @@ function findFirstClickableRect(el: HTMLElement | null): DOMRect | null {
 }
 
 function getSafeViewportBand() {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const vw = Math.round(vv?.width ?? window.innerWidth);
+  const vh = Math.round(vv?.height ?? window.innerHeight);
+  const offsetTop = Math.round(vv?.offsetTop ?? 0);
   const headerEl = document.querySelector('header');
   const headerRect = headerEl ? headerEl.getBoundingClientRect() : null;
-  const headerBottom = headerRect && headerRect.height > 0 ? headerRect.bottom : 0;
+  const headerBottom =
+    headerRect && headerRect.height > 0 && headerRect.bottom > offsetTop ? headerRect.bottom : offsetTop;
   const navEl = document.querySelector('nav.fixed.bottom-0');
   const navRect = navEl ? navEl.getBoundingClientRect() : null;
-  const navTop = vw < 1024 && navRect && navRect.height > 0 ? navRect.top : vh;
+  const navTop = vw < 1024 && navRect && navRect.height > 0 ? navRect.top : offsetTop + vh;
+
+  const safeTop = Math.max(offsetTop + 8, Math.round(headerBottom) + 8);
+  const safeBottom = Math.min(offsetTop + vh - 8, Math.round(navTop) - 8);
 
   return {
     vw,
     vh,
-    safeTop: Math.max(8, Math.round(headerBottom) + 8),
-    safeBottom: Math.min(vh - 8, Math.round(navTop) - 8),
+    safeTop,
+    safeBottom: Math.max(safeTop + 180, safeBottom),
   };
 }
 
@@ -183,6 +192,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
   const [tourStepIdx, setTourStepIdx] = useState(0);
   const [hole, setHole] = useState<HoleRect | null>(null);
   const [canInteractWithHole, setCanInteractWithHole] = useState(false);
+  const [practiceCompletedKey, setPracticeCompletedKey] = useState<string>('');
   const [isAutoScrolling, setIsAutoScrolling] = useState(false);
   const [placement, setPlacement] = useState<CardPlacement>(() => ({
     mode: 'center',
@@ -222,6 +232,8 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
         tour: item.tour,
         fallbackTour: item.fallbackTour,
         requiresAction: Boolean(item.requiresAction),
+        practiceScenario: item.practiceScenario,
+        terms: en ? item.enTerms : item.ruTerms,
       }));
     }
     const items = contextId ? CONTEXT_TOURS[contextId] || [] : [];
@@ -233,6 +245,8 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
       tour: item.tour,
       fallbackTour: item.fallbackTour,
       requiresAction: Boolean(item.requiresAction),
+      practiceScenario: item.practiceScenario,
+      terms: en ? item.enTerms : item.ruTerms,
     }));
   }, [mode, contextId, en]);
 
@@ -245,16 +259,40 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
   const stepTour = step?.tour || '';
   const stepFallback = step?.fallbackTour || '';
   const stepRequiresAction = Boolean(step?.requiresAction);
+  const stepPractice = step?.practiceScenario;
   const hasStep = Boolean(step);
-  const stepKey = `${mode}:${contextId || 'tut'}:${activeIdx}:${stepTour}`;
+  const stepKey = `${mode}:${contextId || 'tut'}:${activeIdx}:${stepTour}:${stepPractice || ''}`;
 
   const measureAndPlace = useCallback(() => {
     if (typeof window === 'undefined' || !hasStep) return;
     const { vw, vh, safeTop, safeBottom } = getSafeViewportBand();
-    const cardW = Math.min(404, Math.max(264, vw - 20));
+    const cardW = Math.min(412, Math.max(268, vw - 16));
     const cardLeft = Math.round((vw - cardW) / 2);
+    const safeSpan = Math.max(200, safeBottom - safeTop);
     const liveH = cardRef.current?.getBoundingClientRect().height || 0;
-    const measuredH = Math.max(150, Math.min(430, liveH > 40 ? Math.round(liveH) : cardHeightRef.current));
+    const measuredH = Math.max(
+      148,
+      Math.min(safeSpan, liveH > 40 ? Math.round(liveH) : cardHeightRef.current)
+    );
+
+    // Interactive mini-chart steps always render centered with clean safe-area fit
+    if (stepPractice) {
+      setCanInteractWithHole((prev) => (prev === false ? prev : false));
+      setHole((prev) => (prev === null ? prev : null));
+      const maxH = Math.min(540, Math.max(220, safeSpan - 8));
+      const effectiveH = Math.min(measuredH, maxH);
+      const centeredTop = Math.round(safeTop + Math.max(4, (safeSpan - effectiveH) / 2));
+      const nextPlacement: CardPlacement = {
+        mode: 'center',
+        top: Math.max(safeTop + 4, Math.min(safeBottom - effectiveH - 4, centeredTop)),
+        left: cardLeft,
+        width: cardW,
+        maxHeight: maxH,
+        arrowLeftPx: Math.round(cardW / 2),
+      };
+      setPlacement((prev) => (samePlacement(prev, nextPlacement) ? prev : nextPlacement));
+      return;
+    }
 
     const found = findTourElement(stepTour || undefined, stepFallback || undefined);
     const targetEl = found?.el ?? null;
@@ -264,11 +302,12 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
 
     if (!targetEl) {
       setHole((prev) => (prev === null ? prev : null));
-      const avail = Math.max(160, safeBottom - safeTop - 16);
-      const centeredTop = Math.round(safeTop + Math.max(0, (avail - measuredH) / 2));
+      const avail = Math.max(160, safeSpan - 12);
+      const effectiveH = Math.min(measuredH, avail);
+      const centeredTop = Math.round(safeTop + Math.max(0, (avail - effectiveH) / 2));
       const nextPlacement: CardPlacement = {
         mode: 'center',
-        top: Math.max(safeTop, centeredTop),
+        top: Math.max(safeTop + 4, centeredTop),
         left: cardLeft,
         width: cardW,
         maxHeight: avail,
@@ -290,9 +329,8 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
     };
     setHole((prev) => (sameHole(prev, nextHole) ? prev : nextHole));
 
-    const safeSpan = Math.max(240, safeBottom - safeTop);
-    const minReadableH = Math.min(245, Math.max(195, Math.round(safeSpan * 0.42)));
-    const desiredMaxH = Math.min(410, Math.max(minReadableH, Math.round(safeSpan * 0.72)));
+    const minReadableH = Math.min(230, Math.max(168, Math.round(safeSpan * 0.38)));
+    const desiredMaxH = Math.min(400, Math.max(minReadableH, Math.round(safeSpan * 0.7)));
 
     const gap = 8;
     const availBelow = Math.max(0, safeBottom - (nextHole.bottom + gap));
@@ -369,7 +407,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
       };
       setPlacement((prev) => (samePlacement(prev, nextPlacement) ? prev : nextPlacement));
     }
-  }, [hasStep, stepTour, stepFallback, stepRequiresAction]);
+  }, [hasStep, stepTour, stepFallback, stepRequiresAction, stepPractice]);
 
   const measureRef = useRef(measureAndPlace);
   measureRef.current = measureAndPlace;
@@ -426,7 +464,10 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
 
   // Auto-frame highlighted target smoothly when step changes
   useEffect(() => {
-    if (!hasStep) return;
+    if (!hasStep || stepPractice) {
+      measureRef.current();
+      return;
+    }
     if (lastScrolledKeyRef.current === stepKey) return;
     lastScrolledKeyRef.current = stepKey;
 
@@ -470,7 +511,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [hasStep, stepKey, stepTour, stepFallback, runSmoothScroll]);
+  }, [hasStep, stepKey, stepTour, stepFallback, stepPractice, runSmoothScroll]);
 
   // Cancel any in-flight scroll animation on unmount
   useEffect(() => {
@@ -514,11 +555,13 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
       rafId = window.requestAnimationFrame(() => measureRef.current());
     };
     window.addEventListener('resize', schedule, { passive: true });
+    window.visualViewport?.addEventListener('resize', schedule);
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', schedule);
+      window.visualViewport?.removeEventListener('resize', schedule);
     };
-  }, [hasStep, activeIdx, mode, contextId, stepTour, stepFallback, chromeHiddenKey]);
+  }, [hasStep, activeIdx, mode, contextId, stepTour, stepFallback, stepPractice, chromeHiddenKey]);
 
   // Strictly lock manual page scroll & keyboard page scroll during smart tour
   useEffect(() => {
@@ -706,22 +749,28 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
             }}
           />
 
-          {/* Interactive Tap Beacon */}
-          {actionRequired && (
-            <div
-              style={{
-                top: Math.max(4, hole.top - 11),
-                left: Math.min(
-                  (typeof window !== 'undefined' ? window.innerWidth : 380) - 96,
-                  Math.max(8, hole.left + 8)
-                ),
-              }}
-              className="fixed z-[74] pointer-events-none px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black shadow-lg flex items-center gap-1"
-            >
-              <span>👆</span>
-              <span>{en ? 'Tap here' : 'Нажми'}</span>
-            </div>
-          )}
+          {/* Interactive Tap Beacon (hidden if it would collide with the tooltip card) */}
+          {actionRequired && (() => {
+            const beaconTop = Math.max(8, hole.top - 12);
+            const cardBottomEst = placement.top + Math.min(cardHeightRef.current || 220, placement.maxHeight);
+            const overlapsCard = beaconTop + 22 > placement.top - 4 && beaconTop < cardBottomEst + 4;
+            if (overlapsCard) return null;
+            return (
+              <div
+                style={{
+                  top: beaconTop,
+                  left: Math.min(
+                    (typeof window !== 'undefined' ? window.innerWidth : 380) - 96,
+                    Math.max(8, hole.left + 8)
+                  ),
+                }}
+                className="fixed z-[74] pointer-events-none px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black shadow-lg flex items-center gap-1"
+              >
+                <span>👆</span>
+                <span>{en ? 'Tap here' : 'Нажми'}</span>
+              </div>
+            );
+          })()}
         </>
       ) : (
         <div className="fixed inset-0 bg-black/68 backdrop-blur-[1px] pointer-events-auto touch-none" />
@@ -764,16 +813,30 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
               {headerBadge}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            title={en ? 'Exit guide' : 'Закрыть обучение'}
-            aria-label={en ? 'Exit guide' : 'Закрыть обучение'}
-            className="h-7 px-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10.5px] font-bold flex items-center gap-1 shrink-0 transition"
-          >
-            <span>{en ? 'Exit' : 'Выйти'}</span>
-            <X className="w-3 h-3" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isTutorial && onOpenFullHelp && (
+              <button
+                type="button"
+                onClick={onOpenFullHelp}
+                title={en ? 'Full Rules' : 'Полные правила'}
+                aria-label={en ? 'Full Rules' : 'Полные правила'}
+                className="h-7 px-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-sky-300 text-[10.5px] font-bold flex items-center gap-1 shrink-0 transition"
+              >
+                <HelpCircle className="w-3 h-3 shrink-0" />
+                <span className="hidden xs:inline sm:inline">{en ? 'Rules' : 'Справка'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleClose}
+              title={en ? 'Exit guide' : 'Закрыть обучение'}
+              aria-label={en ? 'Exit guide' : 'Закрыть обучение'}
+              className="h-7 px-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10.5px] font-bold flex items-center gap-1 shrink-0 transition"
+            >
+              <span>{en ? 'Exit' : 'Выйти'}</span>
+              <X className="w-3 h-3 shrink-0" />
+            </button>
+          </div>
         </div>
 
         {/* Sandbox Notice Banner */}
@@ -801,7 +864,15 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
             {step.body}
           </p>
 
-          {step.what && (
+          {stepPractice && (
+            <TradingPracticeChart
+              scenario={stepPractice}
+              lang={state.lang}
+              onComplete={() => setPracticeCompletedKey(stepKey)}
+            />
+          )}
+
+          {!stepPractice && step.what && (
             <div
               className={`rounded-xl px-2 sm:px-2.5 py-1 sm:py-1.5 flex items-start gap-1.5 sm:gap-2 border ${
                 actionRequired
@@ -833,7 +904,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
             </div>
           )}
 
-          {step.why && (
+          {!stepPractice && step.why && (
             <div className="rounded-xl bg-[#070a12] border border-slate-700/80 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] leading-snug text-slate-300">
               <span className="font-extrabold text-sky-300">
                 {en ? 'How it works: ' : 'Зачем: '}
@@ -842,13 +913,31 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
             </div>
           )}
 
-          {!step.why && step.action && (
+          {!stepPractice && !step.why && step.action && (
             <div className="text-[11px] font-semibold text-emerald-300 leading-snug">
               {step.action}
             </div>
           )}
 
-          {isTutorial && activeIdx === 0 && onQuickFirstBuy && (
+          {step.terms && step.terms.length > 0 && (
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {en ? 'Key symbols' : 'Обозначения'}
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-snug">
+                {step.terms.map((term) => (
+                  <div key={term.sym} className="inline-flex items-baseline gap-1 min-w-0">
+                    <span className="font-mono-num font-black text-amber-300 shrink-0">
+                      {term.sym}
+                    </span>
+                    <span className="text-slate-300">— {term.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isTutorial && activeIdx === 1 && onQuickFirstBuy && (
             <button
               type="button"
               onClick={() => {
@@ -857,7 +946,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
                 onQuickFirstBuy();
                 window.setTimeout(() => handleNext(), 170);
               }}
-              className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center transition active:scale-[0.98] shadow-lg shadow-emerald-950/40"
+              className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center transition active:scale-[0.98] shadow-lg shadow-emerald-950/40"
             >
               {en
                 ? `Test Buy: ${state.selectedCoin} (25% Sandbox)`
@@ -866,9 +955,9 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
           )}
         </div>
 
-        {/* Footer Controls */}
-        <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 border-t border-slate-800/80 bg-[#070a12]/90 rounded-b-2xl flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 min-w-0">
+        {/* Footer Controls (overlap-proof flex-wrap layout for narrow & scaled mobile fonts) */}
+        <div className="px-2.5 sm:px-3 py-2 border-t border-slate-800/80 bg-[#070a12]/90 rounded-b-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {totalSteps > 1 && (
               <div className="flex items-center gap-1">
                 {rawSteps.map((_, idx) => (
@@ -877,42 +966,41 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
                     aria-hidden="true"
                     className={`h-1.5 rounded-full transition-all ${
                       idx === activeIdx
-                        ? 'w-5 bg-emerald-400'
+                        ? 'w-4 bg-emerald-400'
                         : idx < activeIdx
-                          ? 'w-2 bg-emerald-500/50'
-                          : 'w-2 bg-slate-700'
+                          ? 'w-1.5 bg-emerald-500/50'
+                          : 'w-1.5 bg-slate-700'
                     }`}
                   />
                 ))}
               </div>
             )}
-            {!isTutorial && onOpenFullHelp && (
-              <button
-                type="button"
-                onClick={onOpenFullHelp}
-                className="h-8 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-300 text-[10.5px] font-bold flex items-center gap-1 shrink-0"
-              >
-                <HelpCircle className="w-3 h-3" />
-                <span>{en ? 'Rules' : 'Правила'}</span>
-              </button>
-            )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 ml-auto shrink-0">
             {activeIdx > 0 && (
               <button
                 type="button"
                 onClick={handlePrev}
-                className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-0.5 transition"
+                className="min-h-[38px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-0.5 shrink-0 whitespace-nowrap transition"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.tourBack}</span>
               </button>
             )}
 
-            {actionRequired ? (
+            {stepPractice && practiceCompletedKey !== stepKey ? (
+              <button
+                type="button"
+                onClick={handleNext}
+                className="min-h-[38px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap transition"
+              >
+                <span>{en ? 'Skip demo' : 'Пропустить'}</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            ) : actionRequired ? (
               <div
-                className="min-h-[38px] px-3 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 text-[11px] font-extrabold flex items-center gap-1.5 shrink-0"
+                className="min-h-[38px] px-2.5 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 text-[11px] font-extrabold flex items-center gap-1 shrink-0 whitespace-nowrap"
                 title={
                   en
                     ? 'Tap the highlighted control on screen to continue'
@@ -923,22 +1011,22 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
                 <span>
                   {en
                     ? placement.mode === 'above' || placement.mode === 'dock-top'
-                      ? 'Tap button below'
+                      ? 'Tap below'
                       : placement.mode === 'below' || placement.mode === 'dock-bottom'
-                        ? 'Tap button above'
-                        : 'Tap highlighted'
+                        ? 'Tap above'
+                        : 'Tap target'
                     : placement.mode === 'above' || placement.mode === 'dock-top'
-                      ? 'Нажми кнопку ниже'
+                      ? 'Нажми ниже'
                       : placement.mode === 'below' || placement.mode === 'dock-bottom'
-                        ? 'Нажми кнопку выше'
-                        : 'Нажми на кнопку'}
+                        ? 'Нажми выше'
+                        : 'Нажми цель'}
                 </span>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={handleNext}
-                className="min-h-[38px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1 transition active:scale-[0.98]"
+                className="min-h-[38px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-[0.98]"
               >
                 <span>
                   {isLast
@@ -949,7 +1037,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
                         : 'Готово'
                     : t.nextBtn}
                 </span>
-                {!isLast && <ChevronRight className="w-3.5 h-3.5" />}
+                {!isLast && <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
               </button>
             )}
           </div>

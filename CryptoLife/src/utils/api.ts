@@ -1615,6 +1615,8 @@ export interface RemoteClan {
   totalPoints: number;
   createdAt: string;
   level?: number;
+  clanXp?: number;
+  clanTreasury?: number;
   maxMembers?: number;
 }
 
@@ -1631,18 +1633,22 @@ export interface RemoteClanMember {
   isOnline: boolean;
   isFounder: boolean;
   hidden?: boolean;
+  joinedAt?: string;
 }
 
 export interface ClanRosterDetails {
   members: RemoteClanMember[];
   clanMotto?: string;
   clanIcon?: string;
+  founderUserId?: string;
+  founderName?: string;
   roleLabels?: ClanRoleLabels;
   myRole?: ClanRoleId;
   myTag?: string;
   isMember?: boolean;
   clanLevel?: number;
   clanXp?: number;
+  clanTreasury?: number;
   maxMembers?: number;
   deputyCount?: number;
   officerCount?: number;
@@ -1678,6 +1684,8 @@ export async function fetchClanRosterDetails(tag: string): Promise<ClanRosterDet
     members: res.members as RemoteClanMember[],
     clanMotto: typeof res.clanMotto === 'string' ? res.clanMotto : undefined,
     clanIcon: typeof res.clanIcon === 'string' ? res.clanIcon : undefined,
+    founderUserId: typeof res.founderUserId === 'string' ? res.founderUserId : undefined,
+    founderName: typeof res.founderName === 'string' ? res.founderName : undefined,
     roleLabels:
       res.roleLabels && typeof res.roleLabels === 'object' ? (res.roleLabels as ClanRoleLabels) : undefined,
     myRole: typeof res.myRole === 'string' ? (res.myRole as ClanRoleId) : undefined,
@@ -1685,6 +1693,7 @@ export async function fetchClanRosterDetails(tag: string): Promise<ClanRosterDet
     isMember: typeof res.isMember === 'boolean' ? res.isMember : undefined,
     clanLevel: typeof res.clanLevel === 'number' ? res.clanLevel : undefined,
     clanXp: typeof res.clanXp === 'number' ? res.clanXp : undefined,
+    clanTreasury: typeof res.clanTreasury === 'number' ? res.clanTreasury : undefined,
     maxMembers: typeof res.maxMembers === 'number' ? res.maxMembers : undefined,
     deputyCount: typeof res.deputyCount === 'number' ? res.deputyCount : undefined,
     officerCount: typeof res.officerCount === 'number' ? res.officerCount : undefined,
@@ -1747,10 +1756,52 @@ export async function joinClanRemote(tag: string): Promise<{ ok: boolean; clan?:
   }
 }
 
-export async function leaveClanRemote(): Promise<boolean> {
-  if (!token) return false;
-  const res = await request('/clans/leave', { method: 'POST', body: '{}' });
-  return Boolean(res?.ok);
+export async function leaveClanRemote(): Promise<{
+  ok: boolean;
+  disbanded?: boolean;
+  newLeaderId?: string;
+  newLeaderName?: string;
+  error?: string;
+}> {
+  return postClanAction('/clans/leave', {});
+}
+
+export async function disbandClanRemote(confirmTag: string): Promise<{
+  ok: boolean;
+  disbandedTag?: string;
+  error?: string;
+}> {
+  return postClanAction('/clans/disband', { confirmTag });
+}
+
+export async function contributeClanRemote(amountUsd: number): Promise<{
+  ok: boolean;
+  amountUsd?: number;
+  gainedXp?: number;
+  gainedSeasonPts?: number;
+  clanXp?: number;
+  clanTreasury?: number;
+  balance?: number;
+  clanContribTotal?: number;
+  seasonBonusPoints?: number;
+  stress?: number;
+  error?: string;
+}> {
+  return postClanAction('/clans/contribute', { amountUsd });
+}
+
+export async function researchClanRemote(
+  payload: { action: 'buy'; upgradeId: string } | { action: 'reset' }
+): Promise<{
+  ok: boolean;
+  clanXp?: number;
+  clanTreasury?: number;
+  research?: string[];
+  roleLabels?: ClanRoleLabels;
+  refund?: number;
+  error?: string;
+}> {
+  return postClanAction('/clans/research', payload);
 }
 
 async function postClanAction<T extends { ok?: boolean; error?: string }>(
@@ -1782,7 +1833,6 @@ export async function updateClanRemote(payload: {
   motto?: string;
   icon?: string;
   announcement?: string;
-  research?: string[];
 }): Promise<{ ok: boolean; motto?: string; icon?: string; roleLabels?: ClanRoleLabels; error?: string }> {
   return postClanAction('/clans/update', payload);
 }

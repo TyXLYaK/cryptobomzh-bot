@@ -260,10 +260,6 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
           </div>
         </div>
 
-        <p className="text-xs text-slate-400 leading-relaxed">
-          {isEn ? round.token.enTagline : round.token.ruTagline}
-        </p>
-
         {/* Phase progress bar */}
         <div className="h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
           <div
@@ -378,11 +374,6 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
                   </div>
                 </div>
               </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {isEn
-                  ? 'Get ready! Once trading opens, sell on a green wave before the launch hype fades.'
-                  : 'Готовься к открытию торгов: на старте сможешь зафиксировать иксы в любую секунду, пока хайп не остыл.'}
-              </p>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -536,22 +527,32 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
               </button>
             </div>
           ) : (
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 flex items-start gap-2.5 text-xs text-slate-400 leading-relaxed">
-              <Flame className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-              <span>
-                {isEn
-                  ? `Trading for $${round.token.ticker} is live! Watch the launch curve — the next subscription window opens right after this round.`
-                  : `Торги $${round.token.ticker} уже идут! Наблюдай за свечой — подписка на следующий токен откроется после завершения раунда.`}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-300">
+              <span className="flex items-center gap-2 min-w-0 truncate">
+                <Flame className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="truncate">
+                  {isEn
+                    ? `$${round.token.ticker} trading live · next entry soon`
+                    : `Торги $${round.token.ticker} идут · ждём новый раунд`}
+                </span>
+              </span>
+              <span className="font-mono-num font-bold text-amber-300 shrink-0">
+                {round.phaseSecLeft}s
               </span>
             </div>
           )
         ) : (
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
-            <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-            <span>
-              {isEn
-                ? `$${round.token.ticker} launch wrapped at x${round.closeMult.toFixed(2)} (ATH x${round.athMult.toFixed(2)}). Next token opens in ${round.phaseSecLeft}s.`
-                : `Запуск $${round.token.ticker} завершился на x${round.closeMult.toFixed(2)} (пик ATH x${round.athMult.toFixed(2)}). Новый токен через ${round.phaseSecLeft}с.`}
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-300">
+            <span className="flex items-center gap-2 min-w-0 truncate">
+              <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate font-mono-num">
+                {isEn
+                  ? `Closed x${round.closeMult.toFixed(2)} · ATH x${round.athMult.toFixed(2)}`
+                  : `Итог x${round.closeMult.toFixed(2)} · пик x${round.athMult.toFixed(2)}`}
+              </span>
+            </span>
+            <span className="font-mono-num font-bold text-indigo-300 shrink-0">
+              {round.phaseSecLeft}s
             </span>
           </div>
         )}

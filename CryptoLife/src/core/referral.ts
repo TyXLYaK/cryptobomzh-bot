@@ -27,9 +27,8 @@ export const REFERRAL_CONFIG = {
   inviteeRewardFocus: 20,
   inviterPerFriendCash: 45,
   inviterPerFriendSeasonPts: 30,
-  /** Inviter caps & rate limiting (anti-farm) */
+  /** Inviter daily rate limiting (anti-farm, no total lifetime cap) */
   maxClaimsPerUtcDay: 3,
-  maxLifetimeClaims: 20,
   claimCooldownMs: 10 * 60 * 1000,
 } as const;
 
@@ -260,8 +259,7 @@ export function getClaimableReferralCount(
   const cooldownDone = nowMs - (ref.lastClaimAtMs || 0) >= REFERRAL_CONFIG.claimCooldownMs;
   if (
     cooldownDone &&
-    usedToday < REFERRAL_CONFIG.maxClaimsPerUtcDay &&
-    ref.totalClaimedInvitees < REFERRAL_CONFIG.maxLifetimeClaims
+    usedToday < REFERRAL_CONFIG.maxClaimsPerUtcDay
   ) {
     const claimableInvitees = ref.invitees.filter((i) => i.qualified && !i.rewardClaimed).length;
     if (claimableInvitees > 0) count += 1;

@@ -186,15 +186,46 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
 
   return (
     <div className="screen-enter space-y-2.5">
-      {/* Compact Live Try-On Bar */}
-      <div className="rounded-2xl bg-[#0c101b] border border-amber-400/30 px-3 py-2.5 flex items-center justify-between gap-2.5">
+      {/* Premium Shop Header + Live Try-On Bar */}
+      <div className="rounded-2xl bg-[#0c101b] border border-amber-400/30 p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base leading-none shrink-0">⭐</span>
+            <h2 className="text-sm font-extrabold text-white tracking-tight truncate">
+              {isEn ? 'Premium Shop' : 'Премиум магазин'}
+            </h2>
+          </div>
+          {isTryingOn ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewAvatarId(null);
+                setPreviewCosmeticId(null);
+              }}
+              className="min-h-[32px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>{isEn ? 'Reset' : 'Сброс'}</span>
+            </button>
+          ) : isPaddle ? (
+            <span className="text-xs font-extrabold font-mono-num text-emerald-300 shrink-0 whitespace-nowrap flex items-center gap-1">
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>USD</span>
+            </span>
+          ) : (
+            <span className="text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
+              ⭐ Stars
+            </span>
+          )}
+        </div>
+
         <div className="flex items-center gap-2.5 min-w-0">
           <div
             className={`w-11 h-11 rounded-xl bg-slate-900 border overflow-hidden shrink-0 flex items-center justify-center ${shownCosmetic.ringClass}`}
           >
             <AvatarDisplay avatar={shownAvatar} emojiClassName="text-2xl" alt={playerName} />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 min-w-0">
               <span className="text-xs font-extrabold text-white truncate">{playerName}</span>
               {hasVipActive(state, nowMs) && (
@@ -226,29 +257,6 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
             </div>
           </div>
         </div>
-
-        {isTryingOn ? (
-          <button
-            type="button"
-            onClick={() => {
-              setPreviewAvatarId(null);
-              setPreviewCosmeticId(null);
-            }}
-            className="min-h-[34px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition whitespace-nowrap"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>{isEn ? 'Reset' : 'Сброс'}</span>
-          </button>
-        ) : isPaddle ? (
-          <span className="text-xs font-extrabold font-mono-num text-emerald-300 shrink-0 whitespace-nowrap flex items-center gap-1">
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>USD</span>
-          </span>
-        ) : (
-          <span className="text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
-            ⭐ Stars
-          </span>
-        )}
       </div>
 
       {isPaddle ? (

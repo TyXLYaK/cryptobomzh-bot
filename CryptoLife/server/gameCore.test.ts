@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { evaluateAchievements } from '../src/core/achievements';
+import { sanitizeAndVerifySync } from '../src/core/antiCheat';
 import { applyCommand } from '../src/core/commands';
 import { BALANCE } from '../src/core/balance';
 import {
@@ -15,7 +16,7 @@ import {
   computeCopySessionState,
 } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
-import { REFERRAL_CONFIG } from '../src/core/referral';
+import { getClaimableReferralCount, REFERRAL_CONFIG } from '../src/core/referral';
 import { hydrateState, parseSave, serializeSave } from '../src/core/save';
 import { createCounterRng } from '../src/core/rng';
 import { FEATURE_UNLOCK_ORDER, getUnlockedFeatures } from '../src/core/unlocks';
@@ -95,14 +96,16 @@ describe('gross assets & anti-hiding invariants', () => {
 });
 
 describe('spot, limit & futures anti-abuse', () => {
-  test('dust spot sells cannot farm daily trades or clan XP', () => {
+  test('dust and sub-$10 spot sells cannot farm daily trades or clan XP, and unprofitable sells give no clan XP', () => {
     const coins = createInitialCoins();
+    const initial = createInitialState();
     const state = {
-      ...createInitialState(),
+      ...initial,
       syndicateId: 'syn_custom',
       customSyndicate: { tag: 'TEST', name: 'Test Clan', icon: '🚀', isFounder: true },
       selectedCoin: 'TON' as const,
-      holdings: { ...createInitialState().holdings, TON: 1 },
+      holdings: { ...initial.holdings, TON: 10 },
+      avgEntryPrices: { ...initial.avgEntryPrices, TON: 4 },
       clanXp: 60,
     };
 
@@ -116,16 +119,41 @@ describe('spot, limit & futures anti-abuse', () => {
     expect(dustSell.state.stats.tradesCount).toBe(0);
     expect(dustSell.state.clanXp).toBe(60);
 
-    // Real sell (>= $1) counts properly
-    const realSell = applyCommand(
+    // Sub-$10 micro-sell (~$6.40) also does not count for trade quests or clan XP
+    const microSell = applyCommand(
       dustSell.state,
-      { type: 'spotTrade', side: 'sell', qty: 0.5, nowMs: 1_700_000_001_000 },
+      { type: 'spotTrade', side: 'sell', qty: 1, nowMs: 1_700_000_000_500 },
+      { coins }
+    );
+    expect(microSell.ok).toBe(true);
+    expect(microSell.state.dailyStats.tradesToday).toBe(0);
+    expect(microSell.state.stats.tradesCount).toBe(0);
+    expect(microSell.state.clanXp).toBe(60);
+
+    // Profitable real sell (>= $10, sold above $4 avg cost) counts trade and grants clan XP
+    const realSell = applyCommand(
+      microSell.state,
+      { type: 'spotTrade', side: 'sell', qty: 2, nowMs: 1_700_000_001_000 },
       { coins }
     );
     expect(realSell.ok).toBe(true);
     expect(realSell.state.dailyStats.tradesToday).toBe(1);
     expect(realSell.state.stats.tradesCount).toBe(1);
     expect(realSell.state.clanXp).toBeGreaterThan(60);
+
+    // Unprofitable real sell (>= $10, sold below $20 avg cost) counts trade but does NOT grant clan XP
+    const xpAfterProfit = realSell.state.clanXp;
+    const losingSell = applyCommand(
+      {
+        ...realSell.state,
+        avgEntryPrices: { ...realSell.state.avgEntryPrices, TON: 20 },
+      },
+      { type: 'spotTrade', side: 'sell', qty: 2, nowMs: 1_700_000_002_000 },
+      { coins }
+    );
+    expect(losingSell.ok).toBe(true);
+    expect(losingSell.state.dailyStats.tradesToday).toBe(2);
+    expect(losingSell.state.clanXp).toBe(xpAfterProfit);
   });
 
   test('buy limit order locks fee-inclusive USD and rejects dust orders', () => {
@@ -207,9 +235,9 @@ describe('spot, limit & futures anti-abuse', () => {
     expect(profitClose.state.stats.tradesCount).toBe(1);
   });
 
-  test('bank borrow/repay reject invalid amounts and enforce credit cap', () => {
+  test('bank borrow/repay reject invalid or dust amounts, enforce credit cap, and block micro-repay stress wipe', () => {
     const coins = createInitialCoins();
-    const state = createInitialState();
+    const state = { ...createInitialState(), balance: 200, stress: 60 };
 
     expect(applyCommand(state, { type: 'borrow', amount: -50 }, { coins }).ok).toBe(false);
     expect(applyCommand(state, { type: 'borrow', amount: Number.NaN }, { coins }).ok).toBe(false);
@@ -218,6 +246,61 @@ describe('spot, limit & futures anti-abuse', () => {
     const borrowed = applyCommand(state, { type: 'borrow', amount: 500 }, { coins });
     expect(borrowed.ok).toBe(true);
     expect(borrowed.state.debt).toBe(150); // home_box credit cap
+
+    // Dust repayment (< $1 while debt >= $1) rejected
+    const dustRepay = applyCommand(borrowed.state, { type: 'repay', amount: 0.01 }, { coins });
+    expect(dustRepay.ok).toBe(false);
+
+    // Small partial repayment ($5 on $150 debt) reduces debt but does NOT grant free stress relief
+    const smallRepay = applyCommand(borrowed.state, { type: 'repay', amount: 5 }, { coins });
+    expect(smallRepay.ok).toBe(true);
+    expect(smallRepay.state.stress).toBe(borrowed.state.stress);
+
+    // Substantial repayment (>= $20) grants stress relief
+    const realRepay = applyCommand(smallRepay.state, { type: 'repay', amount: 25 }, { coins });
+    expect(realRepay.ok).toBe(true);
+    expect(realRepay.state.stress).toBeLessThan(smallRepay.state.stress);
+  });
+
+  test('anti-cheat blocks zero-activity seasonBonusPoints inflation and dailyTournamentPnl forgery', () => {
+    const coins = createInitialCoins();
+    const nowMs = Date.UTC(2026, 11, 9, 12, 0, 0);
+    const baseState = {
+      ...createInitialState(),
+      balance: 250,
+      seasonBonusPoints: 100,
+      dailyTournamentPnl: 0,
+      syndicateId: 'syn_custom',
+      customSyndicate: { tag: 'TEST', name: 'Test', icon: '⚔️', isFounder: true },
+    } as unknown as Record<string, unknown>;
+
+    // Attempting to inject +450 seasonBonusPoints with zero activity is rejected & clamped
+    const bonusTamper = sanitizeAndVerifySync({
+      existingState: baseState,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 15_000,
+      incomingState: { ...baseState, seasonBonusPoints: 550 },
+      incomingCoins: coins,
+      isInClan: true,
+      nowMs,
+    });
+    expect(bonusTamper.ok).toBe(false);
+    expect(bonusTamper.reason).toBe('invalid_payload_values');
+    expect(Number(bonusTamper.verifiedState.seasonBonusPoints)).toBe(100);
+
+    // Attempting to inject +300 dailyTournamentPnl with zero activity and no market exposure is rejected
+    const pnlTamper = sanitizeAndVerifySync({
+      existingState: baseState,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 15_000,
+      incomingState: { ...baseState, dailyTournamentPnl: 300 },
+      incomingCoins: coins,
+      isInClan: true,
+      nowMs,
+    });
+    expect(pnlTamper.ok).toBe(false);
+    expect(pnlTamper.reason).toBe('invalid_payload_values');
+    expect(Number(pnlTamper.verifiedState.dailyTournamentPnl)).toBe(0);
   });
 });
 
@@ -1034,6 +1117,90 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
         expect(s.tour.length).toBeGreaterThan(2);
       }
     }
+    expect(TUTORIAL_CONTENT[0].practiceScenario).toBe('spot');
+    expect(CONTEXT_TOURS['market:spot'].some((s) => s.practiceScenario === 'spot')).toBe(true);
+    expect(CONTEXT_TOURS['market:limit'].some((s) => s.practiceScenario === 'limit')).toBe(true);
+    expect(CONTEXT_TOURS['market:futures'].some((s) => s.practiceScenario === 'futures')).toBe(true);
+    expect(CONTEXT_TOURS['market:options'].some((s) => s.practiceScenario === 'options')).toBe(true);
+    expect(CONTEXT_TOURS['market:listing'].some((s) => s.practiceScenario === 'listing')).toBe(true);
+  });
+
+  test('referral rewards allow unlimited lifetime invitees while enforcing daily UTC cap and cooldown', () => {
+    const coins = createInitialCoins();
+    const day1Start = Date.UTC(2026, 11, 10, 10, 0, 0);
+    const day2Start = Date.UTC(2026, 11, 11, 10, 0, 0);
+
+    const invitees = Array.from({ length: 5 }, (_, idx) => ({
+      id: `inv_${idx + 1}`,
+      nick: `Friend${idx + 1}`,
+      joinedAtMs: day1Start - 86_400_000,
+      tradesCount: 5,
+      day: 3,
+      netWorth: 250,
+      qualified: true,
+      rewardClaimed: false,
+    }));
+
+    // Player already claimed 25 lifetime referrals (> old 20 cap) and has 5 new qualified invitees
+    let state = {
+      ...createInitialState(),
+      referral: {
+        ...createInitialState().referral,
+        invitees,
+        claimedMilestoneIds: ['ref_m1', 'ref_m3', 'ref_m5', 'ref_m10'],
+        totalClaimedInvitees: 25,
+        dailyClaimsCount: 0,
+        dailyClaimsDate: '2026-12-10',
+        lastClaimAtMs: 0,
+      },
+    };
+
+    expect(getClaimableReferralCount(state, 500, day1Start)).toBe(1);
+
+    // 3 claims succeed on day 1 (spaced past 10m cooldown) -> reaches 28 lifetime claims
+    for (let i = 0; i < REFERRAL_CONFIG.maxClaimsPerUtcDay; i++) {
+      const t = day1Start + i * (REFERRAL_CONFIG.claimCooldownMs + 5_000);
+      const res = applyCommand(
+        state,
+        { type: 'claimInviterReward', inviteeId: `inv_${i + 1}`, nowMs: t },
+        { coins }
+      );
+      expect(res.ok).toBe(true);
+      state = res.state;
+    }
+    expect(state.referral.totalClaimedInvitees).toBe(28);
+    expect(state.referral.dailyClaimsCount).toBe(3);
+
+    // 4th claim on same UTC day is blocked by daily limit even past cooldown
+    const sameDayBlockedTime = day1Start + 4 * (REFERRAL_CONFIG.claimCooldownMs + 5_000);
+    const sameDayBlocked = applyCommand(
+      state,
+      { type: 'claimInviterReward', inviteeId: 'inv_4', nowMs: sameDayBlockedTime },
+      { coins }
+    );
+    expect(sameDayBlocked.ok).toBe(false);
+    expect(sameDayBlocked.error).toBe('limit');
+    expect(getClaimableReferralCount(state, 500, sameDayBlockedTime)).toBe(0);
+
+    // Next UTC day resets daily quota and lets player claim #29 with no lifetime ceiling
+    expect(getClaimableReferralCount(state, 500, day2Start)).toBe(1);
+    const nextDayClaim = applyCommand(
+      state,
+      { type: 'claimInviterReward', inviteeId: 'inv_4', nowMs: day2Start },
+      { coins }
+    );
+    expect(nextDayClaim.ok).toBe(true);
+    expect(nextDayClaim.state.referral.totalClaimedInvitees).toBe(29);
+    expect(nextDayClaim.state.referral.dailyClaimsCount).toBe(1);
+
+    // Cooldown immediately blocks #30 right after #29
+    const cooldownBlocked = applyCommand(
+      nextDayClaim.state,
+      { type: 'claimInviterReward', inviteeId: 'inv_5', nowMs: day2Start + 60_000 },
+      { coins }
+    );
+    expect(cooldownBlocked.ok).toBe(false);
+    expect(cooldownBlocked.error).toBe('busy');
   });
 
   test('enforces strict story-interleaved purchases for housing and cars, plus sequential clothes and economy-free story', () => {
@@ -1188,10 +1355,12 @@ describe('busy-state settlements & rollover balance invariants', () => {
     expect(CLAN_ROLE_LIMITS.member).toBe(Infinity);
 
     // Succession priority simulation:
-    // When leader leaves, deputy with max contribution is selected; if no deputies, fallback to officer, veteran, member
+    // When leader leaves, the Deputy who has been in the clan longest (earliest joinedAtMs) is selected;
+    // if no deputies exist, fallback to highest rank then longest tenure.
     interface TestMember {
       userId: string;
       role: 'leader' | 'deputy' | 'officer' | 'veteran' | 'member';
+      joinedAtMs: number;
       contrib: number;
     }
 
@@ -1202,31 +1371,32 @@ describe('busy-state settlements & rollover balance invariants', () => {
       candidates.sort((a, b) => {
         const rankDiff = (rankOrder[b.role] || 0) - (rankOrder[a.role] || 0);
         if (rankDiff !== 0) return rankDiff;
+        if (a.joinedAtMs !== b.joinedAtMs) return a.joinedAtMs - b.joinedAtMs;
         return b.contrib - a.contrib;
       });
       return candidates[0];
     };
 
     const roster: TestMember[] = [
-      { userId: 'lead_1', role: 'leader', contrib: 100 },
-      { userId: 'dep_low', role: 'deputy', contrib: 50 },
-      { userId: 'dep_high', role: 'deputy', contrib: 350 },
-      { userId: 'off_huge', role: 'officer', contrib: 1000 },
+      { userId: 'lead_1', role: 'leader', joinedAtMs: 1000, contrib: 100 },
+      { userId: 'dep_newer_rich', role: 'deputy', joinedAtMs: 5000, contrib: 900 },
+      { userId: 'dep_oldest', role: 'deputy', joinedAtMs: 2000, contrib: 50 },
+      { userId: 'off_oldest', role: 'officer', joinedAtMs: 1500, contrib: 1000 },
     ];
 
-    // Highest contribution deputy wins over high contribution officer
+    // Longest-tenured deputy wins over newer deputy and older officer
     const successor = pickSuccessor(roster);
-    expect(successor?.userId).toBe('dep_high');
+    expect(successor?.userId).toBe('dep_oldest');
 
-    // If no deputies exist, highest contribution officer becomes leader
+    // If no deputies exist, longest-tenured officer becomes leader
     const noDeputiesRoster: TestMember[] = [
-      { userId: 'lead_1', role: 'leader', contrib: 100 },
-      { userId: 'off_1', role: 'officer', contrib: 200 },
-      { userId: 'off_2', role: 'officer', contrib: 600 },
-      { userId: 'mem_1', role: 'member', contrib: 900 },
+      { userId: 'lead_1', role: 'leader', joinedAtMs: 1000, contrib: 100 },
+      { userId: 'off_newer', role: 'officer', joinedAtMs: 4000, contrib: 600 },
+      { userId: 'off_oldest', role: 'officer', joinedAtMs: 2000, contrib: 200 },
+      { userId: 'mem_oldest', role: 'member', joinedAtMs: 1200, contrib: 900 },
     ];
     const fallbackSuccessor = pickSuccessor(noDeputiesRoster);
-    expect(fallbackSuccessor?.userId).toBe('off_2');
+    expect(fallbackSuccessor?.userId).toBe('off_oldest');
 
     // Custom role icons & labels + announcement metadata in roleLabels
     expect(CLAN_ROLE_ICON_CHOICES.length).toBeGreaterThanOrEqual(15);

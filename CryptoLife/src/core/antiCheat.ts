@@ -737,11 +737,33 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       flag('impossible_wealth_velocity');
     }
 
-    // Bonus points tamper
+    // Bonus points & daily tournament PnL tamper protection
     const prevBonusPts = Math.max(0, Number(existing.seasonBonusPoints) || 0);
     const nextBonusPts = Math.max(0, Number(nextState.seasonBonusPoints) || 0);
-    if (nextBonusPts > prevBonusPts + 500) {
+    const bonusDelta = nextBonusPts - prevBonusPts;
+    const prevClanContrib = Math.max(0, Number(existing.clanContribTotal) || 0);
+    const nextClanContrib = Math.max(0, Number(nextState.clanContribTotal) || 0);
+    const clanContribDelta = Math.max(0, nextClanContrib - prevClanContrib);
+    const maxAllowedBonusDelta =
+      activityDelta === 0 && clanContribDelta === 0
+        ? 0
+        : Math.min(
+            500,
+            Math.round(Math.max(0, nwDelta) * 0.35 + clanContribDelta * 0.25) +
+              (activityDelta > 0 ? 40 : 10)
+          );
+    if (bonusDelta > maxAllowedBonusDelta) {
+      if (bonusDelta > 500 || (activityDelta === 0 && clanContribDelta === 0 && bonusDelta > 5)) {
+        flag('invalid_payload_values');
+      }
+      nextState.seasonBonusPoints = prevBonusPts + Math.max(0, maxAllowedBonusDelta);
+    }
+
+    const prevDailyPnl = Number(existing.dailyTournamentPnl) || 0;
+    const nextDailyPnl = Number(nextState.dailyTournamentPnl) || 0;
+    if (activityDelta === 0 && !prevExposed && nextDailyPnl > prevDailyPnl + 50) {
       flag('invalid_payload_values');
+      nextState.dailyTournamentPnl = prevDailyPnl;
     }
 
     // Unearned asset injection (upgrades, housing, cars added without spending gross assets or earning)
