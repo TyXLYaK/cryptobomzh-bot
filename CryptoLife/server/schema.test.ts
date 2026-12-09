@@ -94,6 +94,10 @@ const p2pV2MigrationUrl = new URL(
   '../supabase/migrations/202612090018_p2p_v2_seasonal_trust.sql',
   import.meta.url
 );
+const raceGrandPrixMigrationUrl = new URL(
+  '../supabase/migrations/202612090019_race_grand_prix.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -118,10 +122,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(tgAuthLinksMigrationUrl, 'utf8'));
       await db.exec(await readFile(nicknameLimitMigrationUrl, 'utf8'));
       await db.exec(await readFile(p2pV2MigrationUrl, 'utf8'));
+      await db.exec(await readFile(raceGrandPrixMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'web_accounts', 'telegram_auth_links')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'web_accounts', 'telegram_auth_links')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('players.nickname_changes')).toBe(true);
@@ -206,6 +211,15 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('p2p_deal_messages.deal_id')).toBe(true);
       expect(names.has('p2p_reviews.verified_outcome')).toBe(true);
       expect(names.has('p2p_settlements.claimed_at')).toBe(true);
+      expect(names.has('players.race_mmr')).toBe(true);
+      expect(names.has('players.race_wins')).toBe(true);
+      expect(names.has('players.race_podiums')).toBe(true);
+      expect(names.has('players.race_games')).toBe(true);
+      expect(names.has('players.race_upgrades')).toBe(true);
+      expect(names.has('players.race_rewards_today')).toBe(true);
+      expect(names.has('race_rooms.code')).toBe(true);
+      expect(names.has('race_rooms.game_state')).toBe(true);
+      expect(names.has('race_messages.room_id')).toBe(true);
 
       const grants = await db.query<{
         anon_saves: boolean;
@@ -388,6 +402,23 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       }
       expect(selfDuelBlocked).toBe(true);
 
+      // Verify Crypto Grand Prix race tables block anon and allow service_role
+      const raceGrants = await db.query<{
+        anon_rooms: boolean;
+        anon_messages: boolean;
+        service_rooms: boolean;
+        service_messages: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.race_rooms', 'SELECT') as anon_rooms,
+                has_table_privilege('anon', 'public.race_messages', 'SELECT') as anon_messages,
+                has_table_privilege('service_role', 'public.race_rooms', 'INSERT') as service_rooms,
+                has_table_privilege('service_role', 'public.race_messages', 'INSERT') as service_messages`
+      );
+      expect(raceGrants.rows[0]?.anon_rooms).toBe(false);
+      expect(raceGrants.rows[0]?.anon_messages).toBe(false);
+      expect(raceGrants.rows[0]?.service_rooms).toBe(true);
+      expect(raceGrants.rows[0]?.service_messages).toBe(true);
+
       // Verify web_accounts locks anon/authenticated out, allows service_role, and allocates >= 9T IDs
       const webGrants = await db.query<{
         anon_web: boolean;
@@ -453,6 +484,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes("'battleship/rooms/place'")).toBe(true);
     expect(indexSource.includes("'battleship/rooms/fire'")).toBe(true);
     expect(indexSource.includes("'battleship/rooms/rematch'")).toBe(true);
+    expect(indexSource.includes("action.startsWith('race/')")).toBe(true);
+    expect(indexSource.includes("'race/rooms/create'")).toBe(true);
+    expect(indexSource.includes("'race/rooms/control'")).toBe(true);
+    expect(indexSource.includes("'race/upgrades/buy'")).toBe(true);
+    expect(indexSource.includes("'race/leaderboard'")).toBe(true);
     expect(indexSource.includes('verifySession(')).toBe(false);
     expect(indexSource.includes('readJson(')).toBe(false);
     expect(indexSource.includes('req.method')).toBe(false);

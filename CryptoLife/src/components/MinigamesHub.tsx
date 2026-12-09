@@ -1,8 +1,10 @@
 import React from 'react';
 import type { GameState, MinigameId } from '../types/game';
+import type { RaceEconomySnapshot } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
 import { BattleshipPanel } from './BattleshipPanel';
 import { MafiaPanel } from './MafiaPanel';
+import { RacePanel } from './RacePanel';
 
 export interface MinigamesHubProps {
   state: GameState;
@@ -11,12 +13,16 @@ export interface MinigamesHubProps {
   hasClan: boolean;
   waitingMafiaCount?: number;
   waitingBattleshipCount?: number;
+  waitingRaceCount?: number;
   pendingMafiaCode?: string | null;
   pendingBattleshipCode?: string | null;
+  pendingRaceCode?: string | null;
   onSelectGame: (game: MinigameId) => void;
   onClearPendingMafiaCode?: () => void;
   onClearPendingBattleshipCode?: () => void;
+  onClearPendingRaceCode?: () => void;
   onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot', won: boolean) => void;
+  onSyncRaceEconomy?: (eco: RaceEconomySnapshot) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -30,12 +36,16 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   hasClan,
   waitingMafiaCount = 0,
   waitingBattleshipCount = 0,
+  waitingRaceCount = 0,
   pendingMafiaCode,
   pendingBattleshipCode,
+  pendingRaceCode,
   onSelectGame,
   onClearPendingMafiaCode,
   onClearPendingBattleshipCode,
+  onClearPendingRaceCode,
   onRecordMinigameResult,
+  onSyncRaceEconomy,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -45,22 +55,22 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
 
   return (
     <div className="space-y-2.5">
-      {/* Compact 2-game segmented switcher */}
-      <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
+      {/* Compact 3-game segmented switcher */}
+      <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
         <button
           type="button"
           onClick={() => {
             if (activeGame !== 'mafia') playSfx('click');
             onSelectGame('mafia');
           }}
-          className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+          className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
             activeGame === 'mafia'
               ? 'bg-gradient-to-r from-rose-500/20 to-purple-500/20 border-rose-400/55 text-white'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
           }`}
         >
           <span className="text-base leading-none shrink-0">🎭</span>
-          <span className="text-xs font-extrabold leading-tight text-center">
+          <span className="text-xs font-extrabold leading-tight text-center truncate">
             {isEn ? 'Mafia' : 'Мафия'}
           </span>
           {waitingMafiaCount > 0 && (
@@ -76,19 +86,42 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             if (activeGame !== 'battleship') playSfx('click');
             onSelectGame('battleship');
           }}
-          className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+          className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
             activeGame === 'battleship'
               ? 'bg-gradient-to-r from-sky-500/20 to-indigo-500/20 border-sky-400/55 text-white'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
           }`}
         >
           <span className="text-base leading-none shrink-0">⚓</span>
-          <span className="text-xs font-extrabold leading-tight text-center">
+          <span className="text-xs font-extrabold leading-tight text-center truncate">
             {isEn ? 'Battleship' : 'Морской бой'}
           </span>
           {waitingBattleshipCount > 0 && (
             <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
               {waitingBattleshipCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (activeGame !== 'race') playSfx('click');
+            onSelectGame('race');
+          }}
+          className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+            activeGame === 'race'
+              ? 'bg-gradient-to-r from-emerald-500/20 to-amber-500/20 border-emerald-400/55 text-white'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
+          }`}
+        >
+          <span className="text-base leading-none shrink-0">🏎️</span>
+          <span className="text-xs font-extrabold leading-tight text-center truncate">
+            {isEn ? 'Grand Prix' : 'Гран-При'}
+          </span>
+          {waitingRaceCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
+              {waitingRaceCount}
             </span>
           )}
         </button>
@@ -108,7 +141,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           notify={notify}
           playSfx={playSfx}
         />
-      ) : (
+      ) : activeGame === 'battleship' ? (
         <BattleshipPanel
           state={state}
           hasOnlineSession={hasOnlineSession}
@@ -118,6 +151,19 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           onMatchFinished={(mode, won) =>
             onRecordMinigameResult?.(mode === 'bot' ? 'battleship_bot' : 'battleship', won)
           }
+          onPostChatInvite={onPostChatInvite}
+          onShareInvite={onShareInvite}
+          notify={notify}
+          playSfx={playSfx}
+        />
+      ) : (
+        <RacePanel
+          state={state}
+          hasOnlineSession={hasOnlineSession}
+          hasClan={hasClan}
+          pendingRoomCode={pendingRaceCode}
+          onClearPendingCode={onClearPendingRaceCode}
+          onSyncEconomy={onSyncRaceEconomy}
           onPostChatInvite={onPostChatInvite}
           onShareInvite={onShareInvite}
           notify={notify}

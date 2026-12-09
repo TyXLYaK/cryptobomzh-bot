@@ -244,7 +244,7 @@ function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'mafia'):
     return 'social:top';
   }
   if (s.activeTab === 'clans') return 'clans';
-  if (s.activeTab === 'minigames') return activeMinigame === 'battleship' ? 'battleship' : 'mafia';
+  if (s.activeTab === 'minigames') return activeMinigame === 'battleship' ? 'battleship' : activeMinigame === 'race' ? 'race' : 'mafia';
   if (s.activeTab === 'donate') return 'donate';
   if (s.activeTab === 'referral') return 'referral';
   return 'market:spot';
@@ -269,9 +269,11 @@ export default function App() {
   const [activeMinigame, setActiveMinigame] = useState<MinigameId>('mafia');
   const [pendingMafiaCode, setPendingMafiaCode] = useState<string | null>(null);
   const [pendingBattleshipCode, setPendingBattleshipCode] = useState<string | null>(null);
+  const [pendingRaceCode, setPendingRaceCode] = useState<string | null>(null);
   const [minigamesSummary, setMinigamesSummary] = useState<MinigamesSummaryResponse>({
     waitingMafia: 0,
     waitingBattleship: 0,
+    waitingRace: 0,
     totalWaiting: 0,
   });
   const [adminOpen, setAdminOpen] = useState(false);
@@ -1082,6 +1084,7 @@ export default function App() {
     const trimmedStart = rawStart.trim();
     const mafiaMatch = /^mafia[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
     const bsMatch = /^bs[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
+    const raceMatch = /^race[_-]([A-Za-z0-9]{4,8})$/i.exec(trimmedStart);
     if (mafiaMatch) {
       setActiveMinigame('mafia');
       setPendingMafiaCode(mafiaMatch[1].toUpperCase());
@@ -1089,6 +1092,10 @@ export default function App() {
     } else if (bsMatch) {
       setActiveMinigame('battleship');
       setPendingBattleshipCode(bsMatch[1].toUpperCase());
+      updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
+    } else if (raceMatch) {
+      setActiveMinigame('race');
+      setPendingRaceCode(raceMatch[1].toUpperCase());
       updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
     }
     const incoming = extractIncomingReferralCode(rawStart);
@@ -2510,11 +2517,38 @@ export default function App() {
                   hasClan={hasClan(state)}
                   waitingMafiaCount={minigamesSummary.waitingMafia}
                   waitingBattleshipCount={minigamesSummary.waitingBattleship}
+                  waitingRaceCount={minigamesSummary.waitingRace}
                   pendingMafiaCode={pendingMafiaCode}
                   pendingBattleshipCode={pendingBattleshipCode}
+                  pendingRaceCode={pendingRaceCode}
                   onSelectGame={setActiveMinigame}
                   onClearPendingMafiaCode={() => setPendingMafiaCode(null)}
                   onClearPendingBattleshipCode={() => setPendingBattleshipCode(null)}
+                  onClearPendingRaceCode={() => setPendingRaceCode(null)}
+                  onSyncRaceEconomy={(eco) => {
+                    updateAndSave((s) => {
+                      const curRev = Math.floor(Number(s.adminRevision) || 0);
+                      const revUp = eco.adminRevision > curRev;
+                      const statsChanged =
+                        (s.stats.raceMmr ?? 1000) !== eco.mmr ||
+                        (s.stats.raceWins ?? 0) !== eco.wins ||
+                        (s.stats.racePodiums ?? 0) !== eco.podiums ||
+                        (s.stats.raceGames ?? 0) !== eco.games;
+                      if (!revUp && !statsChanged) return s;
+                      return {
+                        ...s,
+                        balance: revUp ? eco.balance : s.balance,
+                        adminRevision: revUp ? eco.adminRevision : s.adminRevision,
+                        stats: {
+                          ...s.stats,
+                          raceMmr: eco.mmr,
+                          raceWins: eco.wins,
+                          racePodiums: eco.podiums,
+                          raceGames: eco.games,
+                        },
+                      };
+                    });
+                  }}
                   onRecordMinigameResult={(game, won) => {
                     updateAndSave((s) => ({
                       ...s,

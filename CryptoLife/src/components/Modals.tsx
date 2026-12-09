@@ -342,6 +342,7 @@ const CHEAT_SHEET_META: Record<
   clans: { icon: '🛡️', ruTitle: 'Кланы и турнир', enTitle: 'Clans & Tournament' },
   mafia: { icon: '🎭', ruTitle: 'Крипто-Мафия', enTitle: 'Crypto Mafia' },
   battleship: { icon: '⚓', ruTitle: 'Морской бой 1×1', enTitle: 'Battleship 1v1' },
+  race: { icon: '🏎️', ruTitle: 'Крипто Гран-При', enTitle: 'Crypto Grand Prix' },
   donate: { icon: '⭐', ruTitle: 'Магазин Stars', enTitle: 'Stars Store' },
   referral: { icon: '🎁', ruTitle: 'Рефералы', enTitle: 'Referrals' },
 };

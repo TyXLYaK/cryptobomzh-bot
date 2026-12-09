@@ -9,6 +9,19 @@ import type {
   BattleshipRoomView,
   BattleshipShip,
 } from '../core/battleship';
+import type {
+  RaceCarClassFilter,
+  RaceLeaderboardEntry,
+  RaceMode,
+  RacePaceMode,
+  RacePerkId,
+  RaceRoomSummary,
+  RaceRoomView,
+  RaceTireCompound,
+  RaceTrackId,
+  RaceUpgradeId,
+  RaceUpgradesMap,
+} from '../core/race';
 import type { AuthoritativeMarketResponse } from '../core/marketFeed';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
@@ -2591,9 +2604,182 @@ export async function sendBattleshipChatRemote(
   return battleshipPost('/battleship/rooms/chat', { code, text });
 }
 
+export interface RaceEconomySnapshot {
+  balance: number;
+  adminRevision: number;
+  mmr: number;
+  wins: number;
+  podiums: number;
+  games: number;
+  upgrades: RaceUpgradesMap;
+  rewardsToday: number;
+  dailyRewardCap: number;
+  highestCarId: string;
+}
+
+export interface RaceMutationResponse {
+  ok: boolean;
+  room?: RaceRoomView;
+  myEconomy?: RaceEconomySnapshot;
+  error?: string;
+}
+
+export interface RaceRoomsListResponse {
+  ok: boolean;
+  rooms: RaceRoomSummary[];
+  activeRoomCode: string | null;
+}
+
+export interface RaceLeaderboardResponse {
+  ok: boolean;
+  entries: RaceLeaderboardEntry[];
+  myEconomy?: RaceEconomySnapshot;
+}
+
+export interface RaceUpgradeBuyResponse {
+  ok: boolean;
+  upgrades?: RaceUpgradesMap;
+  balance?: number;
+  adminRevision?: number;
+  spentUsd?: number;
+  error?: string;
+}
+
+async function racePost<T = RaceMutationResponse>(
+  path: string,
+  body: Record<string, unknown> = {}
+): Promise<T> {
+  if (!token) return { ok: false, error: 'offline' } as T;
+  try {
+    const res = await apiFetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; error?: string }) | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || 'request_failed' } as T;
+  } catch {
+    return { ok: false, error: 'network_error' } as T;
+  }
+}
+
+export async function fetchRaceProfile(): Promise<{ ok: boolean; profile?: RaceEconomySnapshot }> {
+  if (!token) return { ok: false };
+  const res = await request('/race/profile');
+  if (!res || !res.ok || !res.profile) return { ok: false };
+  return { ok: true, profile: res.profile as RaceEconomySnapshot };
+}
+
+export async function buyRaceUpgradeRemote(upgradeId: RaceUpgradeId): Promise<RaceUpgradeBuyResponse> {
+  return racePost<RaceUpgradeBuyResponse>('/race/upgrades/buy', { upgradeId });
+}
+
+export async function fetchRaceLeaderboard(): Promise<RaceLeaderboardResponse | null> {
+  if (!token) return null;
+  const res = await request('/race/leaderboard');
+  if (!res || !res.ok || !Array.isArray(res.entries)) return null;
+  return {
+    ok: true,
+    entries: res.entries as RaceLeaderboardEntry[],
+    myEconomy: res.myEconomy as RaceEconomySnapshot | undefined,
+  };
+}
+
+export async function fetchRaceRooms(): Promise<RaceRoomsListResponse | null> {
+  if (!token) return null;
+  const res = await request('/race/rooms');
+  if (!res || !res.ok || !Array.isArray(res.rooms)) return null;
+  return {
+    ok: true,
+    rooms: res.rooms as RaceRoomSummary[],
+    activeRoomCode: typeof res.activeRoomCode === 'string' && res.activeRoomCode ? res.activeRoomCode : null,
+  };
+}
+
+export async function fetchRaceRoom(code?: string): Promise<RaceMutationResponse> {
+  if (!token) return { ok: false, error: 'offline' };
+  const qs = code ? `?code=${encodeURIComponent(code.trim().toUpperCase())}` : '';
+  try {
+    const res = await apiFetch(`/race/room${qs}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data = (await res.json().catch(() => null)) as RaceMutationResponse | null;
+    if (res.ok && data?.ok && data.room) {
+      return { ok: true, room: data.room, myEconomy: data.myEconomy };
+    }
+    return { ok: false, error: data?.error || 'not_found' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function createRaceRoomRemote(params: {
+  title: string;
+  trackId: RaceTrackId;
+  carClass: RaceCarClassFilter;
+  mode: RaceMode;
+  fillBots: boolean;
+  isPublic: boolean;
+  password?: string;
+}): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/create', params);
+}
+
+export async function joinRaceRoomRemote(
+  code: string,
+  password?: string
+): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/join', { code, password: password || '' });
+}
+
+export async function leaveRaceRoomRemote(code: string): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/leave', { code });
+}
+
+export async function setupRaceRemote(params: {
+  code: string;
+  carId?: string;
+  startTire?: RaceTireCompound;
+  perk?: RacePerkId;
+  ready?: boolean;
+}): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/setup', params);
+}
+
+export async function startRaceRemote(code: string): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/start', { code });
+}
+
+export async function controlRaceRemote(params: {
+  code: string;
+  pace?: RacePaceMode;
+  pitCompound?: RaceTireCompound | null;
+  activateErs?: boolean;
+}): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/control', params);
+}
+
+export async function rematchRaceRemote(code: string): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/rematch', { code });
+}
+
+export async function sendRaceChatRemote(code: string, text: string): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/chat', { code, text });
+}
+
 export interface MinigamesSummaryResponse {
   waitingMafia: number;
   waitingBattleship: number;
+  waitingRace: number;
   totalWaiting: number;
 }
 
@@ -2603,10 +2789,12 @@ export async function fetchMinigamesSummary(): Promise<MinigamesSummaryResponse 
   if (!res || !res.ok) return null;
   const waitingMafia = Math.max(0, Math.floor(Number(res.waitingMafia) || 0));
   const waitingBattleship = Math.max(0, Math.floor(Number(res.waitingBattleship) || 0));
+  const waitingRace = Math.max(0, Math.floor(Number(res.waitingRace) || 0));
   return {
     waitingMafia,
     waitingBattleship,
-    totalWaiting: waitingMafia + waitingBattleship,
+    waitingRace,
+    totalWaiting: waitingMafia + waitingBattleship + waitingRace,
   };
 }
 

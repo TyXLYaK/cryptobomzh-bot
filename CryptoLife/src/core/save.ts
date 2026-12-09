@@ -279,6 +279,10 @@ export function hydrateState(
       battleshipWins: Math.max(0, Math.floor(Number(parsed.state.stats?.battleshipWins) || 0)),
       battleshipGames: Math.max(0, Math.floor(Number(parsed.state.stats?.battleshipGames) || 0)),
       battleshipBotWins: Math.max(0, Math.floor(Number(parsed.state.stats?.battleshipBotWins) || 0)),
+      raceWins: Math.max(0, Math.floor(Number(parsed.state.stats?.raceWins) || 0)),
+      racePodiums: Math.max(0, Math.floor(Number(parsed.state.stats?.racePodiums) || 0)),
+      raceGames: Math.max(0, Math.floor(Number(parsed.state.stats?.raceGames) || 0)),
+      raceMmr: Math.max(600, Math.floor(Number(parsed.state.stats?.raceMmr) || 1000)),
     },
     dailyStats: {
       ...baseState.dailyStats,

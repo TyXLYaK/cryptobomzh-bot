@@ -36,6 +36,7 @@ const TOUR_CONTEXT_TITLES: Record<TourContextId, { icon: string; ru: string; en:
   clans: { icon: '🛡️', ru: 'Кланы и турнир', en: 'Clans & Wars' },
   mafia: { icon: '🎭', ru: 'Крипто-Мафия', en: 'Crypto Mafia' },
   battleship: { icon: '⚓', ru: 'Морской бой', en: 'Battleship' },
+  race: { icon: '🏎️', ru: 'Крипто Гран-При', en: 'Crypto Grand Prix' },
   donate: { icon: '⭐', ru: 'Магазин Stars', en: 'Stars Store' },
   referral: { icon: '🎁', ru: 'Рефералы', en: 'Referrals' },
 };

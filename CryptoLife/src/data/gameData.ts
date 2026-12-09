@@ -2340,6 +2340,7 @@ export type TourContextId =
   | 'clans'
   | 'mafia'
   | 'battleship'
+  | 'race'
   | 'donate'
   | 'referral';
 
@@ -2881,6 +2882,22 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       enWhy: 'Hit Rematch after any battle for an instant next round.',
       tour: 'battleship-table',
       fallbackTour: 'battleship-bot',
+      requiresAction: false,
+    },
+  ],
+  race: [
+    {
+      ruTitle: '1. Пит-уолл: резина, темп и боксы',
+      enTitle: '1. Pit-Wall: Tyres, Pace & Pit Stops',
+      ruBody:
+        'Следи за износом (<25% — резкое падение темпа), температурой шин и прогнозом дождя. Выбирай темп и заранее бронируй пит-стоп!',
+      enBody:
+        'Watch tyre wear (<25% triggers the cliff), tyre temps, and rain forecast. Manage pace and queue pit stops early!',
+      ruWhat: 'Гонки на 2–4 игроков, гараж авто и улучшения',
+      enWhat: '2–4 player races, garage cars & tuning lab',
+      ruWhy: 'Топ-3 рейтингового заезда (до 5 наград в день) приносят доллары и MMR гонщика.',
+      enWhy: 'Top-3 finishes in ranked races (up to 5 rewards/day) award cash and Driver MMR.',
+      tour: 'race-lobby',
       requiresAction: false,
     },
   ],

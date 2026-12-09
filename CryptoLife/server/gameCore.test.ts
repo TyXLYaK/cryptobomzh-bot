@@ -1013,7 +1013,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     }
   });
 
-  test('provides 3 live beginner tutorial steps and context tours for all 19 screens', () => {
+  test('provides 3 live beginner tutorial steps and context tours for all 20 screens', () => {
     expect(TUTORIAL_STEPS).toBe(3);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
@@ -1023,7 +1023,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
       expect(item.enBody.length).toBeGreaterThan(20);
     }
     const contexts = Object.values(CONTEXT_TOURS);
-    expect(contexts.length).toBe(19);
+    expect(contexts.length).toBe(20);
     for (const steps of contexts) {
       expect(steps.length).toBeGreaterThan(0);
       for (const s of steps) {

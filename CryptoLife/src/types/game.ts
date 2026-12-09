@@ -21,7 +21,7 @@ export type CoinId =
   | 'SHIB'
   | 'WIF';
 export type TabId = 'home' | 'market' | 'p2p' | 'city' | 'social' | 'clans' | 'minigames' | 'donate' | 'referral';
-export type MinigameId = 'mafia' | 'battleship';
+export type MinigameId = 'mafia' | 'battleship' | 'race';
 export type CitySubtab = 'shop' | 'money' | 'jobs';
 export type ClanSubtab = 'hq' | 'research' | 'roster' | 'war' | 'browse';
 export type ClanResearchBranchId = 'trading' | 'mind' | 'p2p' | 'whale' | 'hustle';
@@ -734,6 +734,10 @@ export interface GameState {
     battleshipWins?: number;
     battleshipGames?: number;
     battleshipBotWins?: number;
+    raceWins?: number;
+    racePodiums?: number;
+    raceGames?: number;
+    raceMmr?: number;
   };
   peakNetWorth: number;
   activeSeasonNumber: number;

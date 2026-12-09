@@ -1,0 +1,1237 @@
+// Pure deterministic engine for "Крипто Гран-При" (Motorsport-Manager-style 2–4 player racing).
+// Shared between frontend UI, local Bun server, and mirrored into Supabase Edge Function.
+
+export type RacePhase = 'waiting' | 'setup' | 'racing' | 'finished';
+export type RaceMode = 'ranked' | 'practice';
+export type RaceCarClassFilter = 'all' | 'D' | 'B' | 'S';
+export type RaceTireCompound = 'soft' | 'medium' | 'hard' | 'wet';
+export type RacePaceMode = 'conserve' | 'balanced' | 'push';
+export type RacePerkId = 'fast_pit' | 'cold_rubber' | 'launch_control' | 'regen_pro';
+export type RaceUpgradeId = 'aero' | 'cooling' | 'ers' | 'pitcrew';
+export type RaceTrackId = 'industrial' | 'avenue' | 'mountain';
+export type RaceWeatherKind = 'dry' | 'cloudy' | 'rain';
+
+export interface RaceCarSpec {
+  carId: string;
+  carClass: 'D' | 'B' | 'S';
+  ruName: string;
+  enName: string;
+  icon: string;
+  topSpeed: number; // 78..104
+  cornering: number; // 82..98
+  tireSave: number; // 76..98
+  wetGrip: number; // 80..98
+  ruTrait: string;
+  enTrait: string;
+}
+
+export interface RaceTrackSpec {
+  id: RaceTrackId;
+  ruName: string;
+  enName: string;
+  ruDesc: string;
+  enDesc: string;
+  totalLaps: number;
+  lapLengthM: number;
+  straightWeight: number;
+  cornerWeight: number;
+  wearMul: number;
+  baseRainChance: number;
+  /** Normalized SVG polyline points (0..320 x 0..150) for circuit map & car dot interpolation */
+  svgPoints: Array<[number, number]>;
+}
+
+export interface RaceUpgradeSpec {
+  id: RaceUpgradeId;
+  icon: string;
+  ruName: string;
+  enName: string;
+  ruDesc: string;
+  enDesc: string;
+  maxLevel: number;
+  prices: number[];
+}
+
+export type RaceUpgradesMap = Record<RaceUpgradeId, number>;
+
+export interface RacePerkSpec {
+  id: RacePerkId;
+  icon: string;
+  ruName: string;
+  enName: string;
+  ruDesc: string;
+  enDesc: string;
+}
+
+export interface RaceWeatherWindow {
+  fromLap: number;
+  toLap: number;
+  weather: RaceWeatherKind;
+  rainChancePct: number;
+}
+
+export interface RaceRacerState {
+  slot: number; // 0..3
+  userId: number | null; // null for AI bot
+  isBot: boolean;
+  nick: string;
+  avatar: string;
+  carId: string;
+  carClass: 'D' | 'B' | 'S';
+  upgrades: RaceUpgradesMap;
+  perk: RacePerkId;
+  startTire: RaceTireCompound;
+  ready: boolean;
+  joinedAtMs: number;
+  lastSeenMs: number;
+
+  // Live telemetry
+  position: number; // 1..4
+  lap: number; // 0..totalLaps (0 = lap 1 in progress)
+  lapDistanceM: number; // 0..lapLengthM
+  totalDistanceM: number;
+  lastSpeedMs: number;
+  tireCompound: RaceTireCompound;
+  tireWear: number; // 0..100 (100 = brand new)
+  tireTemp: number; // 20..115 C (optimal 52..88)
+  pace: RacePaceMode;
+  ers: number; // 0..100
+  ersBoostTicks: number; // >0 = currently deploying boost
+  pitQueuedCompound: RaceTireCompound | null;
+  pitRemainingTicks: number; // >0 = currently in pit box
+  pitStopsCount: number;
+  finished: boolean;
+  finishTimeMs: number | null;
+  gapToLeaderSec: number;
+  bestLapTicks: number | null;
+  currentLapTicks: number;
+  /** Bot internal strategy tag */
+  botStyle?: 'aggressive' | 'balanced' | 'saver';
+}
+
+export interface RaceServerState {
+  trackId: RaceTrackId;
+  carClass: RaceCarClassFilter;
+  mode: RaceMode;
+  fillBots: boolean;
+  entryFeeUsd: number;
+  tick: number;
+  lastTickAtMs: number;
+  weather: RaceWeatherKind;
+  rainLevel: number; // 0..1
+  forecast: RaceWeatherWindow[];
+  racers: RaceRacerState[];
+  feed: Array<{
+    id: number;
+    lap: number;
+    ru: string;
+    en: string;
+  }>;
+  rewardsDistributed: boolean;
+  rematchVotes: number[];
+}
+
+export interface RaceRoomSummary {
+  id: number;
+  code: string;
+  title: string;
+  hostUserId: number;
+  hostNick: string;
+  hostAvatar: string;
+  trackId: RaceTrackId;
+  carClass: RaceCarClassFilter;
+  mode: RaceMode;
+  fillBots: boolean;
+  entryFeeUsd: number;
+  maxPlayers: number;
+  humanCount: number;
+  isPublic: boolean;
+  hasPassword: boolean;
+  status: RacePhase;
+  isJoined: boolean;
+}
+
+export interface RaceRoomView {
+  id: number;
+  code: string;
+  title: string;
+  hostUserId: number;
+  isPublic: boolean;
+  hasPassword: boolean;
+  status: RacePhase;
+  mode: RaceMode;
+  trackId: RaceTrackId;
+  carClass: RaceCarClassFilter;
+  fillBots: boolean;
+  entryFeeUsd: number;
+  maxPlayers: number;
+  phaseEndsAt: string | null;
+  secLeft: number;
+  tick: number;
+  weather: RaceWeatherKind;
+  rainLevel: number;
+  forecast: RaceWeatherWindow[];
+  racers: RaceRacerState[];
+  feed: Array<{ id: number; lap: number; ru: string; en: string }>;
+  me: {
+    userId: number;
+    slot: number;
+    isHost: boolean;
+    ready: boolean;
+    carId: string;
+    startTire: RaceTireCompound;
+    perk: RacePerkId;
+    pace: RacePaceMode;
+    ers: number;
+    ersBoostTicks: number;
+    pitQueuedCompound: RaceTireCompound | null;
+    pitRemainingTicks: number;
+    rematchVoted: boolean;
+  } | null;
+  messages: Array<{
+    id: number;
+    userId: number | null;
+    senderName: string;
+    avatar: string;
+    text: string;
+    createdAt: string;
+    isSelf: boolean;
+    isSystem: boolean;
+  }>;
+}
+
+export interface RaceLeaderboardEntry {
+  rank: number;
+  userId: number;
+  displayName: string;
+  avatar: string;
+  syndicateTag: string;
+  favoriteCarId: string;
+  mmr: number;
+  wins: number;
+  podiums: number;
+  games: number;
+  winRatePct: number;
+  rankTitleRu: string;
+  rankTitleEn: string;
+}
+
+export const RACE_TICK_MS = 1500;
+export const RACE_SETUP_SEC = 22;
+export const RACE_ENTRY_FEE_USD = 25;
+export const RACE_DAILY_REWARD_CAP = 5;
+export const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
+export const RACE_FINISH_GRACE_TICKS = 14; // max wait after 1st finisher
+export const RACE_MAX_TICKS = 125;
+
+// Matches CARS order in src/data/gameData.ts
+export const RACE_CAR_ORDER = [
+  'car_none',
+  'car_moped',
+  'car_beater',
+  'car_sedan_old',
+  'car_sedan',
+  'car_crossover',
+  'car_coupe',
+  'car_hyper',
+] as const;
+
+export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
+  car_none: {
+    carId: 'car_none',
+    carClass: 'D',
+    ruName: 'Прокатный карт',
+    enName: 'Rental Kart',
+    icon: '🏎️',
+    topSpeed: 81,
+    cornering: 90,
+    tireSave: 96,
+    wetGrip: 86,
+    ruTrait: 'Лёгкий и бережёт резину в поворотах',
+    enTrait: 'Nimble chassis, ultra-gentle on tyres',
+  },
+  car_moped: {
+    carId: 'car_moped',
+    carClass: 'D',
+    ruName: 'Старый мопед',
+    enName: 'Rusty Moped',
+    icon: '🛵',
+    topSpeed: 83,
+    cornering: 92,
+    tireSave: 94,
+    wetGrip: 83,
+    ruTrait: 'Шустрый в узких связках, низкий расход',
+    enTrait: 'Sharp cornering & low tyre wear',
+  },
+  car_beater: {
+    carId: 'car_beater',
+    carClass: 'D',
+    ruName: 'Ржавый хэтчбек',
+    enName: 'Beater Hatchback',
+    icon: '🚙',
+    topSpeed: 87,
+    cornering: 86,
+    tireSave: 92,
+    wetGrip: 95,
+    ruTrait: 'Король дождя и длинных отрезков без пита',
+    enTrait: 'Wet-weather specialist & durable tyres',
+  },
+  car_sedan_old: {
+    carId: 'car_sedan_old',
+    carClass: 'B',
+    ruName: 'Праворульный японец',
+    enName: 'Old Import Sedan',
+    icon: '🚘',
+    topSpeed: 91,
+    cornering: 95,
+    tireSave: 88,
+    wetGrip: 87,
+    ruTrait: 'Держак в поворотах и быстрый слипстрим',
+    enTrait: 'Precision cornering & strong slipstream',
+  },
+  car_sedan: {
+    carId: 'car_sedan',
+    carClass: 'B',
+    ruName: 'Надёжный седан',
+    enName: 'Daily Sedan',
+    icon: '🚗',
+    topSpeed: 93,
+    cornering: 89,
+    tireSave: 90,
+    wetGrip: 90,
+    ruTrait: 'Сбалансированный болид без слабых мест',
+    enTrait: 'Balanced pace across all compounds',
+  },
+  car_crossover: {
+    carId: 'car_crossover',
+    carClass: 'B',
+    ruName: 'Городской кроссовер',
+    enName: 'City Crossover',
+    icon: '🛻',
+    topSpeed: 95,
+    cornering: 86,
+    tireSave: 87,
+    wetGrip: 97,
+    ruTrait: 'Непробиваемый ход по лужам и трафику',
+    enTrait: 'Dominant wet grip & heavy traffic stability',
+  },
+  car_coupe: {
+    carId: 'car_coupe',
+    carClass: 'S',
+    ruName: 'Заряженное купе',
+    enName: 'Sport Coupe',
+    icon: '🏎️',
+    topSpeed: 98,
+    cornering: 93,
+    tireSave: 82,
+    wetGrip: 84,
+    ruTrait: 'Взрывные обгоны на прямых, греет софт',
+    enTrait: 'Fierce straight speed, hotter soft tyres',
+  },
+  car_hyper: {
+    carId: 'car_hyper',
+    carClass: 'S',
+    ruName: 'Суперкар «Apex»',
+    enName: 'Apex Supercar',
+    icon: '🏁',
+    topSpeed: 102,
+    cornering: 96,
+    tireSave: 79,
+    wetGrip: 82,
+    ruTrait: 'Максималка топ, но требует чёткой тактики шин',
+    enTrait: 'Highest raw pace, demanding tyre strategy',
+  },
+};
+
+export const RACE_TRACKS: Record<RaceTrackId, RaceTrackSpec> = {
+  industrial: {
+    id: 'industrial',
+    ruName: 'Кольцо Промзоны',
+    enName: 'Industrial Ring',
+    ruDesc: 'Скоростные прямые, низкий износ шин. Решают ERS и Soft.',
+    enDesc: 'Fast straights, low tyre wear. Softs & ERS dominate.',
+    totalLaps: 8,
+    lapLengthM: 1000,
+    straightWeight: 0.65,
+    cornerWeight: 0.35,
+    wearMul: 0.85,
+    baseRainChance: 20,
+    svgPoints: [
+      [58, 32],
+      [252, 32],
+      [288, 52],
+      [292, 96],
+      [258, 122],
+      [176, 122],
+      [148, 96],
+      [96, 122],
+      [42, 114],
+      [28, 72],
+      [38, 42],
+    ],
+  },
+  avenue: {
+    id: 'avenue',
+    ruName: 'Ночной Проспект',
+    enName: 'Neon Avenue',
+    ruDesc: 'Баланс прямых и шпилек. Выгоден undercut в боксах.',
+    enDesc: 'Balanced straights & hairpins. Pit undercut shines here.',
+    totalLaps: 9,
+    lapLengthM: 1000,
+    straightWeight: 0.5,
+    cornerWeight: 0.5,
+    wearMul: 1.0,
+    baseRainChance: 35,
+    svgPoints: [
+      [46, 30],
+      [196, 26],
+      [278, 40],
+      [292, 74],
+      [246, 98],
+      [182, 86],
+      [164, 122],
+      [78, 126],
+      [34, 102],
+      [28, 56],
+    ],
+  },
+  mountain: {
+    id: 'mountain',
+    ruName: 'Горный Серпантин',
+    enName: 'Alpine Switchback',
+    ruDesc: 'Жёсткий износ резины и частый дождь. Побеждает стратегия.',
+    enDesc: 'High tyre wear & sudden rain. Strategy beats raw speed.',
+    totalLaps: 9,
+    lapLengthM: 1000,
+    straightWeight: 0.32,
+    cornerWeight: 0.68,
+    wearMul: 1.25,
+    baseRainChance: 60,
+    svgPoints: [
+      [54, 28],
+      [142, 26],
+      [184, 58],
+      [246, 34],
+      [292, 56],
+      [276, 108],
+      [212, 124],
+      [152, 96],
+      [112, 124],
+      [44, 112],
+      [28, 66],
+    ],
+  },
+};
+
+export const RACE_UPGRADES: RaceUpgradeSpec[] = [
+  {
+    id: 'aero',
+    icon: '🪽',
+    ruName: 'Аэродинамика',
+    enName: 'Aero Package',
+    ruDesc: '+1.1% к темпу на круге за уровень',
+    enDesc: '+1.1% lap pace per level',
+    maxLevel: 5,
+    prices: [120, 280, 580, 1100, 2000],
+  },
+  {
+    id: 'cooling',
+    icon: '❄️',
+    ruName: 'Охлаждение шин',
+    enName: 'Brake & Tyre Cooling',
+    ruDesc: '-4.5% к износу и перегреву резины за уровень',
+    enDesc: '-4.5% tyre wear & overheat per level',
+    maxLevel: 5,
+    prices: [110, 260, 540, 1050, 1900],
+  },
+  {
+    id: 'ers',
+    icon: '⚡',
+    ruName: 'Гибрид ERS',
+    enName: 'ERS Battery Pack',
+    ruDesc: '+6% к заряду и отдаче буста за уровень',
+    enDesc: '+6% ERS recharge & boost output per level',
+    maxLevel: 5,
+    prices: [130, 300, 620, 1180, 2100],
+  },
+  {
+    id: 'pitcrew',
+    icon: '🔧',
+    ruName: 'Пит-бригада',
+    enName: 'Pit Crew Drills',
+    ruDesc: '-0.3с времени пит-стопа за уровень',
+    enDesc: '-0.3s pit stop duration per level',
+    maxLevel: 5,
+    prices: [100, 240, 500, 950, 1750],
+  },
+];
+
+export const RACE_PERKS: Record<RacePerkId, RacePerkSpec> = {
+  fast_pit: {
+    id: 'fast_pit',
+    icon: '🔧',
+    ruName: 'Быстрый домкрат',
+    enName: 'Quick Jack',
+    ruDesc: '-1.2с на каждом пит-стопе',
+    enDesc: '-1.2s on every pit stop',
+  },
+  cold_rubber: {
+    id: 'cold_rubber',
+    icon: '🧊',
+    ruName: 'Термо-контроль',
+    enName: 'Thermal Control',
+    ruDesc: '-20% износа и перегрева шин',
+    enDesc: '-20% tyre wear & overheating',
+  },
+  launch_control: {
+    id: 'launch_control',
+    icon: '🚀',
+    ruName: 'Лаунч-контроль',
+    enName: 'Launch Control',
+    ruDesc: '+10% темпа на 1-м круге и 55% ERS со старта',
+    enDesc: '+10% Lap 1 pace & 55% starting ERS',
+  },
+  regen_pro: {
+    id: 'regen_pro',
+    icon: '🔋',
+    ruName: 'Турбо-реген',
+    enName: 'Turbo Regen',
+    ruDesc: '+30% скорости зарядки ERS',
+    enDesc: '+30% faster ERS recharge',
+  },
+};
+
+export function emptyRaceUpgrades(): RaceUpgradesMap {
+  return { aero: 0, cooling: 0, ers: 0, pitcrew: 0 };
+}
+
+export function normalizeRaceUpgrades(raw: unknown): RaceUpgradesMap {
+  const out = emptyRaceUpgrades();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const obj = raw as Record<string, unknown>;
+  for (const spec of RACE_UPGRADES) {
+    const val = Math.trunc(Number(obj[spec.id]) || 0);
+    out[spec.id] = Math.max(0, Math.min(spec.maxLevel, val));
+  }
+  return out;
+}
+
+export function getUnlockedRaceCarIds(highestOwnedCarId: string | undefined | null): string[] {
+  const idx = RACE_CAR_ORDER.indexOf((highestOwnedCarId || 'car_none') as (typeof RACE_CAR_ORDER)[number]);
+  const maxIdx = idx >= 0 ? idx : 0;
+  return RACE_CAR_ORDER.slice(0, maxIdx + 1);
+}
+
+export function isCarAllowedInClass(carId: string, carClass: RaceCarClassFilter): boolean {
+  const spec = RACE_CAR_SPECS[carId];
+  if (!spec) return false;
+  if (carClass === 'all') return true;
+  return spec.carClass === carClass;
+}
+
+export function pickAllowedCarForPlayer(
+  requestedCarId: unknown,
+  highestOwnedCarId: string | undefined | null,
+  carClass: RaceCarClassFilter
+): string {
+  const unlocked = getUnlockedRaceCarIds(highestOwnedCarId);
+  const req = typeof requestedCarId === 'string' ? requestedCarId : '';
+  if (req && unlocked.includes(req) && isCarAllowedInClass(req, carClass)) {
+    return req;
+  }
+  // Try highest unlocked allowed in class
+  for (let i = unlocked.length - 1; i >= 0; i--) {
+    if (isCarAllowedInClass(unlocked[i], carClass)) {
+      return unlocked[i];
+    }
+  }
+  // Fallback: if player doesn't own a B/S car yet, allow spec-rental of the lowest car in that class
+  if (carClass === 'B') return 'car_sedan_old';
+  if (carClass === 'S') return 'car_coupe';
+  return unlocked[unlocked.length - 1] || 'car_none';
+}
+
+export function sanitizeRaceRoomCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+}
+
+export function generateRaceRoomCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = new Uint8Array(6);
+  crypto.getRandomValues(buf);
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += alphabet[buf[i] % alphabet.length];
+  }
+  return out;
+}
+
+export function sanitizeRaceTitle(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 36);
+}
+
+export function sanitizeRaceChatText(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
+}
+
+export function normalizeRaceTrackId(raw: unknown): RaceTrackId {
+  if (raw === 'industrial' || raw === 'avenue' || raw === 'mountain') return raw;
+  return 'avenue';
+}
+
+export function normalizeRaceCarClass(raw: unknown): RaceCarClassFilter {
+  if (raw === 'D' || raw === 'B' || raw === 'S' || raw === 'all') return raw;
+  return 'all';
+}
+
+export function normalizeRaceMode(raw: unknown): RaceMode {
+  return raw === 'practice' ? 'practice' : 'ranked';
+}
+
+export function normalizeTireCompound(raw: unknown): RaceTireCompound {
+  if (raw === 'soft' || raw === 'medium' || raw === 'hard' || raw === 'wet') return raw;
+  return 'medium';
+}
+
+export function normalizePaceMode(raw: unknown): RacePaceMode {
+  if (raw === 'conserve' || raw === 'balanced' || raw === 'push') return raw;
+  return 'balanced';
+}
+
+export function normalizeRacePerk(raw: unknown): RacePerkId {
+  if (raw === 'fast_pit' || raw === 'cold_rubber' || raw === 'launch_control' || raw === 'regen_pro') {
+    return raw;
+  }
+  return 'fast_pit';
+}
+
+export function getRaceRankTitle(mmr: number): { ru: string; en: string; icon: string } {
+  if (mmr >= 1650) return { ru: 'Легенда Гран-При', en: 'Grand Prix Legend', icon: '👑' };
+  if (mmr >= 1400) return { ru: 'Мастер Пит-Уолла', en: 'Pit-Wall Strategist', icon: '🏆' };
+  if (mmr >= 1200) return { ru: 'Стрит-Профи', en: 'Street Pro', icon: '🏎️' };
+  if (mmr >= 1050) return { ru: 'Уличный пилот', en: 'Street Racer', icon: '🏁' };
+  return { ru: 'Картингист', en: 'Kart Rookie', icon: '🛞' };
+}
+
+export function buildTrackForecast(trackId: RaceTrackId, seed: number): RaceWeatherWindow[] {
+  const track = RACE_TRACKS[trackId];
+  const h = (n: number) => Math.abs((Math.imul(seed + n * 2654435761, 1597334677) >>> 0) % 100);
+  const w1 = h(1);
+  const w2 = h(2);
+  const w3 = h(3);
+
+  const midRainChance = Math.min(90, Math.max(10, Math.round(track.baseRainChance + (w2 % 35) - 12)));
+  const lateRainChance = Math.min(85, Math.max(10, Math.round(track.baseRainChance + (w3 % 30) - 10)));
+
+  const startWeather: RaceWeatherKind = w1 < Math.round(track.baseRainChance * 0.35) ? 'cloudy' : 'dry';
+  const midWeather: RaceWeatherKind = midRainChance >= 52 ? 'rain' : midRainChance >= 32 ? 'cloudy' : 'dry';
+  const lateWeather: RaceWeatherKind = lateRainChance >= 58 ? 'rain' : lateRainChance >= 35 ? 'cloudy' : 'dry';
+
+  return [
+    { fromLap: 1, toLap: 3, weather: startWeather, rainChancePct: startWeather === 'cloudy' ? 25 : 10 },
+    { fromLap: 4, toLap: 6, weather: midWeather, rainChancePct: midRainChance },
+    { fromLap: 7, toLap: track.totalLaps, weather: lateWeather, rainChancePct: lateRainChance },
+  ];
+}
+
+export function createInitialRaceState(opts: {
+  trackId: RaceTrackId;
+  carClass: RaceCarClassFilter;
+  mode: RaceMode;
+  fillBots: boolean;
+  hostUserId: number;
+  hostNick: string;
+  hostAvatar: string;
+  hostHighestCarId: string;
+  hostUpgrades: RaceUpgradesMap;
+}): RaceServerState {
+  const trackId = normalizeRaceTrackId(opts.trackId);
+  const carClass = normalizeRaceCarClass(opts.carClass);
+  const mode = normalizeRaceMode(opts.mode);
+  const carId = pickAllowedCarForPlayer(opts.hostHighestCarId, opts.hostHighestCarId, carClass);
+  const seed = Math.floor(Math.random() * 1_000_000) + Date.now();
+  const forecast = buildTrackForecast(trackId, seed);
+  const startWeather = forecast[0]?.weather || 'dry';
+
+  const now = Date.now();
+  return {
+    trackId,
+    carClass,
+    mode,
+    fillBots: Boolean(opts.fillBots),
+    entryFeeUsd: mode === 'ranked' ? RACE_ENTRY_FEE_USD : 0,
+    tick: 0,
+    lastTickAtMs: now,
+    weather: startWeather,
+    rainLevel: startWeather === 'cloudy' ? 0.15 : 0,
+    forecast,
+    racers: [
+      {
+        slot: 0,
+        userId: opts.hostUserId,
+        isBot: false,
+        nick: opts.hostNick,
+        avatar: opts.hostAvatar,
+        carId,
+        carClass: RACE_CAR_SPECS[carId]?.carClass || 'D',
+        upgrades: normalizeRaceUpgrades(opts.hostUpgrades),
+        perk: 'fast_pit',
+        startTire: startWeather === 'rain' ? 'wet' : 'medium',
+        ready: false,
+        joinedAtMs: now,
+        lastSeenMs: now,
+        position: 1,
+        lap: 0,
+        lapDistanceM: 0,
+        totalDistanceM: 0,
+        lastSpeedMs: 0,
+        tireCompound: 'medium',
+        tireWear: 100,
+        tireTemp: 62,
+        pace: 'balanced',
+        ers: 30,
+        ersBoostTicks: 0,
+        pitQueuedCompound: null,
+        pitRemainingTicks: 0,
+        pitStopsCount: 0,
+        finished: false,
+        finishTimeMs: null,
+        gapToLeaderSec: 0,
+        bestLapTicks: null,
+        currentLapTicks: 0,
+      },
+    ],
+    feed: [],
+    rewardsDistributed: false,
+    rematchVotes: [],
+  };
+}
+
+const BOT_PROFILES = [
+  { nick: 'Витя Турбо', avatar: '🦊', style: 'aggressive' as const, perk: 'launch_control' as RacePerkId },
+  { nick: 'Анна Апекс', avatar: '🐱', style: 'balanced' as const, perk: 'fast_pit' as RacePerkId },
+  { nick: 'Серега Дрифт', avatar: '🐺', style: 'saver' as const, perk: 'cold_rubber' as RacePerkId },
+];
+
+export function populateBotsAndStartRace(state: RaceServerState, nowMs = Date.now()): RaceServerState {
+  const next: RaceServerState = JSON.parse(JSON.stringify(state));
+  const usedSlots = new Set(next.racers.map((r) => r.slot));
+  const carsInClass = RACE_CAR_ORDER.filter((id) => isCarAllowedInClass(id, next.carClass));
+  const wantFill = next.fillBots || next.racers.length < 2;
+
+  if (wantFill) {
+    let botIdx = 0;
+    for (let slot = 0; slot < 4; slot++) {
+      if (usedSlots.has(slot)) continue;
+      const bp = BOT_PROFILES[botIdx % BOT_PROFILES.length];
+      botIdx++;
+      const botCar =
+        carsInClass[(slot + next.tick) % carsInClass.length] ||
+        (next.carClass === 'B' ? 'car_sedan' : next.carClass === 'S' ? 'car_coupe' : 'car_beater');
+      const startCompound: RaceTireCompound =
+        next.weather === 'rain'
+          ? 'wet'
+          : bp.style === 'aggressive'
+            ? 'soft'
+            : bp.style === 'saver'
+              ? 'hard'
+              : 'medium';
+
+      next.racers.push({
+        slot,
+        userId: null,
+        isBot: true,
+        nick: `${bp.nick}`,
+        avatar: bp.avatar,
+        carId: botCar,
+        carClass: RACE_CAR_SPECS[botCar]?.carClass || 'D',
+        upgrades: { aero: 1, cooling: 1, ers: 1, pitcrew: 1 },
+        perk: bp.perk,
+        startTire: startCompound,
+        ready: true,
+        joinedAtMs: nowMs,
+        lastSeenMs: nowMs,
+        position: slot + 1,
+        lap: 0,
+        lapDistanceM: 0,
+        totalDistanceM: 0,
+        lastSpeedMs: 0,
+        tireCompound: startCompound,
+        tireWear: 100,
+        tireTemp: 62,
+        pace: bp.style === 'aggressive' ? 'push' : 'balanced',
+        ers: bp.perk === 'launch_control' ? 55 : 30,
+        ersBoostTicks: 0,
+        pitQueuedCompound: null,
+        pitRemainingTicks: 0,
+        pitStopsCount: 0,
+        finished: false,
+        finishTimeMs: null,
+        gapToLeaderSec: 0,
+        bestLapTicks: null,
+        currentLapTicks: 0,
+        botStyle: bp.style,
+      });
+    }
+  }
+
+  // Sort by slot & initialize starting grid spacing (0m, -6m, -12m, -18m)
+  next.racers.sort((a, b) => a.slot - b.slot);
+  next.racers.forEach((r, idx) => {
+    r.position = idx + 1;
+    r.lap = 0;
+    r.lapDistanceM = Math.max(0, 18 - idx * 6);
+    r.totalDistanceM = r.lapDistanceM;
+    r.tireCompound = r.startTire;
+    r.tireWear = 100;
+    r.tireTemp = 62;
+    r.pace = r.isBot && r.botStyle === 'aggressive' ? 'push' : 'balanced';
+    r.ers = r.perk === 'launch_control' ? 55 : 30;
+    r.ersBoostTicks = 0;
+    r.pitQueuedCompound = null;
+    r.pitRemainingTicks = 0;
+    r.pitStopsCount = 0;
+    r.finished = false;
+    r.finishTimeMs = null;
+    r.gapToLeaderSec = idx * 0.15;
+    r.bestLapTicks = null;
+    r.currentLapTicks = 0;
+  });
+
+  next.tick = 0;
+  next.lastTickAtMs = nowMs;
+  next.feed = [
+    {
+      id: 1,
+      lap: 1,
+      ru: '🚦 Огни погасли! Гонка началась!',
+      en: '🚦 Lights out and away we go!',
+    },
+  ];
+  return next;
+}
+
+function appendFeed(state: RaceServerState, lap: number, ru: string, en: string): void {
+  const nextId = (state.feed[0]?.id || 0) + 1;
+  state.feed = [{ id: nextId, lap, ru, en }, ...state.feed].slice(0, 20);
+}
+
+function computePitTicks(racer: RaceRacerState): number {
+  const crewLevel = Math.max(0, Math.min(5, racer.upgrades?.pitcrew || 0));
+  const baseSec = 4.5 - crewLevel * 0.3 - (racer.perk === 'fast_pit' ? 1.2 : 0);
+  return Math.max(1, Math.round(Math.max(1.5, baseSec) / (RACE_TICK_MS / 1000)));
+}
+
+function runBotDecision(racer: RaceRacerState, state: RaceServerState, track: RaceTrackSpec): void {
+  if (!racer.isBot || racer.finished || racer.pitRemainingTicks > 0) return;
+
+  const lapsLeft = track.totalLaps - racer.lap;
+  const isRaining = state.rainLevel >= 0.38;
+
+  // Weather pit call
+  if (!racer.pitQueuedCompound) {
+    if (isRaining && racer.tireCompound !== 'wet' && lapsLeft >= 2) {
+      racer.pitQueuedCompound = 'wet';
+    } else if (!isRaining && racer.tireCompound === 'wet' && lapsLeft >= 2) {
+      racer.pitQueuedCompound = lapsLeft <= 4 ? 'soft' : 'medium';
+    } else if (racer.tireWear <= 26 && lapsLeft >= 2) {
+      racer.pitQueuedCompound = lapsLeft <= 3 ? 'soft' : 'medium';
+    }
+  }
+
+  // Pace management
+  if (racer.tireTemp >= 90 || (racer.tireWear < 34 && lapsLeft <= 2)) {
+    racer.pace = 'conserve';
+  } else if (racer.tireTemp <= 76 && racer.tireWear >= 42 && (racer.botStyle === 'aggressive' || racer.position > 1)) {
+    racer.pace = 'push';
+  } else {
+    racer.pace = 'balanced';
+  }
+
+  // ERS usage
+  if (racer.ersBoostTicks === 0 && racer.ers >= 45 && !racer.pitQueuedCompound) {
+    if (racer.position > 1 || lapsLeft <= 2) {
+      racer.ers -= 28;
+      racer.ersBoostTicks = 3;
+    }
+  }
+}
+
+export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { state: RaceServerState; raceEnded: boolean } {
+  const next: RaceServerState = JSON.parse(JSON.stringify(state));
+  const track = RACE_TRACKS[next.trackId] || RACE_TRACKS.avenue;
+  next.tick += 1;
+  next.lastTickAtMs = tickAtMs;
+
+  const leaderLap = Math.min(
+    track.totalLaps,
+    Math.max(1, ...next.racers.map((r) => r.lap + 1))
+  );
+
+  // Weather evolution based on current forecast window
+  const window = next.forecast.find((w) => leaderLap >= w.fromLap && leaderLap <= w.toLap) || next.forecast[next.forecast.length - 1];
+  const prevWeather = next.weather;
+  if (window) {
+    if (window.weather === 'rain') {
+      next.rainLevel = Math.min(0.85, Number((next.rainLevel + 0.08).toFixed(2)));
+    } else if (window.weather === 'cloudy') {
+      const target = 0.2;
+      next.rainLevel = Number((next.rainLevel + (target - next.rainLevel) * 0.25).toFixed(2));
+    } else {
+      next.rainLevel = Math.max(0, Number((next.rainLevel - 0.07).toFixed(2)));
+    }
+    next.weather = next.rainLevel >= 0.38 ? 'rain' : next.rainLevel >= 0.14 ? 'cloudy' : 'dry';
+  }
+  if (prevWeather !== 'rain' && next.weather === 'rain') {
+    appendFeed(next, leaderLap, '🌧️ Пошёл дождь! Слики теряют сцепление!', '🌧️ Rain has arrived! Slicks are losing grip!');
+  } else if (prevWeather === 'rain' && next.weather !== 'rain') {
+    appendFeed(next, leaderLap, '☀️ Трасса подсыхает — пора на слики!', '☀️ Track is drying — switch back to slicks!');
+  }
+
+  // Deterministic pseudo-noise per tick & racer
+  const tickNoise = (slot: number): number => {
+    const h = Math.imul(next.tick * 73856093 ^ (slot + 17) * 19349663, 83492791) >>> 0;
+    return ((h % 1000) / 1000 - 0.5) * 0.018; // ±0.9% micro variance
+  };
+
+  // Pre-compute slipstream gaps
+  const sortedPrev = [...next.racers].sort((a, b) => b.totalDistanceM - a.totalDistanceM);
+  const dtSec = RACE_TICK_MS / 1000;
+
+  for (const racer of next.racers) {
+    if (racer.finished) continue;
+
+    runBotDecision(racer, next, track);
+    racer.currentLapTicks += 1;
+
+    // Pit box wait
+    if (racer.pitRemainingTicks > 0) {
+      racer.pitRemainingTicks -= 1;
+      racer.lastSpeedMs = 0;
+      if (racer.pitRemainingTicks === 0 && racer.pitQueuedCompound) {
+        racer.tireCompound = racer.pitQueuedCompound;
+        racer.pitQueuedCompound = null;
+        racer.tireWear = 100;
+        racer.tireTemp = 58;
+        racer.pitStopsCount += 1;
+      }
+      continue;
+    }
+
+    const car = RACE_CAR_SPECS[racer.carId] || RACE_CAR_SPECS.car_none;
+    const upg = normalizeRaceUpgrades(racer.upgrades);
+
+    // Effective car speed factor (BoP compressed in 'all' class so cheaper cars stay competitive)
+    const effTopSpeed = next.carClass === 'all' ? 91 + (car.topSpeed - 91) * 0.35 : car.topSpeed;
+    const effCorner = next.carClass === 'all' ? 90 + (car.cornering - 90) * 0.55 : car.cornering;
+    const carTrackScore = effTopSpeed * track.straightWeight + effCorner * track.cornerWeight;
+    const carMul = carTrackScore / 92;
+    const aeroMul = 1 + upg.aero * 0.011;
+
+    // Compound & weather multiplier
+    let compoundMul = 1.0;
+    let baseWearPerTick = 2.35;
+    if (racer.tireCompound === 'soft') {
+      compoundMul = 1.052;
+      baseWearPerTick = 3.55;
+    } else if (racer.tireCompound === 'medium') {
+      compoundMul = 1.008;
+      baseWearPerTick = 2.3;
+    } else if (racer.tireCompound === 'hard') {
+      compoundMul = 0.968;
+      baseWearPerTick = 1.5;
+    } else if (racer.tireCompound === 'wet') {
+      compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905;
+      baseWearPerTick = next.rainLevel >= 0.3 ? 2.0 : 4.1;
+    }
+
+    // Wet penalty on slicks
+    if (next.rainLevel >= 0.32 && racer.tireCompound !== 'wet') {
+      const wetSave = ((next.carClass === 'all' ? 90 + (car.wetGrip - 90) * 0.7 : car.wetGrip) - 80) * 0.0022;
+      compoundMul -= Math.max(0.06, next.rainLevel * 0.28 - wetSave);
+    } else if (next.rainLevel >= 0.32 && racer.tireCompound === 'wet') {
+      const wetBonus = (car.wetGrip - 85) * 0.0018;
+      compoundMul += Math.max(0, wetBonus);
+    }
+
+    // Pace + temp
+    let paceMul = 1.0;
+    let wearPaceMul = 1.0;
+    let tempDelta = 0;
+    if (racer.pace === 'push') {
+      paceMul = 1.042;
+      wearPaceMul = 1.42;
+      tempDelta = 3.3;
+    } else if (racer.pace === 'conserve') {
+      paceMul = 0.96;
+      wearPaceMul = 0.62;
+      tempDelta = -3.1;
+    } else {
+      tempDelta = racer.tireTemp > 72 ? -0.9 : racer.tireTemp < 62 ? 0.9 : 0;
+    }
+
+    if (next.rainLevel >= 0.32) {
+      tempDelta -= 1.2;
+    }
+    const coolingFactor =
+      Math.max(0.55, 1 - upg.cooling * 0.045 - (racer.perk === 'cold_rubber' ? 0.2 : 0));
+    if (tempDelta > 0) tempDelta *= coolingFactor;
+
+    racer.tireTemp = Math.max(24, Math.min(115, Number((racer.tireTemp + tempDelta).toFixed(1))));
+
+    // Thermal penalty
+    let tempMul = 1.0;
+    let overheatWearMul = 1.0;
+    if (racer.tireTemp > 92) {
+      tempMul = Math.max(0.88, 1 - (racer.tireTemp - 92) * 0.0055);
+      overheatWearMul = 1.35;
+    } else if (racer.tireTemp < 42) {
+      tempMul = Math.max(0.93, 1 - (42 - racer.tireTemp) * 0.003);
+    }
+
+    // Tyre wear & cliff
+    const carTireFactor = 100 / Math.max(70, car.tireSave);
+    const wearDelta =
+      baseWearPerTick * track.wearMul * wearPaceMul * overheatWearMul * coolingFactor * carTireFactor;
+    racer.tireWear = Math.max(0, Number((racer.tireWear - wearDelta).toFixed(1)));
+
+    let cliffMul = 1.0;
+    if (racer.tireWear <= 25) {
+      cliffMul = Math.max(0.76, 1 - ((25 - racer.tireWear) / 25) * 0.22);
+    }
+
+    // ERS recharge & deployment
+    const ersUpgradeMul = 1 + upg.ers * 0.06;
+    const regenPerkMul = racer.perk === 'regen_pro' ? 1.3 : 1.0;
+    let ersMul = 1.0;
+    if (racer.ersBoostTicks > 0) {
+      ersMul = 1.085 + upg.ers * 0.007;
+      racer.ersBoostTicks -= 1;
+    } else {
+      const baseCharge = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
+      racer.ers = Math.min(100, Number((racer.ers + baseCharge * ersUpgradeMul * regenPerkMul).toFixed(1)));
+    }
+
+    // Slipstream check
+    const myRankIdx = sortedPrev.findIndex((x) => x.slot === racer.slot);
+    let slipstreamMul = 1.0;
+    if (myRankIdx > 0) {
+      const carAhead = sortedPrev[myRankIdx - 1];
+      const gapM = carAhead.totalDistanceM - racer.totalDistanceM;
+      if (gapM >= 6 && gapM <= 65 && !carAhead.finished) {
+        slipstreamMul = 1.022;
+        if (racer.ersBoostTicks === 0) {
+          racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerkMul).toFixed(1)));
+        }
+      }
+    }
+
+    // Launch control on lap 1
+    const launchMul = racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
+
+    const speedMs =
+      108 *
+      carMul *
+      aeroMul *
+      compoundMul *
+      paceMul *
+      tempMul *
+      cliffMul *
+      ersMul *
+      slipstreamMul *
+      launchMul *
+      (1 + tickNoise(racer.slot));
+
+    const prevTotal = racer.totalDistanceM;
+    const advanceM = speedMs * dtSec;
+    racer.lastSpeedMs = Number(speedMs.toFixed(1));
+    racer.lapDistanceM += advanceM;
+    racer.totalDistanceM = prevTotal + advanceM;
+
+    // Lap completion / Finish / Pit entry
+    if (racer.lapDistanceM >= track.lapLengthM) {
+      const overshootM = racer.lapDistanceM - track.lapLengthM;
+      racer.lap += 1;
+      if (racer.bestLapTicks === null || racer.currentLapTicks < racer.bestLapTicks) {
+        racer.bestLapTicks = racer.currentLapTicks;
+      }
+      racer.currentLapTicks = 0;
+
+      if (racer.lap >= track.totalLaps) {
+        racer.finished = true;
+        racer.lap = track.totalLaps;
+        racer.lapDistanceM = track.lapLengthM;
+        const fracTick = Math.max(0, Math.min(1, 1 - overshootM / Math.max(1, advanceM)));
+        racer.finishTimeMs = Math.round(((next.tick - 1) + fracTick) * RACE_TICK_MS);
+        const finishedSoFar = next.racers.filter((x) => x.finished).length;
+        if (finishedSoFar === 1) {
+          appendFeed(next, track.totalLaps, `🏁 ${racer.nick} пересекает финиш первым!`, `🏁 ${racer.nick} takes the checkered flag!`);
+        }
+      } else if (racer.pitQueuedCompound) {
+        racer.lapDistanceM = 0;
+        racer.pitRemainingTicks = computePitTicks(racer);
+        racer.ersBoostTicks = 0;
+        appendFeed(
+          next,
+          racer.lap + 1,
+          `🔧 ${racer.nick} в боксах (${racer.pitQueuedCompound.toUpperCase()})`,
+          `🔧 ${racer.nick} pits for ${racer.pitQueuedCompound.toUpperCase()}`
+        );
+      } else {
+        racer.lapDistanceM = overshootM;
+      }
+    }
+  }
+
+  // Update positions & gaps
+  const ordered = [...next.racers].sort((a, b) => {
+    if (a.finished && b.finished) {
+      return (a.finishTimeMs || 0) - (b.finishTimeMs || 0);
+    }
+    if (a.finished !== b.finished) return a.finished ? -1 : 1;
+    return b.totalDistanceM - a.totalDistanceM;
+  });
+
+  const leader = ordered[0];
+  ordered.forEach((r, idx) => {
+    const prevPos = r.position;
+    r.position = idx + 1;
+    if (idx === 0) {
+      r.gapToLeaderSec = 0;
+    } else if (r.finished && leader.finished) {
+      r.gapToLeaderSec = Number((((r.finishTimeMs || 0) - (leader.finishTimeMs || 0)) / 1000).toFixed(2));
+    } else {
+      const distGap = Math.max(0, leader.totalDistanceM - r.totalDistanceM);
+      r.gapToLeaderSec = Number((distGap / Math.max(60, r.lastSpeedMs || 105)).toFixed(2));
+    }
+    if (prevPos > 1 && r.position === 1 && next.tick > 2 && !r.finished) {
+      appendFeed(next, Math.min(track.totalLaps, r.lap + 1), `🔥 ${r.nick} выходит в лидеры!`, `🔥 ${r.nick} takes the lead!`);
+    }
+  });
+
+  // Check race end condition
+  const humans = next.racers.filter((r) => !r.isBot);
+  const allHumansFinished = humans.length > 0 && humans.every((r) => r.finished);
+  const firstFinisher = next.racers
+    .filter((r) => r.finished && r.finishTimeMs !== null)
+    .sort((a, b) => (a.finishTimeMs || 0) - (b.finishTimeMs || 0))[0];
+  const ticksSinceFirst = firstFinisher?.finishTimeMs
+    ? next.tick - Math.round(firstFinisher.finishTimeMs / RACE_TICK_MS)
+    : 0;
+
+  const raceEnded =
+    allHumansFinished ||
+    next.racers.every((r) => r.finished) ||
+    ticksSinceFirst >= RACE_FINISH_GRACE_TICKS ||
+    next.tick >= RACE_MAX_TICKS;
+
+  if (raceEnded) {
+    // Assign provisional finishTimeMs to any still-running cars in order
+    const baseEndMs = next.tick * RACE_TICK_MS;
+    ordered.forEach((r, idx) => {
+      if (!r.finished) {
+        r.finished = true;
+        r.finishTimeMs = baseEndMs + Math.round(r.gapToLeaderSec * 1000) + idx * 50;
+      }
+    });
+  }
+
+  return { state: next, raceEnded };
+}
+
+export function catchUpRaceState(
+  state: RaceServerState,
+  nowMs = Date.now()
+): { state: RaceServerState; changed: boolean; raceEnded: boolean } {
+  const elapsedMs = Math.max(0, nowMs - (state.lastTickAtMs || nowMs));
+  const stepsDue = Math.min(15, Math.floor(elapsedMs / RACE_TICK_MS));
+  if (stepsDue <= 0) {
+    return { state, changed: false, raceEnded: false };
+  }
+  let cur = state;
+  let ended = false;
+  for (let i = 0; i < stepsDue; i++) {
+    const tickTime = (state.lastTickAtMs || nowMs) + (i + 1) * RACE_TICK_MS;
+    const res = stepRaceOneTick(cur, tickTime);
+    cur = res.state;
+    if (res.raceEnded) {
+      ended = true;
+      break;
+    }
+  }
+  return { state: cur, changed: true, raceEnded: ended };
+}
+
+/**
+ * Computes pairwise multiplayer MMR deltas for ranked races with >= 2 human racers.
+ */
+export function computeMultiplayerMmrDeltas(
+  participants: Array<{ userId: number; position: number; mmr: number }>
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  if (participants.length < 2) {
+    for (const p of participants) out[p.userId] = 0;
+    return out;
+  }
+  const kFactor = participants.length >= 4 ? 22 : participants.length === 3 ? 24 : 28;
+  for (const p of participants) {
+    let deltaSum = 0;
+    for (const opp of participants) {
+      if (opp.userId === p.userId) continue;
+      const expected = 1 / (1 + Math.pow(10, (opp.mmr - p.mmr) / 400));
+      const actual = p.position < opp.position ? 1 : p.position > opp.position ? 0 : 0.5;
+      deltaSum += kFactor * (actual - expected);
+    }
+    const raw = Math.round(deltaSum / (participants.length - 1));
+    // Protect beginners below 950 MMR from steep drops
+    const nextMmr = Math.max(600, p.mmr + raw);
+    out[p.userId] = nextMmr - p.mmr;
+  }
+  return out;
+}
+
+/** Interpolate (x, y) on normalized 320x150 SVG track path at progress 0..1 */
+export function interpolateTrackPoint(
+  points: Array<[number, number]>,
+  progress01: number
+): { x: number; y: number } {
+  if (!points.length) return { x: 160, y: 75 };
+  if (points.length === 1) return { x: points[0][0], y: points[0][1] };
+
+  const segLens: number[] = [];
+  let totalLen = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    segLens.push(len);
+    totalLen += len;
+  }
+  const p = ((progress01 % 1) + 1) % 1;
+  let dist = p * totalLen;
+  for (let i = 0; i < points.length; i++) {
+    const segLen = segLens[i];
+    if (dist <= segLen || i === points.length - 1) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      const t = segLen > 0 ? Math.max(0, Math.min(1, dist / segLen)) : 0;
+      return {
+        x: Number((a[0] + (b[0] - a[0]) * t).toFixed(1)),
+        y: Number((a[1] + (b[1] - a[1]) * t).toFixed(1)),
+      };
+    }
+    dist -= segLen;
+  }
+  return { x: points[0][0], y: points[0][1] };
+}
