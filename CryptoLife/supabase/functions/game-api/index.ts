@@ -11581,8 +11581,8 @@ Deno.serve(async (request) => {
       const RACE_ENTRY_FEE_USD = 25;
       const RACE_DAILY_REWARD_CAP = 5;
       const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
-      const RACE_FINISH_GRACE_TICKS = 14;
-      const RACE_MAX_TICKS = 125;
+      const RACE_FINISH_GRACE_TICKS = 18;
+      const RACE_MAX_TICKS = 210;
       const RACE_CAR_ORDER = [
         'car_none', 'car_moped', 'car_beater', 'car_sedan_old',
         'car_sedan', 'car_crossover', 'car_coupe', 'car_hyper',
@@ -11598,9 +11598,9 @@ Deno.serve(async (request) => {
         car_hyper: { carClass: 'S', ruName: 'Суперкар «Apex»', topSpeed: 102, cornering: 96, tireSave: 79, wetGrip: 82 },
       };
       const RACE_TRACKS: Record<string, { totalLaps: number; lapLengthM: number; straightWeight: number; cornerWeight: number; wearMul: number; baseRainChance: number }> = {
-        industrial: { totalLaps: 8, lapLengthM: 1000, straightWeight: 0.65, cornerWeight: 0.35, wearMul: 0.85, baseRainChance: 20 },
-        avenue: { totalLaps: 9, lapLengthM: 1000, straightWeight: 0.5, cornerWeight: 0.5, wearMul: 1.0, baseRainChance: 35 },
-        mountain: { totalLaps: 9, lapLengthM: 1000, straightWeight: 0.32, cornerWeight: 0.68, wearMul: 1.25, baseRainChance: 60 },
+        industrial: { totalLaps: 15, lapLengthM: 1000, straightWeight: 0.65, cornerWeight: 0.35, wearMul: 0.85, baseRainChance: 20 },
+        avenue: { totalLaps: 16, lapLengthM: 1000, straightWeight: 0.5, cornerWeight: 0.5, wearMul: 1.0, baseRainChance: 35 },
+        mountain: { totalLaps: 17, lapLengthM: 1000, straightWeight: 0.32, cornerWeight: 0.68, wearMul: 1.25, baseRainChance: 60 },
       };
       const RACE_UPGRADES_CATALOG: Array<{ id: 'aero' | 'cooling' | 'ers' | 'pitcrew'; maxLevel: number; prices: number[] }> = [
         { id: 'aero', maxLevel: 5, prices: [120, 280, 580, 1100, 2000] },
@@ -11687,9 +11687,9 @@ Deno.serve(async (request) => {
         const mw = midRain >= 52 ? 'rain' : midRain >= 32 ? 'cloudy' : 'dry';
         const lw = lateRain >= 58 ? 'rain' : lateRain >= 35 ? 'cloudy' : 'dry';
         return [
-          { fromLap: 1, toLap: 3, weather: sw, rainChancePct: sw === 'cloudy' ? 25 : 10 },
-          { fromLap: 4, toLap: 6, weather: mw, rainChancePct: midRain },
-          { fromLap: 7, toLap: track.totalLaps, weather: lw, rainChancePct: lateRain },
+          { fromLap: 1, toLap: 5, weather: sw, rainChancePct: sw === 'cloudy' ? 25 : 10 },
+          { fromLap: 6, toLap: 11, weather: mw, rainChancePct: midRain },
+          { fromLap: 12, toLap: track.totalLaps, weather: lw, rainChancePct: lateRain },
         ];
       };
       const efStepTick = (state: any, tickAtMs: number) => {
@@ -11721,8 +11721,8 @@ Deno.serve(async (request) => {
             const isRain = next.rainLevel >= 0.38;
             if (!racer.pitQueuedCompound) {
               if (isRain && racer.tireCompound !== 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = 'wet';
-              else if (!isRain && racer.tireCompound === 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 4 ? 'soft' : 'medium';
-              else if (racer.tireWear <= 26 && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 3 ? 'soft' : 'medium';
+              else if (!isRain && racer.tireCompound === 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
+              else if (racer.tireWear <= 26 && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
             }
             if (racer.tireTemp >= 90 || (racer.tireWear < 34 && lapsLeft <= 2)) racer.pace = 'conserve';
             else if (racer.tireTemp <= 76 && racer.tireWear >= 42 && (racer.botStyle === 'aggressive' || racer.position > 1)) racer.pace = 'push';
@@ -11746,11 +11746,11 @@ Deno.serve(async (request) => {
           const effCorner = next.carClass === 'all' ? 90 + (car.cornering - 90) * 0.55 : car.cornering;
           const carMul = (effTop * track.straightWeight + effCorner * track.cornerWeight) / 92;
           const aeroMul = 1 + upg.aero * 0.011;
-          let compoundMul = 1.0; let baseWear = 2.35;
-          if (racer.tireCompound === 'soft') { compoundMul = 1.052; baseWear = 3.55; }
-          else if (racer.tireCompound === 'medium') { compoundMul = 1.008; baseWear = 2.3; }
-          else if (racer.tireCompound === 'hard') { compoundMul = 0.968; baseWear = 1.5; }
-          else if (racer.tireCompound === 'wet') { compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905; baseWear = next.rainLevel >= 0.3 ? 2.0 : 4.1; }
+          let compoundMul = 1.0; let baseWear = 1.32;
+          if (racer.tireCompound === 'soft') { compoundMul = 1.052; baseWear = 2.05; }
+          else if (racer.tireCompound === 'medium') { compoundMul = 1.008; baseWear = 1.32; }
+          else if (racer.tireCompound === 'hard') { compoundMul = 0.968; baseWear = 0.85; }
+          else if (racer.tireCompound === 'wet') { compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905; baseWear = next.rainLevel >= 0.3 ? 1.15 : 2.55; }
           if (next.rainLevel >= 0.32 && racer.tireCompound !== 'wet') {
             const wetSave = ((next.carClass === 'all' ? 90 + (car.wetGrip - 90) * 0.7 : car.wetGrip) - 80) * 0.0022;
             compoundMul -= Math.max(0.06, next.rainLevel * 0.28 - wetSave);
@@ -11813,7 +11813,8 @@ Deno.serve(async (request) => {
               const basePitSec = 4.5 - (upg.pitcrew || 0) * 0.3 - (racer.perk === 'fast_pit' ? 1.2 : 0);
               racer.pitRemainingTicks = Math.max(1, Math.round(Math.max(1.5, basePitSec) / dtSec));
               racer.ersBoostTicks = 0;
-              pushFeed(racer.lap + 1, `🔧 ${racer.nick} в боксах (${String(racer.pitQueuedCompound).toUpperCase()})`, `🔧 ${racer.nick} pits`);
+              const ruTire = racer.pitQueuedCompound === 'soft' ? 'Софт' : racer.pitQueuedCompound === 'hard' ? 'Хард' : racer.pitQueuedCompound === 'wet' ? 'Дождь' : 'Медиум';
+              pushFeed(racer.lap + 1, `🔧 ${racer.nick} в боксах (${ruTire})`, `🔧 ${racer.nick} pits`);
             } else {
               racer.lapDistanceM = over;
             }

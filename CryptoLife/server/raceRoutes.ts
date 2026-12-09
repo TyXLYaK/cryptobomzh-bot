@@ -1005,7 +1005,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         );
         await addRaceSysMsg(
           Number(room.id),
-          `⏱️ Брифинг перед стартом (${RACE_SETUP_SEC}с): выберите машину, шины и перк!`,
+          `⏱️ Брифинг перед стартом (${RACE_SETUP_SEC} сек): выберите машину, шины и перк!`,
           tx
         );
       } else {
@@ -1156,7 +1156,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
            where id = $1`,
           [Number(room.id), setupEnds, JSON.stringify(fresh)]
         );
-        await addRaceSysMsg(Number(room.id), `🔄 Реванш! Подготовка машин (${RACE_SETUP_SEC}с).`, tx);
+        await addRaceSysMsg(Number(room.id), `🔄 Реванш! Подготовка машин (${RACE_SETUP_SEC} сек).`, tx);
       } else {
         gs.rematchVotes = Array.from(votes);
         await tx.query(`update race_rooms set game_state = $2::jsonb, updated_at = now() where id = $1`, [

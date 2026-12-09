@@ -11,6 +11,7 @@ import {
   pickAllowedCarForPlayer,
   populateBotsAndStartRace,
   RACE_CAR_SPECS,
+  RACE_MAX_TICKS,
   RACE_TICK_MS,
   RACE_TRACKS,
   stepRaceOneTick,
@@ -65,7 +66,7 @@ describe('Crypto Grand Prix racing engine', () => {
 
     let cur = started;
     let ended = false;
-    for (let i = 1; i <= 125; i++) {
+    for (let i = 1; i <= RACE_MAX_TICKS; i++) {
       const step = stepRaceOneTick(cur, 1_000_000 + i * RACE_TICK_MS);
       cur = step.state;
       if (step.raceEnded) {
@@ -75,6 +76,8 @@ describe('Crypto Grand Prix racing engine', () => {
     }
 
     expect(ended).toBe(true);
+    expect(cur.tick).toBeGreaterThan(75);
+    expect(cur.tick).toBeLessThan(RACE_MAX_TICKS);
     expect(cur.racers.every((r) => r.finished)).toBe(true);
     expect(cur.racers[0].pitStopsCount).toBeGreaterThanOrEqual(1);
     const positions = cur.racers.map((r) => r.position).sort((a, b) => a - b);
@@ -121,7 +124,10 @@ describe('Crypto Grand Prix racing engine', () => {
     expect(p0.x).toBe(tr.svgPoints[0][0]);
     expect(p0.y).toBe(tr.svgPoints[0][1]);
     expect(Number.isFinite(pMid.x)).toBe(true);
-    expect(buildTrackForecast('mountain', 42).length).toBe(3);
+    expect(tr.totalLaps).toBeGreaterThanOrEqual(15);
+    const forecast = buildTrackForecast('mountain', 42);
+    expect(forecast.length).toBe(3);
+    expect(forecast[2]?.toLap).toBe(tr.totalLaps);
     expect(Object.keys(RACE_CAR_SPECS).length).toBe(8);
   });
 });

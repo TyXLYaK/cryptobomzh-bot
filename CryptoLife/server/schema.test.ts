@@ -491,6 +491,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes("'race/leaderboard'")).toBe(true);
     expect(indexSource.includes('efApplyRaceCashMutation(')).toBe(true);
     expect(indexSource.includes('mutatePlayerSave(')).toBe(false);
+    expect(indexSource.includes('efApplyRaceCashMutation(')).toBe(true);
+    expect(indexSource.includes('mutatePlayerSave(')).toBe(false);
     expect(indexSource.includes('verifySession(')).toBe(false);
     expect(indexSource.includes('readJson(')).toBe(false);
     expect(indexSource.includes('req.method')).toBe(false);

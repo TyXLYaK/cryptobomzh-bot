@@ -221,8 +221,8 @@ export const RACE_SETUP_SEC = 22;
 export const RACE_ENTRY_FEE_USD = 25;
 export const RACE_DAILY_REWARD_CAP = 5;
 export const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
-export const RACE_FINISH_GRACE_TICKS = 14; // max wait after 1st finisher
-export const RACE_MAX_TICKS = 125;
+export const RACE_FINISH_GRACE_TICKS = 18; // max wait after 1st finisher
+export const RACE_MAX_TICKS = 210;
 
 // Matches CARS order in src/data/gameData.ts
 export const RACE_CAR_ORDER = [
@@ -350,7 +350,7 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackSpec> = {
     enName: 'Industrial Ring',
     ruDesc: 'Скоростные прямые, низкий износ шин. Решают ERS и Soft.',
     enDesc: 'Fast straights, low tyre wear. Softs & ERS dominate.',
-    totalLaps: 8,
+    totalLaps: 15,
     lapLengthM: 1000,
     straightWeight: 0.65,
     cornerWeight: 0.35,
@@ -376,7 +376,7 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackSpec> = {
     enName: 'Neon Avenue',
     ruDesc: 'Баланс прямых и шпилек. Выгоден undercut в боксах.',
     enDesc: 'Balanced straights & hairpins. Pit undercut shines here.',
-    totalLaps: 9,
+    totalLaps: 16,
     lapLengthM: 1000,
     straightWeight: 0.5,
     cornerWeight: 0.5,
@@ -401,7 +401,7 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackSpec> = {
     enName: 'Alpine Switchback',
     ruDesc: 'Жёсткий износ резины и частый дождь. Побеждает стратегия.',
     enDesc: 'High tyre wear & sudden rain. Strategy beats raw speed.',
-    totalLaps: 9,
+    totalLaps: 17,
     lapLengthM: 1000,
     straightWeight: 0.32,
     cornerWeight: 0.68,
@@ -459,7 +459,7 @@ export const RACE_UPGRADES: RaceUpgradeSpec[] = [
     icon: '🔧',
     ruName: 'Пит-бригада',
     enName: 'Pit Crew Drills',
-    ruDesc: '-0.3с времени пит-стопа за уровень',
+    ruDesc: '-0.3 сек времени пит-стопа за уровень',
     enDesc: '-0.3s pit stop duration per level',
     maxLevel: 5,
     prices: [100, 240, 500, 950, 1750],
@@ -472,7 +472,7 @@ export const RACE_PERKS: Record<RacePerkId, RacePerkSpec> = {
     icon: '🔧',
     ruName: 'Быстрый домкрат',
     enName: 'Quick Jack',
-    ruDesc: '-1.2с на каждом пит-стопе',
+    ruDesc: '-1.2 сек на каждом пит-стопе',
     enDesc: '-1.2s on every pit stop',
   },
   cold_rubber: {
@@ -488,7 +488,7 @@ export const RACE_PERKS: Record<RacePerkId, RacePerkSpec> = {
     icon: '🚀',
     ruName: 'Лаунч-контроль',
     enName: 'Launch Control',
-    ruDesc: '+10% темпа на 1-м круге и 55% ERS со старта',
+    ruDesc: '+10% темпа на 1-м круге и 55% заряда со старта',
     enDesc: '+10% Lap 1 pace & 55% starting ERS',
   },
   regen_pro: {
@@ -639,9 +639,9 @@ export function buildTrackForecast(trackId: RaceTrackId, seed: number): RaceWeat
   const lateWeather: RaceWeatherKind = lateRainChance >= 58 ? 'rain' : lateRainChance >= 35 ? 'cloudy' : 'dry';
 
   return [
-    { fromLap: 1, toLap: 3, weather: startWeather, rainChancePct: startWeather === 'cloudy' ? 25 : 10 },
-    { fromLap: 4, toLap: 6, weather: midWeather, rainChancePct: midRainChance },
-    { fromLap: 7, toLap: track.totalLaps, weather: lateWeather, rainChancePct: lateRainChance },
+    { fromLap: 1, toLap: 5, weather: startWeather, rainChancePct: startWeather === 'cloudy' ? 25 : 10 },
+    { fromLap: 6, toLap: 11, weather: midWeather, rainChancePct: midRainChance },
+    { fromLap: 12, toLap: track.totalLaps, weather: lateWeather, rainChancePct: lateRainChance },
   ];
 }
 
@@ -844,9 +844,9 @@ function runBotDecision(racer: RaceRacerState, state: RaceServerState, track: Ra
     if (isRaining && racer.tireCompound !== 'wet' && lapsLeft >= 2) {
       racer.pitQueuedCompound = 'wet';
     } else if (!isRaining && racer.tireCompound === 'wet' && lapsLeft >= 2) {
-      racer.pitQueuedCompound = lapsLeft <= 4 ? 'soft' : 'medium';
+      racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
     } else if (racer.tireWear <= 26 && lapsLeft >= 2) {
-      racer.pitQueuedCompound = lapsLeft <= 3 ? 'soft' : 'medium';
+      racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
     }
   }
 
@@ -939,21 +939,21 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     const carMul = carTrackScore / 92;
     const aeroMul = 1 + upg.aero * 0.011;
 
-    // Compound & weather multiplier
+    // Compound & weather multiplier (recalibrated for ~16-lap races)
     let compoundMul = 1.0;
-    let baseWearPerTick = 2.35;
+    let baseWearPerTick = 1.32;
     if (racer.tireCompound === 'soft') {
       compoundMul = 1.052;
-      baseWearPerTick = 3.55;
+      baseWearPerTick = 2.05;
     } else if (racer.tireCompound === 'medium') {
       compoundMul = 1.008;
-      baseWearPerTick = 2.3;
+      baseWearPerTick = 1.32;
     } else if (racer.tireCompound === 'hard') {
       compoundMul = 0.968;
-      baseWearPerTick = 1.5;
+      baseWearPerTick = 0.85;
     } else if (racer.tireCompound === 'wet') {
       compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905;
-      baseWearPerTick = next.rainLevel >= 0.3 ? 2.0 : 4.1;
+      baseWearPerTick = next.rainLevel >= 0.3 ? 1.15 : 2.55;
     }
 
     // Wet penalty on slicks
@@ -1082,10 +1082,18 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
         racer.lapDistanceM = 0;
         racer.pitRemainingTicks = computePitTicks(racer);
         racer.ersBoostTicks = 0;
+        const ruTire =
+          racer.pitQueuedCompound === 'soft'
+            ? 'Софт'
+            : racer.pitQueuedCompound === 'hard'
+              ? 'Хард'
+              : racer.pitQueuedCompound === 'wet'
+                ? 'Дождь'
+                : 'Медиум';
         appendFeed(
           next,
           racer.lap + 1,
-          `🔧 ${racer.nick} в боксах (${racer.pitQueuedCompound.toUpperCase()})`,
+          `🔧 ${racer.nick} в боксах (${ruTire})`,
           `🔧 ${racer.nick} pits for ${racer.pitQueuedCompound.toUpperCase()}`
         );
       } else {

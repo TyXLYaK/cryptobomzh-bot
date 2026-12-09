@@ -1,4 +1,640 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+// Inlined authoritative market engine (bit-for-bit mirror of src/core/marketFeed.ts + src/core/world.ts).
+// Keeps supabase/functions/game-api/index.ts single-file self-contained for direct Supabase Dashboard deploys.
+type MarketCoinId =
+  | 'BTC'
+  | 'ETH'
+  | 'SOL'
+  | 'TON'
+  | 'PEPE'
+  | 'BNB'
+  | 'XRP'
+  | 'DOGE'
+  | 'ADA'
+  | 'AVAX'
+  | 'LINK'
+  | 'DOT'
+  | 'TRX'
+  | 'LTC'
+  | 'NEAR'
+  | 'APT'
+  | 'SUI'
+  | 'ARB'
+  | 'SHIB'
+  | 'WIF';
+
+const PRICE_TICK_MS = 800;
+const PRICE_STEP_SCALE = 0.06;
+const PRICE_HISTORY_LIMIT = 144;
+const MARKET_WINDOW_TICKS = 1125;
+const NEWS_INTERVAL_SEC = 35;
+const WHALE_DURATION_SEC = 600;
+
+interface MarketCoinSpec {
+  id: MarketCoinId;
+  price: number;
+  vol: number;
+}
+
+const INITIAL_COIN_SPECS: MarketCoinSpec[] = [
+  { id: 'BTC', price: 62000, vol: 0.009 },
+  { id: 'ETH', price: 3100, vol: 0.02 },
+  { id: 'SOL', price: 145, vol: 0.028 },
+  { id: 'TON', price: 6.4, vol: 0.024 },
+  { id: 'PEPE', price: 0.0012, vol: 0.045 },
+  { id: 'BNB', price: 580, vol: 0.019 },
+  { id: 'XRP', price: 0.62, vol: 0.025 },
+  { id: 'DOGE', price: 0.16, vol: 0.036 },
+  { id: 'ADA', price: 0.48, vol: 0.026 },
+  { id: 'AVAX', price: 36, vol: 0.029 },
+  { id: 'LINK', price: 15.5, vol: 0.026 },
+  { id: 'DOT', price: 7.2, vol: 0.025 },
+  { id: 'TRX', price: 0.14, vol: 0.021 },
+  { id: 'LTC', price: 82, vol: 0.021 },
+  { id: 'NEAR', price: 5.8, vol: 0.03 },
+  { id: 'APT', price: 9.4, vol: 0.031 },
+  { id: 'SUI', price: 1.85, vol: 0.034 },
+  { id: 'ARB', price: 1.12, vol: 0.03 },
+  { id: 'SHIB', price: 0.00024, vol: 0.044 },
+  { id: 'WIF', price: 2.4, vol: 0.048 },
+];
+
+const WHALE_FAIR_PRICES: Record<MarketCoinId, number> = {
+  BTC: 60000,
+  ETH: 3100,
+  SOL: 145,
+  TON: 6.4,
+  PEPE: 0.0012,
+  BNB: 580,
+  XRP: 0.62,
+  DOGE: 0.16,
+  ADA: 0.48,
+  AVAX: 36,
+  LINK: 15.5,
+  DOT: 7.2,
+  TRX: 0.14,
+  LTC: 82,
+  NEAR: 5.8,
+  APT: 9.4,
+  SUI: 1.85,
+  ARB: 1.12,
+  SHIB: 0.00024,
+  WIF: 2.4,
+};
+
+const NEWS_EFFECTS_LIST: Array<Partial<Record<MarketCoinId, number>>> = [
+  { BTC: 0.022, ETH: 0.014 },
+  { PEPE: 0.045, SOL: 0.024 },
+  { BTC: -0.015, ETH: -0.022, SOL: -0.028, TON: -0.018 },
+  { TON: 0.032, SOL: 0.01 },
+  { ETH: -0.025, BTC: -0.008 },
+  { BTC: 0.026, ETH: 0.018 },
+  { SOL: 0.034, PEPE: 0.018 },
+  { ETH: -0.024, SOL: -0.022, PEPE: -0.03 },
+  { BTC: 0.018, ETH: 0.016, SOL: 0.02, TON: 0.014 },
+  { PEPE: -0.048, SOL: -0.01 },
+  { TON: 0.036, BTC: 0.006 },
+  { ETH: 0.03, SOL: -0.008 },
+  { BTC: -0.02, ETH: -0.02, PEPE: -0.032 },
+  { PEPE: 0.038, WIF: 0.036, TON: 0.025 },
+  { DOGE: 0.042, SHIB: 0.046, WIF: 0.044, PEPE: 0.02 },
+  { XRP: 0.036, LINK: 0.03, AVAX: 0.022 },
+  { SUI: 0.038, APT: 0.034, NEAR: 0.03 },
+  { BNB: 0.026, ARB: 0.032, TRX: 0.02 },
+  { LTC: 0.024, ADA: 0.026, DOT: 0.024 },
+  { BTC: -0.028, ETH: -0.018, LTC: -0.02 },
+  { SUI: -0.036, APT: -0.034, ARB: -0.03, NEAR: -0.024 },
+  { BTC: -0.024, BNB: -0.022, AVAX: -0.028, LINK: -0.024 },
+  { DOGE: -0.038, SHIB: -0.042, WIF: -0.04, PEPE: -0.022 },
+];
+
+const HIGH_BETA_COINS = new Set<MarketCoinId>(['PEPE', 'SHIB', 'WIF', 'DOGE', 'SUI', 'APT']);
+
+const BTC_BETA_BY_ID: Record<MarketCoinId, number> = {
+  BTC: 0,
+  ETH: 0.52,
+  BNB: 0.46,
+  SOL: 0.44,
+  LTC: 0.45,
+  AVAX: 0.42,
+  LINK: 0.4,
+  ADA: 0.4,
+  DOT: 0.39,
+  NEAR: 0.38,
+  APT: 0.38,
+  SUI: 0.37,
+  ARB: 0.4,
+  XRP: 0.36,
+  TON: 0.35,
+  TRX: 0.32,
+  DOGE: 0.3,
+  WIF: 0.27,
+  PEPE: 0.25,
+  SHIB: 0.25,
+};
+
+const COIN_IDS: MarketCoinId[] = INITIAL_COIN_SPECS.map((c) => c.id);
+const COIN_INDEX_BY_ID = Object.fromEntries(COIN_IDS.map((id, i) => [id, i])) as Record<MarketCoinId, number>;
+const BASE_PRICE_BY_ID = Object.fromEntries(INITIAL_COIN_SPECS.map((c) => [c.id, c.price])) as Record<MarketCoinId, number>;
+
+function getCoinInternalDecimals(price: number): number {
+  if (price < 0.001) return 8;
+  if (price < 0.01) return 7;
+  if (price < 1) return 6;
+  if (price < 100) return 5;
+  return 4;
+}
+
+function getCoinPriceBounds(coinId: MarketCoinId): { base: number; floor: number; ceiling: number; isHighBeta: boolean } {
+  const base = BASE_PRICE_BY_ID[coinId] || 1;
+  const isHighBeta = HIGH_BETA_COINS.has(coinId);
+  const floor = Math.max(0.000005, Number((base * (isHighBeta ? 0.32 : 0.5)).toFixed(6)));
+  const ceiling = Number((base * (isHighBeta ? 2.1 : 1.6)).toFixed(base < 0.01 ? 6 : 4));
+  return { base, floor, ceiling, isHighBeta };
+}
+
+function getConsecutiveDirectionStreak(history: readonly number[], currentPrice: number): { dir: -1 | 0 | 1; streak: number } {
+  if (history.length === 0) return { dir: 0, streak: 0 };
+  const appendCur = Number.isFinite(currentPrice) && history[history.length - 1] !== currentPrice;
+  const len = appendCur ? history.length + 1 : history.length;
+  if (len < 2) return { dir: 0, streak: 0 };
+  const getAt = (idx: number) => (idx < history.length ? history[idx] : currentPrice);
+  const lastDiff = getAt(len - 1) - getAt(len - 2);
+  if (lastDiff === 0) return { dir: 0, streak: 0 };
+  const dir: -1 | 1 = lastDiff > 0 ? 1 : -1;
+  let streak = 1;
+  for (let i = len - 2; i >= 1; i--) {
+    const diff = getAt(i) - getAt(i - 1);
+    if (dir > 0 ? diff > 0 : diff < 0) streak++;
+    else break;
+  }
+  return { dir, streak };
+}
+
+function getStreakReversalProbability(streak: number): number {
+  if (streak < 2) return 0.5;
+  return Math.min(0.9, 0.525 + (streak - 2) * 0.015);
+}
+
+function sampleHeavyTailedStep(uRaw: number, dir: -1 | 0 | 1, streak: number): number {
+  const u = Math.max(0, Math.min(1, uRaw));
+  const pRev = getStreakReversalProbability(streak);
+  const downSplit = dir === 1 ? pRev : dir === -1 ? 1 - pRev : 0.5;
+  let sign: -1 | 1;
+  let p: number;
+  if (u < downSplit) {
+    sign = -1;
+    p = 1 - u / downSplit;
+  } else {
+    sign = 1;
+    p = (u - downSplit) / Math.max(1e-9, 1 - downSplit);
+  }
+  const mag =
+    p < 0.78
+      ? 0.56 * Math.pow(p / 0.78, 1.32)
+      : 0.56 + 1.04 * Math.pow((p - 0.78) / 0.22, 1.62);
+  return sign * mag;
+}
+
+function keyedHash32(secret: string, salt: string): number {
+  let h1 = 0x811c9dc5 >>> 0;
+  let h2 = 0x9e3779b1 >>> 0;
+  for (let i = 0; i < secret.length; i++) {
+    const ch = secret.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((ch + i * 17) & 0xff), 0x85ebca6b) >>> 0;
+  }
+  for (let i = 0; i < salt.length; i++) {
+    const ch = salt.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((ch + i * 31) & 0xff), 0xc2b2ae35) >>> 0;
+  }
+  let x = (h1 ^ (h2 >>> 13) ^ (h2 << 7)) >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x7feb352d) >>> 0;
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x846ca68b) >>> 0;
+  x ^= x >>> 16;
+  return x >>> 0;
+}
+
+function keyedUnit(secret: string, salt: string): number {
+  return keyedHash32(secret, salt) / 4294967296;
+}
+
+function getWhaleUpProbInternal(coinId: MarketCoinId, currentPrice: number): number {
+  const fairPrice = WHALE_FAIR_PRICES[coinId] || BASE_PRICE_BY_ID[coinId] || 1;
+  const safePrice = Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : fairPrice;
+  const logDeviation = Math.log(fairPrice / safePrice);
+  const prob = 0.5 + 0.35 * Math.tanh(3.4 * logDeviation);
+  return Math.max(0.15, Math.min(0.85, prob));
+}
+
+function getWhaleCoinForHour(hourIndex: number): MarketCoinId {
+  const x = Math.sin((hourIndex * 313 + 17) * 9301 + 49297) * 233280;
+  const r = x - Math.floor(x);
+  return COIN_IDS[Math.floor(r * COIN_IDS.length)] || 'BTC';
+}
+
+interface MarketNewsSnapshot {
+  slot: number;
+  index: number;
+  secLeft: number;
+}
+
+interface MarketCoinSnapshot {
+  id: MarketCoinId;
+  price: number;
+  prevPrice: number;
+  history: number[];
+}
+
+interface CoinPriceCorridor {
+  current: number;
+  prev: number;
+  min: number;
+  max: number;
+}
+
+interface AuthoritativeMarketCheck {
+  tickSeq: number;
+  coins: MarketCoinSnapshot[];
+  corridors: Record<MarketCoinId, CoinPriceCorridor>;
+}
+
+function getGlobalMarketNews(nowMs: number, secret: string): MarketNewsSnapshot {
+  const slot = Math.floor(nowMs / (NEWS_INTERVAL_SEC * 1000));
+  const len = NEWS_EFFECTS_LIST.length;
+  const rawIdx = keyedHash32(secret, `news:idx:${slot}`) % len;
+  const prevIdx = keyedHash32(secret, `news:idx:${slot - 1}`) % len;
+  const index = rawIdx === prevIdx ? (rawIdx + 1) % len : rawIdx;
+  const secIntoSlot = Math.floor(
+    (((nowMs % (NEWS_INTERVAL_SEC * 1000)) + NEWS_INTERVAL_SEC * 1000) % (NEWS_INTERVAL_SEC * 1000)) / 1000
+  );
+  const secLeft = Math.max(1, NEWS_INTERVAL_SEC - secIntoSlot);
+  return { slot, index, secLeft };
+}
+
+function computeWindowAnchorLog(coinId: MarketCoinId, windowId: number, secret: string): number {
+  const { base, floor, ceiling, isHighBeta } = getCoinPriceBounds(coinId);
+  const fair = WHALE_FAIR_PRICES[coinId] || base;
+  const maxSwing = isHighBeta ? 0.34 : 0.22;
+
+  const btcPhase1 = keyedUnit(secret, 'macro:btc:p1') * Math.PI * 2;
+  const btcPhase2 = keyedUnit(secret, 'macro:btc:p2') * Math.PI * 2;
+  const btcPhase3 = keyedUnit(secret, 'macro:btc:p3') * Math.PI * 2;
+  const btcMacro =
+    0.45 * Math.sin(windowId * 0.085 + btcPhase1) +
+    0.35 * Math.sin(windowId * 0.23 + btcPhase2) +
+    0.2 * Math.cos(windowId * 0.51 + btcPhase3);
+
+  const cPhase1 = keyedUnit(secret, `macro:${coinId}:p1`) * Math.PI * 2;
+  const cPhase2 = keyedUnit(secret, `macro:${coinId}:p2`) * Math.PI * 2;
+  const coinCycle =
+    0.55 * Math.sin(windowId * 0.14 + cPhase1) +
+    0.45 * Math.cos(windowId * 0.37 + cPhase2);
+
+  const kPrev = (keyedUnit(secret, `knot:${coinId}:${windowId - 1}`) - 0.5) * 2;
+  const kCur = (keyedUnit(secret, `knot:${coinId}:${windowId}`) - 0.5) * 2;
+  const kNext = (keyedUnit(secret, `knot:${coinId}:${windowId + 1}`) - 0.5) * 2;
+  const smoothKnot = 0.25 * kPrev + 0.5 * kCur + 0.25 * kNext;
+
+  const btcWeight = coinId === 'BTC' ? 0.65 : isHighBeta ? 0.25 : 0.38;
+  const combined = btcWeight * btcMacro + (0.62 - btcWeight * 0.5) * coinCycle + 0.32 * smoothKnot;
+  const targetPrice = fair * Math.exp(Math.max(-maxSwing, Math.min(maxSwing, combined * maxSwing)));
+  const clamped = Math.max(floor * 1.08, Math.min(ceiling * 0.92, targetPrice));
+  return Math.log(clamped);
+}
+
+type CoinRegimeKind = 'chop' | 'bull' | 'bear' | 'trap_up' | 'trap_down';
+interface CoinMicroState {
+  volCluster: number;
+  regime: CoinRegimeKind;
+  regimeAge: number;
+  regimeDuration: number;
+}
+
+interface ComputedMarketWindow {
+  windowId: number;
+  prices: Float64Array[];
+}
+
+function advanceCoinMicroState(prev: CoinMicroState, uRegime: number): CoinMicroState {
+  const nextAge = prev.regimeAge + 1;
+  if (nextAge < prev.regimeDuration) return { ...prev, regimeAge: nextAge };
+  let regime: CoinRegimeKind;
+  if (uRegime < 0.42) regime = 'chop';
+  else if (uRegime < 0.6) regime = 'bull';
+  else if (uRegime < 0.8) regime = 'bear';
+  else if (uRegime < 0.9) regime = 'trap_up';
+  else regime = 'trap_down';
+  const durFrac = (uRegime * 97.31) % 1;
+  return { volCluster: prev.volCluster, regime, regimeAge: 0, regimeDuration: 18 + Math.floor(durFrac * 36) };
+}
+
+function computeRegimeDrift(ms: CoinMicroState, vol: number, scale: number): number {
+  const progress = ms.regimeDuration > 0 ? ms.regimeAge / ms.regimeDuration : 0;
+  switch (ms.regime) {
+    case 'bull':
+      return 0.095 * vol * scale;
+    case 'bear':
+      return -0.105 * vol * scale;
+    case 'trap_up':
+      return (progress < 0.35 ? 0.16 : -0.18) * vol * scale;
+    case 'trap_down':
+      return (progress < 0.35 ? -0.16 : 0.17) * vol * scale;
+    default:
+      return 0;
+  }
+}
+
+function buildMarketWindow(windowId: number, secret: string): ComputedMarketWindow {
+  const startTickSeq = windowId * MARKET_WINDOW_TICKS;
+  const N = MARKET_WINDOW_TICKS;
+  const anchorStartLog = COIN_IDS.map((id) => computeWindowAnchorLog(id, windowId, secret));
+  const anchorEndLog = COIN_IDS.map((id) => computeWindowAnchorLog(id, windowId + 1, secret));
+
+  const working = INITIAL_COIN_SPECS.map((spec, idx) => {
+    const startP = Math.exp(anchorStartLog[idx]);
+    const rounded = Number(startP.toFixed(getCoinInternalDecimals(startP)));
+    return { ...spec, price: rounded, history: [rounded] as number[] };
+  });
+
+  let rngState = keyedHash32(secret, `winrng:${windowId}`) || 0x13579bdf;
+  const nextRng = () => {
+    rngState = (rngState + 0x6d2b79f5) | 0;
+    let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const microState: Record<MarketCoinId, CoinMicroState> = {} as Record<MarketCoinId, CoinMicroState>;
+  for (const cid of COIN_IDS) {
+    const u0 = keyedUnit(secret, `micro0:${cid}:${windowId}`);
+    microState[cid] = {
+      volCluster: 0.85 + u0 * 0.35,
+      regime: u0 < 0.42 ? 'chop' : u0 < 0.6 ? 'bull' : u0 < 0.8 ? 'bear' : u0 < 0.9 ? 'trap_up' : 'trap_down',
+      regimeAge: Math.floor(((u0 * 31.7) % 1) * 14),
+      regimeDuration: 22 + Math.floor(((u0 * 73.1) % 1) * 28),
+    };
+  }
+
+  const rawLogs: Float64Array[] = COIN_IDS.map((_, idx) => {
+    const arr = new Float64Array(N + 1);
+    arr[0] = anchorStartLog[idx];
+    return arr;
+  });
+
+  let whalePhaseDir: 'pump' | 'dump' = 'pump';
+  let whalePhaseAge = 0;
+  let whalePhaseDur = 6;
+  let whaleStopHunt = false;
+  let whaleActiveHour = -1;
+  let prevNewsSlot = Math.floor((startTickSeq * PRICE_TICK_MS) / (NEWS_INTERVAL_SEC * 1000));
+  let newsAgeTicks = 6;
+  const scale = PRICE_STEP_SCALE;
+
+  for (let step = 1; step <= N; step++) {
+    const tickSeq = startTickSeq + step;
+    const tickMs = tickSeq * PRICE_TICK_MS;
+    const newsSnap = getGlobalMarketNews(tickMs, secret);
+    const newsChanged = newsSnap.slot !== prevNewsSlot;
+    if (newsChanged) {
+      prevNewsSlot = newsSnap.slot;
+      newsAgeTicks = 0;
+    } else {
+      newsAgeTicks = Math.min(60, newsAgeTicks + 1);
+    }
+    const newsEffects = NEWS_EFFECTS_LIST[newsSnap.index % NEWS_EFFECTS_LIST.length] || {};
+    const sellTheNews = keyedUnit(secret, `news:trap:${newsSnap.slot}`) < 0.35;
+
+    const hourIndex = Math.floor(tickMs / 3_600_000);
+    const secIntoHour = Math.floor((((tickMs % 3_600_000) + 3_600_000) % 3_600_000) / 1000);
+    const whaleIsActive = secIntoHour >= 3600 - WHALE_DURATION_SEC;
+    const whaleCoinId = getWhaleCoinForHour(hourIndex);
+
+    if (whaleIsActive) {
+      if (whaleActiveHour !== hourIndex || whalePhaseAge >= whalePhaseDur) {
+        whaleActiveHour = hourIndex;
+        whalePhaseAge = 0;
+        const target = working[COIN_INDEX_BY_ID[whaleCoinId]];
+        const upProb = getWhaleUpProbInternal(whaleCoinId, target ? target.price : 1);
+        whalePhaseDir = keyedUnit(secret, `whale:dir:${tickSeq}`) < upProb ? 'pump' : 'dump';
+        whalePhaseDur = 4 + Math.floor(keyedUnit(secret, `whale:dur:${tickSeq}`) * 8);
+        whaleStopHunt = keyedUnit(secret, `whale:hunt:${tickSeq}`) < 0.3;
+      } else {
+        whalePhaseAge += 1;
+      }
+    } else {
+      whaleActiveHour = -1;
+      whalePhaseAge = 0;
+      whaleStopHunt = false;
+    }
+
+    let btcShockNorm = 0;
+    for (let c = 0; c < working.length; c++) {
+      const coin = working[c];
+      const { base, floor, ceiling } = getCoinPriceBounds(coin.id);
+      const isWhaleCoin = whaleIsActive && whaleCoinId === coin.id;
+      const rawNewsEffect = newsEffects[coin.id] || 0;
+      const newsDampen = isWhaleCoin ? 0.25 : 1;
+
+      let newsImpulse = 0;
+      let newsVolBoost = 1;
+      if (rawNewsEffect !== 0) {
+        if (newsChanged || newsAgeTicks === 0) {
+          newsImpulse = rawNewsEffect * 0.022 * newsDampen;
+          newsVolBoost = 1.55;
+        } else if (newsAgeTicks <= 14) {
+          newsVolBoost = 1 + 0.45 * Math.exp(-newsAgeTicks * 0.22);
+          if (sellTheNews) {
+            if (newsAgeTicks === 1) {
+              newsImpulse = rawNewsEffect * 0.005 * newsDampen;
+            } else {
+              newsImpulse = -rawNewsEffect * 0.0095 * Math.exp(-(newsAgeTicks - 2) * 0.22) * scale * newsDampen;
+            }
+          } else {
+            newsImpulse = rawNewsEffect * 0.0045 * Math.exp(-newsAgeTicks * 0.34) * scale * newsDampen;
+          }
+        }
+      }
+
+      let whaleDrift = 0;
+      let whaleVolBoost = 1;
+      if (isWhaleCoin) {
+        whaleVolBoost = 1.8;
+        const mainSign = whalePhaseDir === 'pump' ? 1 : -1;
+        if (whaleStopHunt) {
+          if (whalePhaseAge <= 1) {
+            whaleDrift = -mainSign * coin.vol * (whalePhaseAge === 0 ? 1.45 : 0.75) * scale;
+          } else {
+            whaleDrift = mainSign * coin.vol * 0.82 * Math.exp(-(whalePhaseAge - 2) * 0.42) * scale;
+          }
+        } else if (whalePhaseAge === 0) {
+          whaleDrift = mainSign * coin.vol * 1.45 * scale;
+        } else {
+          whaleDrift = mainSign * coin.vol * 0.52 * Math.exp(-whalePhaseAge * 0.48) * scale;
+        }
+      }
+
+      const safeCur = Math.max(floor * 0.5, coin.price);
+      const reversion = -0.0016 * scale * Math.log(safeCur / base);
+      const rawDraw = nextRng();
+      const regimeU = ((rawDraw * 7919.13 + coin.history.length * 0.371) % 1 + 1) % 1;
+      const micro = advanceCoinMicroState(microState[coin.id], regimeU);
+      const volCluster = micro.volCluster * (micro.regime === 'chop' ? 0.94 : 1.04);
+      const regimeDrift = computeRegimeDrift(micro, coin.vol, scale);
+
+      const { dir, streak } = getConsecutiveDirectionStreak(coin.history, coin.price);
+      const stepFactor = sampleHeavyTailedStep(rawDraw, dir, streak);
+      const totalVolMult = Math.min(2.8, volCluster * whaleVolBoost * newsVolBoost);
+      const idioStep = stepFactor * coin.vol * totalVolMult * scale;
+
+      let randomStep = idioStep;
+      if (coin.id === 'BTC') {
+        btcShockNorm = coin.vol > 0 ? idioStep / (coin.vol * scale) : 0;
+      } else if (btcShockNorm !== 0) {
+        const beta = BTC_BETA_BY_ID[coin.id] ?? 0.35;
+        const idioWeight = Math.sqrt(Math.max(0.25, 1 - beta * beta));
+        randomStep = btcShockNorm * beta * coin.vol * scale + idioStep * idioWeight;
+      }
+
+      const maxStep = newsChanged ? 0.0055 : isWhaleCoin ? 0.032 * scale : 0.026 * scale;
+      const netReturn = Math.max(
+        -maxStep,
+        Math.min(maxStep, randomStep + newsImpulse + whaleDrift + regimeDrift + reversion)
+      );
+
+      const normShock = Math.abs(netReturn) / Math.max(1e-7, coin.vol * scale);
+      const nextCluster = 0.87 * micro.volCluster + 0.13 * (0.72 + 1.55 * normShock);
+      microState[coin.id] = { ...micro, volCluster: Math.max(0.65, Math.min(2.25, nextCluster)) };
+
+      const clamped = Math.max(floor, Math.min(ceiling, safeCur * Math.exp(netReturn)));
+      const price = Number(clamped.toFixed(getCoinInternalDecimals(clamped)));
+      coin.price = price;
+      coin.history.push(price);
+      if (coin.history.length > PRICE_HISTORY_LIMIT) coin.history.shift();
+      rawLogs[c][step] = Math.log(Math.max(1e-8, price));
+    }
+  }
+
+  const prices: Float64Array[] = COIN_IDS.map((cid, c) => {
+    const { floor, ceiling } = getCoinPriceBounds(cid);
+    const out = new Float64Array(N + 1);
+    const totalBridgeDelta = anchorEndLog[c] - rawLogs[c][N];
+    for (let t = 0; t <= N; t++) {
+      const clamped = Math.max(floor, Math.min(ceiling, Math.exp(rawLogs[c][t] + (t / N) * totalBridgeDelta)));
+      out[t] = Number(clamped.toFixed(getCoinInternalDecimals(clamped)));
+    }
+    return out;
+  });
+
+  return { windowId, prices };
+}
+
+class DenoMarketEngine {
+  private readonly cache = new Map<string, ComputedMarketWindow>();
+  private readonly maxCachedWindows = 4;
+
+  private getWindow(windowId: number, secret: string): ComputedMarketWindow {
+    const key = `${windowId}:${keyedHash32(secret, 'id')}`;
+    const hit = this.cache.get(key);
+    if (hit) return hit;
+    const built = buildMarketWindow(windowId, secret);
+    this.cache.set(key, built);
+    if (this.cache.size > this.maxCachedWindows) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) this.cache.delete(oldest);
+    }
+    return built;
+  }
+
+  public getHistoryForCoin(coinId: MarketCoinId, endTickSeq: number, count: number, secret: string): number[] {
+    const safeCount = Math.max(1, Math.min(PRICE_HISTORY_LIMIT, Math.trunc(count)));
+    const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
+    const out = new Array<number>(safeCount);
+    const startTick = endTickSeq - safeCount + 1;
+    let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+    let win = this.getWindow(curWinId, secret);
+    for (let i = 0; i < safeCount; i++) {
+      const t = startTick + i;
+      const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+      if (wId !== curWinId) {
+        curWinId = wId;
+        win = this.getWindow(curWinId, secret);
+      }
+      out[i] = win.prices[cIdx][t - curWinId * MARKET_WINDOW_TICKS];
+    }
+    return out;
+  }
+
+  public getSnapshot(nowMs: number, secret: string, sinceTickSeq?: number | null) {
+    const tickSeq = Math.floor(nowMs / PRICE_TICK_MS);
+    const news = getGlobalMarketNews(nowMs, secret);
+
+    if (
+      typeof sinceTickSeq === 'number' &&
+      Number.isSafeInteger(sinceTickSeq) &&
+      sinceTickSeq > 0 &&
+      sinceTickSeq <= tickSeq &&
+      tickSeq - sinceTickSeq <= 60
+    ) {
+      const missingCount = tickSeq - sinceTickSeq;
+      const deltas: Partial<Record<MarketCoinId, number[]>> = {};
+      if (missingCount > 0) {
+        for (const cid of COIN_IDS) {
+          deltas[cid] = this.getHistoryForCoin(cid, tickSeq, missingCount, secret);
+        }
+      }
+      return { ok: true as const, mode: 'delta' as const, fromTick: sinceTickSeq, tickSeq, serverTimeMs: nowMs, tickMs: PRICE_TICK_MS, news, deltas };
+    }
+
+    const coins: MarketCoinSnapshot[] = COIN_IDS.map((cid) => {
+      const history = this.getHistoryForCoin(cid, tickSeq, PRICE_HISTORY_LIMIT, secret);
+      const price = history[history.length - 1];
+      const prevPrice = history[history.length - 2] ?? price;
+      return { id: cid, price, prevPrice, history };
+    });
+    return { ok: true as const, mode: 'full' as const, tickSeq, serverTimeMs: nowMs, tickMs: PRICE_TICK_MS, news, coins };
+  }
+
+  public getVerificationContext(nowMs: number, secret: string, lookbackSec = 180): AuthoritativeMarketCheck {
+    const tickSeq = Math.floor(nowMs / PRICE_TICK_MS);
+    const safeLookbackTicks = Math.max(
+      75,
+      Math.min(MARKET_WINDOW_TICKS * 2, Math.ceil((Math.max(60, Math.min(1800, lookbackSec)) * 1000) / PRICE_TICK_MS))
+    );
+    const coins: MarketCoinSnapshot[] = [];
+    const corridors = {} as Record<MarketCoinId, CoinPriceCorridor>;
+    for (const cid of COIN_IDS) {
+      const history = this.getHistoryForCoin(cid, tickSeq, PRICE_HISTORY_LIMIT, secret);
+      const current = history[history.length - 1];
+      const prev = history[history.length - 2] ?? current;
+      coins.push({ id: cid, price: current, prevPrice: prev, history });
+      let min = current;
+      let max = current;
+      const startTick = tickSeq - safeLookbackTicks + 1;
+      const cIdx = COIN_INDEX_BY_ID[cid];
+      let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+      let win = this.getWindow(curWinId, secret);
+      for (let t = startTick; t <= tickSeq; t++) {
+        const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+        if (wId !== curWinId) {
+          curWinId = wId;
+          win = this.getWindow(curWinId, secret);
+        }
+        const p = win.prices[cIdx][t - curWinId * MARKET_WINDOW_TICKS];
+        if (p < min) min = p;
+        if (p > max) max = p;
+      }
+      corridors[cid] = { current, prev, min, max };
+    }
+    return { tickSeq, coins, corridors };
+  }
+}
+
+const sharedServerMarket = new DenoMarketEngine();
+
 
 type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
 type StarBoostId =
@@ -317,8 +953,8 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     id: 'sku_boost_job_24h',
     category: 'boosts',
     stars: 80,
-    ruTitle: 'Турбо-смены',
-    ruDesc: '⏱️-20% смены · +12% смены',
+    ruTitle: 'Ритм трейдера',
+    ruDesc: '+1% P2P · +0.6% сделка · +4⚡/еда · -4🧠/сон',
     boostId: 'boost_job_24h',
     durationHours: 24,
   },
@@ -336,7 +972,7 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     category: 'boosts',
     stars: 225,
     ruTitle: 'VIP-комфорт',
-    ruDesc: '+35⚡/max · +35🧠/max · +1⚡/пассив · -1🧠/пассив · ⏱️-15с ⚡ · ⏱️-5с 🧠 · +8⚡/утро · -5🧠/утро · +10% смены',
+    ruDesc: '+35⚡/max · +35🧠/max · +1⚡/пассив · -1🧠/пассив · ⏱️-15с ⚡ · ⏱️-5с 🧠 · +8⚡/утро · -5🧠/утро · +0.8% сделка',
     boostId: 'boost_vip_7d',
     durationHours: 168,
   },
@@ -550,6 +1186,9 @@ const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN') || '';
 const webhookSecret = Deno.env.get('TELEGRAM_WEBHOOK_SECRET') || '';
 const sessionSecret = Deno.env.get('SESSION_SECRET') || '';
+const marketSecret =
+  (Deno.env.get('MARKET_SECRET') || sessionSecret || '').trim() ||
+  `${crypto.randomUUID()}-${crypto.randomUUID()}`;
 const miniAppUrl = (Deno.env.get('MINI_APP_URL') || '').trim().replace(/\/+$/, '');
 const paddleApiKey = (Deno.env.get('PADDLE_API_KEY') || '').trim();
 const paddleWebhookSecret = (Deno.env.get('PADDLE_WEBHOOK_SECRET') || '').trim();
@@ -1239,7 +1878,7 @@ function acCoinBounds(coinId: string): { base: number; floor: number; ceiling: n
   const base = AC_COIN_BASES[coinId] || 1;
   const hb = AC_HIGH_BETA.has(coinId);
   const floor = Math.max(0.000005, Number((base * (hb ? 0.32 : 0.5)).toFixed(6)));
-  const ceiling = Number((base * (hb ? 2.1 : 1.6)).toFixed(base < 1 ? 6 : 2));
+  const ceiling = Number((base * (hb ? 2.1 : 1.6)).toFixed(base < 0.01 ? 6 : 4));
   return { base, floor, ceiling };
 }
 
@@ -1342,6 +1981,7 @@ function sanitizeAndVerifySync(input: {
   serverReferralCode: string | null;
   nowMs: number;
   isAdmin: boolean;
+  authoritativeMarket?: AuthoritativeMarketCheck | null;
 }) {
   const { nowMs, isAdmin } = input;
   const existing = acObj(input.existingState);
@@ -1398,18 +2038,39 @@ function sanitizeAndVerifySync(input: {
     const c = acObj(item);
     if (c && AC_VALID_COIN_SET.has(String(c.id || ''))) rawCoinMap.set(String(c.id), c);
   }
+  const authMarket = input.authoritativeMarket ?? null;
+  const authCoinMap = authMarket ? new Map(authMarket.coins.map((c) => [c.id, c])) : null;
+  const dtSinceExistingSec = existing
+    ? Math.max(0, (nowMs - (input.existingUpdatedAtMs || nowMs)) / 1000)
+    : Number.POSITIVE_INFINITY;
+
   const verifiedCoins = ADMIN_ALL_COIN_IDS.map((cid) => {
     const rawC = rawCoinMap.get(cid);
     const { base, floor, ceiling } = acCoinBounds(cid);
+    const authCoin = authCoinMap?.get(cid as MarketCoinId);
+    const corridor = authMarket?.corridors?.[cid as MarketCoinId];
+
+    if (rawC) {
+      const rp = numOrNaN(rawC.price);
+      if (!Number.isFinite(rp) || rp <= 0 || rp < floor * 0.75 || rp > ceiling * 1.25) {
+        flag('invalid_payload_values');
+      } else if (corridor && !isAdmin && dtSinceExistingSec <= 120) {
+        if (rp < corridor.min * 0.92 || rp > corridor.max * 1.08) {
+          flag('price_tamper_detected');
+        }
+      }
+    }
+
+    if (authCoin) {
+      return { id: cid, price: authCoin.price, prevPrice: authCoin.prevPrice, history: authCoin.history.slice(-144) };
+    }
+
     if (!rawC) return { id: cid, price: base, prevPrice: base, history: [] as number[] };
     const rp = numOrNaN(rawC.price);
-    if (!Number.isFinite(rp) || rp <= 0 || rp < floor * 0.75 || rp > ceiling * 1.25) {
-      flag('invalid_payload_values');
-    }
     const price = Number.isFinite(rp) && rp > 0 ? acClamp(rp, floor, ceiling) : base;
     const rprev = numOrNaN(rawC.prevPrice);
     const prevPrice = Number.isFinite(rprev) && rprev > 0 ? acClamp(rprev, floor, ceiling) : price;
-    const rhist = Array.isArray(rawC.history) ? rawC.history.slice(-72) : [];
+    const rhist = Array.isArray(rawC.history) ? rawC.history.slice(-144) : [];
     const history = rhist.map((h) => {
       const n = numOrNaN(h);
       return Number.isFinite(n) && n > 0 ? acClamp(n, floor, ceiling) : price;
@@ -1581,6 +2242,17 @@ function sanitizeAndVerifySync(input: {
     ) {
       flag('invalid_payload_values');
       nextState.futuresPos = null;
+    } else if (authMarket && !isAdmin) {
+      const prevFut = acObj(existing?.futuresPos);
+      const isNewOrChangedFut =
+        !prevFut ||
+        String(prevFut.coinId || '') !== fCoin ||
+        Math.abs((Number(prevFut.entryPrice) || 0) - fEntry) > 1e-8;
+      const corridor = authMarket.corridors[fCoin as MarketCoinId];
+      if (isNewOrChangedFut && corridor && (fEntry < corridor.min * 0.96 || fEntry > corridor.max * 1.04)) {
+        flag('forged_trade_price');
+        nextState.futuresPos = null;
+      }
     }
   }
 
@@ -1655,9 +2327,17 @@ function sanitizeAndVerifySync(input: {
   const rawOptObj = acObj(nextState.activeOption);
   if (rawOptObj) {
     const st = numOrNaN(rawOptObj.stake);
+    const oCoin = String(rawOptObj.coinId || '');
+    const oEntry = numOrNaN(rawOptObj.entryPrice);
     if (!Number.isFinite(st) || st <= 0 || st > 1_000_000_000) {
       flag('invalid_payload_values');
       nextState.activeOption = null;
+    } else if (authMarket && !isAdmin && AC_VALID_COIN_SET.has(oCoin) && Number.isFinite(oEntry) && oEntry > 0) {
+      const corridor = authMarket.corridors[oCoin as MarketCoinId];
+      if (corridor && (oEntry < corridor.min * 0.96 || oEntry > corridor.max * 1.04)) {
+        flag('forged_trade_price');
+        nextState.activeOption = null;
+      }
     }
   }
   const rawListObj = acObj(nextState.activeListing);
@@ -1712,7 +2392,7 @@ function sanitizeAndVerifySync(input: {
     }
     const baseCapital = Math.max(100, prevMetrics.grossAssets);
     const maxVelocityGain =
-      Math.max(4_000, baseCapital * 6) + Math.min(250_000, dtSec * Math.max(150, baseCapital * 0.25));
+      Math.max(3_500, baseCapital * 4.5) + Math.min(200_000, dtSec * Math.max(120, baseCapital * 0.2));
     if (nwDelta > maxVelocityGain) {
       flag('impossible_wealth_velocity');
     }
@@ -2465,14 +3145,60 @@ const P2P_ALLOWED_METHODS = new Set([
   'TON Wallet',
 ]);
 
-const P2P_MIN_REVIEWS_FOR_RATING = 10;
+const P2P_MIN_DEALS_FOR_RATING = 5;
 const P2P_NEWBIE_MAX_DEAL_USD = 150;
-const P2P_PAIR_COOLDOWN_MS = 7 * 86_400_000;
-const P2P_DEAL_WINDOW_MS = 15 * 60 * 1000;
+const P2P_DEAL_WINDOW_MS = 2 * 60 * 60 * 1000;
 const P2P_MAX_OPEN_ORDERS = 3;
-const P2P_SCAM_STRIKE_PENALTY_PCT = 12;
+const P2P_SCAM_STRIKE_PENALTY_PCT = 15;
 const P2P_SCAM_FINE_RATE = 0.15;
 const P2P_MIN_SCAM_FINE_USD = 15;
+const P2P_COMPLETION_WEIGHT = 0.65;
+const P2P_SPEED_WEIGHT = 0.35;
+const P2P_DEFAULT_AUTO_SLEEP_MIN = 120;
+const P2P_CARRYOVER_MIN_RATING_PCT = 75;
+
+function getCurrentP2PSeasonWindow(nowMs = Date.now()): { seasonNumber: number; seasonStartIso: string } {
+  const seasonLengthMs = 21 * 86_400_000;
+  const epochMs = Date.UTC(2026, 10, 16, 0, 0, 0);
+  const elapsed = Math.max(0, nowMs - epochMs);
+  const seasonNumber = Math.floor(elapsed / seasonLengthMs) + 1;
+  const seasonStartMs = epochMs + (seasonNumber - 1) * seasonLengthMs;
+  return {
+    seasonNumber,
+    seasonStartIso: new Date(seasonStartMs).toISOString(),
+  };
+}
+
+function getP2PSpeedScorePct(avgResponseSec: number): number {
+  const sec = Math.max(0, Number(avgResponseSec) || 0);
+  if (sec <= 5 * 60) return 100;
+  if (sec <= 15 * 60) return 95;
+  if (sec <= 30 * 60) return 90;
+  if (sec <= 60 * 60) return 80;
+  if (sec <= 90 * 60) return 70;
+  if (sec <= 120 * 60) return 55;
+  return 40;
+}
+
+function sanitizeP2PAutoSleepMin(raw: unknown): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 0) return P2P_DEFAULT_AUTO_SLEEP_MIN;
+  if (n === 0) return 0;
+  return Math.max(15, Math.min(720, n));
+}
+
+function isP2PMakerSleeping(
+  lastActiveMs: number,
+  autoSleepMin: number,
+  manualOffline: boolean,
+  nowMs = Date.now()
+): boolean {
+  if (manualOffline) return true;
+  const mins = sanitizeP2PAutoSleepMin(autoSleepMin);
+  if (mins <= 0) return false;
+  if (!Number.isFinite(lastActiveMs) || lastActiveMs <= 0) return false;
+  return nowMs - lastActiveMs > mins * 60_000;
+}
 
 interface ServerP2PTrustProfile {
   tier: 'newbie' | 'elite' | 'trusted' | 'standard' | 'shaky' | 'scammer';
@@ -2485,6 +3211,7 @@ function getServerP2PTrustProfile(trust: {
   ratingPct: number | null;
   ratedDeals: number;
   scamStrikes: number;
+  prevSeasonRatingPct?: number | null;
 }): ServerP2PTrustProfile {
   const strikes = Math.max(0, Math.floor(Number(trust.scamStrikes) || 0));
   const rated = Math.max(0, Math.floor(Number(trust.ratedDeals) || 0));
@@ -2496,7 +3223,14 @@ function getServerP2PTrustProfile(trust: {
   if (strikes >= 2 && (rating === null || rating < 50)) {
     return { tier: 'scammer', maxDealUsd: 75, maxDealsPerDay: 2, p2pFeeRate: 0.045 };
   }
-  if (rated < P2P_MIN_REVIEWS_FOR_RATING || rating === null) {
+  if (rated < P2P_MIN_DEALS_FOR_RATING || rating === null) {
+    if (
+      trust.prevSeasonRatingPct !== null &&
+      trust.prevSeasonRatingPct !== undefined &&
+      Number(trust.prevSeasonRatingPct) >= P2P_CARRYOVER_MIN_RATING_PCT
+    ) {
+      return { tier: 'newbie', maxDealUsd: 1_200, maxDealsPerDay: 7, p2pFeeRate: 0.012 };
+    }
     return { tier: 'newbie', maxDealUsd: P2P_NEWBIE_MAX_DEAL_USD, maxDealsPerDay: 4, p2pFeeRate: 0.015 };
   }
   if (rating >= 98) return { tier: 'elite', maxDealUsd: 10_000, maxDealsPerDay: 15, p2pFeeRate: 0.004 };
@@ -2821,56 +3555,127 @@ async function recomputePlayerP2PTrust(targetUserId: number): Promise<{
   ratingPct: number | null;
   ratedDeals: number;
   scamStrikes: number;
+  completionPct: number | null;
+  avgResponseSec: number | null;
+  speedPct: number | null;
+  seasonNumber: number;
+  prevSeasonRatingPct: number | null;
+  likesCount: number;
+  dislikesCount: number;
 }> {
-  const [{ data: playerRow }, { data: reviews }] = await Promise.all([
+  const { seasonNumber, seasonStartIso } = getCurrentP2PSeasonWindow();
+  const [{ data: playerRow }, { data: deals }, { data: reviews }] = await Promise.all([
     db
       .from('players')
-      .select('p2p_scam_strikes')
+      .select('p2p_trust_score, p2p_trust_season, p2p_prev_season_rating')
       .eq('user_id', targetUserId)
       .maybeSingle(),
     db
-      .from('p2p_reviews')
-      .select('reviewer_user_id, rating, is_scam_flag, weight, created_at')
-      .eq('target_user_id', targetUserId)
+      .from('p2p_deals')
+      .select('maker_user_id, taker_user_id, status, created_at, payer_marked_paid_at, settled_at, expired_fault')
+      .or(`maker_user_id.eq.${targetUserId},taker_user_id.eq.${targetUserId}`)
+      .gte('created_at', seasonStartIso)
+      .in('status', ['completed', 'expired', 'disputed_scam_caught', 'completed_scam'])
       .order('created_at', { ascending: true })
       .limit(500),
+    db
+      .from('p2p_reviews')
+      .select('rating')
+      .eq('target_user_id', targetUserId)
+      .limit(1000),
   ]);
 
-  const lastByReviewer = new Map<number, number>();
-  const counted: Array<{ rating: number; weight: number; isScam: boolean }> = [];
-  for (const r of reviews || []) {
-    const revUid = Number(r.reviewer_user_id);
-    const createdMs = Date.parse(String(r.created_at || '')) || 0;
-    const isScam = Boolean(r.is_scam_flag);
-    const prevMs = lastByReviewer.get(revUid);
-    if (!isScam && prevMs !== undefined && createdMs - prevMs < P2P_PAIR_COOLDOWN_MS) {
-      continue;
-    }
-    lastByReviewer.set(revUid, createdMs);
-    counted.push({
-      rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 1))),
-      weight: Math.max(0.25, Math.min(1.5, Number(r.weight) || 1)),
-      isScam,
-    });
+  const prevStoredSeason = Math.max(0, Math.floor(Number(playerRow?.p2p_trust_season) || 0));
+  let prevSeasonRatingPct =
+    playerRow?.p2p_prev_season_rating === null || playerRow?.p2p_prev_season_rating === undefined
+      ? null
+      : Number(playerRow.p2p_prev_season_rating);
+  if (prevStoredSeason > 0 && prevStoredSeason < seasonNumber) {
+    prevSeasonRatingPct =
+      playerRow?.p2p_trust_score === null || playerRow?.p2p_trust_score === undefined
+        ? prevSeasonRatingPct
+        : Number(playerRow.p2p_trust_score);
   }
 
-  const scamStrikes = Math.max(
-    Math.floor(Number(playerRow?.p2p_scam_strikes) || 0),
-    counted.filter((c) => c.isScam).length
-  );
-  const ratedDeals = counted.length;
-  let ratingPct: number | null = null;
-  if (ratedDeals > 0) {
-    let sum = 0;
-    let totalW = 0;
-    for (const c of counted) {
-      sum += (c.rating / 5) * 100 * c.weight;
-      totalW += c.weight;
+  const pairDayCount = new Map<string, number>();
+  let totalCounted = 0;
+  let completedDeals = 0;
+  let scamStrikes = 0;
+  const responseSecSamples: number[] = [];
+
+  for (const d of deals || []) {
+    const makerId = Number(d.maker_user_id);
+    const takerId = Number(d.taker_user_id);
+    const isMaker = makerId === targetUserId;
+    const isTaker = takerId === targetUserId;
+    if (!isMaker && !isTaker) continue;
+
+    const st = String(d.status || '');
+    const createdMs = Date.parse(String(d.created_at || '')) || 0;
+    const paidMs = d.payer_marked_paid_at ? Date.parse(String(d.payer_marked_paid_at)) || null : null;
+    const settledMs = d.settled_at ? Date.parse(String(d.settled_at)) || null : null;
+    const counterpartyId = isMaker ? takerId : makerId;
+    const pairKey = `${counterpartyId}:${new Date(createdMs).toISOString().slice(0, 10)}`;
+
+    if (st === 'completed') {
+      const seenToday = pairDayCount.get(pairKey) || 0;
+      if (seenToday >= 2) continue;
+      pairDayCount.set(pairKey, seenToday + 1);
+
+      totalCounted += 1;
+      completedDeals += 1;
+
+      if (isTaker && paidMs && createdMs) {
+        responseSecSamples.push(Math.max(0, Math.min(7200, (paidMs - createdMs) / 1000)));
+      } else if (isMaker && settledMs && (paidMs || createdMs)) {
+        const startMs = paidMs || createdMs;
+        responseSecSamples.push(Math.max(0, Math.min(7200, (settledMs - startMs) / 1000)));
+      }
+    } else if (st === 'expired') {
+      const fault =
+        d.expired_fault === 'maker' || d.expired_fault === 'taker'
+          ? String(d.expired_fault)
+          : paidMs
+            ? 'maker'
+            : 'taker';
+      if ((fault === 'taker' && isTaker) || (fault === 'maker' && isMaker)) {
+        totalCounted += 1;
+      }
+    } else if (st === 'disputed_scam_caught' || st === 'completed_scam') {
+      if (isTaker) {
+        totalCounted += 1;
+        scamStrikes += 1;
+      }
     }
-    const basePct = totalW > 0 ? sum / totalW : 0;
-    const penalized = Math.max(0, Math.min(100, basePct - scamStrikes * P2P_SCAM_STRIKE_PENALTY_PCT));
-    if (ratedDeals >= P2P_MIN_REVIEWS_FOR_RATING || scamStrikes >= 2) {
-      ratingPct = Number(penalized.toFixed(1));
+  }
+
+  let likesCount = 0;
+  let dislikesCount = 0;
+  for (const r of reviews || []) {
+    const rt = Number(r.rating) || 0;
+    if (rt >= 4) likesCount += 1;
+    else if (rt <= 2) dislikesCount += 1;
+  }
+
+  let completionPct: number | null = null;
+  let avgResponseSec: number | null = null;
+  let speedPct: number | null = null;
+  let ratingPct: number | null = null;
+
+  if (totalCounted > 0) {
+    completionPct = Number(((completedDeals / totalCounted) * 100).toFixed(1));
+    avgResponseSec =
+      responseSecSamples.length > 0
+        ? Math.round(responseSecSamples.reduce((a, b) => a + b, 0) / responseSecSamples.length)
+        : null;
+    speedPct = avgResponseSec !== null ? getP2PSpeedScorePct(avgResponseSec) : 0;
+    const baseScore = completionPct * P2P_COMPLETION_WEIGHT + speedPct * P2P_SPEED_WEIGHT;
+    const penalized = Math.max(0, Math.min(100, baseScore - scamStrikes * P2P_SCAM_STRIKE_PENALTY_PCT));
+    const rounded = Number(penalized.toFixed(1));
+    if (scamStrikes >= 2) {
+      ratingPct = Math.min(45, rounded);
+    } else if (totalCounted >= P2P_MIN_DEALS_FOR_RATING) {
+      ratingPct = rounded;
     }
   } else if (scamStrikes >= 2) {
     ratingPct = Math.max(0, 45 - scamStrikes * 10);
@@ -2880,12 +3685,30 @@ async function recomputePlayerP2PTrust(targetUserId: number): Promise<{
     .from('players')
     .update({
       p2p_trust_score: ratingPct,
-      p2p_rated_deals: ratedDeals,
+      p2p_rated_deals: totalCounted,
       p2p_scam_strikes: scamStrikes,
+      p2p_completion_pct: completionPct,
+      p2p_avg_response_sec: avgResponseSec,
+      p2p_speed_pct: speedPct,
+      p2p_trust_season: seasonNumber,
+      p2p_prev_season_rating: prevSeasonRatingPct,
+      p2p_likes: likesCount,
+      p2p_dislikes: dislikesCount,
     })
     .eq('user_id', targetUserId);
 
-  return { ratingPct, ratedDeals, scamStrikes };
+  return {
+    ratingPct,
+    ratedDeals: totalCounted,
+    scamStrikes,
+    completionPct,
+    avgResponseSec,
+    speedPct,
+    seasonNumber,
+    prevSeasonRatingPct,
+    likesCount,
+    dislikesCount,
+  };
 }
 
 async function applyP2PSaveMutation(
@@ -3025,18 +3848,27 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
   const nowIso = new Date().toISOString();
   const { data: expiredDeals } = await db
     .from('p2p_deals')
-    .select('id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, usd_total')
-    .eq('status', 'active')
+    .select(
+      'id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, usd_total, status, taker_escrow_locked, is_scam_attempt'
+    )
+    .in('status', ['active', 'paid'])
     .lt('expires_at', nowIso)
     .or(`maker_user_id.eq.${uid},taker_user_id.eq.${uid}`)
     .limit(20);
 
   for (const deal of expiredDeals || []) {
+    const prevStatus = String(deal.status);
+    const expiredFault: 'taker' | 'maker' = prevStatus === 'paid' ? 'maker' : 'taker';
     const { data: updated } = await db
       .from('p2p_deals')
-      .update({ status: 'expired', settled_at: nowIso, updated_at: nowIso })
+      .update({
+        status: 'expired',
+        expired_fault: expiredFault,
+        settled_at: nowIso,
+        updated_at: nowIso,
+      })
       .eq('id', deal.id)
-      .eq('status', 'active')
+      .eq('status', prevStatus)
       .select('id');
     if (!updated || updated.length === 0) continue;
 
@@ -3045,24 +3877,49 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
       .update({ status: 'cancelled', updated_at: nowIso })
       .eq('id', deal.order_id);
 
-    const makerIsBuyer = Number(deal.maker_user_id) === Number(deal.buyer_user_id);
-    await db.from('p2p_settlements').insert({
-      user_id: Number(deal.maker_user_id),
-      deal_id: Number(deal.id),
-      order_id: Number(deal.order_id),
-      balance_delta: makerIsBuyer ? Number(deal.usd_total) : 0,
-      coin_id: makerIsBuyer ? null : String(deal.coin_id),
-      coin_delta: makerIsBuyer ? 0 : Number(deal.qty),
-      deals_count_delta: 0,
-      reason: `Возврат эскроу по истёкшей сделке #${deal.id}`,
-    });
+    const makerId = Number(deal.maker_user_id);
+    const takerId = Number(deal.taker_user_id);
+    const buyerId = Number(deal.buyer_user_id);
+    const makerIsBuyer = makerId === buyerId;
+    const takerIsBuyer = takerId === buyerId;
+
+    const refunds: Record<string, unknown>[] = [
+      {
+        user_id: makerId,
+        deal_id: Number(deal.id),
+        order_id: Number(deal.order_id),
+        balance_delta: makerIsBuyer ? Number(deal.usd_total) : 0,
+        coin_id: makerIsBuyer ? null : String(deal.coin_id),
+        coin_delta: makerIsBuyer ? 0 : Number(deal.qty),
+        deals_count_delta: 0,
+        reason: `Возврат эскроу по истёкшей сделке #${deal.id}`,
+      },
+    ];
+    if (prevStatus === 'paid' && Boolean(deal.taker_escrow_locked) && !Boolean(deal.is_scam_attempt)) {
+      refunds.push({
+        user_id: takerId,
+        deal_id: Number(deal.id),
+        order_id: Number(deal.order_id),
+        balance_delta: takerIsBuyer ? Number(deal.usd_total) : 0,
+        coin_id: takerIsBuyer ? null : String(deal.coin_id),
+        coin_delta: takerIsBuyer ? 0 : Number(deal.qty),
+        deals_count_delta: 0,
+        reason: `Возврат эскроу по истёкшей сделке #${deal.id} (создатель не подтвердил за 2ч)`,
+      });
+    }
+    await db.from('p2p_settlements').insert(refunds);
 
     await db.from('p2p_deal_messages').insert({
       deal_id: Number(deal.id),
-      sender_user_id: Number(deal.maker_user_id),
+      sender_user_id: makerId,
       is_system: true,
-      text: '⏰ Время сделки вышло. Эскроу возвращён создателю ордера.',
+      text:
+        prevStatus === 'paid'
+          ? '⏰ Создатель ордера не подтвердил сделку за 2ч. Сделка отменена, замороженные активы возвращены владельцам.'
+          : '⏰ Время на перевод (2ч) вышло. Сделка отменена, эскроу возвращён создателю ордера.',
     });
+
+    await recomputePlayerP2PTrust(expiredFault === 'maker' ? makerId : takerId);
   }
 }
 
@@ -3089,6 +3946,25 @@ Deno.serve(async (request) => {
         200,
         origin
       );
+    }
+
+    // --- Authoritative global market feed (public read, zero DB load) -------
+    if (action === 'market' && request.method === 'GET') {
+      const sinceRaw = url.searchParams.get('since');
+      const sinceTick = sinceRaw !== null && sinceRaw !== '' ? Number(sinceRaw) : null;
+      const snapshot = sharedServerMarket.getSnapshot(
+        Date.now(),
+        marketSecret,
+        sinceTick !== null && Number.isSafeInteger(sinceTick) ? sinceTick : null
+      );
+      return new Response(JSON.stringify(snapshot), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          ...headers,
+        },
+      });
     }
 
     // --- Telegram Stars & Paddle USD catalog (public read) ------------------
@@ -4409,6 +5285,10 @@ Deno.serve(async (request) => {
       const isInClan = Boolean(
         typeof playerRow?.syndicate_tag === 'string' && playerRow.syndicate_tag.trim().length > 0
       );
+      const lookbackSec = existingSave
+        ? Math.max(180, Math.min(1800, Math.ceil((nowMs - existingUpdatedAtMs) / 1000) + 120))
+        : 180;
+      const authoritativeMarket = sharedServerMarket.getVerificationContext(nowMs, marketSecret, lookbackSec);
       const verified = sanitizeAndVerifySync({
         existingState,
         existingCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : null,
@@ -4419,6 +5299,7 @@ Deno.serve(async (request) => {
         serverReferralCode: typeof playerRow?.referral_code === 'string' ? playerRow.referral_code : null,
         nowMs,
         isAdmin: isAdminUser(userId),
+        authoritativeMarket,
       });
 
       if (!verified.ok) {
@@ -4620,7 +5501,7 @@ Deno.serve(async (request) => {
     // --- Lightweight Mini-Games Waiting Rooms Counter -----------------------
     if (action === 'minigames/summary' && request.method === 'GET') {
       const cutoff = new Date(Date.now() - 3 * 3600_000).toISOString();
-      const [mRes, bRes] = await Promise.all([
+      const [mRes, bRes, rRes] = await Promise.all([
         db
           .from('mafia_rooms')
           .select('id', { count: 'exact', head: true })
@@ -4633,15 +5514,23 @@ Deno.serve(async (request) => {
           .eq('is_public', true)
           .eq('status', 'waiting')
           .gte('updated_at', cutoff),
+        db
+          .from('race_rooms')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_public', true)
+          .eq('status', 'waiting')
+          .gte('updated_at', cutoff),
       ]);
       const waitingMafia = Math.max(0, Number(mRes.count) || 0);
       const waitingBattleship = Math.max(0, Number(bRes.count) || 0);
+      const waitingRace = Math.max(0, Number(rRes.count) || 0);
       return json(
         {
           ok: true,
           waitingMafia,
           waitingBattleship,
-          totalWaiting: waitingMafia + waitingBattleship,
+          waitingRace,
+          totalWaiting: waitingMafia + waitingBattleship + waitingRace,
         },
         200,
         origin
@@ -4651,27 +5540,43 @@ Deno.serve(async (request) => {
     // --- Cloud save fetch ---------------------------------------------------
     if (action === 'state' && request.method === 'GET') {
       const playerSave = await loadPlayerSave(userId);
-      return json({ save: playerSave }, 200, origin);
+      const market = sharedServerMarket.getSnapshot(Date.now(), marketSecret, null);
+      const mergedSave = playerSave
+        ? {
+            ...playerSave,
+            coins: market.mode === 'full' ? market.coins : playerSave.coins,
+          }
+        : null;
+      return json({ save: mergedSave, market }, 200, origin);
     }
 
-    // --- Live season leaderboard --------------------------------------------
+    // --- Live season & all-time leaderboard ---------------------------------
     if (action === 'leaderboard' && request.method === 'GET') {
       const rawSeason = Number(url.searchParams.get('season') || 1);
       const rawLimit = Number(url.searchParams.get('limit') || 100);
+      const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'season';
       const season = Math.max(1, Math.min(1_000_000, Number.isFinite(rawSeason) ? Math.trunc(rawSeason) : 1));
       const limit = Math.max(1, Math.min(500, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100));
-      const { data: scores, error, count } = await db
+      let query = db
         .from('players')
         .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at', {
           count: 'exact',
         })
-        .eq('season_number', season)
         .eq('is_banned', false)
-        .eq('score_verified', true)
-        .order('season_points', { ascending: false })
-        .order('net_worth', { ascending: false })
-        .order('updated_at', { ascending: false })
-        .limit(limit);
+        .eq('score_verified', true);
+      if (scope === 'all') {
+        query = query
+          .order('net_worth', { ascending: false })
+          .order('season_points', { ascending: false })
+          .order('updated_at', { ascending: false });
+      } else {
+        query = query
+          .eq('season_number', season)
+          .order('season_points', { ascending: false })
+          .order('net_worth', { ascending: false })
+          .order('updated_at', { ascending: false });
+      }
+      const { data: scores, error, count } = await query.limit(limit);
       if (error) throw error;
 
       const nowMs = Date.now();
@@ -4681,6 +5586,7 @@ Deno.serve(async (request) => {
         avatar?: string | null;
         syndicate_tag?: string | null;
         season_points?: number | null;
+        net_worth?: number | null;
         updated_at?: string | null;
       }) => {
         const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
@@ -4691,6 +5597,7 @@ Deno.serve(async (request) => {
           avatar: score.avatar || '👤',
           tag: score.syndicate_tag || '',
           points: Number(score.season_points || 0),
+          netWorth: Number(score.net_worth || 0),
           isPlayer: String(score.user_id) === String(userId),
           isOnline,
           lastSeenAt: score.updated_at || null,
@@ -4708,16 +5615,27 @@ Deno.serve(async (request) => {
           .select('user_id, season_number, season_points, net_worth, display_name, avatar, syndicate_tag, updated_at, is_banned, score_verified')
           .eq('user_id', userId)
           .maybeSingle();
-        if (meRow && !meRow.is_banned && meRow.score_verified && Number(meRow.season_number) === season) {
+        if (
+          meRow &&
+          !meRow.is_banned &&
+          meRow.score_verified &&
+          (scope === 'all' || Number(meRow.season_number) === season)
+        ) {
           const myPts = Number(meRow.season_points || 0);
           const myNw = Number(meRow.net_worth || 0);
-          const { count: aheadCount } = await db
+          let aheadQuery = db
             .from('players')
             .select('user_id', { count: 'exact', head: true })
-            .eq('season_number', season)
             .eq('is_banned', false)
-            .eq('score_verified', true)
-            .or(`season_points.gt.${myPts},and(season_points.eq.${myPts},net_worth.gt.${myNw})`);
+            .eq('score_verified', true);
+          if (scope === 'all') {
+            aheadQuery = aheadQuery.or(`net_worth.gt.${myNw},and(net_worth.eq.${myNw},season_points.gt.${myPts})`);
+          } else {
+            aheadQuery = aheadQuery
+              .eq('season_number', season)
+              .or(`season_points.gt.${myPts},and(season_points.eq.${myPts},net_worth.gt.${myNw})`);
+          }
+          const { count: aheadCount } = await aheadQuery;
           myRank = Math.max(rows.length + 1, (Number(aheadCount) || 0) + 1);
           myEntry = mapRow(meRow);
         }
@@ -4726,6 +5644,7 @@ Deno.serve(async (request) => {
       return json(
         {
           season,
+          scope,
           totalPlayers: Math.max(rows.length, Number(count) || rows.length),
           rows,
           myRank,
@@ -7398,9 +8317,16 @@ Deno.serve(async (request) => {
     // --- Real Player-to-Player (P2P) Exchange Routes ------------------------
     if (action === 'p2p/board' && request.method === 'GET') {
       const todayKey = getP2PUtcDateKey();
-      const { data: mePlayer } = await db
+      const { seasonNumber } = getCurrentP2PSeasonWindow();
+      const nowIso = new Date().toISOString();
+
+      await db.from('players').update({ updated_at: nowIso }).eq('user_id', userId);
+
+      let { data: mePlayer } = await db
         .from('players')
-        .select('user_id, is_banned, cheat_reason, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date')
+        .select(
+          'user_id, is_banned, cheat_reason, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date, p2p_completion_pct, p2p_avg_response_sec, p2p_speed_pct, p2p_trust_season, p2p_prev_season_rating, p2p_auto_sleep_min, p2p_manual_offline, p2p_likes, p2p_dislikes'
+        )
         .eq('user_id', userId)
         .maybeSingle();
       if (mePlayer?.is_banned) {
@@ -7408,6 +8334,18 @@ Deno.serve(async (request) => {
       }
 
       await expireStaleP2PDealsForUser(userId);
+
+      if (mePlayer && Number(mePlayer.p2p_trust_season || 0) !== seasonNumber) {
+        await recomputePlayerP2PTrust(userId);
+        const refreshed = await db
+          .from('players')
+          .select(
+            'user_id, is_banned, cheat_reason, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date, p2p_completion_pct, p2p_avg_response_sec, p2p_speed_pct, p2p_trust_season, p2p_prev_season_rating, p2p_auto_sleep_min, p2p_manual_offline, p2p_likes, p2p_dislikes'
+          )
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (refreshed.data) mePlayer = refreshed.data;
+      }
 
       const [{ data: openOrders }, { data: myDeals }, { data: myReviews }, { data: unclaimedRows }] =
         await Promise.all([
@@ -7420,7 +8358,7 @@ Deno.serve(async (request) => {
           db
             .from('p2p_deals')
             .select(
-              'id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, rate, usd_total, fee_rate, method, maker_escrow_locked, taker_escrow_locked, payer_marked_paid_at, status, expires_at, settled_at, created_at'
+              'id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, rate, usd_total, fee_rate, method, maker_escrow_locked, taker_escrow_locked, payer_marked_paid_at, status, expired_fault, expires_at, settled_at, created_at'
             )
             .or(`maker_user_id.eq.${userId},taker_user_id.eq.${userId}`)
             .order('created_at', { ascending: false })
@@ -7447,7 +8385,9 @@ Deno.serve(async (request) => {
 
       const { data: playersList } = await db
         .from('players')
-        .select('user_id, display_name, username, avatar, syndicate_tag, updated_at, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes')
+        .select(
+          'user_id, display_name, username, avatar, syndicate_tag, updated_at, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_completion_pct, p2p_avg_response_sec, p2p_auto_sleep_min, p2p_manual_offline, p2p_likes, p2p_dislikes'
+        )
         .in('user_id', Array.from(relatedIds));
 
       const nowMs = Date.now();
@@ -7459,53 +8399,83 @@ Deno.serve(async (request) => {
           avatar: string;
           tag: string;
           isOnline: boolean;
+          isSleeping: boolean;
           ratingPct: number | null;
           ratedDeals: number;
           scamStrikes: number;
+          completionPct: number | null;
+          avgResponseSec: number | null;
+          likesCount: number;
+          dislikesCount: number;
         }
       >();
       for (const p of playersList || []) {
         const uid = Number(p.user_id);
         const updMs = p.updated_at ? Date.parse(String(p.updated_at)) : 0;
+        const autoSleepMin = sanitizeP2PAutoSleepMin(p.p2p_auto_sleep_min);
+        const manualOffline = Boolean(p.p2p_manual_offline);
         playerMap.set(uid, {
           userId: uid,
           nick: String(p.display_name || p.username || `Trader#${uid}`),
           avatar: String(p.avatar || '🥷'),
           tag: String(p.syndicate_tag || ''),
-          isOnline: Boolean(updMs && nowMs - updMs <= 90_000),
+          isOnline: Boolean(updMs && nowMs - updMs <= 90_000) && !manualOffline,
+          isSleeping: isP2PMakerSleeping(updMs, autoSleepMin, manualOffline, nowMs),
           ratingPct:
             p.p2p_trust_score === null || p.p2p_trust_score === undefined
               ? null
               : Number(p.p2p_trust_score),
           ratedDeals: Math.max(0, Math.floor(Number(p.p2p_rated_deals) || 0)),
           scamStrikes: Math.max(0, Math.floor(Number(p.p2p_scam_strikes) || 0)),
+          completionPct:
+            p.p2p_completion_pct === null || p.p2p_completion_pct === undefined
+              ? null
+              : Number(p.p2p_completion_pct),
+          avgResponseSec:
+            p.p2p_avg_response_sec === null || p.p2p_avg_response_sec === undefined
+              ? null
+              : Math.max(0, Math.round(Number(p.p2p_avg_response_sec))),
+          likesCount: Math.max(0, Math.floor(Number(p.p2p_likes) || 0)),
+          dislikesCount: Math.max(0, Math.floor(Number(p.p2p_dislikes) || 0)),
         });
       }
 
       const reviewedDealIds = new Set<number>((myReviews || []).map((r) => Number(r.deal_id)));
 
-      const formattedOrders = (openOrders || []).map((o) => {
-        const maker = playerMap.get(Number(o.maker_user_id));
-        return {
-          id: Number(o.id),
-          makerUserId: Number(o.maker_user_id),
-          isOwn: Number(o.maker_user_id) === userId,
-          makerNick: maker?.nick || `Trader#${o.maker_user_id}`,
-          makerAvatar: maker?.avatar || '🥷',
-          makerTag: maker?.tag || '',
-          makerOnline: Boolean(maker?.isOnline),
-          makerRatingPct: maker?.ratingPct ?? null,
-          makerRatedDeals: maker?.ratedDeals ?? 0,
-          makerScamStrikes: maker?.scamStrikes ?? 0,
-          side: o.side as 'buy' | 'sell',
-          coinId: String(o.coin_id),
-          qty: Number(o.qty),
-          rate: Number(o.rate),
-          usdTotal: Number(o.usd_total),
-          method: String(o.method),
-          createdAt: String(o.created_at),
-        };
-      });
+      const formattedOrders = (openOrders || [])
+        .filter((o) => {
+          const isOwn = Number(o.maker_user_id) === userId;
+          if (isOwn) return true;
+          const maker = playerMap.get(Number(o.maker_user_id));
+          return !maker?.isSleeping;
+        })
+        .map((o) => {
+          const maker = playerMap.get(Number(o.maker_user_id));
+          return {
+            id: Number(o.id),
+            makerUserId: Number(o.maker_user_id),
+            isOwn: Number(o.maker_user_id) === userId,
+            makerNick: maker?.nick || `Trader#${o.maker_user_id}`,
+            makerAvatar: maker?.avatar || '🥷',
+            makerTag: maker?.tag || '',
+            makerOnline: Boolean(maker?.isOnline),
+            makerSleeping: Boolean(maker?.isSleeping),
+            makerRatingPct: maker?.ratingPct ?? null,
+            makerRatedDeals: maker?.ratedDeals ?? 0,
+            makerScamStrikes: maker?.scamStrikes ?? 0,
+            makerCompletionPct: maker?.completionPct ?? null,
+            makerAvgResponseSec: maker?.avgResponseSec ?? null,
+            makerLikes: maker?.likesCount ?? 0,
+            makerDislikes: maker?.dislikesCount ?? 0,
+            side: o.side as 'buy' | 'sell',
+            coinId: String(o.coin_id),
+            qty: Number(o.qty),
+            rate: Number(o.rate),
+            usdTotal: Number(o.usd_total),
+            method: String(o.method),
+            createdAt: String(o.created_at),
+          };
+        });
 
       const formattedDeals = (myDeals || []).map((d) => {
         const dealId = Number(d.id);
@@ -7518,27 +8488,27 @@ Deno.serve(async (request) => {
         const counterpartyId = makerId === userId ? takerId : makerId;
         const counterparty = playerMap.get(counterpartyId);
         const st = String(d.status);
+        const expiredFault =
+          d.expired_fault === 'maker' || d.expired_fault === 'taker'
+            ? (String(d.expired_fault) as 'maker' | 'taker')
+            : null;
 
         let canReview = false;
-        let allowedMinStars = 4;
-        let allowedMaxStars = 5;
+        const allowedMinStars = 1;
+        const allowedMaxStars = 5;
         let allowScamFlag = false;
 
         if (!reviewedDealIds.has(dealId)) {
           if (st === 'completed') {
             canReview = true;
-            allowedMinStars = 4;
-            allowedMaxStars = 5;
-            allowScamFlag = false;
-          } else if (st === 'expired' && userId === makerId) {
-            canReview = true;
-            allowedMinStars = 1;
-            allowedMaxStars = 3;
-            allowScamFlag = false;
+          } else if (st === 'expired') {
+            if (expiredFault === 'maker') {
+              canReview = userId === takerId;
+            } else {
+              canReview = userId === makerId;
+            }
           } else if ((st === 'completed_scam' || st === 'disputed_scam_caught') && userId === makerId) {
             canReview = true;
-            allowedMinStars = 1;
-            allowedMaxStars = 2;
             allowScamFlag = true;
           }
         }
@@ -7563,6 +8533,10 @@ Deno.serve(async (request) => {
           counterpartyRatingPct: counterparty?.ratingPct ?? null,
           counterpartyRatedDeals: counterparty?.ratedDeals ?? 0,
           counterpartyScamStrikes: counterparty?.scamStrikes ?? 0,
+          counterpartyCompletionPct: counterparty?.completionPct ?? null,
+          counterpartyAvgResponseSec: counterparty?.avgResponseSec ?? null,
+          counterpartyLikes: counterparty?.likesCount ?? 0,
+          counterpartyDislikes: counterparty?.dislikesCount ?? 0,
           makerNick: maker?.nick || `Trader#${makerId}`,
           takerNick: taker?.nick || `Trader#${takerId}`,
           coinId: String(d.coin_id),
@@ -7575,6 +8549,7 @@ Deno.serve(async (request) => {
           takerEscrowLocked: Boolean(d.taker_escrow_locked),
           payerMarkedPaidAt: d.payer_marked_paid_at ? String(d.payer_marked_paid_at) : null,
           status: st,
+          expiredFault,
           expiresAt: String(d.expires_at),
           settledAt: d.settled_at ? String(d.settled_at) : null,
           createdAt: String(d.created_at),
@@ -7593,6 +8568,27 @@ Deno.serve(async (request) => {
         ratedDeals: Math.max(0, Math.floor(Number(mePlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(mePlayer?.p2p_scam_strikes) || 0)),
         dealsToday: getPlayerDealsToday(mePlayer, todayKey),
+        completionPct:
+          mePlayer?.p2p_completion_pct === null || mePlayer?.p2p_completion_pct === undefined
+            ? null
+            : Number(mePlayer.p2p_completion_pct),
+        avgResponseSec:
+          mePlayer?.p2p_avg_response_sec === null || mePlayer?.p2p_avg_response_sec === undefined
+            ? null
+            : Math.max(0, Math.round(Number(mePlayer.p2p_avg_response_sec))),
+        speedPct:
+          mePlayer?.p2p_speed_pct === null || mePlayer?.p2p_speed_pct === undefined
+            ? null
+            : Number(mePlayer.p2p_speed_pct),
+        seasonNumber,
+        prevSeasonRatingPct:
+          mePlayer?.p2p_prev_season_rating === null || mePlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(mePlayer.p2p_prev_season_rating),
+        likesCount: Math.max(0, Math.floor(Number(mePlayer?.p2p_likes) || 0)),
+        dislikesCount: Math.max(0, Math.floor(Number(mePlayer?.p2p_dislikes) || 0)),
+        autoSleepMin: sanitizeP2PAutoSleepMin(mePlayer?.p2p_auto_sleep_min),
+        manualOffline: Boolean(mePlayer?.p2p_manual_offline),
       };
 
       return json(
@@ -7606,6 +8602,86 @@ Deno.serve(async (request) => {
           orders: formattedOrders,
           deals: formattedDeals,
           unclaimedSettlementsCount: Array.isArray(unclaimedRows) ? unclaimedRows.length : 0,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'p2p/settings' && request.method === 'POST') {
+      const body = await readBody(request, 2_000);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+      const autoSleepMin = sanitizeP2PAutoSleepMin(body.autoSleepMin);
+      const manualOffline = Boolean(body.manualOffline);
+
+      await db
+        .from('players')
+        .update({
+          p2p_auto_sleep_min: autoSleepMin,
+          p2p_manual_offline: manualOffline,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId);
+
+      return json({ ok: true, autoSleepMin, manualOffline }, 200, origin);
+    }
+
+    if (action === 'p2p/reviews' && request.method === 'GET') {
+      const rawTarget = Number(url.searchParams.get('userId') || userId);
+      const targetUserId = Number.isSafeInteger(rawTarget) && rawTarget > 0 ? rawTarget : userId;
+
+      const [{ data: targetPlayer }, { data: rows }] = await Promise.all([
+        db
+          .from('players')
+          .select('user_id, display_name, username, avatar, p2p_likes, p2p_dislikes')
+          .eq('user_id', targetUserId)
+          .maybeSingle(),
+        db
+          .from('p2p_reviews')
+          .select('id, deal_id, reviewer_user_id, rating, comment, verified_outcome, created_at')
+          .eq('target_user_id', targetUserId)
+          .order('created_at', { ascending: false })
+          .limit(30),
+      ]);
+
+      const reviewerIds = Array.from(new Set((rows || []).map((r) => Number(r.reviewer_user_id))));
+      const { data: reviewers } = reviewerIds.length
+        ? await db
+            .from('players')
+            .select('user_id, display_name, username, avatar')
+            .in('user_id', reviewerIds)
+        : { data: [] };
+      const rMap = new Map<number, { nick: string; avatar: string }>();
+      for (const r of reviewers || []) {
+        rMap.set(Number(r.user_id), {
+          nick: String(r.display_name || r.username || `Trader#${r.user_id}`),
+          avatar: String(r.avatar || '🥷'),
+        });
+      }
+
+      return json(
+        {
+          ok: true,
+          targetUserId,
+          nick: String(targetPlayer?.display_name || targetPlayer?.username || `Trader#${targetUserId}`),
+          avatar: String(targetPlayer?.avatar || '🥷'),
+          likesCount: Math.max(0, Math.floor(Number(targetPlayer?.p2p_likes) || 0)),
+          dislikesCount: Math.max(0, Math.floor(Number(targetPlayer?.p2p_dislikes) || 0)),
+          reviews: (rows || []).map((r) => {
+            const rid = Number(r.reviewer_user_id);
+            const info = rMap.get(rid);
+            return {
+              id: Number(r.id),
+              dealId: Number(r.deal_id),
+              reviewerUserId: rid,
+              reviewerNick: info?.nick || `Trader#${rid}`,
+              reviewerAvatar: info?.avatar || '🥷',
+              sentiment: Number(r.rating) >= 4 ? ('like' as const) : ('dislike' as const),
+              comment: String(r.comment || ''),
+              verifiedOutcome: String(r.verified_outcome || 'completed_honest'),
+              createdAt: String(r.created_at),
+            };
+          }),
         },
         200,
         origin
@@ -7643,7 +8719,9 @@ Deno.serve(async (request) => {
       const [{ data: mePlayer }, { data: myOpenOrders }] = await Promise.all([
         db
           .from('players')
-          .select('is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date')
+          .select(
+            'is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_prev_season_rating, p2p_deals_today, p2p_deals_date'
+          )
           .eq('user_id', userId)
           .maybeSingle(),
         db
@@ -7662,6 +8740,10 @@ Deno.serve(async (request) => {
             : Number(mePlayer.p2p_trust_score),
         ratedDeals: Math.max(0, Math.floor(Number(mePlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(mePlayer?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          mePlayer?.p2p_prev_season_rating === null || mePlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(mePlayer.p2p_prev_season_rating),
       };
       const profile = getServerP2PTrustProfile(trust);
       const dealsToday = getPlayerDealsToday(mePlayer, todayKey);
@@ -7696,7 +8778,7 @@ Deno.serve(async (request) => {
           side,
           coin_id: coinId,
           qty: safeQty,
-          rate: Number(rate.toFixed(rate < 1 ? 6 : 2)),
+          rate: Number(rate.toFixed(rate < 0.01 ? 6 : 4)),
           usd_total: usdTotal,
           method,
           locked_usd: lockedUsd,
@@ -7707,7 +8789,6 @@ Deno.serve(async (request) => {
         .single();
 
       if (insertErr) {
-        // Refund on unexpected DB error
         await applyP2PSaveMutation(userId, {
           balanceDelta: lockedUsd,
           coinDeltas: lockedCoinQty > 0 ? { [coinId]: lockedCoinQty } : {},
@@ -7795,7 +8876,9 @@ Deno.serve(async (request) => {
       const [{ data: takerPlayer }, { data: candidateOrder }] = await Promise.all([
         db
           .from('players')
-          .select('user_id, display_name, username, is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date')
+          .select(
+            'user_id, display_name, username, is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_prev_season_rating, p2p_deals_today, p2p_deals_date'
+          )
           .eq('user_id', userId)
           .maybeSingle(),
         db
@@ -7813,6 +8896,28 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'cannot_take_own_order' }, 400, origin);
       }
 
+      const makerUserId = Number(candidateOrder.maker_user_id);
+      const { data: makerPlayer } = await db
+        .from('players')
+        .select(
+          'display_name, username, updated_at, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_prev_season_rating, p2p_auto_sleep_min, p2p_manual_offline'
+        )
+        .eq('user_id', makerUserId)
+        .maybeSingle();
+
+      const nowMs = Date.now();
+      const makerUpdMs = makerPlayer?.updated_at ? Date.parse(String(makerPlayer.updated_at)) : 0;
+      if (
+        isP2PMakerSleeping(
+          makerUpdMs,
+          sanitizeP2PAutoSleepMin(makerPlayer?.p2p_auto_sleep_min),
+          Boolean(makerPlayer?.p2p_manual_offline),
+          nowMs
+        )
+      ) {
+        return json({ ok: false, error: 'maker_sleeping' }, 400, origin);
+      }
+
       const takerTrust = {
         ratingPct:
           takerPlayer?.p2p_trust_score === null || takerPlayer?.p2p_trust_score === undefined
@@ -7820,6 +8925,10 @@ Deno.serve(async (request) => {
             : Number(takerPlayer.p2p_trust_score),
         ratedDeals: Math.max(0, Math.floor(Number(takerPlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(takerPlayer?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          takerPlayer?.p2p_prev_season_rating === null || takerPlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(takerPlayer.p2p_prev_season_rating),
       };
       const takerProfile = getServerP2PTrustProfile(takerTrust);
       const takerDealsToday = getPlayerDealsToday(takerPlayer, todayKey);
@@ -7835,7 +8944,6 @@ Deno.serve(async (request) => {
         );
       }
 
-      const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
       const { data: lockedOrder } = await db
         .from('p2p_orders')
@@ -7850,13 +8958,6 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'order_already_taken' }, 409, origin);
       }
 
-      const makerUserId = Number(lockedOrder.maker_user_id);
-      const { data: makerPlayer } = await db
-        .from('players')
-        .select('display_name, username, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes')
-        .eq('user_id', makerUserId)
-        .maybeSingle();
-
       const makerProfile = getServerP2PTrustProfile({
         ratingPct:
           makerPlayer?.p2p_trust_score === null || makerPlayer?.p2p_trust_score === undefined
@@ -7864,10 +8965,12 @@ Deno.serve(async (request) => {
             : Number(makerPlayer.p2p_trust_score),
         ratedDeals: Math.max(0, Math.floor(Number(makerPlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(makerPlayer?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          makerPlayer?.p2p_prev_season_rating === null || makerPlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(makerPlayer.p2p_prev_season_rating),
       });
 
-      // If maker posted 'sell', maker sells coins -> buyer is taker, seller is maker
-      // If maker posted 'buy', maker buys coins -> buyer is maker, seller is taker
       const buyerUserId = lockedOrder.side === 'sell' ? userId : makerUserId;
       const sellerUserId = lockedOrder.side === 'sell' ? makerUserId : userId;
       const expiresAtIso = new Date(nowMs + P2P_DEAL_WINDOW_MS).toISOString();
@@ -7904,7 +9007,7 @@ Deno.serve(async (request) => {
           deal_id: Number(deal.id),
           sender_user_id: userId,
           is_system: true,
-          text: `🤝 ${takerNick} взял ордер #${lockedOrder.id} в исполнение. Активы создателя заморожены в эскроу сервера.`,
+          text: `🤝 ${takerNick} взял ордер #${lockedOrder.id} в исполнение. Активы создателя заморожены в эскроу. На перевод даётся 2 часа.`,
         }),
       ]);
 
@@ -7913,7 +9016,7 @@ Deno.serve(async (request) => {
         makerUserId,
         `🤝 Ваш P2P-ордер #${lockedOrder.id} на ${sideText} ${lockedOrder.qty} ${lockedOrder.coin_id} ($${lockedOrder.usd_total}) взяли в исполнение!\n` +
           `Контрагент: ${takerNick}\n` +
-          `Зайдите в игру → Рынок → Обмен → Сделки, чтобы открыть диалог и подтвердить обмен.`
+          `У контрагента 2 часа на перевод. Зайдите в игру → Рынок → Обмен → Сделки.`
       );
 
       return json({ ok: true, dealId: Number(deal.id), deal }, 200, origin);
@@ -8057,14 +9160,15 @@ Deno.serve(async (request) => {
           return json({ ok: false, error: debitRes.error }, 400, origin);
         }
       } else {
-        // Street scam attempt: no actual asset transferred, only collateral risk if caught
         scamCollateral = Number(
           Math.max(P2P_MIN_SCAM_FINE_USD, Number(deal.usd_total) * P2P_SCAM_FINE_RATE).toFixed(2)
         );
         debitRes = { ok: true, adminRevision: 0, appliedBalanceDelta: 0, appliedCoinDeltas: {} };
       }
 
-      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const nextExpiresIso = new Date(nowMs + P2P_DEAL_WINDOW_MS).toISOString();
       const { data: updated } = await db
         .from('p2p_deals')
         .update({
@@ -8073,6 +9177,7 @@ Deno.serve(async (request) => {
           is_scam_attempt: attemptScam,
           scam_collateral_usd: scamCollateral,
           payer_marked_paid_at: nowIso,
+          expires_at: nextExpiresIso,
           updated_at: nowIso,
         })
         .eq('id', dealId)
@@ -8080,7 +9185,6 @@ Deno.serve(async (request) => {
         .select('id');
 
       if (!updated || updated.length === 0) {
-        // Race guard: refund if we already debited
         if (!attemptScam) {
           await applyP2PSaveMutation(userId, {
             balanceDelta: takerIsBuyer ? Number(deal.usd_total) : 0,
@@ -8094,12 +9198,12 @@ Deno.serve(async (request) => {
         deal_id: dealId,
         sender_user_id: userId,
         is_system: true,
-        text: '💸 Контрагент отметил перевод средств. Создатель ордера может проверить перевод или подтвердить отпуск активов.',
+        text: '💸 Контрагент отметил перевод средств. У создателя ордера 2 часа, чтобы проверить перевод и отпустить эскроу (иначе сделка отменится и средства вернутся обеим сторонам).',
       });
 
       void notifyPlayerViaTelegramBot(
         Number(deal.maker_user_id),
-        `💸 По сделке #${dealId} (${deal.qty} ${deal.coin_id} / $${deal.usd_total}) контрагент отметил перевод!\nЗайдите в игру, проверьте перевод и подтвердите отпуск эскроу.`
+        `💸 По сделке #${dealId} (${deal.qty} ${deal.coin_id} / $${deal.usd_total}) контрагент отметил перевод!\nУ вас 2 часа, чтобы зайти в игру, проверить перевод и подтвердить отпуск эскроу.`
       );
 
       return json(
@@ -8163,7 +9267,6 @@ Deno.serve(async (request) => {
       const coinId = String(deal.coin_id);
 
       if (!isScam) {
-        // Honest settlement: maker gets net counterparty asset immediately, taker gets pending settlement
         const makerMutation = await applyP2PSaveMutation(userId, {
           balanceDelta: makerIsSeller ? netUsd : 0,
           coinDeltas: makerIsSeller ? {} : { [coinId]: netQty },
@@ -8198,12 +9301,17 @@ Deno.serve(async (request) => {
           deal_id: dealId,
           sender_user_id: userId,
           is_system: true,
-          text: '✅ Эскроу отпущен! Активы успешно зачислены обеим сторонам. Оставьте отзыв о сделке.',
+          text: '✅ Эскроу отпущен! Активы зачислены обеим сторонам, сезонный рейтинг обновлён. Можно оставить письменный отзыв 👍/👎.',
         });
+
+        await Promise.all([
+          recomputePlayerP2PTrust(userId),
+          recomputePlayerP2PTrust(takerUserId),
+        ]);
 
         void notifyPlayerViaTelegramBot(
           takerUserId,
-          `✅ P2P-сделка #${dealId} завершена! Ваша часть (${makerIsSeller ? `${netQty} ${coinId}` : `$${netUsd}`}) зачислена. Зайдите в игру и оцените продавца.`
+          `✅ P2P-сделка #${dealId} завершена! Ваша часть (${makerIsSeller ? `${netQty} ${coinId}` : `$${netUsd}`}) зачислена. Сезонный рейтинг обновлён.`
         );
 
         return json(
@@ -8222,8 +9330,6 @@ Deno.serve(async (request) => {
         );
       }
 
-      // Scam succeeded because maker released without verifying!
-      // Scammer receives maker's locked asset, BUT server immediately records a verified scam strike
       await db.from('p2p_settlements').insert({
         user_id: takerUserId,
         deal_id: dealId,
@@ -8235,27 +9341,18 @@ Deno.serve(async (request) => {
         reason: `Сделка #${dealId} (скам — записан страйк доверия)`,
       });
 
-      const { data: scammerRow } = await db
-        .from('players')
-        .select('p2p_scam_strikes')
-        .eq('user_id', takerUserId)
-        .maybeSingle();
-      await db
-        .from('players')
-        .update({ p2p_scam_strikes: Math.max(0, Number(scammerRow?.p2p_scam_strikes) || 0) + 1 })
-        .eq('user_id', takerUserId);
       await recomputePlayerP2PTrust(takerUserId);
 
       await db.from('p2p_deal_messages').insert({
         deal_id: dealId,
         sender_user_id: userId,
         is_system: true,
-        text: '🚨 КИДОК! Перевод оказался фейком — вы отпустили эскроу без проверки. Нарушителю выдан страйк доверия, вы можете оставить 1★ жалобу!',
+        text: '🚨 КИДОК! Перевод оказался фейком — вы отпустили эскроу без проверки. Нарушителю выдан сезонный страйк (-15% к рейтингу)!',
       });
 
       void notifyPlayerViaTelegramBot(
         takerUserId,
-        `🚨 По сделке #${dealId} вам выдан страйк за фейк-перевод! Ваш рейтинг доверия P2P снижен.`
+        `🚨 По сделке #${dealId} вам выдан страйк за фейк-перевод! Ваш сезонный рейтинг доверия P2P снижен.`
       );
 
       return json(
@@ -8288,7 +9385,7 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'forbidden' }, 403, origin);
       }
 
-      // Expired active deal dispute
+      // Expired deal refund (works for BOTH Stage 1 'active' and Stage 2 'paid')
       if (deal.status === 'active') {
         if (Date.parse(String(deal.expires_at)) > Date.now()) {
           return json({ ok: false, error: 'deal_not_expired_yet' }, 400, origin);
@@ -8297,11 +9394,15 @@ Deno.serve(async (request) => {
         return json({ ok: true, status: 'expired' }, 200, origin);
       }
 
+      if (deal.status === 'paid' && Date.parse(String(deal.expires_at)) <= Date.now()) {
+        await expireStaleP2PDealsForUser(userId);
+        return json({ ok: true, status: 'expired' }, 200, origin);
+      }
+
       if (deal.status !== 'paid' || Number(deal.maker_user_id) !== userId) {
         return json({ ok: false, error: 'dispute_not_allowed' }, 400, origin);
       }
 
-      // Honest payment check -> protect honest taker from false disputes!
       if (!deal.is_scam_attempt) {
         await db.from('p2p_deal_messages').insert({
           deal_id: dealId,
@@ -8312,7 +9413,6 @@ Deno.serve(async (request) => {
         return json({ ok: true, verifiedHonest: true, status: 'paid' }, 200, origin);
       }
 
-      // Scammer caught red-handed!
       const nowIso = new Date().toISOString();
       const { data: transitioned } = await db
         .from('p2p_deals')
@@ -8340,7 +9440,6 @@ Deno.serve(async (request) => {
         coinDeltas: makerIsBuyer ? {} : { [coinId]: Number(deal.qty) },
       });
 
-      // Fine the scammer and apply immediate scam strike + 1★ verified scam review
       await db.from('p2p_settlements').insert([
         {
           user_id: userId,
@@ -8365,16 +9464,6 @@ Deno.serve(async (request) => {
         },
       ]);
 
-      const { data: scammerRow } = await db
-        .from('players')
-        .select('p2p_scam_strikes')
-        .eq('user_id', takerUserId)
-        .maybeSingle();
-      await db
-        .from('players')
-        .update({ p2p_scam_strikes: Math.max(0, Number(scammerRow?.p2p_scam_strikes) || 0) + 1 })
-        .eq('user_id', takerUserId);
-
       await db.from('p2p_reviews').upsert(
         {
           deal_id: dealId,
@@ -8382,7 +9471,7 @@ Deno.serve(async (request) => {
           target_user_id: takerUserId,
           rating: 1,
           is_scam_flag: true,
-          weight: 1.5,
+          weight: 1,
           comment: 'Попытка фейк-перевода (выявлено сервером)',
           verified_outcome: 'disputed_scam_caught',
         },
@@ -8394,12 +9483,12 @@ Deno.serve(async (request) => {
         deal_id: dealId,
         sender_user_id: userId,
         is_system: true,
-        text: `🛡️ СКАМ ВЫЯВЛЕН! Эскроу возвращён создателю ордера + компенсация $${rewardUsd}. Кидала оштрафован на $${fineUsd} и получил страйк доверия.`,
+        text: `🛡️ СКАМ ВЫЯВЛЕН! Эскроу возвращён создателю ордера + компенсация $${rewardUsd}. Кидала оштрафован на $${fineUsd} и получил сезонный страйк.`,
       });
 
       void notifyPlayerViaTelegramBot(
         takerUserId,
-        `🛡️ Ваша попытка кидка по сделке #${dealId} раскрыта! Штраф -$${fineUsd} и страйк рейтинга доверия.`
+        `🛡️ Ваша попытка кидка по сделке #${dealId} раскрыта! Штраф -$${fineUsd} и сезонный страйк доверия.`
       );
 
       return json(
@@ -8421,15 +9510,26 @@ Deno.serve(async (request) => {
     if (action === 'p2p/reviews/submit' && request.method === 'POST') {
       const body = await readBody(request, 4_000);
       const dealId = Number(body?.dealId);
+      const sentimentRaw = typeof body?.sentiment === 'string' ? body.sentiment.trim().toLowerCase() : '';
       const rawRating = Math.round(Number(body?.rating) || 0);
-      const comment = typeof body?.comment === 'string' ? body.comment.trim().slice(0, 160) : '';
-      if (!Number.isSafeInteger(dealId) || dealId <= 0 || rawRating < 1 || rawRating > 5) {
+      const isLike =
+        sentimentRaw === 'like'
+          ? true
+          : sentimentRaw === 'dislike'
+            ? false
+            : rawRating >= 4
+              ? true
+              : rawRating >= 1 && rawRating <= 3
+                ? false
+                : null;
+      const comment = typeof body?.comment === 'string' ? body.comment.trim().slice(0, 120) : '';
+      if (!Number.isSafeInteger(dealId) || dealId <= 0 || isLike === null) {
         return json({ ok: false, error: 'invalid_review' }, 400, origin);
       }
 
       const { data: deal } = await db
         .from('p2p_deals')
-        .select('id, maker_user_id, taker_user_id, status')
+        .select('id, maker_user_id, taker_user_id, status, expired_fault')
         .eq('id', dealId)
         .maybeSingle();
 
@@ -8443,43 +9543,35 @@ Deno.serve(async (request) => {
       const st = String(deal.status);
 
       let verifiedOutcome = 'completed_honest';
-      let minStars = 4;
-      let maxStars = 5;
       let isScamFlag = false;
 
       if (st === 'completed') {
         verifiedOutcome = 'completed_honest';
-        minStars = 4;
-        maxStars = 5;
-        isScamFlag = false;
       } else if (st === 'expired') {
-        if (userId !== makerId) {
+        const fault = deal.expired_fault === 'maker' ? 'maker' : 'taker';
+        if ((fault === 'taker' && userId !== makerId) || (fault === 'maker' && userId !== takerId)) {
           return json({ ok: false, error: 'cannot_review_own_timeout' }, 400, origin);
         }
         verifiedOutcome = 'expired_ghost';
-        minStars = 1;
-        maxStars = 3;
       } else if (st === 'completed_scam' || st === 'disputed_scam_caught') {
         if (userId !== makerId) {
           return json({ ok: false, error: 'scammer_cannot_review_victim' }, 400, origin);
         }
         verifiedOutcome = st;
-        minStars = 1;
-        maxStars = 2;
         isScamFlag = true;
       } else {
         return json({ ok: false, error: 'deal_not_finished' }, 400, origin);
       }
 
-      const clampedRating = Math.max(minStars, Math.min(maxStars, rawRating));
+      const storedRating = isLike ? 5 : 1;
 
       const { error: revErr } = await db.from('p2p_reviews').insert({
         deal_id: dealId,
         reviewer_user_id: userId,
         target_user_id: targetUserId,
-        rating: clampedRating,
+        rating: storedRating,
         is_scam_flag: isScamFlag,
-        weight: isScamFlag ? 1.5 : 1,
+        weight: 1,
         comment,
         verified_outcome: verifiedOutcome,
       });
@@ -8492,7 +9584,16 @@ Deno.serve(async (request) => {
       }
 
       const targetTrust = await recomputePlayerP2PTrust(targetUserId);
-      return json({ ok: true, targetUserId, targetTrust }, 200, origin);
+      return json(
+        {
+          ok: true,
+          targetUserId,
+          sentiment: isLike ? 'like' : 'dislike',
+          targetTrust,
+        },
+        200,
+        origin
+      );
     }
 
     if (action === 'p2p/settlements/claim' && request.method === 'POST') {
@@ -10469,6 +11570,851 @@ Deno.serve(async (request) => {
           text,
         });
         const view = await efBsBuildView(roomId, userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+    }
+
+    // --- Crypto Grand Prix ("Пит-Уолл / Гран-При") 2-4p Racing Mini-Game ----
+    if (action.startsWith('race/')) {
+      const RACE_TICK_MS = 1500;
+      const RACE_SETUP_SEC = 22;
+      const RACE_ENTRY_FEE_USD = 25;
+      const RACE_DAILY_REWARD_CAP = 5;
+      const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
+      const RACE_FINISH_GRACE_TICKS = 18;
+      const RACE_MAX_TICKS = 210;
+      const RACE_CAR_ORDER = [
+        'car_none', 'car_moped', 'car_beater', 'car_sedan_old',
+        'car_sedan', 'car_crossover', 'car_coupe', 'car_hyper',
+      ] as const;
+      const RACE_CAR_SPECS: Record<string, { carClass: 'D' | 'B' | 'S'; ruName: string; topSpeed: number; cornering: number; tireSave: number; wetGrip: number }> = {
+        car_none: { carClass: 'D', ruName: 'Прокатный карт', topSpeed: 81, cornering: 90, tireSave: 96, wetGrip: 86 },
+        car_moped: { carClass: 'D', ruName: 'Старый мопед', topSpeed: 83, cornering: 92, tireSave: 94, wetGrip: 83 },
+        car_beater: { carClass: 'D', ruName: 'Ржавый хэтчбек', topSpeed: 87, cornering: 86, tireSave: 92, wetGrip: 95 },
+        car_sedan_old: { carClass: 'B', ruName: 'Праворульный японец', topSpeed: 91, cornering: 95, tireSave: 88, wetGrip: 87 },
+        car_sedan: { carClass: 'B', ruName: 'Надёжный седан', topSpeed: 93, cornering: 89, tireSave: 90, wetGrip: 90 },
+        car_crossover: { carClass: 'B', ruName: 'Городской кроссовер', topSpeed: 95, cornering: 86, tireSave: 87, wetGrip: 97 },
+        car_coupe: { carClass: 'S', ruName: 'Заряженное купе', topSpeed: 98, cornering: 93, tireSave: 82, wetGrip: 84 },
+        car_hyper: { carClass: 'S', ruName: 'Суперкар «Apex»', topSpeed: 102, cornering: 96, tireSave: 79, wetGrip: 82 },
+      };
+      const RACE_TRACKS: Record<string, { totalLaps: number; lapLengthM: number; straightWeight: number; cornerWeight: number; wearMul: number; baseRainChance: number }> = {
+        industrial: { totalLaps: 15, lapLengthM: 1000, straightWeight: 0.65, cornerWeight: 0.35, wearMul: 0.85, baseRainChance: 20 },
+        avenue: { totalLaps: 16, lapLengthM: 1000, straightWeight: 0.5, cornerWeight: 0.5, wearMul: 1.0, baseRainChance: 35 },
+        mountain: { totalLaps: 17, lapLengthM: 1000, straightWeight: 0.32, cornerWeight: 0.68, wearMul: 1.25, baseRainChance: 60 },
+      };
+      const RACE_UPGRADES_CATALOG: Array<{ id: 'aero' | 'cooling' | 'ers' | 'pitcrew'; maxLevel: number; prices: number[] }> = [
+        { id: 'aero', maxLevel: 5, prices: [120, 280, 580, 1100, 2000] },
+        { id: 'cooling', maxLevel: 5, prices: [110, 260, 540, 1050, 1900] },
+        { id: 'ers', maxLevel: 5, prices: [130, 300, 620, 1180, 2100] },
+        { id: 'pitcrew', maxLevel: 5, prices: [100, 240, 500, 950, 1750] },
+      ];
+
+      const efRaceToday = (): string => new Date().toISOString().slice(0, 10);
+      const efRaceSanCode = (raw: unknown): string =>
+        typeof raw === 'string' ? raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : '';
+      const efRaceSanTitle = (raw: unknown): string =>
+        typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 36) : '';
+      const efRaceSanText = (raw: unknown): string =>
+        typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220) : '';
+      const efRaceGenCode = (): string => {
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const buf = new Uint8Array(6);
+        crypto.getRandomValues(buf);
+        let out = '';
+        for (let i = 0; i < 6; i++) out += alphabet[buf[i] % alphabet.length];
+        return out;
+      };
+      const efRaceHashPw = async (pw: string): Promise<string> => {
+        const clean = pw.trim().slice(0, 24);
+        if (!clean) return '';
+        const saltBytes = new Uint8Array(12);
+        crypto.getRandomValues(saltBytes);
+        const saltHex = Array.from(saltBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`bs_pw:${saltHex}:${clean}`));
+        const hashHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return `${saltHex}:${hashHex}`;
+      };
+      const efRaceVerifyPw = async (pw: string, stored: string): Promise<boolean> => {
+        if (!stored) return true;
+        const [saltHex, expectedHex] = stored.split(':');
+        if (!saltHex || !expectedHex) return false;
+        const clean = pw.trim().slice(0, 24);
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`bs_pw:${saltHex}:${clean}`));
+        const actualHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return actualHex === expectedHex;
+      };
+      const efNormUpgrades = (raw: unknown): Record<'aero' | 'cooling' | 'ers' | 'pitcrew', number> => {
+        const out = { aero: 0, cooling: 0, ers: 0, pitcrew: 0 };
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+        const obj = raw as Record<string, unknown>;
+        for (const s of RACE_UPGRADES_CATALOG) {
+          out[s.id] = Math.max(0, Math.min(s.maxLevel, Math.trunc(Number(obj[s.id]) || 0)));
+        }
+        return out;
+      };
+      const efNormTrack = (raw: unknown) => (raw === 'industrial' || raw === 'avenue' || raw === 'mountain' ? raw : 'avenue');
+      const efNormClass = (raw: unknown) => (raw === 'D' || raw === 'B' || raw === 'S' || raw === 'all' ? raw : 'all');
+      const efNormMode = (raw: unknown) => (raw === 'practice' ? 'practice' : 'ranked');
+      const efNormTire = (raw: unknown) => (raw === 'soft' || raw === 'medium' || raw === 'hard' || raw === 'wet' ? raw : 'medium');
+      const efNormPace = (raw: unknown) => (raw === 'conserve' || raw === 'balanced' || raw === 'push' ? raw : 'balanced');
+      const efNormPerk = (raw: unknown) => (raw === 'fast_pit' || raw === 'cold_rubber' || raw === 'launch_control' || raw === 'regen_pro' ? raw : 'fast_pit');
+      const efRankTitle = (mmr: number) => {
+        if (mmr >= 1650) return { ru: 'Легенда Гран-При', en: 'Grand Prix Legend' };
+        if (mmr >= 1400) return { ru: 'Мастер Пит-Уолла', en: 'Pit-Wall Strategist' };
+        if (mmr >= 1200) return { ru: 'Стрит-Профи', en: 'Street Pro' };
+        if (mmr >= 1050) return { ru: 'Уличный пилот', en: 'Street Racer' };
+        return { ru: 'Картингист', en: 'Kart Rookie' };
+      };
+      const efPickCar = (reqId: unknown, highestCarId: string, carClass: string): string => {
+        const idx = RACE_CAR_ORDER.indexOf(highestCarId as any);
+        const unlocked = RACE_CAR_ORDER.slice(0, (idx >= 0 ? idx : 0) + 1);
+        const allow = (id: string) => carClass === 'all' || RACE_CAR_SPECS[id]?.carClass === carClass;
+        if (typeof reqId === 'string' && unlocked.includes(reqId as any) && allow(reqId)) return reqId;
+        for (let i = unlocked.length - 1; i >= 0; i--) {
+          if (allow(unlocked[i])) return unlocked[i];
+        }
+        if (carClass === 'B') return 'car_sedan_old';
+        if (carClass === 'S') return 'car_coupe';
+        return unlocked[unlocked.length - 1] || 'car_none';
+      };
+      const efBuildForecast = (trackId: string, seed: number) => {
+        const track = RACE_TRACKS[trackId] || RACE_TRACKS.avenue;
+        const h = (n: number) => Math.abs((Math.imul(seed + n * 2654435761, 1597334677) >>> 0) % 100);
+        const w1 = h(1); const w2 = h(2); const w3 = h(3);
+        const midRain = Math.min(90, Math.max(10, Math.round(track.baseRainChance + (w2 % 35) - 12)));
+        const lateRain = Math.min(85, Math.max(10, Math.round(track.baseRainChance + (w3 % 30) - 10)));
+        const sw = w1 < Math.round(track.baseRainChance * 0.35) ? 'cloudy' : 'dry';
+        const mw = midRain >= 52 ? 'rain' : midRain >= 32 ? 'cloudy' : 'dry';
+        const lw = lateRain >= 58 ? 'rain' : lateRain >= 35 ? 'cloudy' : 'dry';
+        return [
+          { fromLap: 1, toLap: 5, weather: sw, rainChancePct: sw === 'cloudy' ? 25 : 10 },
+          { fromLap: 6, toLap: 11, weather: mw, rainChancePct: midRain },
+          { fromLap: 12, toLap: track.totalLaps, weather: lw, rainChancePct: lateRain },
+        ];
+      };
+      const efStepTick = (state: any, tickAtMs: number) => {
+        const next = JSON.parse(JSON.stringify(state));
+        const track = RACE_TRACKS[next.trackId] || RACE_TRACKS.avenue;
+        next.tick += 1;
+        next.lastTickAtMs = tickAtMs;
+        const leaderLap = Math.min(track.totalLaps, Math.max(1, ...next.racers.map((r: any) => r.lap + 1)));
+        const win = (next.forecast || []).find((w: any) => leaderLap >= w.fromLap && leaderLap <= w.toLap) || next.forecast?.[next.forecast.length - 1];
+        const prevW = next.weather;
+        if (win) {
+          if (win.weather === 'rain') next.rainLevel = Math.min(0.85, Number((next.rainLevel + 0.08).toFixed(2)));
+          else if (win.weather === 'cloudy') next.rainLevel = Number((next.rainLevel + (0.2 - next.rainLevel) * 0.25).toFixed(2));
+          else next.rainLevel = Math.max(0, Number((next.rainLevel - 0.07).toFixed(2)));
+          next.weather = next.rainLevel >= 0.38 ? 'rain' : next.rainLevel >= 0.14 ? 'cloudy' : 'dry';
+        }
+        const pushFeed = (lap: number, ru: string, en: string) => {
+          const id = (next.feed?.[0]?.id || 0) + 1;
+          next.feed = [{ id, lap, ru, en }, ...(next.feed || [])].slice(0, 20);
+        };
+        if (prevW !== 'rain' && next.weather === 'rain') pushFeed(leaderLap, '🌧️ Пошёл дождь! Слики теряют сцепление!', '🌧️ Rain arrived! Slicks lose grip!');
+        else if (prevW === 'rain' && next.weather !== 'rain') pushFeed(leaderLap, '☀️ Трасса подсыхает — пора на слики!', '☀️ Track drying — switch to slicks!');
+        const sortedPrev = [...next.racers].sort((a: any, b: any) => b.totalDistanceM - a.totalDistanceM);
+        const dtSec = RACE_TICK_MS / 1000;
+        for (const racer of next.racers) {
+          if (racer.finished) continue;
+          if (racer.isBot && racer.pitRemainingTicks === 0) {
+            const lapsLeft = track.totalLaps - racer.lap;
+            const isRain = next.rainLevel >= 0.38;
+            if (!racer.pitQueuedCompound) {
+              if (isRain && racer.tireCompound !== 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = 'wet';
+              else if (!isRain && racer.tireCompound === 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
+              else if (racer.tireWear <= 26 && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
+            }
+            if (racer.tireTemp >= 90 || (racer.tireWear < 34 && lapsLeft <= 2)) racer.pace = 'conserve';
+            else if (racer.tireTemp <= 76 && racer.tireWear >= 42 && (racer.botStyle === 'aggressive' || racer.position > 1)) racer.pace = 'push';
+            else racer.pace = 'balanced';
+            if (racer.ersBoostTicks === 0 && racer.ers >= 45 && !racer.pitQueuedCompound && (racer.position > 1 || lapsLeft <= 2)) {
+              racer.ers -= 28; racer.ersBoostTicks = 3;
+            }
+          }
+          racer.currentLapTicks += 1;
+          if (racer.pitRemainingTicks > 0) {
+            racer.pitRemainingTicks -= 1; racer.lastSpeedMs = 0;
+            if (racer.pitRemainingTicks === 0 && racer.pitQueuedCompound) {
+              racer.tireCompound = racer.pitQueuedCompound; racer.pitQueuedCompound = null;
+              racer.tireWear = 100; racer.tireTemp = 58; racer.pitStopsCount += 1;
+            }
+            continue;
+          }
+          const car = RACE_CAR_SPECS[racer.carId] || RACE_CAR_SPECS.car_none;
+          const upg = efNormUpgrades(racer.upgrades);
+          const effTop = next.carClass === 'all' ? 91 + (car.topSpeed - 91) * 0.35 : car.topSpeed;
+          const effCorner = next.carClass === 'all' ? 90 + (car.cornering - 90) * 0.55 : car.cornering;
+          const carMul = (effTop * track.straightWeight + effCorner * track.cornerWeight) / 92;
+          const aeroMul = 1 + upg.aero * 0.011;
+          let compoundMul = 1.0; let baseWear = 1.32;
+          if (racer.tireCompound === 'soft') { compoundMul = 1.052; baseWear = 2.05; }
+          else if (racer.tireCompound === 'medium') { compoundMul = 1.008; baseWear = 1.32; }
+          else if (racer.tireCompound === 'hard') { compoundMul = 0.968; baseWear = 0.85; }
+          else if (racer.tireCompound === 'wet') { compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905; baseWear = next.rainLevel >= 0.3 ? 1.15 : 2.55; }
+          if (next.rainLevel >= 0.32 && racer.tireCompound !== 'wet') {
+            const wetSave = ((next.carClass === 'all' ? 90 + (car.wetGrip - 90) * 0.7 : car.wetGrip) - 80) * 0.0022;
+            compoundMul -= Math.max(0.06, next.rainLevel * 0.28 - wetSave);
+          } else if (next.rainLevel >= 0.32 && racer.tireCompound === 'wet') {
+            compoundMul += Math.max(0, (car.wetGrip - 85) * 0.0018);
+          }
+          let paceMul = 1.0; let wearPace = 1.0; let tempDelta = 0;
+          if (racer.pace === 'push') { paceMul = 1.042; wearPace = 1.42; tempDelta = 3.3; }
+          else if (racer.pace === 'conserve') { paceMul = 0.96; wearPace = 0.62; tempDelta = -3.1; }
+          else tempDelta = racer.tireTemp > 72 ? -0.9 : racer.tireTemp < 62 ? 0.9 : 0;
+          if (next.rainLevel >= 0.32) tempDelta -= 1.2;
+          const coolF = Math.max(0.55, 1 - upg.cooling * 0.045 - (racer.perk === 'cold_rubber' ? 0.2 : 0));
+          if (tempDelta > 0) tempDelta *= coolF;
+          racer.tireTemp = Math.max(24, Math.min(115, Number((racer.tireTemp + tempDelta).toFixed(1))));
+          let tempMul = 1.0; let overWear = 1.0;
+          if (racer.tireTemp > 92) { tempMul = Math.max(0.88, 1 - (racer.tireTemp - 92) * 0.0055); overWear = 1.35; }
+          else if (racer.tireTemp < 42) { tempMul = Math.max(0.93, 1 - (42 - racer.tireTemp) * 0.003); }
+          const carTireF = 100 / Math.max(70, car.tireSave);
+          racer.tireWear = Math.max(0, Number((racer.tireWear - baseWear * track.wearMul * wearPace * overWear * coolF * carTireF).toFixed(1)));
+          const cliffMul = racer.tireWear <= 25 ? Math.max(0.76, 1 - ((25 - racer.tireWear) / 25) * 0.22) : 1.0;
+          const ersUpg = 1 + upg.ers * 0.06; const regenPerk = racer.perk === 'regen_pro' ? 1.3 : 1.0;
+          let ersMul = 1.0;
+          if (racer.ersBoostTicks > 0) { ersMul = 1.085 + upg.ers * 0.007; racer.ersBoostTicks -= 1; }
+          else {
+            const baseCh = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
+            racer.ers = Math.min(100, Number((racer.ers + baseCh * ersUpg * regenPerk).toFixed(1)));
+          }
+          const myIdx = sortedPrev.findIndex((x: any) => x.slot === racer.slot);
+          let slipMul = 1.0;
+          if (myIdx > 0) {
+            const ahead = sortedPrev[myIdx - 1];
+            const gapM = ahead.totalDistanceM - racer.totalDistanceM;
+            if (gapM >= 6 && gapM <= 65 && !ahead.finished) {
+              slipMul = 1.022;
+              if (racer.ersBoostTicks === 0) racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerk).toFixed(1)));
+            }
+          }
+          const launchMul = racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
+          const hNoise = (Math.imul(next.tick * 73856093 ^ (racer.slot + 17) * 19349663, 83492791) >>> 0);
+          const noise = ((hNoise % 1000) / 1000 - 0.5) * 0.018;
+          const speedMs = 108 * carMul * aeroMul * compoundMul * paceMul * tempMul * cliffMul * ersMul * slipMul * launchMul * (1 + noise);
+          const advM = speedMs * dtSec;
+          racer.lastSpeedMs = Number(speedMs.toFixed(1));
+          racer.lapDistanceM += advM;
+          racer.totalDistanceM += advM;
+          if (racer.lapDistanceM >= track.lapLengthM) {
+            const over = racer.lapDistanceM - track.lapLengthM;
+            racer.lap += 1;
+            if (racer.bestLapTicks === null || racer.currentLapTicks < racer.bestLapTicks) racer.bestLapTicks = racer.currentLapTicks;
+            racer.currentLapTicks = 0;
+            if (racer.lap >= track.totalLaps) {
+              racer.finished = true; racer.lap = track.totalLaps; racer.lapDistanceM = track.lapLengthM;
+              const frac = Math.max(0, Math.min(1, 1 - over / Math.max(1, advM)));
+              racer.finishTimeMs = Math.round(((next.tick - 1) + frac) * RACE_TICK_MS);
+              if (next.racers.filter((x: any) => x.finished).length === 1) {
+                pushFeed(track.totalLaps, `🏁 ${racer.nick} пересекает финиш первым!`, `🏁 ${racer.nick} takes the flag!`);
+              }
+            } else if (racer.pitQueuedCompound) {
+              racer.lapDistanceM = 0;
+              const basePitSec = 4.5 - (upg.pitcrew || 0) * 0.3 - (racer.perk === 'fast_pit' ? 1.2 : 0);
+              racer.pitRemainingTicks = Math.max(1, Math.round(Math.max(1.5, basePitSec) / dtSec));
+              racer.ersBoostTicks = 0;
+              const ruTire = racer.pitQueuedCompound === 'soft' ? 'Софт' : racer.pitQueuedCompound === 'hard' ? 'Хард' : racer.pitQueuedCompound === 'wet' ? 'Дождь' : 'Медиум';
+              pushFeed(racer.lap + 1, `🔧 ${racer.nick} в боксах (${ruTire})`, `🔧 ${racer.nick} pits`);
+            } else {
+              racer.lapDistanceM = over;
+            }
+          }
+        }
+        const ordered = [...next.racers].sort((a: any, b: any) => {
+          if (a.finished && b.finished) return (a.finishTimeMs || 0) - (b.finishTimeMs || 0);
+          if (a.finished !== b.finished) return a.finished ? -1 : 1;
+          return b.totalDistanceM - a.totalDistanceM;
+        });
+        const lead = ordered[0];
+        ordered.forEach((r: any, idx: number) => {
+          const prevPos = r.position;
+          r.position = idx + 1;
+          if (idx === 0) r.gapToLeaderSec = 0;
+          else if (r.finished && lead.finished) r.gapToLeaderSec = Number((((r.finishTimeMs || 0) - (lead.finishTimeMs || 0)) / 1000).toFixed(2));
+          else r.gapToLeaderSec = Number((Math.max(0, lead.totalDistanceM - r.totalDistanceM) / Math.max(60, r.lastSpeedMs || 105)).toFixed(2));
+          if (prevPos > 1 && r.position === 1 && next.tick > 2 && !r.finished) {
+            pushFeed(Math.min(track.totalLaps, r.lap + 1), `🔥 ${r.nick} выходит в лидеры!`, `🔥 ${r.nick} takes the lead!`);
+          }
+        });
+        const humans = next.racers.filter((r: any) => !r.isBot);
+        const allHumansFin = humans.length > 0 && humans.every((r: any) => r.finished);
+        const firstFin = next.racers.filter((r: any) => r.finished && r.finishTimeMs !== null).sort((a: any, b: any) => (a.finishTimeMs || 0) - (b.finishTimeMs || 0))[0];
+        const ticksSinceFirst = firstFin?.finishTimeMs ? next.tick - Math.round(firstFin.finishTimeMs / RACE_TICK_MS) : 0;
+        const ended = allHumansFin || next.racers.every((r: any) => r.finished) || ticksSinceFirst >= RACE_FINISH_GRACE_TICKS || next.tick >= RACE_MAX_TICKS;
+        if (ended) {
+          const baseEnd = next.tick * RACE_TICK_MS;
+          ordered.forEach((r: any, idx: number) => {
+            if (!r.finished) { r.finished = true; r.finishTimeMs = baseEnd + Math.round(r.gapToLeaderSec * 1000) + idx * 50; }
+          });
+        }
+        return { state: next, raceEnded: ended };
+      };
+      const efPopulateBotsAndStart = (state: any, nowMs: number) => {
+        const next = JSON.parse(JSON.stringify(state));
+        const used = new Set(next.racers.map((r: any) => r.slot));
+        const allow = (id: string) => next.carClass === 'all' || RACE_CAR_SPECS[id]?.carClass === next.carClass;
+        const pool = RACE_CAR_ORDER.filter(allow);
+        const bots = [
+          { nick: 'Витя Турбо', avatar: '🦊', style: 'aggressive', perk: 'launch_control' },
+          { nick: 'Анна Апекс', avatar: '🐱', style: 'balanced', perk: 'fast_pit' },
+          { nick: 'Серега Дрифт', avatar: '🐺', style: 'saver', perk: 'cold_rubber' },
+        ];
+        if (next.fillBots || next.racers.length < 2) {
+          let bi = 0;
+          for (let s = 0; s < 4; s++) {
+            if (used.has(s)) continue;
+            const bp = bots[bi++ % bots.length];
+            const botCar = pool[(s + (next.tick || 0)) % pool.length] || 'car_beater';
+            const stTire = next.weather === 'rain' ? 'wet' : bp.style === 'aggressive' ? 'soft' : bp.style === 'saver' ? 'hard' : 'medium';
+            next.racers.push({
+              slot: s, userId: null, isBot: true, nick: bp.nick, avatar: bp.avatar, carId: botCar,
+              carClass: RACE_CAR_SPECS[botCar]?.carClass || 'D', upgrades: { aero: 1, cooling: 1, ers: 1, pitcrew: 1 },
+              perk: bp.perk, startTire: stTire, ready: true, joinedAtMs: nowMs, lastSeenMs: nowMs,
+              position: s + 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0, lastSpeedMs: 0,
+              tireCompound: stTire, tireWear: 100, tireTemp: 62, pace: bp.style === 'aggressive' ? 'push' : 'balanced',
+              ers: bp.perk === 'launch_control' ? 55 : 30, ersBoostTicks: 0, pitQueuedCompound: null, pitRemainingTicks: 0, pitStopsCount: 0,
+              finished: false, finishTimeMs: null, gapToLeaderSec: 0, bestLapTicks: null, currentLapTicks: 0, botStyle: bp.style,
+            });
+          }
+        }
+        next.racers.sort((a: any, b: any) => a.slot - b.slot);
+        next.racers.forEach((r: any, idx: number) => {
+          r.position = idx + 1; r.lap = 0; r.lapDistanceM = Math.max(0, 18 - idx * 6); r.totalDistanceM = r.lapDistanceM;
+          r.tireCompound = r.startTire; r.tireWear = 100; r.tireTemp = 62;
+          r.pace = r.isBot && r.botStyle === 'aggressive' ? 'push' : 'balanced';
+          r.ers = r.perk === 'launch_control' ? 55 : 30; r.ersBoostTicks = 0;
+          r.pitQueuedCompound = null; r.pitRemainingTicks = 0; r.pitStopsCount = 0;
+          r.finished = false; r.finishTimeMs = null; r.gapToLeaderSec = idx * 0.15;
+        });
+        next.tick = 0; next.lastTickAtMs = nowMs;
+        next.feed = [{ id: 1, lap: 1, ru: '🚦 Огни погасли! Гонка началась!', en: '🚦 Lights out!' }];
+        return next;
+      };
+      const efApplyRaceCashMutation = async (
+        targetUserId: number,
+        balanceDelta: number,
+        requireSufficient = false
+      ): Promise<{ ok: true; balance: number; adminRevision: number } | { ok: false; error: string }> => {
+        const [{ data: saveRow }, { data: playerRow }] = await Promise.all([
+          db.from('saves').select('state, coins').eq('user_id', targetUserId).maybeSingle(),
+          db.from('players').select('balance').eq('user_id', targetUserId).maybeSingle(),
+        ]);
+        const stateObj: Record<string, unknown> =
+          saveRow?.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+            ? { ...(saveRow.state as Record<string, unknown>) }
+            : { balance: Number(playerRow?.balance ?? 100), holdings: {} };
+        const fallbackBal = Number.isFinite(Number(stateObj.balance))
+          ? Number(stateObj.balance)
+          : Number(playerRow?.balance ?? 100);
+        const prevBal = Math.max(0, fallbackBal);
+        if (requireSufficient && balanceDelta < 0 && prevBal + balanceDelta < -0.005) {
+          return { ok: false, error: 'insufficient_balance' };
+        }
+        const nextBal = Math.max(0, Number((prevBal + balanceDelta).toFixed(2)));
+        const nextAdminRev = Math.max(0, Math.floor(Number(stateObj.adminRevision) || 0)) + 1;
+        const nextState: Record<string, unknown> = {
+          ...stateObj,
+          balance: nextBal,
+          adminRevision: nextAdminRev,
+        };
+        const nowIso = new Date().toISOString();
+        const { error: upsertErr } = await db.from('saves').upsert(
+          {
+            user_id: targetUserId,
+            state: nextState,
+            coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id' }
+        );
+        if (upsertErr) return { ok: false, error: 'save_update_failed' };
+        await db.from('players').update({ balance: nextBal, updated_at: nowIso }).eq('user_id', targetUserId);
+        return { ok: true, balance: nextBal, adminRevision: nextAdminRev };
+      };
+      const efLoadRaceEconomy = async (uid: number) => {
+        const [{ data: p }, { data: s }] = await Promise.all([
+          db.from('players').select('display_name, avatar, balance, race_mmr, race_wins, race_podiums, race_games, race_upgrades, race_rewards_today, race_reward_day').eq('user_id', uid).maybeSingle(),
+          db.from('saves').select('state').eq('user_id', uid).maybeSingle(),
+        ]);
+        const st = (s?.state && typeof s.state === 'object' ? s.state : {}) as Record<string, unknown>;
+        const today = efRaceToday();
+        const rewardsToday = p?.race_reward_day === today ? Math.max(0, Number(p.race_rewards_today) || 0) : 0;
+        const highestCarId = typeof st.carId === 'string' && RACE_CAR_SPECS[st.carId] ? st.carId : 'car_none';
+        const rawBal = Number.isFinite(Number(st.balance)) ? Number(st.balance) : Number(p?.balance ?? 0);
+        return {
+          displayName: String(p?.display_name || 'Гонщик'),
+          avatar: String(p?.avatar || '🏎️'),
+          balance: Math.max(0, Number(rawBal.toFixed(2))),
+          adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)),
+          mmr: Math.max(600, Number(p?.race_mmr) || 1000),
+          wins: Math.max(0, Number(p?.race_wins) || 0),
+          podiums: Math.max(0, Number(p?.race_podiums) || 0),
+          games: Math.max(0, Number(p?.race_games) || 0),
+          upgrades: efNormUpgrades(p?.race_upgrades),
+          rewardsToday,
+          dailyRewardCap: RACE_DAILY_REWARD_CAP,
+          highestCarId,
+        };
+      };
+      const efFinalizeRace = async (room: any, gs: any) => {
+        if (gs.rewardsDistributed) return gs;
+        const nextGs = { ...gs, rewardsDistributed: true };
+        const humans = nextGs.racers.filter((r: any) => !r.isBot && r.userId > 0);
+        const rankedOk = nextGs.mode === 'ranked' && humans.length >= 2;
+        const today = efRaceToday();
+        const participants: Array<{ userId: number; position: number; mmr: number }> = [];
+        for (const hr of humans) {
+          const { data: pr } = await db.from('players').select('race_mmr').eq('user_id', Number(hr.userId)).maybeSingle();
+          participants.push({ userId: Number(hr.userId), position: hr.position, mmr: Math.max(600, Number(pr?.race_mmr) || 1000) });
+        }
+        const mmrDeltas: Record<number, number> = {};
+        if (rankedOk && participants.length >= 2) {
+          const k = participants.length >= 4 ? 22 : participants.length === 3 ? 24 : 28;
+          for (const p of participants) {
+            let ds = 0;
+            for (const o of participants) {
+              if (o.userId === p.userId) continue;
+              const exp = 1 / (1 + Math.pow(10, (o.mmr - p.mmr) / 400));
+              const act = p.position < o.position ? 1 : p.position > o.position ? 0 : 0.5;
+              ds += k * (act - exp);
+            }
+            const nextM = Math.max(600, p.mmr + Math.round(ds / (participants.length - 1)));
+            mmrDeltas[p.userId] = nextM - p.mmr;
+          }
+        }
+        for (const hr of humans) {
+          const uid = Number(hr.userId);
+          const { data: pr } = await db.from('players').select('race_mmr, race_wins, race_podiums, race_games, race_rewards_today, race_reward_day').eq('user_id', uid).maybeSingle();
+          if (!pr) continue;
+          const usedToday = pr.race_reward_day === today ? Math.max(0, Number(pr.race_rewards_today) || 0) : 0;
+          let nextRewardsToday = usedToday;
+          if (rankedOk) {
+            const prize = RACE_PRIZES_USD[Math.max(0, Math.min(3, hr.position - 1))] || 0;
+            if (usedToday < RACE_DAILY_REWARD_CAP) {
+              nextRewardsToday = usedToday + 1;
+              if (prize > 0) await efApplyRaceCashMutation(uid, prize, false);
+            }
+          }
+          await db.from('players').update({
+            race_mmr: rankedOk ? Math.max(600, (Number(pr.race_mmr) || 1000) + (mmrDeltas[uid] || 0)) : (Number(pr.race_mmr) || 1000),
+            race_wins: (Number(pr.race_wins) || 0) + (rankedOk && hr.position === 1 ? 1 : 0),
+            race_podiums: (Number(pr.race_podiums) || 0) + (rankedOk && hr.position <= 3 ? 1 : 0),
+            race_games: (Number(pr.race_games) || 0) + (rankedOk ? 1 : 0),
+            race_favorite_car: hr.carId,
+            race_rewards_today: nextRewardsToday,
+            race_reward_day: today,
+            updated_at: new Date().toISOString(),
+          }).eq('user_id', uid);
+        }
+        const winner = [...nextGs.racers].sort((a: any, b: any) => a.position - b.position)[0];
+        if (winner) {
+          await db.from('race_messages').insert({
+            room_id: Number(room.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁',
+            text: `🏆 Финиш! 1-е место: ${winner.nick} (${RACE_CAR_SPECS[winner.carId]?.ruName || winner.carId})!`,
+          });
+        }
+        return nextGs;
+      };
+      const efBuildRaceView = async (roomId: number, viewerUid: number) => {
+        const { data: roomRow } = await db.from('race_rooms').select('*').eq('id', roomId).maybeSingle();
+        if (!roomRow) return null;
+        let room = roomRow;
+        let gs = room.game_state && typeof room.game_state === 'object' ? room.game_state : {};
+        const now = Date.now();
+        if (room.status === 'setup' && room.phase_ends_at) {
+          const endMs = new Date(room.phase_ends_at).getTime();
+          const allReady = Array.isArray(gs.racers) && gs.racers.filter((r: any) => !r.isBot).every((r: any) => r.ready);
+          if ((Number.isFinite(endMs) && now >= endMs) || allReady) {
+            const started = efPopulateBotsAndStart(gs, now);
+            const { data: upd } = await db.from('race_rooms').update({ status: 'racing', phase_ends_at: null, game_state: started, updated_at: new Date().toISOString() }).eq('id', roomId).eq('status', 'setup').select('*').maybeSingle();
+            if (upd) { room = upd; gs = started; }
+          }
+        }
+        if (room.status === 'racing') {
+          const elapsed = Math.max(0, now - (Number(gs.lastTickAtMs) || now));
+          const steps = Math.min(15, Math.floor(elapsed / RACE_TICK_MS));
+          if (steps > 0) {
+            let cur = gs; let ended = false;
+            for (let i = 0; i < steps; i++) {
+              const res = efStepTick(cur, (Number(gs.lastTickAtMs) || now) + (i + 1) * RACE_TICK_MS);
+              cur = res.state;
+              if (res.raceEnded) { ended = true; break; }
+            }
+            if (ended) cur = await efFinalizeRace(room, cur);
+            const { data: upd } = await db.from('race_rooms').update({ status: ended ? 'finished' : 'racing', game_state: cur, updated_at: new Date().toISOString() }).eq('id', roomId).eq('status', 'racing').select('*').maybeSingle();
+            if (upd) { room = upd; gs = cur; }
+          }
+        }
+        const { data: msgRows } = await db.from('race_messages').select('id, user_id, sender_name, avatar, text, created_at').eq('room_id', roomId).order('id', { ascending: false }).limit(40);
+        const racers = Array.isArray(gs.racers) ? gs.racers : [];
+        const me = racers.find((r: any) => !r.isBot && Number(r.userId) === viewerUid) || null;
+        const endMs = room.phase_ends_at ? new Date(room.phase_ends_at).getTime() : 0;
+        const secLeft = room.phase_ends_at && Number.isFinite(endMs) ? Math.max(0, Math.ceil((endMs - Date.now()) / 1000)) : 0;
+        return {
+          id: Number(room.id), code: room.code, title: room.title, hostUserId: Number(room.host_user_id),
+          isPublic: Boolean(room.is_public), hasPassword: Boolean(room.password_hash),
+          status: room.status, mode: efNormMode(room.mode), trackId: efNormTrack(room.track_id),
+          carClass: efNormClass(room.car_class), fillBots: Boolean(room.fill_bots),
+          entryFeeUsd: Number(room.entry_fee_usd) || 0, maxPlayers: Number(room.max_players) || 4,
+          phaseEndsAt: room.phase_ends_at, secLeft, tick: Number(gs.tick) || 0,
+          weather: gs.weather || 'dry', rainLevel: Number(gs.rainLevel) || 0,
+          forecast: Array.isArray(gs.forecast) ? gs.forecast : [],
+          racers, feed: Array.isArray(gs.feed) ? gs.feed : [],
+          me: me ? {
+            userId: viewerUid, slot: me.slot, isHost: Number(room.host_user_id) === viewerUid,
+            ready: Boolean(me.ready), carId: me.carId, startTire: me.startTire, perk: me.perk,
+            pace: me.pace, ers: me.ers, ersBoostTicks: me.ersBoostTicks,
+            pitQueuedCompound: me.pitQueuedCompound, pitRemainingTicks: me.pitRemainingTicks,
+            rematchVoted: Array.isArray(gs.rematchVotes) && gs.rematchVotes.includes(viewerUid),
+          } : null,
+          messages: [...(msgRows || [])].reverse().map((m: any) => ({
+            id: Number(m.id), userId: m.user_id !== null ? Number(m.user_id) : null,
+            senderName: m.sender_name, avatar: m.avatar, text: m.text, createdAt: m.created_at,
+            isSelf: m.user_id !== null && Number(m.user_id) === viewerUid, isSystem: m.user_id === null,
+          })),
+        };
+      };
+
+      if (action === 'race/profile' && request.method === 'GET') {
+        const profile = await efLoadRaceEconomy(userId);
+        return json({ ok: true, profile }, 200, origin);
+      }
+
+      if (action === 'race/upgrades/buy' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
+        const spec = RACE_UPGRADES_CATALOG.find((u) => u.id === body?.upgradeId);
+        if (!spec) return json({ ok: false, error: 'invalid_upgrade' }, 400, origin);
+        const { data: pr } = await db.from('players').select('race_upgrades').eq('user_id', userId).maybeSingle();
+        const upgrades = efNormUpgrades(pr?.race_upgrades);
+        const curLvl = upgrades[spec.id] || 0;
+        if (curLvl >= spec.maxLevel) return json({ ok: false, error: 'max_level_reached' }, 400, origin);
+        const cost = spec.prices[curLvl];
+        const debit = await efApplyRaceCashMutation(userId, -cost, true);
+        if (!debit.ok) return json({ ok: false, error: debit.error || 'insufficient_balance' }, 400, origin);
+        upgrades[spec.id] = curLvl + 1;
+        const { error: updErr } = await db.from('players').update({ race_upgrades: upgrades, updated_at: new Date().toISOString() }).eq('user_id', userId);
+        if (updErr) {
+          await efApplyRaceCashMutation(userId, cost, false);
+          return json({ ok: false, error: 'upgrade_save_failed' }, 500, origin);
+        }
+        return json({ ok: true, upgrades, balance: debit.balance, adminRevision: debit.adminRevision, spentUsd: cost }, 200, origin);
+      }
+
+      if (action === 'race/leaderboard' && request.method === 'GET') {
+        const [{ data: rows }, myEconomy] = await Promise.all([
+          db.from('players')
+            .select('user_id, display_name, avatar, syndicate_tag, race_favorite_car, race_mmr, race_wins, race_podiums, race_games')
+            .eq('is_banned', false)
+            .or(`race_games.gt.0,user_id.eq.${userId}`)
+            .order('race_mmr', { ascending: false })
+            .order('race_wins', { ascending: false })
+            .limit(50),
+          efLoadRaceEconomy(userId),
+        ]);
+        const entries = (rows || []).map((r: any, idx: number) => {
+          const mmr = Math.max(600, Number(r.race_mmr) || 1000);
+          const games = Math.max(0, Number(r.race_games) || 0);
+          const wins = Math.max(0, Number(r.race_wins) || 0);
+          const title = efRankTitle(mmr);
+          return {
+            rank: idx + 1, userId: Number(r.user_id), displayName: r.display_name || 'Гонщик',
+            avatar: r.avatar || '🏎️', syndicateTag: r.syndicate_tag || '',
+            favoriteCarId: r.race_favorite_car || 'car_none', mmr, wins,
+            podiums: Math.max(0, Number(r.race_podiums) || 0), games,
+            winRatePct: games > 0 ? Math.round((wins / games) * 100) : 0,
+            rankTitleRu: title.ru, rankTitleEn: title.en,
+          };
+        });
+        return json({ ok: true, entries, myEconomy }, 200, origin);
+      }
+
+      if (action === 'race/rooms' && request.method === 'GET') {
+        const [{ data: myRooms }, { data: pubRooms }] = await Promise.all([
+          db.from('race_rooms').select('code').contains('participant_ids', [userId]).order('updated_at', { ascending: false }).limit(1),
+          db.from('race_rooms').select('*').eq('is_public', true).in('status', ['waiting', 'setup', 'racing']).order('updated_at', { ascending: false }).limit(24),
+        ]);
+        const rooms = (pubRooms || []).map((r: any) => {
+          const gs = r.game_state || {};
+          const racers = Array.isArray(gs.racers) ? gs.racers : [];
+          const pIds = Array.isArray(r.participant_ids) ? r.participant_ids.map(Number) : [];
+          return {
+            id: Number(r.id), code: r.code, title: r.title, hostUserId: Number(r.host_user_id),
+            hostNick: r.host_nick, hostAvatar: r.host_avatar,
+            trackId: efNormTrack(r.track_id), carClass: efNormClass(r.car_class),
+            mode: efNormMode(r.mode), fillBots: Boolean(r.fill_bots),
+            entryFeeUsd: Number(r.entry_fee_usd) || 0, maxPlayers: Number(r.max_players) || 4,
+            humanCount: racers.filter((x: any) => !x.isBot).length,
+            isPublic: Boolean(r.is_public), hasPassword: Boolean(r.password_hash),
+            status: r.status, isJoined: pIds.includes(userId),
+          };
+        });
+        return json({ ok: true, rooms, activeRoomCode: myRooms?.[0]?.code || null }, 200, origin);
+      }
+
+      if (action === 'race/room' && request.method === 'GET') {
+        const code = efRaceSanCode(url.searchParams.get('code') || '');
+        const { data: found } = code
+          ? await db.from('race_rooms').select('id').eq('code', code).contains('participant_ids', [userId]).maybeSingle()
+          : await db.from('race_rooms').select('id').contains('participant_ids', [userId]).order('updated_at', { ascending: false }).limit(1).maybeSingle();
+        if (!found?.id) return json({ ok: false, error: 'not_found' }, 404, origin);
+        const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(found.id), userId), efLoadRaceEconomy(userId)]);
+        return view ? json({ ok: true, room: view, myEconomy }, 200, origin) : json({ ok: false, error: 'not_found' }, 404, origin);
+      }
+
+      if (action === 'race/rooms/create' && request.method === 'POST') {
+        const body = await readBody(request, 3_000);
+        const { data: existing } = await db.from('race_rooms').select('id, status').contains('participant_ids', [userId]).neq('status', 'finished').limit(1).maybeSingle();
+        if (existing) return json({ ok: false, error: 'already_in_room' }, 409, origin);
+        const eco = await efLoadRaceEconomy(userId);
+        const trackId = efNormTrack(body?.trackId);
+        const carClass = efNormClass(body?.carClass);
+        const mode = efNormMode(body?.mode);
+        const fillBots = body?.fillBots !== false;
+        const isPublic = body?.isPublic !== false;
+        const pwHash = typeof body?.password === 'string' && body.password.trim() ? await efRaceHashPw(body.password) : '';
+        const entryFee = mode === 'ranked' ? RACE_ENTRY_FEE_USD : 0;
+        if (entryFee > 0) {
+          const deb = await efApplyRaceCashMutation(userId, -entryFee, true);
+          if (!deb.ok) return json({ ok: false, error: deb.error || 'insufficient_balance' }, 400, origin);
+        }
+        const forecast = efBuildForecast(trackId, Math.floor(Math.random() * 1_000_000) + Date.now());
+        const startCar = efPickCar(eco.highestCarId, eco.highestCarId, carClass);
+        const stW = forecast[0]?.weather || 'dry';
+        const now = Date.now();
+        const gs = {
+          trackId, carClass, mode, fillBots, entryFeeUsd: entryFee, tick: 0, lastTickAtMs: now,
+          weather: stW, rainLevel: stW === 'cloudy' ? 0.15 : 0, forecast,
+          racers: [{
+            slot: 0, userId, isBot: false, nick: eco.displayName, avatar: eco.avatar,
+            carId: startCar, carClass: RACE_CAR_SPECS[startCar]?.carClass || 'D',
+            upgrades: eco.upgrades, perk: 'fast_pit', startTire: stW === 'rain' ? 'wet' : 'medium',
+            ready: false, joinedAtMs: now, lastSeenMs: now, position: 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0,
+            lastSpeedMs: 0, tireCompound: stW === 'rain' ? 'wet' : 'medium', tireWear: 100, tireTemp: 62,
+            pace: 'balanced', ers: 30, ersBoostTicks: 0, pitQueuedCompound: null, pitRemainingTicks: 0,
+            pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0, bestLapTicks: null, currentLapTicks: 0,
+          }],
+          feed: [], rewardsDistributed: false, rematchVotes: [],
+        };
+        const title = efRaceSanTitle(body?.title) || `Гран-При: ${eco.displayName.slice(0, 18)}`;
+        const code = efRaceGenCode();
+        const { data: ins, error: insErr } = await db.from('race_rooms').insert({
+          code, title, host_user_id: userId, host_nick: eco.displayName, host_avatar: eco.avatar,
+          is_public: isPublic, password_hash: pwHash, status: 'waiting', track_id: trackId, car_class: carClass,
+          mode, fill_bots: fillBots, entry_fee_usd: entryFee, max_players: 4, participant_ids: [userId], game_state: gs,
+        }).select('id').single();
+        if (insErr || !ins?.id) {
+          if (entryFee > 0) await efApplyRaceCashMutation(userId, entryFee, false);
+          return json({ ok: false, error: 'create_room_failed' }, 500, origin);
+        }
+        await db.from('race_messages').insert({
+          room_id: Number(ins.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁',
+          text: entryFee > 0 ? `🏎️ Заезд создан (взнос $${entryFee}). Ждём соперников!` : '🏁 Тренировочный заезд создан ($0).',
+        });
+        const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(ins.id), userId), efLoadRaceEconomy(userId)]);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
+      }
+
+      if (action === 'race/rooms/join' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efRaceSanCode(body?.code);
+        const { data: room } = await db.from('race_rooms').select('*').eq('code', code).maybeSingle();
+        if (!room) return json({ ok: false, error: 'room_not_found' }, 404, origin);
+        const pIds: number[] = Array.isArray(room.participant_ids) ? room.participant_ids.map(Number) : [];
+        if (pIds.includes(userId)) {
+          const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(room.id), userId), efLoadRaceEconomy(userId)]);
+          return json({ ok: true, room: view, myEconomy }, 200, origin);
+        }
+        if (room.status !== 'waiting') return json({ ok: false, error: 'already_started' }, 409, origin);
+        if (pIds.length >= (Number(room.max_players) || 4)) return json({ ok: false, error: 'room_full' }, 409, origin);
+        if (room.password_hash && !(await efRaceVerifyPw(String(body?.password || ''), String(room.password_hash)))) {
+          return json({ ok: false, error: 'wrong_password' }, 403, origin);
+        }
+        const entryFee = Number(room.entry_fee_usd) || 0;
+        if (entryFee > 0) {
+          const deb = await efApplyRaceCashMutation(userId, -entryFee, true);
+          if (!deb.ok) return json({ ok: false, error: deb.error || 'insufficient_balance' }, 400, origin);
+        }
+        const eco = await efLoadRaceEconomy(userId);
+        const gs = room.game_state && typeof room.game_state === 'object' ? room.game_state : { racers: [] };
+        const used = new Set((gs.racers || []).map((r: any) => r.slot));
+        let slot = 0; while (used.has(slot) && slot < 4) slot++;
+        const pickedCar = efPickCar(eco.highestCarId, eco.highestCarId, efNormClass(room.car_class));
+        const now = Date.now();
+        gs.racers.push({
+          slot, userId, isBot: false, nick: eco.displayName, avatar: eco.avatar,
+          carId: pickedCar, carClass: RACE_CAR_SPECS[pickedCar]?.carClass || 'D',
+          upgrades: eco.upgrades, perk: 'fast_pit', startTire: gs.weather === 'rain' ? 'wet' : 'medium',
+          ready: false, joinedAtMs: now, lastSeenMs: now, position: gs.racers.length + 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0,
+          lastSpeedMs: 0, tireCompound: gs.weather === 'rain' ? 'wet' : 'medium', tireWear: 100, tireTemp: 62,
+          pace: 'balanced', ers: 30, ersBoostTicks: 0, pitQueuedCompound: null, pitRemainingTicks: 0,
+          pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0, bestLapTicks: null, currentLapTicks: 0,
+        });
+        await db.from('race_rooms').update({ participant_ids: [...pIds, userId], game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+        await db.from('race_messages').insert({ room_id: Number(room.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁', text: `👋 ${eco.displayName} выходит на стартовую решётку.` });
+        const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(room.id), userId), efLoadRaceEconomy(userId)]);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
+      }
+
+      if (action === 'race/rooms/leave' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
+        const code = efRaceSanCode(body?.code);
+        const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
+        if (room) {
+          const roomId = Number(room.id);
+          if ((room.status === 'waiting' || room.status === 'setup') && Number(room.entry_fee_usd) > 0) {
+            await efApplyRaceCashMutation(userId, Number(room.entry_fee_usd), false);
+          }
+          const pIds = (Array.isArray(room.participant_ids) ? room.participant_ids.map(Number) : []).filter((x) => x !== userId);
+          if (pIds.length === 0) {
+            await db.from('race_rooms').delete().eq('id', roomId);
+          } else {
+            const gs = room.game_state || { racers: [] };
+            const leaving = (gs.racers || []).find((r: any) => !r.isBot && Number(r.userId) === userId);
+            if (room.status === 'racing' && leaving) {
+              leaving.isBot = true; leaving.userId = null; leaving.nick = `${leaving.nick} (Бот)`; leaving.botStyle = 'balanced';
+            } else {
+              gs.racers = (gs.racers || []).filter((r: any) => r.isBot || Number(r.userId) !== userId);
+            }
+            const nextHost = Number(room.host_user_id) === userId ? pIds[0] : Number(room.host_user_id);
+            const nextHr = (gs.racers || []).find((r: any) => !r.isBot && Number(r.userId) === nextHost);
+            await db.from('race_rooms').update({
+              host_user_id: nextHost, host_nick: nextHr?.nick || room.host_nick, host_avatar: nextHr?.avatar || room.host_avatar,
+              participant_ids: pIds, game_state: gs, updated_at: new Date().toISOString(),
+            }).eq('id', roomId);
+          }
+        }
+        const myEconomy = await efLoadRaceEconomy(userId);
+        return json({ ok: true, myEconomy }, 200, origin);
+      }
+
+      if (action === 'race/rooms/setup' && request.method === 'POST') {
+        const body = await readBody(request, 2_000);
+        const code = efRaceSanCode(body?.code);
+        const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
+        if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        if (room.status !== 'waiting' && room.status !== 'setup') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+        const eco = await efLoadRaceEconomy(userId);
+        let gs = room.game_state || { racers: [] };
+        const me = (gs.racers || []).find((r: any) => !r.isBot && Number(r.userId) === userId);
+        if (!me) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        if (body?.carId !== undefined) {
+          me.carId = efPickCar(body.carId, eco.highestCarId, efNormClass(room.car_class));
+          me.carClass = RACE_CAR_SPECS[me.carId]?.carClass || 'D';
+        }
+        if (body?.startTire !== undefined) { me.startTire = efNormTire(body.startTire); me.tireCompound = me.startTire; }
+        if (body?.perk !== undefined) me.perk = efNormPerk(body.perk);
+        if (typeof body?.ready === 'boolean') me.ready = body.ready;
+        let nextStatus = room.status; let nextEnds = room.phase_ends_at;
+        const humans = (gs.racers || []).filter((r: any) => !r.isBot);
+        if (room.status === 'setup' && humans.every((r: any) => r.ready) && (efNormMode(room.mode) === 'practice' || humans.length >= 2)) {
+          gs = efPopulateBotsAndStart(gs, Date.now()); nextStatus = 'racing'; nextEnds = null;
+        }
+        await db.from('race_rooms').update({ status: nextStatus, phase_ends_at: nextEnds, game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+        const view = await efBuildRaceView(Number(room.id), userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'race/rooms/start' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
+        const code = efRaceSanCode(body?.code);
+        const { data: room } = await db.from('race_rooms').select('*').eq('code', code).eq('host_user_id', userId).maybeSingle();
+        if (!room) return json({ ok: false, error: 'only_host_can_start' }, 403, origin);
+        const gs = room.game_state || { racers: [] };
+        const humans = (gs.racers || []).filter((r: any) => !r.isBot).length;
+        if (efNormMode(room.mode) === 'ranked' && humans < 2) return json({ ok: false, error: 'need_2_humans_for_ranked' }, 400, origin);
+        if (room.status === 'waiting') {
+          await db.from('race_rooms').update({ status: 'setup', phase_ends_at: new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString(), updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+        } else if (room.status === 'setup') {
+          await db.from('race_rooms').update({ status: 'racing', phase_ends_at: null, game_state: efPopulateBotsAndStart(gs, Date.now()), updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+        }
+        const view = await efBuildRaceView(Number(room.id), userId);
+        return json({ ok: true, room: view }, 200, origin);
+      }
+
+      if (action === 'race/rooms/control' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
+        const code = efRaceSanCode(body?.code);
+        const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
+        if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        if (room.status !== 'racing') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+        const now = Date.now();
+        let gs = room.game_state; let ended = false;
+        const steps = Math.min(15, Math.floor(Math.max(0, now - (Number(gs.lastTickAtMs) || now)) / RACE_TICK_MS));
+        for (let i = 0; i < steps; i++) {
+          const res = efStepTick(gs, (Number(gs.lastTickAtMs) || now) + (i + 1) * RACE_TICK_MS);
+          gs = res.state;
+          if (res.raceEnded) { ended = true; break; }
+        }
+        const me = (gs.racers || []).find((r: any) => !r.isBot && Number(r.userId) === userId);
+        if (me && !me.finished && !ended) {
+          if (body?.pace !== undefined) me.pace = efNormPace(body.pace);
+          if (body?.pitCompound !== undefined) me.pitQueuedCompound = body.pitCompound === null ? null : efNormTire(body.pitCompound);
+          if (body?.activateErs === true && me.ersBoostTicks === 0 && me.ers >= 25 && me.pitRemainingTicks === 0) {
+            me.ers = Number(Math.max(0, me.ers - 25).toFixed(1)); me.ersBoostTicks = 3;
+          }
+        }
+        if (ended) gs = await efFinalizeRace(room, gs);
+        await db.from('race_rooms').update({ status: ended ? 'finished' : 'racing', game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+        const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(room.id), userId), efLoadRaceEconomy(userId)]);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
+      }
+
+      if (action === 'race/rooms/rematch' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
+        const code = efRaceSanCode(body?.code);
+        const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
+        if (!room || room.status !== 'finished') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+        const gs = room.game_state || { racers: [], rematchVotes: [] };
+        const votes = new Set(Array.isArray(gs.rematchVotes) ? gs.rematchVotes : []);
+        votes.add(userId);
+        const humans = (gs.racers || []).filter((r: any) => !r.isBot && r.userId > 0);
+        if (humans.every((h: any) => votes.has(Number(h.userId)))) {
+          const fee = Number(room.entry_fee_usd) || 0;
+          if (fee > 0) {
+            const charged: number[] = [];
+            for (const h of humans) {
+              const d = await efApplyRaceCashMutation(Number(h.userId), -fee, true);
+              if (!d.ok) {
+                for (const ru of charged) await efApplyRaceCashMutation(ru, fee, false);
+                return json({ ok: false, error: 'insufficient_balance_for_rematch' }, 400, origin);
+              }
+              charged.push(Number(h.userId));
+            }
+          }
+          const forecast = efBuildForecast(efNormTrack(room.track_id), Math.floor(Math.random() * 1_000_000) + Date.now());
+          const fresh = {
+            ...gs, tick: 0, lastTickAtMs: Date.now(), weather: forecast[0]?.weather || 'dry',
+            rainLevel: 0, forecast, rewardsDistributed: false, rematchVotes: [], feed: [],
+            racers: humans.map((h: any, i: number) => ({
+              ...h, slot: i, ready: false, position: i + 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0,
+              tireWear: 100, tireTemp: 62, ers: 30, ersBoostTicks: 0, pitQueuedCompound: null,
+              pitRemainingTicks: 0, pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0,
+            })),
+          };
+          await db.from('race_rooms').update({
+            status: 'setup', phase_ends_at: new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString(),
+            game_state: fresh, updated_at: new Date().toISOString(),
+          }).eq('id', Number(room.id));
+        } else {
+          gs.rematchVotes = Array.from(votes);
+          await db.from('race_rooms').update({ game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+        }
+        const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(room.id), userId), efLoadRaceEconomy(userId)]);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
+      }
+
+      if (action === 'race/rooms/chat' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
+        const code = efRaceSanCode(body?.code);
+        const text = efRaceSanText(body?.text);
+        if (!text) return json({ ok: false, error: 'empty_message' }, 400, origin);
+        const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
+        if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        const me = (room.game_state?.racers || []).find((r: any) => !r.isBot && Number(r.userId) === userId);
+        await db.from('race_messages').insert({
+          room_id: Number(room.id), user_id: userId, sender_name: me?.nick || 'Гонщик', avatar: me?.avatar || '🏎️', text,
+        });
+        const view = await efBuildRaceView(Number(room.id), userId);
         return json({ ok: true, room: view }, 200, origin);
       }
     }
