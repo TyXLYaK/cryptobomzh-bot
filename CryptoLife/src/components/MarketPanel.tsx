@@ -48,6 +48,8 @@ import {
   getShopBonuses,
   getSpotExecutionPrices,
   getSpotFeeRate,
+  getSpotLiquidDepthUsd,
+  getSpotOrderImpactSlip,
   getStatusModifiers,
   getWhaleWaveState,
 } from '../utils/gameEngine';
@@ -179,7 +181,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const allowedLeverages = getAvailableLeverages(state.day, netWorth);
   const spotFeeRate = getSpotFeeRate(state);
   const maxLimitOrders = getMaxLimitOrders(state);
-  const execPrices = getSpotExecutionPrices(activeCoin.price, m.spotSlipRate, spotFeeRate);
+  const spotLiquidDepthUsd = getSpotLiquidDepthUsd(state);
+  const baseExecPrices = getSpotExecutionPrices(activeCoin.price, m.spotSlipRate, spotFeeRate);
   const futFocusCost = getActionFocusCost(
     state,
     BALANCE.focusCosts.futuresOpen +
@@ -209,10 +212,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const futPct = availBalance > 0 ? Math.min(100, Math.round((effectiveFutMargin / availBalance) * 100)) : 0;
 
   const parsedLimitPrice = Math.max(0, Number(limitPriceInput) || 0);
-  const effectiveBuyPrice =
+  const baseBuyPrice =
     effectiveSpotMode === 'limit'
       ? (parsedLimitPrice > 0 ? parsedLimitPrice : activeCoin.price) * (1 + spotFeeRate)
-      : execPrices.buyPrice;
+      : baseExecPrices.buyPrice;
 
   const sandboxHeldQty =
     tourSandboxActive && heldQty <= 0 && activeCoin.price > 0
@@ -221,17 +224,29 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const maxSpotQty =
     spotSide === 'sell'
       ? Math.max(0, sandboxHeldQty)
-      : effectiveBuyPrice > 0
-        ? Math.max(0, Math.floor((availBalance / effectiveBuyPrice) * 1e6) / 1e6)
+      : baseBuyPrice > 0
+        ? Math.max(0, Math.floor((availBalance / baseBuyPrice) * 1e6) / 1e6)
         : 0;
   const clampedSpotQty = Math.min(maxSpotQty, Math.max(0, spotQty));
+  const rawSpotOrderUsd = clampedSpotQty * activeCoin.price;
+  const spotImpactSlip =
+    effectiveSpotMode === 'market'
+      ? getSpotOrderImpactSlip(
+          state,
+          rawSpotOrderUsd > 0 ? rawSpotOrderUsd : Math.min(availBalance, spotLiquidDepthUsd)
+        )
+      : 0;
+  const totalMarketSlip = m.spotSlipRate + spotImpactSlip;
+  const execPrices = getSpotExecutionPrices(activeCoin.price, totalMarketSlip, spotFeeRate);
+  const effectiveBuyPrice =
+    effectiveSpotMode === 'limit' ? baseBuyPrice : execPrices.buyPrice;
   const spotEstUsd =
     effectiveSpotMode === 'limit'
       ? spotSide === 'buy'
         ? clampedSpotQty * parsedLimitPrice * (1 + spotFeeRate)
         : clampedSpotQty * parsedLimitPrice * (1 - spotFeeRate)
       : spotSide === 'buy'
-        ? clampedSpotQty * effectiveBuyPrice
+        ? Math.min(availBalance, clampedSpotQty * effectiveBuyPrice)
         : clampedSpotQty * execPrices.sellPrice;
 
   useEffect(() => {
@@ -1529,11 +1544,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <div className="text-[11px] font-mono-num min-w-0 leading-tight">
                 <div className="font-bold text-slate-200 truncate">
                   {state.lang === 'en' ? 'Max' : 'Макс'}: {formatCoinQty(maxSpotQty, activeCoin.id)} {activeCoin.name}
+                  <span className="text-slate-500 font-normal">
+                    {' '}
+                    · {state.lang === 'en' ? 'Depth' : 'Стакан'}: ${spotLiquidDepthUsd}
+                  </span>
                 </div>
                 <div className="text-[10px] text-slate-400 truncate">
                   {t.spotFeeLabel}: {(spotFeeRate * 100).toFixed(2)}%
-                  {effectiveSpotMode === 'market' && m.spotSlipRate > 0
-                    ? ` · +${(m.spotSlipRate * 100).toFixed(1)}% slip`
+                  {effectiveSpotMode === 'market' && totalMarketSlip > 0
+                    ? ` · +${(totalMarketSlip * 100).toFixed(2)}% slip`
                     : effectiveSpotMode === 'limit'
                       ? ` · ${state.spotLimitOrders.length}/${maxLimitOrders}`
                       : ''}
@@ -1570,6 +1589,29 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     : t.spotConfirmSell}
               </button>
             </div>
+
+            {/* Direct P2P Arbitrage Hint & 1-Tap Switch so P2P is clearly visible when trading Spot */}
+            {!isRookieMarket && effectiveSpotMode === 'market' && (
+              <button
+                type="button"
+                onClick={() => onSetMarketTab('p2p')}
+                className="w-full rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-left text-[11px] transition"
+              >
+                <span className="text-amber-100/95 truncate">
+                  🤝{' '}
+                  {state.lang === 'en'
+                    ? spotSide === 'buy'
+                      ? 'P2P entry: up to -2.2% cheaper & 0 orderbook slip'
+                      : 'P2P cash-out: up to +2.0% above market & 0 slip'
+                    : spotSide === 'buy'
+                      ? 'Через P2P: вход до -2.2% дешевле рынка без спреда стакана'
+                      : 'Через P2P: продажа до +2.0% дороже рынка без просадки стакана'}
+                </span>
+                <span className="text-amber-300 font-extrabold shrink-0 font-mono-num">
+                  P2P →
+                </span>
+              </button>
+            )}
 
             {!isRookieMarket && nextMarketUnlock && (
               <button

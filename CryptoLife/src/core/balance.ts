@@ -111,14 +111,53 @@ export const BALANCE = {
     minFeeRate: 0.0012,
     minStressReliefUsd: 20,
     sellStressRelief: 2,
+    /** Free orderbook depth share before progressive volume impact kicks in */
+    freeDepthRatio: 0.35,
+    /** Progressive orderbook price impact slope per 1x liquid depth exceeded */
+    impactSlopeRate: 0.011,
+    /** Maximum extra orderbook volume slippage on large market spot orders (2.4%) */
+    maxImpactSlipRate: 0.024,
+    /** Minimum order USD before unverified retail spread applies (keeps dust test trades untouched) */
+    minRetailSpreadUsd: 15,
+    /** Base liquid spot orderbook depth (USD) by housing tier */
+    liquidDepthByHousing: {
+      home_box: 60,
+      home_basement: 120,
+      home_dorm: 220,
+      home_pod: 380,
+      home_studio: 650,
+      home_loft: 1100,
+      home_villa: 1850,
+      home_penthouse: 3200,
+    } as Record<string, number>,
+    /** P2P Trust tier multiplier for exchange orderbook liquid depth */
+    trustDepthMult: {
+      scammer: 0.5,
+      suspicious: 0.75,
+      newbie: 1.0,
+      verified: 1.35,
+      trusted: 1.75,
+      elite: 2.4,
+    } as Record<string, number>,
+    /** Unverified retail spread on direct market spot (eliminated by building P2P trust) */
+    retailSpreadByTrust: {
+      scammer: 0.006,
+      suspicious: 0.0045,
+      newbie: 0.0035,
+      verified: 0.0015,
+      trusted: 0,
+      elite: 0,
+    } as Record<string, number>,
   },
   futures: {
     /** Real exchange-style taker fee per side on notional (0.05% open + 0.05% close = 0.10% round-trip). */
     takerFeeRate: 0.0005,
   },
   p2p: {
-    userOrderFeeRate: 0.015,
-    maxPriceDeviation: 0.015,
+    /** Low P2P maker escrow fee (0.25%) so P2P cash-in/cash-out beats direct market spot */
+    userOrderFeeRate: 0.0025,
+    /** Allow P2P orders up to ±2.2% from market price for profitable P2P arbitrage */
+    maxPriceDeviation: 0.022,
     maxActiveOrders: 3,
     maxUserOrdersPerDay: 6,
   },

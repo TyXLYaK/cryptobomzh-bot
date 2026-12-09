@@ -730,6 +730,163 @@ export function getSpotExecutionPrices(
   };
 }
 
+/**
+ * Returns the player's current liquid orderbook depth (in USD) for direct Market Spot trades.
+ * Scales with Housing tier, P2P Trust tier, and terminal upgrades.
+ */
+export function getSpotLiquidDepthUsd(state: GameState): number {
+  const baseDepth = BALANCE.spot.liquidDepthByHousing[state.housingId] ?? 60;
+  const trustProfile = getP2PTrustProfile(state.p2pTrust);
+  const trustMult = BALANCE.spot.trustDepthMult[trustProfile.tier] ?? 1.0;
+  let upgradeMult = 1;
+  if (state.upgrades?.fast_net) upgradeMult += 0.15;
+  if (state.upgrades?.dual_screen) upgradeMult += 0.2;
+  if (state.upgrades?.pro_terminal) upgradeMult += 0.3;
+  if (state.upgrades?.ai_scanners) upgradeMult += 0.35;
+  return Math.max(30, Math.round(baseDepth * trustMult * upgradeMult));
+}
+
+/**
+ * Computes additional direct-exchange Market Spot slippage from:
+ * 1) Unverified retail spread (reduced to 0% by building P2P Trust via P2P deals), and
+ * 2) Orderbook liquidity impact when a market order exceeds 35% of liquid depth.
+ * Makes P2P indispensable for profitable entry/cash-out and building exchange trust.
+ */
+export function getSpotOrderImpactSlip(state: GameState, orderUsd: number): number {
+  const safeUsd = Number.isFinite(orderUsd) ? Math.max(0, orderUsd) : 0;
+  if (safeUsd <= 0) return 0;
+
+  const trustProfile = getP2PTrustProfile(state.p2pTrust);
+  const retailSpread =
+    safeUsd >= BALANCE.spot.minRetailSpreadUsd
+      ? (BALANCE.spot.retailSpreadByTrust[trustProfile.tier] ?? 0.0035)
+      : 0;
+
+  const liquidDepth = getSpotLiquidDepthUsd(state);
+  const freeThreshold = liquidDepth * BALANCE.spot.freeDepthRatio;
+  let volumeImpact = 0;
+  if (safeUsd > freeThreshold) {
+    const excessRatio = (safeUsd - freeThreshold) / Math.max(1, liquidDepth);
+    volumeImpact = Math.min(
+      BALANCE.spot.maxImpactSlipRate,
+      excessRatio * BALANCE.spot.impactSlopeRate
+    );
+  }
+
+  const sb = getShopBonuses(state);
+  const totalSlipCut = 1 - (1 - sb.slipCut) * (1 - sb.tradeEdge);
+  const discountedImpact = volumeImpact * Math.max(0.35, 1 - totalSlipCut * 0.65);
+
+  return Number(Math.min(0.035, retailSpread + discountedImpact).toFixed(4));
+}
+
+export interface StoryPurchaseGate {
+  allowed: boolean;
+  status: 'owned' | 'ready' | 'blocked_by_other_category' | 'blocked_by_same_category';
+  redirectCategory?: 'housing' | 'cars';
+  requiredId?: string;
+  requiredStepNum?: number;
+  requiredNameRu?: string;
+  requiredNameEn?: string;
+  requiredPrice?: number;
+  requiredIcon?: string;
+}
+
+/**
+ * Enforces strict Story Chapter interleaving between Cars and Housing:
+ * Start: home_box (#1) + car_none (#1)
+ * -> Car #2 (car_moped) -> Housing #2 (home_basement)
+ * -> Car #3 (car_beater) -> Housing #3 (home_dorm)
+ * -> Car #4 (car_sedan_old) -> Housing #4 (home_pod)
+ * -> Car #5 (car_sedan) -> Housing #5 (home_studio)
+ * -> Car #6 (car_crossover) -> Housing #6 (home_loft)
+ * -> Car #7 (car_coupe) -> Housing #7 (home_villa)
+ * -> Car #8 (car_hyper) -> Housing #8 (home_penthouse)
+ */
+export function getStoryPurchaseGate(
+  state: GameState,
+  kind: 'housing' | 'car',
+  targetId: string
+): StoryPurchaseGate {
+  const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
+  const carIdx = Math.max(0, CARS.findIndex((c) => c.id === state.carId));
+  const targetIdx =
+    kind === 'housing'
+      ? HOUSING.findIndex((h) => h.id === targetId)
+      : CARS.findIndex((c) => c.id === targetId);
+
+  if (targetIdx < 0) {
+    return { allowed: false, status: 'blocked_by_same_category' };
+  }
+
+  const currentIdx = kind === 'housing' ? homeIdx : carIdx;
+  if (targetIdx <= currentIdx) {
+    return { allowed: false, status: 'owned' };
+  }
+
+  if (kind === 'car') {
+    // To buy the next car (targetIdx >= 1), player must have completed housing tier (targetIdx - 1)
+    if (homeIdx < carIdx) {
+      const reqHome = HOUSING[homeIdx + 1] || HOUSING[HOUSING.length - 1];
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: homeIdx + 2,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    if (targetIdx === carIdx + 1) {
+      return { allowed: true, status: 'ready' };
+    }
+    const reqCar = CARS[carIdx + 1] || CARS[CARS.length - 1];
+    return {
+      allowed: false,
+      status: 'blocked_by_same_category',
+      requiredId: reqCar.id,
+      requiredStepNum: carIdx + 2,
+      requiredNameRu: reqCar.ruName,
+      requiredNameEn: reqCar.enName,
+      requiredPrice: reqCar.price,
+      requiredIcon: reqCar.icon,
+    };
+  }
+
+  // kind === 'housing': to buy the next housing (targetIdx >= 1), player must first own car tier (targetIdx)
+  if (carIdx <= homeIdx) {
+    const reqCar = CARS[carIdx + 1] || CARS[CARS.length - 1];
+    return {
+      allowed: false,
+      status: 'blocked_by_other_category',
+      redirectCategory: 'cars',
+      requiredId: reqCar.id,
+      requiredStepNum: carIdx + 2,
+      requiredNameRu: reqCar.ruName,
+      requiredNameEn: reqCar.enName,
+      requiredPrice: reqCar.price,
+      requiredIcon: reqCar.icon,
+    };
+  }
+  if (targetIdx === homeIdx + 1) {
+    return { allowed: true, status: 'ready' };
+  }
+  const reqHome = HOUSING[homeIdx + 1] || HOUSING[HOUSING.length - 1];
+  return {
+    allowed: false,
+    status: 'blocked_by_same_category',
+    requiredId: reqHome.id,
+    requiredStepNum: homeIdx + 2,
+    requiredNameRu: reqHome.ruName,
+    requiredNameEn: reqHome.enName,
+    requiredPrice: reqHome.price,
+    requiredIcon: reqHome.icon,
+  };
+}
+
 export function getGrossAssets(state: GameState, coins: Coin[], nowMs = Date.now()): number {
   const priceMap = new Map(coins.map((c) => [c.id, c.price]));
   const coinsVal = coins.reduce((sum, c) => sum + Math.max(0, Number(state.holdings[c.id] || 0)) * c.price, 0);

@@ -43,7 +43,9 @@ import {
   getShopBonuses,
   getSpotExecutionPrices,
   getSpotFeeRate,
+  getSpotOrderImpactSlip,
   getStatusModifiers,
+  getStoryPurchaseGate,
   getStreetEventScale,
   getTodayDateKey,
   getTournamentBonusMult,
@@ -331,13 +333,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const targetIdx = HOUSING.findIndex((h) => h.id === cmd.id);
       if (targetIdx < 0) return fail(state, 'invalid');
       const home = HOUSING[targetIdx];
-      const currentIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
-      if (targetIdx <= currentIdx) return fail(state, 'already', undefined, 'click');
-      if (targetIdx > currentIdx + 1) {
-        const reqHome = HOUSING[currentIdx + 1];
+      const gate = getStoryPurchaseGate(state, 'housing', cmd.id);
+      if (gate.status === 'owned') return fail(state, 'already', undefined, 'click');
+      if (!gate.allowed) {
+        if (gate.status === 'blocked_by_other_category') {
+          return fail(state, 'locked', {
+            ru: `По очереди сюжета сначала купи транспорт #${gate.requiredStepNum}: «${gate.requiredNameRu}»`,
+            en: `By story order, buy vehicle #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`,
+          });
+        }
         return fail(state, 'locked', {
-          ru: `Сначала открой предыдущую ступень: «${reqHome.ruName}»`,
-          en: `Unlock the previous tier first: "${reqHome.enName}"`,
+          ru: `Сначала открой предыдущую ступень жилья: «${gate.requiredNameRu}»`,
+          en: `Unlock the previous housing tier first: "${gate.requiredNameEn}"`,
         });
       }
       if (home.price > 0 && state.balance < home.price) return fail(state, 'noMoney', noMoneyMsg);
@@ -356,13 +363,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const targetIdx = CARS.findIndex((c) => c.id === cmd.id);
       if (targetIdx < 0) return fail(state, 'invalid');
       const car = CARS[targetIdx];
-      const currentIdx = Math.max(0, CARS.findIndex((c) => c.id === state.carId));
-      if (targetIdx <= currentIdx) return fail(state, 'already', undefined, 'click');
-      if (targetIdx > currentIdx + 1) {
-        const reqCar = CARS[currentIdx + 1];
+      const gate = getStoryPurchaseGate(state, 'car', cmd.id);
+      if (gate.status === 'owned') return fail(state, 'already', undefined, 'click');
+      if (!gate.allowed) {
+        if (gate.status === 'blocked_by_other_category') {
+          return fail(state, 'locked', {
+            ru: `По очереди сюжета сначала улучши жильё #${gate.requiredStepNum}: «${gate.requiredNameRu}»`,
+            en: `By story order, upgrade housing #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`,
+          });
+        }
         return fail(state, 'locked', {
-          ru: `Сначала купи предыдущую машину: «${reqCar.ruName}»`,
-          en: `Buy the previous vehicle first: "${reqCar.enName}"`,
+          ru: `Сначала купи предыдущую машину: «${gate.requiredNameRu}»`,
+          en: `Buy the previous vehicle first: "${gate.requiredNameEn}"`,
         });
       }
       if (car.price > 0 && state.balance < car.price) return fail(state, 'noMoney', noMoneyMsg);
@@ -602,7 +614,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       const m = getStatusModifiers(state);
       const feeRate = getSpotFeeRate(state);
-      const executionPrices = getSpotExecutionPrices(coin.price, m.spotSlipRate, feeRate);
+      const rawOrderUsd =
+        cmd.side === 'sell'
+          ? Math.min(Number(state.holdings[coin.id] || 0), cmd.qty) * coin.price
+          : Math.min(state.balance, cmd.qty * coin.price);
+      const impactSlip = getSpotOrderImpactSlip(state, rawOrderUsd);
+      const executionPrices = getSpotExecutionPrices(coin.price, m.spotSlipRate + impactSlip, feeRate);
       const timeStr = formatShortTime(new Date(cmd.nowMs));
 
       const MIN_COUNTED_TRADE_USD = 1;

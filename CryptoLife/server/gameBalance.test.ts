@@ -12,7 +12,10 @@ import {
   getShopBonuses,
   getSpotExecutionPrices,
   getSpotFeeRate,
+  getSpotLiquidDepthUsd,
+  getSpotOrderImpactSlip,
   getStatusModifiers,
+  getStoryPurchaseGate,
   getTournamentBonusMult,
   getWhaleUpProbability,
   getWhaleWaveState,
@@ -934,8 +937,55 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(next.clanXp).toBeGreaterThan(100);
     expect(next.balance).toBeGreaterThan(base.balance);
   });
+
+  test('direct spot applies orderbook liquidity impact and P2P trust / housing expand liquid depth', () => {
+    const rookie = createInitialState();
+    const eliteApartment = {
+      ...rookie,
+      housingId: 'home_studio',
+      p2pTrust: {
+        ...rookie.p2pTrust,
+        verifiedDeals: 35,
+        userOrdersFilled: 20,
+        score: 80,
+      },
+    };
+
+    expect(getSpotLiquidDepthUsd(eliteApartment)).toBeGreaterThan(getSpotLiquidDepthUsd(rookie) * 3);
+
+    const smallSlip = getSpotOrderImpactSlip(rookie, 20);
+    const largeSlip = getSpotOrderImpactSlip(rookie, 180);
+    const eliteLargeSlip = getSpotOrderImpactSlip(eliteApartment, 180);
+
+    expect(largeSlip).toBeGreaterThan(smallSlip);
+    expect(eliteLargeSlip).toBeLessThan(largeSlip);
+    expect(BALANCE.p2p.userOrderFeeRate).toBeLessThan(BALANCE.spot.baseFeeRate);
+  });
+
+  test('story purchase gate redirects between cars and housing in exact story chapter order', () => {
+    const s0 = createInitialState();
+
+    // At start (home_box #1 + car_none #1): Car #2 (car_moped) is ready, Housing #2 (home_basement) redirects to Cars
+    const gMoped = getStoryPurchaseGate(s0, 'car', 'car_moped');
+    expect(gMoped.allowed).toBe(true);
+    expect(gMoped.status).toBe('ready');
+
+    const gBasementBeforeMoped = getStoryPurchaseGate(s0, 'housing', 'home_basement');
+    expect(gBasementBeforeMoped.allowed).toBe(false);
+    expect(gBasementBeforeMoped.status).toBe('blocked_by_other_category');
+    expect(gBasementBeforeMoped.redirectCategory).toBe('cars');
+    expect(gBasementBeforeMoped.requiredId).toBe('car_moped');
+
+    // After buying Moped (#2): Car #3 (car_beater) redirects to Housing #2 (home_basement)
+    const afterMoped = { ...s0, carId: 'car_moped' };
+    const gBeaterBeforeBasement = getStoryPurchaseGate(afterMoped, 'car', 'car_beater');
+    expect(gBeaterBeforeBasement.allowed).toBe(false);
+    expect(gBeaterBeforeBasement.status).toBe('blocked_by_other_category');
+    expect(gBeaterBeforeBasement.redirectCategory).toBe('housing');
+    expect(gBeaterBeforeBasement.requiredId).toBe('home_basement');
+
+    const gBasementAfterMoped = getStoryPurchaseGate(afterMoped, 'housing', 'home_basement');
+    expect(gBasementAfterMoped.allowed).toBe(true);
+    expect(gBasementAfterMoped.status).toBe('ready');
+  });
 });
-
-
-
-

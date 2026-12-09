@@ -3,7 +3,7 @@ import { Coffee, Wrench, Home, Car, Shirt, Check, Lock } from 'lucide-react';
 import { CARS, CLOTHES, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
-import { getShopBonuses, getStatusModifiers } from '../utils/gameEngine';
+import { getShopBonuses, getStatusModifiers, getStoryPurchaseGate } from '../utils/gameEngine';
 import { formatShopBonusChips, STAT_TEXT_CLASS, type StatChip } from '../utils/statChips';
 import { VehicleCardIcon } from './VehicleArt';
 
@@ -35,6 +35,20 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const [category, setCategory] = useState<ShopCategory>(requestedCategory?.category ?? 'consumables');
   const [upgradeFilter, setUpgradeFilter] = useState<'avail' | 'all'>('avail');
   const [failedHomeImgs, setFailedHomeImgs] = useState<Record<string, boolean>>({});
+  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+
+  const redirectToStoryItem = (targetCat: 'housing' | 'cars', targetId?: string) => {
+    setCategory(targetCat);
+    if (targetId) {
+      setHighlightedItemId(targetId);
+      window.setTimeout(() => {
+        const el = document.getElementById(`shop-item-${targetId}`);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 60);
+    }
+  };
 
   useEffect(() => {
     if (requestedCategory) {
@@ -347,9 +361,29 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
 
           <div className="text-[11px] text-slate-400">
             {en
-              ? 'Housing unlocks step-by-step from alley box to penthouse. Each move opens a new story chapter.'
-              : 'Жильё открывается строго по порядку — от коробки до пентхауса. Каждый переезд открывает новую главу сюжета.'}
+              ? 'Housing and vehicles alternate in story order (#2 Moped → #2 Basement → #3 Hatchback → #3 Dorm...).'
+              : 'Жильё и транспорт открываются по очереди глав сюжета (сначала #2 Мопед → затем #2 Подвал → #3 Хэтчбек → #3 Общага...).'}
           </div>
+
+          {activeHomeIdx + 1 < HOUSING.length && activeCarIdx <= activeHomeIdx && (
+            <button
+              type="button"
+              onClick={() =>
+                redirectToStoryItem('cars', CARS[activeCarIdx + 1]?.id)
+              }
+              className="w-full rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left text-xs text-amber-100 transition active:scale-[0.99]"
+            >
+              <span>
+                {CARS[activeCarIdx + 1]?.icon}{' '}
+                {en
+                  ? `Next by story order: Vehicle #${activeCarIdx + 2} "${CARS[activeCarIdx + 1]?.enName}" ($${CARS[activeCarIdx + 1]?.price.toLocaleString('en-US')})`
+                  : `Следующий шаг по сюжету: машина #${activeCarIdx + 2} «${CARS[activeCarIdx + 1]?.ruName}» ($${CARS[activeCarIdx + 1]?.price.toLocaleString('en-US')})`}
+              </span>
+              <span className="font-extrabold text-amber-300 shrink-0">
+                {en ? 'Go to Cars →' : 'К машинам →'}
+              </span>
+            </button>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {HOUSING.map((home, idx) => {
@@ -357,7 +391,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               const isPassed = idx < activeHomeIdx;
               const isNext = idx === activeHomeIdx + 1;
               const isLockedFuture = idx > activeHomeIdx + 1;
-              const prevHome = idx > 0 ? HOUSING[idx - 1] : null;
+              const gate = getStoryPurchaseGate(state, 'housing', home.id);
+              const isHighlighted = highlightedItemId === home.id;
               const canAfford = home.price === 0 || state.balance >= home.price;
               const bonusChips: StatChip[] = [
                 ...formatShopBonusChips(home.bonus, state.lang),
@@ -378,12 +413,17 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               return (
                 <div
                   key={home.id}
-                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 ${
-                    isCurrent
-                      ? 'border-sky-400/60'
-                      : isNext
-                        ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                        : 'border-slate-800/90'
+                  id={`shop-item-${home.id}`}
+                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 transition ${
+                    isHighlighted
+                      ? 'border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                      : isCurrent
+                        ? 'border-sky-400/60'
+                        : gate.allowed
+                          ? 'border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
+                          : isNext
+                            ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
+                            : 'border-slate-800/90'
                   }`}
                 >
                   <div
@@ -415,7 +455,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         <Check className="w-3 h-3" />
                       </span>
                     )}
-                    {isLockedFuture && (
+                    {!isCurrent && !isPassed && !gate.allowed && (
                       <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-slate-950/80 border border-slate-700 text-slate-400 flex items-center justify-center">
                         <Lock className="w-3 h-3" />
                       </span>
@@ -446,7 +486,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{en ? 'Passed Stage' : 'Пройдено'}</span>
                     </div>
-                  ) : isNext ? (
+                  ) : gate.allowed ? (
                     <button
                       type="button"
                       data-tour="shop-buy"
@@ -459,18 +499,33 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     >
                       ${home.price.toLocaleString('en-US')}
                     </button>
+                  ) : gate.status === 'blocked_by_other_category' ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        redirectToStoryItem(gate.redirectCategory || 'cars', gate.requiredId)
+                      }
+                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97]"
+                    >
+                      <span>{gate.requiredIcon}</span>
+                      <span>
+                        {en
+                          ? `Story: Buy Car #${gate.requiredStepNum} "${gate.requiredNameEn}" →`
+                          : `По сюжету: к машине #${gate.requiredStepNum} «${gate.requiredNameRu}» →`}
+                      </span>
+                    </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onBuyHousing(home.id)}
+                      onClick={() => redirectToStoryItem('housing', gate.requiredId)}
                       className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
                     >
                       <Lock className="w-3 h-3 shrink-0" />
                       <span>
-                        {prevHome
+                        {gate.requiredNameRu
                           ? en
-                            ? `Need: ${prevHome.enName}`
-                            : `Сначала: ${prevHome.ruName}`
+                            ? `Need #${gate.requiredStepNum}: ${gate.requiredNameEn}`
+                            : `Сначала #${gate.requiredStepNum}: ${gate.requiredNameRu}`
                           : `$${home.price}`}
                       </span>
                     </button>
@@ -482,7 +537,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         </div>
       )}
 
-      {/* Category 4: Cars (Sequential 1..8) */}
+      {/* Category 4: Cars (Sequential 1..8 interleaved with Housing by Story Order) */}
       {category === 'cars' && (
         <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/25 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -494,9 +549,29 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
 
           <div className="text-[11px] text-slate-400">
             {en
-              ? 'Vehicles unlock sequentially from rusty moped to Apex Supercar and appear parked on your Home screen.'
-              : 'Машины покупаются по очереди — от старого мопеда до суперкара «Apex» — и сразу паркуются у тебя на главной.'}
+              ? 'Vehicles alternate with housing in story chapter order (#2 Moped → #2 Basement → #3 Hatchback → #3 Dorm...).'
+              : 'Машины чередуются с покупкой жилья по сюжету (#2 Мопед → #2 Подвал → #3 Хэтчбек → #3 Общага...) и паркуются на главной.'}
           </div>
+
+          {activeCarIdx + 1 < CARS.length && activeHomeIdx < activeCarIdx && (
+            <button
+              type="button"
+              onClick={() =>
+                redirectToStoryItem('housing', HOUSING[activeHomeIdx + 1]?.id)
+              }
+              className="w-full rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left text-xs text-amber-100 transition active:scale-[0.99]"
+            >
+              <span>
+                {HOUSING[activeHomeIdx + 1]?.icon}{' '}
+                {en
+                  ? `Next by story order: Housing #${activeHomeIdx + 2} "${HOUSING[activeHomeIdx + 1]?.enName}" ($${HOUSING[activeHomeIdx + 1]?.price.toLocaleString('en-US')})`
+                  : `Следующий шаг по сюжету: жильё #${activeHomeIdx + 2} «${HOUSING[activeHomeIdx + 1]?.ruName}» ($${HOUSING[activeHomeIdx + 1]?.price.toLocaleString('en-US')})`}
+              </span>
+              <span className="font-extrabold text-amber-300 shrink-0">
+                {en ? 'Go to Housing →' : 'К жилью →'}
+              </span>
+            </button>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {CARS.map((car, idx) => {
@@ -504,7 +579,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               const isPassed = idx < activeCarIdx;
               const isNext = idx === activeCarIdx + 1;
               const isLockedFuture = idx > activeCarIdx + 1;
-              const prevCar = idx > 0 ? CARS[idx - 1] : null;
+              const gate = getStoryPurchaseGate(state, 'car', car.id);
+              const isHighlighted = highlightedItemId === car.id;
               const canAfford = car.price === 0 || state.balance >= car.price;
               const bonusChips: StatChip[] = [
                 ...formatShopBonusChips(car.bonus, state.lang),
@@ -517,12 +593,17 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               return (
                 <div
                   key={car.id}
-                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 ${
-                    isCurrent
-                      ? 'border-emerald-400/60'
-                      : isNext
-                        ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                        : 'border-slate-800/90'
+                  id={`shop-item-${car.id}`}
+                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 transition ${
+                    isHighlighted
+                      ? 'border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                      : isCurrent
+                        ? 'border-emerald-400/60'
+                        : gate.allowed
+                          ? 'border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
+                          : isNext
+                            ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
+                            : 'border-slate-800/90'
                   }`}
                 >
                   <div
@@ -555,7 +636,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         <Check className="w-2.5 h-2.5" />
                       </span>
                     )}
-                    {isLockedFuture && (
+                    {!isCurrent && !isPassed && !gate.allowed && (
                       <span className="absolute top-1.5 right-1.5 z-10 w-4 h-4 rounded-full bg-slate-900 border border-slate-700 text-slate-500 flex items-center justify-center">
                         <Lock className="w-2.5 h-2.5" />
                       </span>
@@ -586,7 +667,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{en ? 'Passed Stage' : 'Пройдено'}</span>
                     </div>
-                  ) : isNext ? (
+                  ) : gate.allowed ? (
                     <button
                       type="button"
                       data-tour="shop-buy"
@@ -599,18 +680,33 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     >
                       ${car.price.toLocaleString('en-US')}
                     </button>
+                  ) : gate.status === 'blocked_by_other_category' ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        redirectToStoryItem(gate.redirectCategory || 'housing', gate.requiredId)
+                      }
+                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97]"
+                    >
+                      <span>{gate.requiredIcon}</span>
+                      <span>
+                        {en
+                          ? `Story: Buy Home #${gate.requiredStepNum} "${gate.requiredNameEn}" →`
+                          : `По сюжету: к жилью #${gate.requiredStepNum} «${gate.requiredNameRu}» →`}
+                      </span>
+                    </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onBuyCar(car.id)}
+                      onClick={() => redirectToStoryItem('cars', gate.requiredId)}
                       className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
                     >
                       <Lock className="w-3 h-3 shrink-0" />
                       <span>
-                        {prevCar
+                        {gate.requiredNameRu
                           ? en
-                            ? `Need: ${prevCar.enName}`
-                            : `Сначала: ${prevCar.ruName}`
+                            ? `Need #${gate.requiredStepNum}: ${gate.requiredNameEn}`
+                            : `Сначала #${gate.requiredStepNum}: ${gate.requiredNameRu}`
                           : `$${car.price}`}
                       </span>
                     </button>

@@ -1036,27 +1036,42 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     }
   });
 
-  test('enforces strict sequential purchases for housing, cars, and clothes while keeping story economy-free', () => {
+  test('enforces strict story-interleaved purchases for housing and cars, plus sequential clothes and economy-free story', () => {
     const coins = createInitialCoins();
     const s0 = { ...createInitialState(), balance: 1_000_000 };
     expect(s0.activeTab).toBe('home');
 
-    // Cannot skip from home_box directly to home_dorm or home_penthouse
-    expect(applyCommand(s0, { type: 'buyHousing', id: 'home_dorm' }, { coins }).ok).toBe(false);
-    expect(applyCommand(s0, { type: 'buyHousing', id: 'home_penthouse' }, { coins }).ok).toBe(false);
-    const h1 = applyCommand(s0, { type: 'buyHousing', id: 'home_basement' }, { coins });
-    expect(h1.ok).toBe(true);
-    expect(h1.state.housingId).toBe('home_basement');
+    // Cannot buy 2nd housing (#2 home_basement) before 2nd car (#2 car_moped) by story chapter order
+    const prematureHome = applyCommand(s0, { type: 'buyHousing', id: 'home_basement' }, { coins });
+    expect(prematureHome.ok).toBe(false);
+    expect(prematureHome.error).toBe('locked');
 
-    // Cannot skip from car_none directly to car_beater or car_hyper
-    expect(applyCommand(h1.state, { type: 'buyCar', id: 'car_beater' }, { coins }).ok).toBe(false);
-    const c1 = applyCommand(h1.state, { type: 'buyCar', id: 'car_moped' }, { coins });
+    // Cannot skip from car_none directly to car_beater (#3) or car_hyper (#8)
+    expect(applyCommand(s0, { type: 'buyCar', id: 'car_beater' }, { coins }).ok).toBe(false);
+    const c1 = applyCommand(s0, { type: 'buyCar', id: 'car_moped' }, { coins });
     expect(c1.ok).toBe(true);
     expect(c1.state.carId).toBe('car_moped');
 
+    // After buying car_moped (#2), trying to buy 3rd car (#3 car_beater) is blocked until 2nd housing (#2 home_basement) is bought
+    const prematureCar3 = applyCommand(c1.state, { type: 'buyCar', id: 'car_beater' }, { coins });
+    expect(prematureCar3.ok).toBe(false);
+    expect(prematureCar3.error).toBe('locked');
+
+    // Cannot skip from home_box directly to home_dorm (#3) or home_penthouse (#8)
+    expect(applyCommand(c1.state, { type: 'buyHousing', id: 'home_dorm' }, { coins }).ok).toBe(false);
+    expect(applyCommand(c1.state, { type: 'buyHousing', id: 'home_penthouse' }, { coins }).ok).toBe(false);
+    const h1 = applyCommand(c1.state, { type: 'buyHousing', id: 'home_basement' }, { coins });
+    expect(h1.ok).toBe(true);
+    expect(h1.state.housingId).toBe('home_basement');
+
+    // Now 3rd car (#3 car_beater) unlocks in story order
+    const c2 = applyCommand(h1.state, { type: 'buyCar', id: 'car_beater' }, { coins });
+    expect(c2.ok).toBe(true);
+    expect(c2.state.carId).toBe('car_beater');
+
     // Cannot skip from cloth_rags directly to cloth_street
-    expect(applyCommand(c1.state, { type: 'buyClothing', id: 'cloth_street' }, { coins }).ok).toBe(false);
-    const cl1 = applyCommand(c1.state, { type: 'buyClothing', id: 'cloth_beanie' }, { coins });
+    expect(applyCommand(c2.state, { type: 'buyClothing', id: 'cloth_street' }, { coins }).ok).toBe(false);
+    const cl1 = applyCommand(c2.state, { type: 'buyClothing', id: 'cloth_beanie' }, { coins });
     expect(cl1.ok).toBe(true);
     expect(cl1.state.clothingId).toBe('cloth_beanie');
     expect(cl1.state.ownedClothingIds).toContain('cloth_beanie');
