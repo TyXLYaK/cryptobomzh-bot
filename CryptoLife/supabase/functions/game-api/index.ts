@@ -11889,19 +11889,61 @@ Deno.serve(async (request) => {
         next.feed = [{ id: 1, lap: 1, ru: '🚦 Огни погасли! Гонка началась!', en: '🚦 Lights out!' }];
         return next;
       };
+      const efApplyRaceCashMutation = async (
+        targetUserId: number,
+        balanceDelta: number,
+        requireSufficient = false
+      ): Promise<{ ok: true; balance: number; adminRevision: number } | { ok: false; error: string }> => {
+        const [{ data: saveRow }, { data: playerRow }] = await Promise.all([
+          db.from('saves').select('state, coins').eq('user_id', targetUserId).maybeSingle(),
+          db.from('players').select('balance').eq('user_id', targetUserId).maybeSingle(),
+        ]);
+        const stateObj: Record<string, unknown> =
+          saveRow?.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+            ? { ...(saveRow.state as Record<string, unknown>) }
+            : { balance: Number(playerRow?.balance ?? 100), holdings: {} };
+        const fallbackBal = Number.isFinite(Number(stateObj.balance))
+          ? Number(stateObj.balance)
+          : Number(playerRow?.balance ?? 100);
+        const prevBal = Math.max(0, fallbackBal);
+        if (requireSufficient && balanceDelta < 0 && prevBal + balanceDelta < -0.005) {
+          return { ok: false, error: 'insufficient_balance' };
+        }
+        const nextBal = Math.max(0, Number((prevBal + balanceDelta).toFixed(2)));
+        const nextAdminRev = Math.max(0, Math.floor(Number(stateObj.adminRevision) || 0)) + 1;
+        const nextState: Record<string, unknown> = {
+          ...stateObj,
+          balance: nextBal,
+          adminRevision: nextAdminRev,
+        };
+        const nowIso = new Date().toISOString();
+        const { error: upsertErr } = await db.from('saves').upsert(
+          {
+            user_id: targetUserId,
+            state: nextState,
+            coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id' }
+        );
+        if (upsertErr) return { ok: false, error: 'save_update_failed' };
+        await db.from('players').update({ balance: nextBal, updated_at: nowIso }).eq('user_id', targetUserId);
+        return { ok: true, balance: nextBal, adminRevision: nextAdminRev };
+      };
       const efLoadRaceEconomy = async (uid: number) => {
         const [{ data: p }, { data: s }] = await Promise.all([
-          db.from('players').select('display_name, avatar, race_mmr, race_wins, race_podiums, race_games, race_upgrades, race_rewards_today, race_reward_day').eq('user_id', uid).maybeSingle(),
+          db.from('players').select('display_name, avatar, balance, race_mmr, race_wins, race_podiums, race_games, race_upgrades, race_rewards_today, race_reward_day').eq('user_id', uid).maybeSingle(),
           db.from('saves').select('state').eq('user_id', uid).maybeSingle(),
         ]);
         const st = (s?.state && typeof s.state === 'object' ? s.state : {}) as Record<string, unknown>;
         const today = efRaceToday();
         const rewardsToday = p?.race_reward_day === today ? Math.max(0, Number(p.race_rewards_today) || 0) : 0;
         const highestCarId = typeof st.carId === 'string' && RACE_CAR_SPECS[st.carId] ? st.carId : 'car_none';
+        const rawBal = Number.isFinite(Number(st.balance)) ? Number(st.balance) : Number(p?.balance ?? 0);
         return {
           displayName: String(p?.display_name || 'Гонщик'),
           avatar: String(p?.avatar || '🏎️'),
-          balance: Math.max(0, Number((Number(st.balance) || 0).toFixed(2))),
+          balance: Math.max(0, Number(rawBal.toFixed(2))),
           adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)),
           mmr: Math.max(600, Number(p?.race_mmr) || 1000),
           wins: Math.max(0, Number(p?.race_wins) || 0),
@@ -11949,7 +11991,7 @@ Deno.serve(async (request) => {
             const prize = RACE_PRIZES_USD[Math.max(0, Math.min(3, hr.position - 1))] || 0;
             if (usedToday < RACE_DAILY_REWARD_CAP) {
               nextRewardsToday = usedToday + 1;
-              if (prize > 0) await mutatePlayerSave(uid, { balanceDelta: prize });
+              if (prize > 0) await efApplyRaceCashMutation(uid, prize, false);
             }
           }
           await db.from('players').update({
@@ -12046,10 +12088,14 @@ Deno.serve(async (request) => {
         const curLvl = upgrades[spec.id] || 0;
         if (curLvl >= spec.maxLevel) return json({ ok: false, error: 'max_level_reached' }, 400, origin);
         const cost = spec.prices[curLvl];
-        const debit = await mutatePlayerSave(userId, { balanceDelta: -cost, requireSufficient: true });
-        if (!debit.ok) return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+        const debit = await efApplyRaceCashMutation(userId, -cost, true);
+        if (!debit.ok) return json({ ok: false, error: debit.error || 'insufficient_balance' }, 400, origin);
         upgrades[spec.id] = curLvl + 1;
-        await db.from('players').update({ race_upgrades: upgrades, updated_at: new Date().toISOString() }).eq('user_id', userId);
+        const { error: updErr } = await db.from('players').update({ race_upgrades: upgrades, updated_at: new Date().toISOString() }).eq('user_id', userId);
+        if (updErr) {
+          await efApplyRaceCashMutation(userId, cost, false);
+          return json({ ok: false, error: 'upgrade_save_failed' }, 500, origin);
+        }
         return json({ ok: true, upgrades, balance: debit.balance, adminRevision: debit.adminRevision, spentUsd: cost }, 200, origin);
       }
 
@@ -12116,8 +12162,8 @@ Deno.serve(async (request) => {
 
       if (action === 'race/rooms/create' && request.method === 'POST') {
         const body = await readBody(request, 3_000);
-        const { data: existing } = await db.from('race_rooms').select('id, status').contains('participant_ids', [userId]).limit(1).maybeSingle();
-        if (existing && existing.status !== 'finished') return json({ ok: false, error: 'already_in_room' }, 409, origin);
+        const { data: existing } = await db.from('race_rooms').select('id, status').contains('participant_ids', [userId]).neq('status', 'finished').limit(1).maybeSingle();
+        if (existing) return json({ ok: false, error: 'already_in_room' }, 409, origin);
         const eco = await efLoadRaceEconomy(userId);
         const trackId = efNormTrack(body?.trackId);
         const carClass = efNormClass(body?.carClass);
@@ -12127,8 +12173,8 @@ Deno.serve(async (request) => {
         const pwHash = typeof body?.password === 'string' && body.password.trim() ? await efRaceHashPw(body.password) : '';
         const entryFee = mode === 'ranked' ? RACE_ENTRY_FEE_USD : 0;
         if (entryFee > 0) {
-          const deb = await mutatePlayerSave(userId, { balanceDelta: -entryFee, requireSufficient: true });
-          if (!deb.ok) return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+          const deb = await efApplyRaceCashMutation(userId, -entryFee, true);
+          if (!deb.ok) return json({ ok: false, error: deb.error || 'insufficient_balance' }, 400, origin);
         }
         const forecast = efBuildForecast(trackId, Math.floor(Math.random() * 1_000_000) + Date.now());
         const startCar = efPickCar(eco.highestCarId, eco.highestCarId, carClass);
@@ -12150,11 +12196,15 @@ Deno.serve(async (request) => {
         };
         const title = efRaceSanTitle(body?.title) || `Гран-При: ${eco.displayName.slice(0, 18)}`;
         const code = efRaceGenCode();
-        const { data: ins } = await db.from('race_rooms').insert({
+        const { data: ins, error: insErr } = await db.from('race_rooms').insert({
           code, title, host_user_id: userId, host_nick: eco.displayName, host_avatar: eco.avatar,
           is_public: isPublic, password_hash: pwHash, status: 'waiting', track_id: trackId, car_class: carClass,
           mode, fill_bots: fillBots, entry_fee_usd: entryFee, max_players: 4, participant_ids: [userId], game_state: gs,
         }).select('id').single();
+        if (insErr || !ins?.id) {
+          if (entryFee > 0) await efApplyRaceCashMutation(userId, entryFee, false);
+          return json({ ok: false, error: 'create_room_failed' }, 500, origin);
+        }
         await db.from('race_messages').insert({
           room_id: Number(ins.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁',
           text: entryFee > 0 ? `🏎️ Заезд создан (взнос $${entryFee}). Ждём соперников!` : '🏁 Тренировочный заезд создан ($0).',
@@ -12180,8 +12230,8 @@ Deno.serve(async (request) => {
         }
         const entryFee = Number(room.entry_fee_usd) || 0;
         if (entryFee > 0) {
-          const deb = await mutatePlayerSave(userId, { balanceDelta: -entryFee, requireSufficient: true });
-          if (!deb.ok) return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+          const deb = await efApplyRaceCashMutation(userId, -entryFee, true);
+          if (!deb.ok) return json({ ok: false, error: deb.error || 'insufficient_balance' }, 400, origin);
         }
         const eco = await efLoadRaceEconomy(userId);
         const gs = room.game_state && typeof room.game_state === 'object' ? room.game_state : { racers: [] };
@@ -12211,7 +12261,7 @@ Deno.serve(async (request) => {
         if (room) {
           const roomId = Number(room.id);
           if ((room.status === 'waiting' || room.status === 'setup') && Number(room.entry_fee_usd) > 0) {
-            await mutatePlayerSave(userId, { balanceDelta: Number(room.entry_fee_usd) });
+            await efApplyRaceCashMutation(userId, Number(room.entry_fee_usd), false);
           }
           const pIds = (Array.isArray(room.participant_ids) ? room.participant_ids.map(Number) : []).filter((x) => x !== userId);
           if (pIds.length === 0) {
@@ -12322,9 +12372,9 @@ Deno.serve(async (request) => {
           if (fee > 0) {
             const charged: number[] = [];
             for (const h of humans) {
-              const d = await mutatePlayerSave(Number(h.userId), { balanceDelta: -fee, requireSufficient: true });
+              const d = await efApplyRaceCashMutation(Number(h.userId), -fee, true);
               if (!d.ok) {
-                for (const ru of charged) await mutatePlayerSave(ru, { balanceDelta: fee });
+                for (const ru of charged) await efApplyRaceCashMutation(ru, fee, false);
                 return json({ ok: false, error: 'insufficient_balance_for_rematch' }, 400, origin);
               }
               charged.push(Number(h.userId));

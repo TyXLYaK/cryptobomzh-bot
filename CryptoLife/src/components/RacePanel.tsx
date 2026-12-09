@@ -157,8 +157,19 @@ function mapRaceError(code: string | undefined, isEn: boolean): string {
       return isEn ? 'Maximum upgrade level reached.' : 'Достигнут максимальный уровень улучшения.';
     case 'not_in_room':
       return isEn ? 'You are not in this race room.' : 'Вы вышли из этой комнаты.';
+    case 'wrong_phase':
+      return isEn ? 'Action is not available in this race phase.' : 'Действие недоступно на текущем этапе заезда.';
+    case 'invalid_upgrade':
+      return isEn ? 'Invalid upgrade selected.' : 'Некорректное улучшение.';
+    case 'network_error':
+      return isEn ? 'Network error. Please retry.' : 'Ошибка сети. Повторите попытку.';
+    case 'internal_error':
+    case 'create_room_failed':
+    case 'upgrade_save_failed':
+    case 'save_update_failed':
+      return isEn ? 'Server error while saving race state.' : 'Ошибка сервера при сохранении (проверьте обновление game-api и SQL).';
     default:
-      return isEn ? 'Race action failed.' : 'Не удалось выполнить действие.';
+      return isEn ? `Race action failed (${code || 'error'}).` : `Не удалось выполнить действие (${code || 'ошибка'}).`;
   }
 }
 

@@ -657,10 +657,10 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
     const txRes = await withTransaction(async (tx) => {
       // Prevent creating a new room while already inside an active one
       const activeRes = await tx.query<{ id: number; status: string }>(
-        `select id, status from race_rooms where participant_ids @> array[$1]::bigint[] limit 1`,
+        `select id, status from race_rooms where participant_ids @> array[$1]::bigint[] and status <> 'finished' limit 1`,
         [uid]
       );
-      if (activeRes.rows[0] && activeRes.rows[0].status !== 'finished') {
+      if (activeRes.rows[0]) {
         return { ok: false as const, error: 'already_in_room', status: 409 };
       }
 
