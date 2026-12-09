@@ -123,6 +123,70 @@ export async function verifyWebPassword(password: string, storedHash: string): P
   return constantTimeEqualBytes(new Uint8Array(bits), expected);
 }
 
+export const EMAIL_OTP_TTL_MS = 10 * 60_000;
+export const EMAIL_OTP_COOLDOWN_MS = 60_000;
+export const EMAIL_OTP_MAX_ATTEMPTS = 5;
+
+export function normalizeLoginIdentifier(raw: unknown): { kind: 'email' | 'nickname'; value: string } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim();
+  if (!trimmed || trimmed.length > 120) return null;
+  if (trimmed.includes('@')) {
+    const email = normalizeWebEmail(trimmed);
+    return isValidWebEmail(email) ? { kind: 'email', value: email } : null;
+  }
+  const nick = trimmed.replace(/\s+/g, ' ');
+  if (nick.length < 3 || nick.length > 24) return null;
+  return { kind: 'nickname', value: nick };
+}
+
+export function normalizeEmailOtpCode(raw: unknown): string {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return '';
+  return String(raw).replace(/\D/g, '').slice(0, 6);
+}
+
+export function isValidEmailOtpCode(code: string): boolean {
+  return /^\d{6}$/.test(code);
+}
+
+export function generateEmailOtpCode(): string {
+  // Rejection sampling avoids modulo bias across 0..999999
+  const maxUnbiased = 4_294_000_000;
+  const buf = new Uint32Array(1);
+  let val = 0;
+  do {
+    crypto.getRandomValues(buf);
+    val = buf[0];
+  } while (val >= maxUnbiased);
+  return String(val % 1_000_000).padStart(6, '0');
+}
+
+export async function hashEmailOtpCode(email: string, code: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const saltHex = bytesToHex(salt);
+  const payload = encoder.encode(`otp_v1:${normalizeWebEmail(email)}:${saltHex}:${code}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', payload));
+  return `otp_sha256$${saltHex}$${bytesToHex(digest)}`;
+}
+
+export async function verifyEmailOtpCode(
+  email: string,
+  code: string,
+  storedHash: string
+): Promise<boolean> {
+  if (!isValidEmailOtpCode(code) || !storedHash) return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'otp_sha256') return false;
+  const saltHex = parts[1];
+  const expected = hexToBytes(parts[2]);
+  if (!saltHex || saltHex.length < 16 || !expected || expected.length !== 32) return false;
+  const payload = encoder.encode(`otp_v1:${normalizeWebEmail(email)}:${saltHex}:${code}`);
+  const actual = new Uint8Array(await crypto.subtle.digest('SHA-256', payload));
+  return constantTimeEqualBytes(actual, expected);
+}
+
 export async function verifyPaddleWebhookSignature(
   signatureHeader: string | null,
   rawBody: string,

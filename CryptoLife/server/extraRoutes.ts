@@ -662,28 +662,232 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
   }
 }
 
-async function notifyPlayerViaTelegramBot(
+interface FcmServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
+
+let cachedFcmAccount: FcmServiceAccount | null | undefined;
+let cachedFcmToken: { token: string; expiresAt: number } | null = null;
+
+function getFcmServiceAccount(): FcmServiceAccount | null {
+  if (cachedFcmAccount !== undefined) return cachedFcmAccount;
+  const raw = (process.env.FCM_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) {
+    cachedFcmAccount = null;
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<FcmServiceAccount>;
+    if (
+      typeof parsed.project_id === 'string' &&
+      typeof parsed.client_email === 'string' &&
+      typeof parsed.private_key === 'string' &&
+      parsed.project_id &&
+      parsed.client_email &&
+      parsed.private_key.includes('PRIVATE KEY')
+    ) {
+      cachedFcmAccount = {
+        project_id: parsed.project_id,
+        client_email: parsed.client_email,
+        private_key: parsed.private_key.replace(/\\n/g, '\n'),
+      };
+      return cachedFcmAccount;
+    }
+  } catch {
+    // ignore malformed FCM JSON
+  }
+  cachedFcmAccount = null;
+  return null;
+}
+
+function base64UrlEncodeBytes(bytes: Uint8Array): string {
+  return Buffer.from(bytes)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const b64 = pem
+    .replace(/-----BEGIN [^-]+-----/g, '')
+    .replace(/-----END [^-]+-----/g, '')
+    .replace(/\s+/g, '');
+  const buf = Buffer.from(b64, 'base64');
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+}
+
+async function getFcmAccessToken(sa: FcmServiceAccount): Promise<string | null> {
+  const now = Date.now();
+  if (cachedFcmToken && cachedFcmToken.expiresAt - 60_000 > now) {
+    return cachedFcmToken.token;
+  }
+  try {
+    const nowSec = Math.floor(now / 1000);
+    const enc = new TextEncoder();
+    const header = base64UrlEncodeBytes(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+    const claim = base64UrlEncodeBytes(
+      enc.encode(
+        JSON.stringify({
+          iss: sa.client_email,
+          scope: 'https://www.googleapis.com/auth/firebase.messaging',
+          aud: 'https://oauth2.googleapis.com/token',
+          iat: nowSec,
+          exp: nowSec + 3500,
+        })
+      )
+    );
+    const unsigned = `${header}.${claim}`;
+    const key = await crypto.subtle.importKey(
+      'pkcs8',
+      pemToArrayBuffer(sa.private_key),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sig = new Uint8Array(
+      await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(unsigned))
+    );
+    const jwt = `${unsigned}.${base64UrlEncodeBytes(sig)}`;
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      signal: AbortSignal.timeout(6_000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion: jwt,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!data.access_token) return null;
+    cachedFcmToken = {
+      token: data.access_token,
+      expiresAt: now + Math.max(300, Number(data.expires_in) || 3500) * 1000,
+    };
+    return data.access_token;
+  } catch {
+    return null;
+  }
+}
+
+function inferNotificationMeta(text: string): { category: string; title: string } {
+  const lower = text.toLowerCase();
+  if (lower.includes('p2p') || lower.includes('сделк') || lower.includes('ордер')) {
+    return { category: 'p2p', title: 'КриптоБомж · P2P сделка' };
+  }
+  if (lower.includes('клан') || lower.includes('приглаш')) {
+    return { category: 'clan', title: 'КриптоБомж · Клан' };
+  }
+  if (lower.includes('мафи') || lower.includes('морск') || lower.includes('гонк')) {
+    return { category: 'minigame', title: 'КриптоБомж · Мини-игры' };
+  }
+  if (lower.includes('личн') || lower.includes('сообщен')) {
+    return { category: 'dm', title: 'КриптоБомж · Сообщение' };
+  }
+  return { category: 'general', title: 'КриптоБомж' };
+}
+
+async function sendFcmPushToPlayer(
+  targetUserId: number,
+  title: string,
+  body: string,
+  category: string
+): Promise<boolean> {
+  const sa = getFcmServiceAccount();
+  if (!sa) return false;
+  try {
+    const tokensRes = await db.query<{ token: string }>(
+      `select token from player_device_tokens where user_id = $1 order by updated_at desc limit 5`,
+      [targetUserId]
+    );
+    if (tokensRes.rows.length === 0) return false;
+    const accessToken = await getFcmAccessToken(sa);
+    if (!accessToken) return false;
+    let deliveredAny = false;
+    for (const row of tokensRes.rows) {
+      const fcmRes = await fetch(
+        `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(6_000),
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            message: {
+              token: row.token,
+              notification: { title: title.slice(0, 80), body: body.slice(0, 240) },
+              android: {
+                priority: 'HIGH',
+                notification: { channel_id: 'gameplay_alerts' },
+              },
+              data: { category },
+            },
+          }),
+        }
+      );
+      if (fcmRes.ok) {
+        deliveredAny = true;
+      } else if (fcmRes.status === 404 || fcmRes.status === 410) {
+        await db
+          .query(`delete from player_device_tokens where token = $1`, [row.token])
+          .catch(() => null);
+      }
+    }
+    return deliveredAny;
+  } catch {
+    return false;
+  }
+}
+
+export async function notifyPlayerViaTelegramBot(
   botToken: string,
   targetUserId: number,
-  text: string
+  text: string,
+  options?: { category?: string; title?: string }
 ): Promise<void> {
-  if (!botToken || !Number.isSafeInteger(targetUserId) || targetUserId <= 0 || targetUserId >= 9_000_000_000_000) {
+  if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
     return;
   }
+  const cleanBody = String(text || '').trim().slice(0, 900);
+  if (!cleanBody) return;
+
   try {
     const pref = await db.query<{ tg_notifications_enabled: boolean | null }>(
       `select tg_notifications_enabled from players where user_id = $1`,
       [targetUserId]
     );
     if (pref.rows[0] && pref.rows[0].tg_notifications_enabled === false) return;
-    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: 'POST',
-      signal: AbortSignal.timeout(6_000),
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: targetUserId, text: text.slice(0, 900) }),
-    });
+
+    const inferred = inferNotificationMeta(cleanBody);
+    const category = options?.category || inferred.category;
+    const title = (options?.title || inferred.title).slice(0, 80);
+
+    // 1. Always enqueue into player_notifications for Android APK / Web delivery
+    const fcmDelivered = await sendFcmPushToPlayer(targetUserId, title, cleanBody, category);
+    await db
+      .query(
+        `insert into player_notifications (user_id, category, title, body, delivered_at)
+         values ($1, $2, $3, $4, $5)`,
+        [targetUserId, category, title, cleanBody, fcmDelivered ? new Date().toISOString() : null]
+      )
+      .catch(() => null);
+
+    // 2. Telegram Bot delivery for real Telegram user IDs (< 9T web account range)
+    if (botToken && targetUserId < 9_000_000_000_000) {
+      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(6_000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: targetUserId, text: cleanBody }),
+      });
+    }
   } catch {
-    // ignore Telegram notification errors
+    // ignore notification delivery errors
   }
 }
 
@@ -758,6 +962,95 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       google: Boolean(googleClientId && googleClientSecret),
       telegram: Boolean(tgUser || cachedBotUsername),
     });
+  }
+
+  // --- APK / Mobile Phone Notifications (Inbox + FCM device token) --------
+  if (path === '/api/notifications/inbox' && req.method === 'GET') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const res = await db.query<{
+      id: number;
+      category: string;
+      title: string;
+      body: string;
+      created_at: string;
+    }>(
+      `select id, category, title, body, created_at
+       from player_notifications
+       where user_id = $1 and delivered_at is null
+         and created_at >= now() - interval '7 days'
+       order by id asc
+       limit 20`,
+      [uid]
+    );
+    return sendJson({
+      ok: true,
+      items: res.rows.map((r) => ({
+        id: Number(r.id),
+        category: String(r.category || 'general'),
+        title: String(r.title || 'КриптоБомж'),
+        body: String(r.body || ''),
+        createdAt: toIsoStr(r.created_at),
+      })),
+    });
+  }
+
+  if (path === '/api/notifications/ack' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const body = await readJson(req, 4_000);
+    const rawIds = Array.isArray(body?.ids) ? body.ids : [];
+    const ids = rawIds
+      .map((v) => Math.trunc(Number(v)))
+      .filter((n) => Number.isSafeInteger(n) && n > 0)
+      .slice(0, 50);
+    if (ids.length > 0) {
+      await db.query(
+        `update player_notifications
+         set delivered_at = now()
+         where user_id = $1 and delivered_at is null and id = any($2::bigint[])`,
+        [uid, ids]
+      );
+    }
+    return sendJson({ ok: true, acked: ids.length });
+  }
+
+  if (path === '/api/notifications/device-token' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const body = await readJson(req, 4_000);
+    const token = typeof body?.token === 'string' ? body.token.trim() : '';
+    const platformRaw = typeof body?.platform === 'string' ? body.platform.trim().toLowerCase() : 'android';
+    const platform = platformRaw === 'ios' || platformRaw === 'web' ? platformRaw : 'android';
+    if (!token || token.length < 20 || token.length > 512) {
+      return sendJson({ ok: false, error: 'invalid_token' }, 400);
+    }
+    await db.query(
+      `insert into player_device_tokens (user_id, token, platform, updated_at)
+       values ($1, $2, $3, now())
+       on conflict (token) do update
+         set user_id = excluded.user_id,
+             platform = excluded.platform,
+             updated_at = now()`,
+      [uid, token, platform]
+    );
+    return sendJson({ ok: true });
+  }
+
+  if (path === '/api/notifications/device-token' && req.method === 'DELETE') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const body = (await readJson(req, 4_000)) || {};
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    if (token) {
+      await db.query(
+        `delete from player_device_tokens where user_id = $1 and token = $2`,
+        [uid, token]
+      );
+    } else {
+      await db.query(`delete from player_device_tokens where user_id = $1`, [uid]);
+    }
+    return sendJson({ ok: true });
   }
 
   // --- Telegram bot deep-link login ---------------------------------------

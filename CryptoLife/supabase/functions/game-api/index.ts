@@ -1207,7 +1207,9 @@ const supportEmailBase = (Deno.env.get('SUPPORT_EMAIL_TO') || 'novellvisual@gmai
 const supportEmailFrom = (
   Deno.env.get('SUPPORT_EMAIL_FROM') || 'CryptoBomzh Support <onboarding@resend.dev>'
 ).trim();
+const authEmailFrom = (Deno.env.get('AUTH_EMAIL_FROM') || supportEmailFrom).trim();
 const resendApiKey = (Deno.env.get('RESEND_API_KEY') || '').trim();
+const fcmServiceAccountRaw = (Deno.env.get('FCM_SERVICE_ACCOUNT_JSON') || '').trim();
 const supportWebhookUrl = (Deno.env.get('SUPPORT_WEBHOOK_URL') || '').trim();
 const supportWebhookSecret = (Deno.env.get('SUPPORT_WEBHOOK_SECRET') || '').trim();
 const adminUserIds = new Set(
@@ -3044,6 +3046,69 @@ async function verifyWebPassword(password: string, storedHash: string): Promise<
   return constantTimeEqual(new Uint8Array(bits), expected);
 }
 
+const EMAIL_OTP_TTL_MS = 10 * 60_000;
+const EMAIL_OTP_COOLDOWN_MS = 60_000;
+const EMAIL_OTP_MAX_ATTEMPTS = 5;
+
+function normalizeLoginIdentifier(raw: unknown): { kind: 'email' | 'nickname'; value: string } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim();
+  if (!trimmed || trimmed.length > 120) return null;
+  if (trimmed.includes('@')) {
+    const email = normalizeWebEmail(trimmed);
+    return isValidWebEmail(email) ? { kind: 'email', value: email } : null;
+  }
+  const nick = trimmed.replace(/\s+/g, ' ');
+  if (nick.length < 3 || nick.length > 24) return null;
+  return { kind: 'nickname', value: nick };
+}
+
+function normalizeEmailOtpCode(raw: unknown): string {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return '';
+  return String(raw).replace(/\D/g, '').slice(0, 6);
+}
+
+function isValidEmailOtpCode(code: string): boolean {
+  return /^\d{6}$/.test(code);
+}
+
+function generateEmailOtpCode(): string {
+  const maxUnbiased = 4_294_000_000;
+  const buf = new Uint32Array(1);
+  let val = 0;
+  do {
+    crypto.getRandomValues(buf);
+    val = buf[0];
+  } while (val >= maxUnbiased);
+  return String(val % 1_000_000).padStart(6, '0');
+}
+
+async function hashEmailOtpCode(email: string, code: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const saltHex = bytesToHex(salt);
+  const payload = encoder.encode(`otp_v1:${normalizeWebEmail(email)}:${saltHex}:${code}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', payload));
+  return `otp_sha256$${saltHex}$${bytesToHex(digest)}`;
+}
+
+async function verifyEmailOtpCode(
+  email: string,
+  code: string,
+  storedHash: string
+): Promise<boolean> {
+  if (!isValidEmailOtpCode(code) || !storedHash) return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'otp_sha256') return false;
+  const saltHex = parts[1];
+  const expected = hexToBytes(parts[2]);
+  if (!saltHex || saltHex.length < 16 || !expected || expected.length !== 32) return false;
+  const payload = encoder.encode(`otp_v1:${normalizeWebEmail(email)}:${saltHex}:${code}`);
+  const actual = new Uint8Array(await crypto.subtle.digest('SHA-256', payload));
+  return constantTimeEqual(actual, expected);
+}
+
 async function verifyPaddleWebhookSignature(
   signatureHeader: string | null,
   rawBody: string,
@@ -3288,12 +3353,201 @@ async function bumpPlayerP2PDealsToday(targetUserId: number, todayKey: string): 
   return nextCount;
 }
 
+interface EfFcmServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
+
+let efCachedFcmAccount: EfFcmServiceAccount | null | undefined;
+let efCachedFcmToken: { token: string; expiresAt: number } | null = null;
+
+function getEfFcmServiceAccount(): EfFcmServiceAccount | null {
+  if (efCachedFcmAccount !== undefined) return efCachedFcmAccount;
+  if (!fcmServiceAccountRaw) {
+    efCachedFcmAccount = null;
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(fcmServiceAccountRaw) as Partial<EfFcmServiceAccount>;
+    if (
+      typeof parsed.project_id === 'string' &&
+      typeof parsed.client_email === 'string' &&
+      typeof parsed.private_key === 'string' &&
+      parsed.project_id &&
+      parsed.client_email &&
+      parsed.private_key.includes('PRIVATE KEY')
+    ) {
+      efCachedFcmAccount = {
+        project_id: parsed.project_id,
+        client_email: parsed.client_email,
+        private_key: parsed.private_key.replace(/\\n/g, '\n'),
+      };
+      return efCachedFcmAccount;
+    }
+  } catch {
+    // ignore malformed FCM JSON
+  }
+  efCachedFcmAccount = null;
+  return null;
+}
+
+function efBase64UrlEncode(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function efPemToArrayBuffer(pem: string): ArrayBuffer {
+  const b64 = pem
+    .replace(/-----BEGIN [^-]+-----/g, '')
+    .replace(/-----END [^-]+-----/g, '')
+    .replace(/\s+/g, '');
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out.buffer;
+}
+
+async function getEfFcmAccessToken(sa: EfFcmServiceAccount): Promise<string | null> {
+  const now = Date.now();
+  if (efCachedFcmToken && efCachedFcmToken.expiresAt - 60_000 > now) {
+    return efCachedFcmToken.token;
+  }
+  try {
+    const nowSec = Math.floor(now / 1000);
+    const header = efBase64UrlEncode(encoder.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+    const claim = efBase64UrlEncode(
+      encoder.encode(
+        JSON.stringify({
+          iss: sa.client_email,
+          scope: 'https://www.googleapis.com/auth/firebase.messaging',
+          aud: 'https://oauth2.googleapis.com/token',
+          iat: nowSec,
+          exp: nowSec + 3500,
+        })
+      )
+    );
+    const unsigned = `${header}.${claim}`;
+    const key = await crypto.subtle.importKey(
+      'pkcs8',
+      efPemToArrayBuffer(sa.private_key),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sig = new Uint8Array(
+      await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encoder.encode(unsigned))
+    );
+    const jwt = `${unsigned}.${efBase64UrlEncode(sig)}`;
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      signal: AbortSignal.timeout(6_000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion: jwt,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!data.access_token) return null;
+    efCachedFcmToken = {
+      token: data.access_token,
+      expiresAt: now + Math.max(300, Number(data.expires_in) || 3500) * 1000,
+    };
+    return data.access_token;
+  } catch {
+    return null;
+  }
+}
+
+function inferEfNotificationMeta(text: string): { category: string; title: string } {
+  const lower = text.toLowerCase();
+  if (lower.includes('p2p') || lower.includes('сделк') || lower.includes('ордер')) {
+    return { category: 'p2p', title: 'КриптоБомж · P2P сделка' };
+  }
+  if (lower.includes('клан') || lower.includes('приглаш')) {
+    return { category: 'clan', title: 'КриптоБомж · Клан' };
+  }
+  if (lower.includes('мафи') || lower.includes('морск') || lower.includes('гонк')) {
+    return { category: 'minigame', title: 'КриптоБомж · Мини-игры' };
+  }
+  if (lower.includes('личн') || lower.includes('сообщен')) {
+    return { category: 'dm', title: 'КриптоБомж · Сообщение' };
+  }
+  return { category: 'general', title: 'КриптоБомж' };
+}
+
+async function sendEfFcmPushToPlayer(
+  targetUserId: number,
+  title: string,
+  body: string,
+  category: string
+): Promise<boolean> {
+  const sa = getEfFcmServiceAccount();
+  if (!sa) return false;
+  try {
+    const { data: tokenRows } = await db
+      .from('player_device_tokens')
+      .select('token')
+      .eq('user_id', targetUserId)
+      .order('updated_at', { ascending: false })
+      .limit(5);
+    if (!Array.isArray(tokenRows) || tokenRows.length === 0) return false;
+    const accessToken = await getEfFcmAccessToken(sa);
+    if (!accessToken) return false;
+    let deliveredAny = false;
+    for (const row of tokenRows) {
+      const token = typeof row.token === 'string' ? row.token : '';
+      if (!token) continue;
+      const fcmRes = await fetch(
+        `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(6_000),
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            message: {
+              token,
+              notification: { title: title.slice(0, 80), body: body.slice(0, 240) },
+              android: {
+                priority: 'HIGH',
+                notification: { channel_id: 'gameplay_alerts' },
+              },
+              data: { category },
+            },
+          }),
+        }
+      );
+      if (fcmRes.ok) {
+        deliveredAny = true;
+      } else if (fcmRes.status === 404 || fcmRes.status === 410) {
+        await db.from('player_device_tokens').delete().eq('token', token);
+      }
+    }
+    return deliveredAny;
+  } catch {
+    return false;
+  }
+}
+
 async function notifyPlayerViaTelegramBot(
   targetUserId: number,
   text: string,
-  buttonLabel = '🤝 Открыть игру'
+  buttonLabel = '🤝 Открыть игру',
+  options?: { category?: string; title?: string }
 ): Promise<void> {
-  if (!botToken || !Number.isSafeInteger(targetUserId) || targetUserId <= 0) return;
+  if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) return;
+  const cleanBody = String(text || '').trim().slice(0, 900);
+  if (!cleanBody) return;
   try {
     const { data: pref } = await db
       .from('players')
@@ -3304,10 +3558,31 @@ async function notifyPlayerViaTelegramBot(
   } catch {
     // Column may not exist prior to migration 0014; proceed gracefully
   }
+
+  const inferred = inferEfNotificationMeta(cleanBody);
+  const category = options?.category || inferred.category;
+  const title = (options?.title || inferred.title).slice(0, 80);
+
+  // 1. Always enqueue into player_notifications + optional FCM push for APK/Web users
+  try {
+    const fcmDelivered = await sendEfFcmPushToPlayer(targetUserId, title, cleanBody, category);
+    await db.from('player_notifications').insert({
+      user_id: targetUserId,
+      category,
+      title,
+      body: cleanBody,
+      delivered_at: fcmDelivered ? new Date().toISOString() : null,
+    });
+  } catch {
+    // Graceful no-op prior to migration 0021
+  }
+
+  // 2. Telegram Bot delivery for real Telegram accounts (< 9T web account ID range)
+  if (!botToken || targetUserId >= 9_000_000_000_000) return;
   const launchUrl = miniAppUrl || allowedOrigins[0] || '';
   const payload: Record<string, unknown> = {
     chat_id: targetUserId,
-    text: text.slice(0, 900),
+    text: cleanBody,
   };
   if (launchUrl && launchUrl.startsWith('https://')) {
     payload.reply_markup = {
@@ -4554,6 +4829,102 @@ Deno.serve(async (request) => {
       );
     }
 
+    // --- Web / Android APK Email OTP Send Code ------------------------------
+    if (action === 'auth/send-code' && request.method === 'POST') {
+      const body = await readBody(request, 4_000);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const email = normalizeWebEmail(body.email);
+      if (!isValidWebEmail(email)) return json({ ok: false, error: 'invalid_email' }, 400, origin);
+      if (isWebLoginRateLimited(`otp:${email}`)) {
+        return json({ ok: false, error: 'too_many_attempts' }, 429, origin);
+      }
+
+      const { data: existingAcc, error: accCheckErr } = await db
+        .from('web_accounts')
+        .select('user_id')
+        .eq('email', email)
+        .maybeSingle();
+      if (accCheckErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+      if (existingAcc) return json({ ok: false, error: 'email_taken' }, 409, origin);
+
+      const { data: existingOtp, error: otpCheckErr } = await db
+        .from('email_verification_codes')
+        .select('last_sent_at, sent_count')
+        .eq('email', email)
+        .maybeSingle();
+      if (otpCheckErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+      if (existingOtp?.last_sent_at) {
+        const elapsedMs = Date.now() - Date.parse(String(existingOtp.last_sent_at));
+        if (Number.isFinite(elapsedMs) && elapsedMs < EMAIL_OTP_COOLDOWN_MS) {
+          const retryAfterSec = Math.max(1, Math.ceil((EMAIL_OTP_COOLDOWN_MS - elapsedMs) / 1000));
+          return json({ ok: false, error: 'code_cooldown', retryAfterSec }, 429, origin);
+        }
+      }
+
+      if (!resendApiKey) {
+        return json({ ok: false, error: 'email_service_not_configured' }, 503, origin);
+      }
+
+      const otpCode = generateEmailOtpCode();
+      const codeHash = await hashEmailOtpCode(email, otpCode);
+      const nowIso = new Date().toISOString();
+      const expiresAtIso = new Date(Date.now() + EMAIL_OTP_TTL_MS).toISOString();
+      const langEn = body.lang === 'en';
+      const subject = langEn
+        ? `CryptoHobo verification code: ${otpCode}`
+        : `Код подтверждения КриптоБомж: ${otpCode}`;
+      const textBody = langEn
+        ? `Your CryptoHobo registration code is: ${otpCode}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`
+        : `Ваш код для регистрации в КриптоБомж: ${otpCode}\n\nКод действует 10 минут. Если вы не запрашивали регистрацию, просто проигнорируйте это письмо.`;
+      const htmlBody = `<div style="font-family:Arial,sans-serif;max-width:440px;margin:0 auto;padding:24px;background:#0b101b;color:#e2e8f0;border-radius:14px;border:1px solid #1e293b;">
+        <h2 style="margin:0 0 8px;color:#34d399;font-size:20px;">${langEn ? 'CryptoHobo' : 'КриптоБомж'}</h2>
+        <p style="margin:0 0 18px;color:#cbd5e1;font-size:14px;">${langEn ? 'Enter this 6-digit code in the app to confirm your email:' : 'Введи этот 6-значный код в приложении, чтобы подтвердить почту:'}</p>
+        <div style="font-size:32px;font-weight:900;letter-spacing:8px;text-align:center;padding:14px 18px;background:#0f172a;border:1px solid #334155;border-radius:12px;color:#ffffff;">${otpCode}</div>
+        <p style="margin:18px 0 0;color:#64748b;font-size:12px;">${langEn ? 'Valid for 10 minutes. Never share this code with anyone.' : 'Код действует 10 минут. Никому его не сообщай.'}</p>
+      </div>`;
+
+      try {
+        const mailRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          signal: AbortSignal.timeout(7_000),
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${resendApiKey}`,
+          },
+          body: JSON.stringify({
+            from: authEmailFrom,
+            to: [email],
+            subject,
+            text: textBody,
+            html: htmlBody,
+          }),
+        });
+        if (!mailRes.ok) {
+          return json({ ok: false, error: 'email_send_failed' }, 502, origin);
+        }
+      } catch {
+        return json({ ok: false, error: 'email_send_failed' }, 502, origin);
+      }
+
+      const nextCount = Math.max(1, Number(existingOtp?.sent_count || 0) + 1);
+      const { error: upsertErr } = await db.from('email_verification_codes').upsert(
+        {
+          email,
+          code_hash: codeHash,
+          attempts: 0,
+          sent_count: nextCount,
+          last_sent_at: nowIso,
+          expires_at: expiresAtIso,
+        },
+        { onConflict: 'email' }
+      );
+      if (upsertErr) throw upsertErr;
+      recordWebLoginFailure(`otp:${email}`);
+
+      return json({ ok: true, cooldownSec: Math.round(EMAIL_OTP_COOLDOWN_MS / 1000) }, 200, origin);
+    }
+
     // --- Web / Android APK Email + Password Registration --------------------
     if (action === 'auth/register' && request.method === 'POST') {
       const body = await readBody(request, 8_000);
@@ -4585,6 +4956,33 @@ Deno.serve(async (request) => {
           )
         : false;
       if (nickTaken) return json({ ok: false, error: 'nickname_taken' }, 409, origin);
+
+      const otpCode = normalizeEmailOtpCode(body.code);
+      if (!isValidEmailOtpCode(otpCode)) {
+        return json({ ok: false, error: 'invalid_code' }, 400, origin);
+      }
+
+      const { data: otpRow, error: otpErr } = await db
+        .from('email_verification_codes')
+        .select('code_hash, attempts, expires_at')
+        .eq('email', email)
+        .maybeSingle();
+      if (otpErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+      if (!otpRow) return json({ ok: false, error: 'code_required' }, 400, origin);
+      if (Number(otpRow.attempts || 0) >= EMAIL_OTP_MAX_ATTEMPTS) {
+        return json({ ok: false, error: 'too_many_code_attempts' }, 429, origin);
+      }
+      if (Date.parse(String(otpRow.expires_at)) < Date.now()) {
+        return json({ ok: false, error: 'code_expired' }, 400, origin);
+      }
+      const otpOk = await verifyEmailOtpCode(email, otpCode, String(otpRow.code_hash || ''));
+      if (!otpOk) {
+        await db
+          .from('email_verification_codes')
+          .update({ attempts: Math.min(20, Number(otpRow.attempts || 0) + 1) })
+          .eq('email', email);
+        return json({ ok: false, error: 'invalid_code' }, 400, origin);
+      }
 
       let newUserId = 0;
       const { data: rpcId, error: rpcErr } = await db.rpc('allocate_web_user_id');
@@ -4629,6 +5027,7 @@ Deno.serve(async (request) => {
         }
         throw accInsErr;
       }
+      await db.from('email_verification_codes').delete().eq('email', email);
 
       return json(
         {
@@ -4647,32 +5046,65 @@ Deno.serve(async (request) => {
       );
     }
 
-    // --- Web / Android APK Email + Password Sign In -------------------------
+    // --- Web / Android APK Email or Nickname + Password Sign In -------------
     if (action === 'auth/login' && request.method === 'POST') {
       const body = await readBody(request, 8_000);
       if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
 
-      const email = normalizeWebEmail(body.email);
+      const rawIdent =
+        typeof body.identifier === 'string' && body.identifier.trim()
+          ? body.identifier
+          : body.email;
+      const parsedIdent = normalizeLoginIdentifier(rawIdent);
       const password = typeof body.password === 'string' ? body.password : '';
-      if (!isValidWebEmail(email) || !password || password.length > 128) {
+      if (!parsedIdent || !password || password.length > 128) {
         return json({ ok: false, error: 'invalid_credentials' }, 401, origin);
       }
-      if (isWebLoginRateLimited(email)) {
+      const rateKey = `${parsedIdent.kind}:${parsedIdent.value.toLowerCase()}`;
+      if (isWebLoginRateLimited(rateKey)) {
         return json({ ok: false, error: 'too_many_attempts' }, 429, origin);
       }
 
-      const { data: accRow, error: accErr } = await db
-        .from('web_accounts')
-        .select('user_id, email, password_hash')
-        .eq('email', email)
-        .maybeSingle();
-      if (accErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+      let accRow: { user_id: number; email: string; password_hash: string } | null = null;
+      if (parsedIdent.kind === 'email') {
+        const { data, error: accErr } = await db
+          .from('web_accounts')
+          .select('user_id, email, password_hash')
+          .eq('email', parsedIdent.value)
+          .maybeSingle();
+        if (accErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+        accRow = data as { user_id: number; email: string; password_hash: string } | null;
+      } else {
+        const escapedNick = parsedIdent.value.replace(/[\\%_]/g, (m) => `\\${m}`);
+        const targetLower = parsedIdent.value.toLowerCase();
+        const { data: nickMatches } = await db
+          .from('players')
+          .select('user_id, display_name')
+          .ilike('display_name', escapedNick)
+          .limit(10);
+        const matchedPlayer = Array.isArray(nickMatches)
+          ? nickMatches.find(
+              (r) => String(r.display_name || '').trim().toLowerCase() === targetLower
+            )
+          : null;
+        if (matchedPlayer?.user_id) {
+          const { data, error: accErr } = await db
+            .from('web_accounts')
+            .select('user_id, email, password_hash')
+            .eq('user_id', Number(matchedPlayer.user_id))
+            .maybeSingle();
+          if (accErr) return json({ ok: false, error: 'web_auth_not_migrated' }, 503, origin);
+          accRow = data as { user_id: number; email: string; password_hash: string } | null;
+        }
+      }
+
       if (!accRow || !(await verifyWebPassword(password, String(accRow.password_hash || '')))) {
-        recordWebLoginFailure(email);
+        recordWebLoginFailure(rateKey);
         return json({ ok: false, error: 'invalid_credentials' }, 401, origin);
       }
 
       const accUid = Number(accRow.user_id);
+      const email = String(accRow.email || '');
       let playerRow: {
         display_name?: string | null;
         nickname_changes?: number | null;
@@ -5558,6 +5990,89 @@ Deno.serve(async (request) => {
         // Ignore if column not yet migrated
       }
       return json({ ok: true, enabled }, 200, origin);
+    }
+
+    // --- APK / Mobile Phone Notifications (Inbox + FCM device token) --------
+    if (action === 'notifications/inbox' && request.method === 'GET') {
+      const cutoffIso = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const { data: rows, error: inboxErr } = await db
+        .from('player_notifications')
+        .select('id, category, title, body, created_at')
+        .eq('user_id', userId)
+        .is('delivered_at', null)
+        .gte('created_at', cutoffIso)
+        .order('id', { ascending: true })
+        .limit(20);
+      if (inboxErr) {
+        return json({ ok: true, items: [] }, 200, origin);
+      }
+      return json(
+        {
+          ok: true,
+          items: (rows || []).map((r) => ({
+            id: Number(r.id),
+            category: String(r.category || 'general'),
+            title: String(r.title || 'КриптоБомж'),
+            body: String(r.body || ''),
+            createdAt: String(r.created_at || ''),
+          })),
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'notifications/ack' && request.method === 'POST') {
+      const body = await readBody(request, 4_000);
+      const rawIds = Array.isArray(body?.ids) ? body.ids : [];
+      const ids = rawIds
+        .map((v) => Math.trunc(Number(v)))
+        .filter((n) => Number.isSafeInteger(n) && n > 0)
+        .slice(0, 50);
+      if (ids.length > 0) {
+        await db
+          .from('player_notifications')
+          .update({ delivered_at: new Date().toISOString() })
+          .eq('user_id', userId)
+          .is('delivered_at', null)
+          .in('id', ids);
+      }
+      return json({ ok: true, acked: ids.length }, 200, origin);
+    }
+
+    if (action === 'notifications/device-token' && request.method === 'POST') {
+      const body = await readBody(request, 4_000);
+      const token = typeof body?.token === 'string' ? body.token.trim() : '';
+      const platformRaw = typeof body?.platform === 'string' ? body.platform.trim().toLowerCase() : 'android';
+      const platform = platformRaw === 'ios' || platformRaw === 'web' ? platformRaw : 'android';
+      if (!token || token.length < 20 || token.length > 512) {
+        return json({ ok: false, error: 'invalid_token' }, 400, origin);
+      }
+      await db.from('player_device_tokens').upsert(
+        {
+          user_id: userId,
+          token,
+          platform,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'token' }
+      );
+      return json({ ok: true }, 200, origin);
+    }
+
+    if (action === 'notifications/device-token' && request.method === 'DELETE') {
+      const body = (await readBody(request, 4_000)) || {};
+      const token = typeof body.token === 'string' ? body.token.trim() : '';
+      if (token) {
+        await db
+          .from('player_device_tokens')
+          .delete()
+          .eq('user_id', userId)
+          .eq('token', token);
+      } else {
+        await db.from('player_device_tokens').delete().eq('user_id', userId);
+      }
+      return json({ ok: true }, 200, origin);
     }
 
     // --- Lightweight Mini-Games Waiting Rooms Counter -----------------------
@@ -7736,6 +8251,13 @@ Deno.serve(async (request) => {
         throw insErr;
       }
 
+      void notifyPlayerViaTelegramBot(
+        targetUserId,
+        `🛡️ Вас пригласили в клан [${clanTag}]! Зайдите в раздел «Клан», чтобы принять приглашение.`,
+        '🛡️ Открыть клан',
+        { category: 'clan', title: `Приглашение в клан [${clanTag}]` }
+      );
+
       return json({ ok: true }, 200, origin);
     }
 
@@ -8094,6 +8616,20 @@ Deno.serve(async (request) => {
         .select('id, sender_user_id, recipient_user_id, text, message_frame_id, read_at, created_at')
         .single();
       if (insErr) throw insErr;
+
+      const { data: senderRow } = await db
+        .from('players')
+        .select('display_name')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const senderNick = String(senderRow?.display_name || 'Трейдер').slice(0, 28);
+      const preview = cleanText.length > 110 ? `${cleanText.slice(0, 107)}...` : cleanText;
+      void notifyPlayerViaTelegramBot(
+        peerId,
+        `💬 Новое сообщение от ${senderNick}: ${preview}`,
+        '💬 Открыть чат',
+        { category: 'dm', title: `Сообщение от ${senderNick}` }
+      );
 
       return json(
         {

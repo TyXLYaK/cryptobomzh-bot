@@ -5,18 +5,28 @@ import {
   approveTelegramAuthLinkFromWebhook,
   generateReferralCode,
   handleExtraRoutes,
+  notifyPlayerViaTelegramBot,
 } from './extraRoutes';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 import {
+  EMAIL_OTP_COOLDOWN_MS,
+  EMAIL_OTP_MAX_ATTEMPTS,
+  EMAIL_OTP_TTL_MS,
   extractPaddleTransactionCredit,
+  generateEmailOtpCode,
+  hashEmailOtpCode,
   hashWebPassword,
+  isValidEmailOtpCode,
   isValidWebEmail,
   isValidWebPassword,
+  normalizeEmailOtpCode,
+  normalizeLoginIdentifier,
   normalizeWebEmail,
   parsePaddlePriceMap,
   resolvePaddleEnv,
   sanitizeWebDisplayName,
   validateAndNormalizeAccountNickname,
+  verifyEmailOtpCode,
   verifyPaddleWebhookSignature,
   verifyWebPassword,
 } from './webAuthAndPaddle';
@@ -221,6 +231,7 @@ const SUPPORT_EMAIL_TO = (process.env.SUPPORT_EMAIL_TO || 'novellvisual@gmail.co
 const SUPPORT_EMAIL_FROM = (
   process.env.SUPPORT_EMAIL_FROM || 'CryptoBomzh Support <onboarding@resend.dev>'
 ).trim();
+const AUTH_EMAIL_FROM = (process.env.AUTH_EMAIL_FROM || SUPPORT_EMAIL_FROM).trim();
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
 const SUPPORT_WEBHOOK_URL = (process.env.SUPPORT_WEBHOOK_URL || '').trim();
 const SUPPORT_WEBHOOK_SECRET = (process.env.SUPPORT_WEBHOOK_SECRET || '').trim();
@@ -715,6 +726,106 @@ const server = Bun.serve({
         });
       }
 
+      if (path === '/api/auth/send-code' && req.method === 'POST') {
+        const body = await readJson(req, 4_000);
+        if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+        const email = normalizeWebEmail(body.email);
+        if (!isValidWebEmail(email)) return sendJson({ ok: false, error: 'invalid_email' }, 400);
+        if (isLocalWebLoginLimited(`otp:${email}`)) {
+          return sendJson({ ok: false, error: 'too_many_attempts' }, 429);
+        }
+
+        const existingAcc = await db.query<{ user_id: string }>(
+          `select user_id from web_accounts where email = $1`,
+          [email]
+        );
+        if (existingAcc.rows.length > 0) {
+          return sendJson({ ok: false, error: 'email_taken' }, 409);
+        }
+
+        const existingOtp = await db.query<{ last_sent_at: string; sent_count: number }>(
+          `select last_sent_at, sent_count from email_verification_codes where email = $1`,
+          [email]
+        );
+        const prevRow = existingOtp.rows[0];
+        if (prevRow?.last_sent_at) {
+          const elapsedMs = Date.now() - Date.parse(String(prevRow.last_sent_at));
+          if (Number.isFinite(elapsedMs) && elapsedMs < EMAIL_OTP_COOLDOWN_MS) {
+            const retryAfterSec = Math.max(1, Math.ceil((EMAIL_OTP_COOLDOWN_MS - elapsedMs) / 1000));
+            return sendJson({ ok: false, error: 'code_cooldown', retryAfterSec }, 429);
+          }
+        }
+
+        const otpCode = generateEmailOtpCode();
+        const codeHash = await hashEmailOtpCode(email, otpCode);
+        const expiresAtIso = new Date(Date.now() + EMAIL_OTP_TTL_MS).toISOString();
+        const langEn = body.lang === 'en';
+
+        if (!RESEND_API_KEY) {
+          if (DEV_MODE && !IS_PRODUCTION) {
+            console.log(`[auth/send-code][DEV] Verification code for ${email}: ${otpCode}`);
+          } else {
+            return sendJson({ ok: false, error: 'email_service_not_configured' }, 503);
+          }
+        } else {
+          const subject = langEn
+            ? `CryptoHobo verification code: ${otpCode}`
+            : `Код подтверждения КриптоБомж: ${otpCode}`;
+          const textBody = langEn
+            ? `Your CryptoHobo registration code is: ${otpCode}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`
+            : `Ваш код для регистрации в КриптоБомж: ${otpCode}\n\nКод действует 10 минут. Если вы не запрашивали регистрацию, просто проигнорируйте это письмо.`;
+          const htmlBody = `<div style="font-family:Arial,sans-serif;max-width:440px;margin:0 auto;padding:24px;background:#0b101b;color:#e2e8f0;border-radius:14px;border:1px solid #1e293b;">
+            <h2 style="margin:0 0 8px;color:#34d399;font-size:20px;">${langEn ? 'CryptoHobo' : 'КриптоБомж'}</h2>
+            <p style="margin:0 0 18px;color:#cbd5e1;font-size:14px;">${langEn ? 'Enter this 6-digit code in the app to confirm your email:' : 'Введи этот 6-значный код в приложении, чтобы подтвердить почту:'}</p>
+            <div style="font-size:32px;font-weight:900;letter-spacing:8px;text-align:center;padding:14px 18px;background:#0f172a;border:1px solid #334155;border-radius:12px;color:#ffffff;">${otpCode}</div>
+            <p style="margin:18px 0 0;color:#64748b;font-size:12px;">${langEn ? 'Valid for 10 minutes. Never share this code with anyone.' : 'Код действует 10 минут. Никому его не сообщай.'}</p>
+          </div>`;
+
+          try {
+            const mailRes = await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              signal: AbortSignal.timeout(7_000),
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${RESEND_API_KEY}`,
+              },
+              body: JSON.stringify({
+                from: AUTH_EMAIL_FROM,
+                to: [email],
+                subject,
+                text: textBody,
+                html: htmlBody,
+              }),
+            });
+            if (!mailRes.ok) {
+              return sendJson({ ok: false, error: 'email_send_failed' }, 502);
+            }
+          } catch {
+            return sendJson({ ok: false, error: 'email_send_failed' }, 502);
+          }
+        }
+
+        await db.query(
+          `insert into email_verification_codes (email, code_hash, attempts, sent_count, last_sent_at, expires_at)
+           values ($1, $2, 0, 1, now(), $3)
+           on conflict (email) do update
+             set code_hash = excluded.code_hash,
+                 attempts = 0,
+                 sent_count = email_verification_codes.sent_count + 1,
+                 last_sent_at = now(),
+                 expires_at = excluded.expires_at`,
+          [email, codeHash, expiresAtIso]
+        );
+        recordLocalWebLoginFailure(`otp:${email}`);
+
+        return sendJson({
+          ok: true,
+          cooldownSec: Math.round(EMAIL_OTP_COOLDOWN_MS / 1000),
+          ...(DEV_MODE && !IS_PRODUCTION && !RESEND_API_KEY ? { devCode: otpCode } : {}),
+        });
+      }
+
       if (path === '/api/auth/register' && req.method === 'POST') {
         const body = await readJson(req, 8_000);
         if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
@@ -739,6 +850,38 @@ const server = Bun.serve({
         if (existingAcc.rows.length > 0) return sendJson({ ok: false, error: 'email_taken' }, 409);
         if (existingNick.rows.length > 0) return sendJson({ ok: false, error: 'nickname_taken' }, 409);
 
+        const otpCode = normalizeEmailOtpCode(body.code);
+        if (!isValidEmailOtpCode(otpCode)) {
+          return sendJson({ ok: false, error: 'invalid_code' }, 400);
+        }
+
+        const otpRes = await db.query<{
+          code_hash: string;
+          attempts: number;
+          expires_at: string;
+        }>(
+          `select code_hash, attempts, expires_at from email_verification_codes where email = $1`,
+          [email]
+        );
+        const otpRow = otpRes.rows[0];
+        if (!otpRow) {
+          return sendJson({ ok: false, error: 'code_required' }, 400);
+        }
+        if (Number(otpRow.attempts || 0) >= EMAIL_OTP_MAX_ATTEMPTS) {
+          return sendJson({ ok: false, error: 'too_many_code_attempts' }, 429);
+        }
+        if (Date.parse(String(otpRow.expires_at)) < Date.now()) {
+          return sendJson({ ok: false, error: 'code_expired' }, 400);
+        }
+        const otpOk = await verifyEmailOtpCode(email, otpCode, otpRow.code_hash);
+        if (!otpOk) {
+          await db.query(
+            `update email_verification_codes set attempts = least(20, attempts + 1) where email = $1`,
+            [email]
+          );
+          return sendJson({ ok: false, error: 'invalid_code' }, 400);
+        }
+
         const seqRes = await db.query<{ id: string }>(`select nextval('web_user_id_seq')::text as id`);
         const newUserId = Number(seqRes.rows[0]?.id || 0);
         const incomingSource = normalizeTrafficSourceTag(
@@ -759,6 +902,7 @@ const server = Bun.serve({
             `insert into web_accounts (user_id, email, password_hash) values ($1, $2, $3)`,
             [newUserId, email, passwordHash]
           );
+          await tx.query(`delete from email_verification_codes where email = $1`, [email]);
         });
 
         return sendJson({
@@ -778,34 +922,58 @@ const server = Bun.serve({
         const body = await readJson(req, 8_000);
         if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
 
-        const email = normalizeWebEmail(body.email);
+        const rawIdent =
+          typeof body.identifier === 'string' && body.identifier.trim()
+            ? body.identifier
+            : body.email;
+        const parsedIdent = normalizeLoginIdentifier(rawIdent);
         const password = typeof body.password === 'string' ? body.password : '';
-        if (!isValidWebEmail(email) || !password || password.length > 128) {
+        if (!parsedIdent || !password || password.length > 128) {
           return sendJson({ ok: false, error: 'invalid_credentials' }, 401);
         }
-        if (isLocalWebLoginLimited(email)) {
+        const rateKey = `${parsedIdent.kind}:${parsedIdent.value.toLowerCase()}`;
+        if (isLocalWebLoginLimited(rateKey)) {
           return sendJson({ ok: false, error: 'too_many_attempts' }, 429);
         }
 
-        const accRes = await db.query<{
-          user_id: string;
-          email: string;
-          password_hash: string;
-          display_name: string;
-          nickname_changes: number | null;
-          referral_code: string | null;
-          is_banned: boolean;
-          cheat_reason: string | null;
-        }>(
-          `select w.user_id::text, w.email, w.password_hash, p.display_name, p.nickname_changes, p.referral_code, p.is_banned, p.cheat_reason
-           from web_accounts w
-           join players p on p.user_id = w.user_id
-           where w.email = $1`,
-          [email]
-        );
+        const accRes =
+          parsedIdent.kind === 'email'
+            ? await db.query<{
+                user_id: string;
+                email: string;
+                password_hash: string;
+                display_name: string;
+                nickname_changes: number | null;
+                referral_code: string | null;
+                is_banned: boolean;
+                cheat_reason: string | null;
+              }>(
+                `select w.user_id::text, w.email, w.password_hash, p.display_name, p.nickname_changes, p.referral_code, p.is_banned, p.cheat_reason
+                 from web_accounts w
+                 join players p on p.user_id = w.user_id
+                 where w.email = $1`,
+                [parsedIdent.value]
+              )
+            : await db.query<{
+                user_id: string;
+                email: string;
+                password_hash: string;
+                display_name: string;
+                nickname_changes: number | null;
+                referral_code: string | null;
+                is_banned: boolean;
+                cheat_reason: string | null;
+              }>(
+                `select w.user_id::text, w.email, w.password_hash, p.display_name, p.nickname_changes, p.referral_code, p.is_banned, p.cheat_reason
+                 from web_accounts w
+                 join players p on p.user_id = w.user_id
+                 where lower(trim(p.display_name)) = lower(trim($1))
+                 limit 1`,
+                [parsedIdent.value]
+              );
         const row = accRes.rows[0];
         if (!row || !(await verifyWebPassword(password, row.password_hash))) {
-          recordLocalWebLoginFailure(email);
+          recordLocalWebLoginFailure(rateKey);
           return sendJson({ ok: false, error: 'invalid_credentials' }, 401);
         }
         if (row.is_banned) {
@@ -3311,6 +3479,12 @@ const server = Bun.serve({
            values ($1, $2, $3, 'pending')`,
           [clanTag, uid, targetUserId]
         );
+        void notifyPlayerViaTelegramBot(
+          BOT_TOKEN,
+          targetUserId,
+          `🛡️ Вас пригласили в клан [${clanTag}]! Зайдите в раздел «Клан», чтобы принять приглашение.`,
+          { category: 'clan', title: `Приглашение в клан [${clanTag}]` }
+        );
         return sendJson({ ok: true });
       }
 
@@ -3672,6 +3846,20 @@ const server = Bun.serve({
           [uid, peerId, cleanText, messageFrameId]
         );
         const row = ins.rows[0];
+        const senderMeta = await db
+          .query<{ display_name: string | null }>(
+            `select display_name from players where user_id = $1`,
+            [uid]
+          )
+          .catch(() => ({ rows: [] }));
+        const senderNick = String(senderMeta.rows[0]?.display_name || 'Трейдер').slice(0, 28);
+        const preview = cleanText.length > 110 ? `${cleanText.slice(0, 107)}...` : cleanText;
+        void notifyPlayerViaTelegramBot(
+          BOT_TOKEN,
+          peerId,
+          `💬 Новое сообщение от ${senderNick}: ${preview}`,
+          { category: 'dm', title: `Сообщение от ${senderNick}` }
+        );
         return sendJson({
           ok: true,
           message: {

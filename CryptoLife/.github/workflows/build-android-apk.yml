@@ -103,12 +103,28 @@ jobs:
             sed -i -E "s/versionCode [0-9]+/versionCode ${{ steps.meta.outputs.version_code }}/" "$GRADLE_FILE"
             sed -i -E "s/versionName \"[^\"]+\"/versionName \"${{ steps.meta.outputs.version_name }}\"/" "$GRADLE_FILE"
           fi
+          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
+            echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > android/app/google-services.json
+          fi
           MANIFEST_FILE="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST_FILE" ]; then
             node -e '
               const fs = require("fs");
               const p = "android/app/src/main/AndroidManifest.xml";
               let xml = fs.readFileSync(p, "utf8");
+              const requiredPerms = [
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+                "android.permission.VIBRATE"
+              ];
+              for (const perm of requiredPerms) {
+                if (!xml.includes(perm)) {
+                  xml = xml.replace(
+                    "<application",
+                    `    <uses-permission android:name="${perm}" />\n    <application`
+                  );
+                }
+              }
               if (!xml.includes("auth-callback")) {
                 const filter =
                   "            <intent-filter>\n" +
@@ -118,8 +134,8 @@ jobs:
                   "                <data android:scheme=\"com.cryptobomzh.game\" android:host=\"auth-callback\" />\n" +
                   "            </intent-filter>\n        </activity>";
                 xml = xml.replace("</activity>", filter);
-                fs.writeFileSync(p, xml);
               }
+              fs.writeFileSync(p, xml);
             '
           fi
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -n 1 || true)

@@ -661,6 +661,46 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_MAFIA_MESSAGES);
   await db.exec(SCHEMA_BATTLESHIP_ROOMS);
   await db.exec(SCHEMA_BATTLESHIP_MESSAGES);
+  await db.exec(`
+    create table if not exists email_verification_codes (
+      email text primary key,
+      code_hash text not null,
+      attempts integer not null default 0 check (attempts >= 0 and attempts <= 20),
+      sent_count integer not null default 1 check (sent_count >= 1),
+      last_sent_at timestamptz not null default now(),
+      expires_at timestamptz not null,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists email_verification_codes_expires_idx
+      on email_verification_codes (expires_at);
+    create index if not exists players_display_name_lower_idx
+      on players (lower(trim(display_name)));
+    create table if not exists player_device_tokens (
+      id bigserial primary key,
+      user_id bigint not null references players(user_id) on delete cascade,
+      token text not null unique,
+      platform text not null default 'android' check (platform in ('android', 'ios', 'web')),
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+    create index if not exists player_device_tokens_user_idx
+      on player_device_tokens (user_id, updated_at desc);
+    create table if not exists player_notifications (
+      id bigserial primary key,
+      user_id bigint not null references players(user_id) on delete cascade,
+      category text not null default 'general',
+      title text not null,
+      body text not null,
+      payload jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now(),
+      delivered_at timestamptz
+    );
+    create index if not exists player_notifications_undelivered_idx
+      on player_notifications (user_id, created_at desc)
+      where delivered_at is null;
+    create index if not exists player_notifications_created_idx
+      on player_notifications (created_at desc);
+  `);
   await db.exec(SCHEMA_INDEX);
   await db.exec(`create index if not exists players_clan_joined_idx on players (syndicate_tag, clan_joined_at asc) where syndicate_tag is not null;`);
 }

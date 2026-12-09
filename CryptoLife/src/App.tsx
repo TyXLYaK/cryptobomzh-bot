@@ -106,6 +106,10 @@ import {
   subscribeNativeOAuthCallback,
   type ApkUpdateInfo,
 } from './utils/appUpdate';
+import {
+  syncApkNotificationsLifecycle,
+  unregisterApkPushOnSignOut,
+} from './utils/apkNotifications';
 import { openPaddleCheckout } from './utils/paddlePay';
 import type { P2PTrustSummary } from './core/p2pTrust';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
@@ -491,6 +495,14 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    void syncApkNotificationsLifecycle({
+      enabled: state.tgNotificationsEnabled !== false,
+      lang: state.lang,
+      authenticated: hasSession(),
+    });
+  }, [state.tgNotificationsEnabled, state.lang, authProfileTick, serverRegion]);
 
   const triggerMaxStressEffect = useCallback(() => {
     setStressShakeSeq((prev) => prev + 1);
@@ -2925,14 +2937,23 @@ export default function App() {
               if (hasSession()) {
                 void updateTgNotificationsRemote(next);
               }
+              const native = isNativeAndroidApk();
               notify(
                 next
                   ? state.lang === 'en'
-                    ? 'Telegram bot alerts enabled'
-                    : 'Уведомления в Telegram включены'
+                    ? native
+                      ? 'Phone notifications enabled'
+                      : 'Telegram bot alerts enabled'
+                    : native
+                      ? 'Уведомления на телефон включены'
+                      : 'Уведомления в Telegram включены'
                   : state.lang === 'en'
-                    ? 'Telegram bot alerts muted'
-                    : 'Уведомления в Telegram отключены'
+                    ? native
+                      ? 'Phone notifications muted'
+                      : 'Telegram bot alerts muted'
+                    : native
+                      ? 'Уведомления на телефон отключены'
+                      : 'Уведомления в Telegram отключены'
               );
             }}
             onOpenWebAuth={() => {
@@ -2946,6 +2967,7 @@ export default function App() {
             onSignOutWeb={() => {
               playSfx('click');
               if (hasSession()) {
+                void unregisterApkPushOnSignOut();
                 queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
               }
               social.resetSessionState(true);

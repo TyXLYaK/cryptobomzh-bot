@@ -46,7 +46,6 @@ import {
   Smartphone,
   ArrowRightLeft,
   RefreshCw,
-  Download,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -85,6 +84,7 @@ import {
   type ServerRegion,
 } from '../utils/api';
 import { telegram } from '../utils/telegram';
+import { isNativeApp } from '../utils/appUpdate';
 import {
   canClaimStreakToday,
   formatCoinQty,
@@ -1316,9 +1316,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenHelp,
   onReplayTutorial,
   onOpenAdmin,
-  onResetLocalTest,
 }) => {
-  const [confirmLocalReset, setConfirmLocalReset] = useState(false);
   const [confirmTransfer, setConfirmTransfer] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
@@ -1331,7 +1329,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (!open) {
-      setConfirmLocalReset(false);
       setConfirmTransfer(false);
       setTransferBusy(false);
       setTransferError(null);
@@ -1677,45 +1674,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ) : (
                   <BellOff className="w-3.5 h-3.5" />
                 )}
-                <span>{en ? 'Alerts' : 'TG-бот'}</span>
+                <span>{en ? 'Alerts' : isNativeApp() ? 'Уведомл.' : 'TG-бот'}</span>
               </button>
             )}
           </div>
 
-          {/* Compact Utility Row */}
-          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800/80">
+          {/* Utility Actions */}
+          <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
             <button
               type="button"
               onClick={onOpenHelp}
-              className="h-9 px-2.5 rounded-xl bg-[#080b14] border border-slate-800 hover:border-slate-600 flex items-center justify-center gap-1.5 text-[11px] font-bold text-slate-200 transition"
+              className="w-full h-9 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-slate-600 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
             >
-              <HelpCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <span className="truncate">{t.helpTitle}</span>
+              <span className="flex items-center gap-2 min-w-0">
+                <HelpCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="truncate">{t.helpTitle}</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
             </button>
 
             {onReplayTutorial && (
               <button
                 type="button"
                 onClick={onReplayTutorial}
-                className="h-9 px-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-200 transition"
+                className="w-full h-9 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
               >
-                <GraduationCap className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                <span className="truncate">{en ? 'Tutorial' : 'Обучение'}</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <GraduationCap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="truncate">{en ? 'Replay Tutorial' : 'Пройти обучение заново'}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
               </button>
             )}
           </div>
-
-          <a
-            href="/downloads/cryptobomzh-full-project.zip"
-            download="cryptobomzh-full-project.zip"
-            className="w-full h-9 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 flex items-center justify-between gap-2 text-xs text-sky-200 font-bold transition active:scale-95"
-          >
-            <span className="flex items-center gap-1.5">
-              <Download className="w-3.5 h-3.5 text-sky-300" />
-              <span>{en ? 'Download Project (ZIP)' : 'Скачать проект (ZIP)'}</span>
-            </span>
-            <span className="text-[10px] text-sky-300/80 font-mono-num">8.8 MB</span>
-          </a>
 
           {isAdmin && onOpenAdmin && (
             <button
@@ -1729,44 +1720,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </span>
               <ChevronRight className="w-4 h-4 text-amber-300" />
             </button>
-          )}
-
-          {!tgActive && onResetLocalTest && (
-            confirmLocalReset ? (
-              <div className="rounded-xl bg-rose-950/35 border border-rose-500/45 p-2 space-y-1.5">
-                <div className="text-[11px] text-rose-100 leading-snug text-center">
-                  {en ? 'Reset local save to Day 1?' : 'Сбросить локальный прогресс до Дня 1?'}
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmLocalReset(false)}
-                    className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
-                  >
-                    {en ? 'Cancel' : 'Отмена'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmLocalReset(false);
-                      onResetLocalTest();
-                    }}
-                    className="h-8 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold"
-                  >
-                    {en ? 'Reset' : 'Сбросить'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmLocalReset(true)}
-                className="w-full h-8 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 flex items-center justify-center gap-1.5 text-[11px] text-rose-300 font-semibold transition"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>{en ? 'Reset Local Save' : 'Сбросить локальный сейв'}</span>
-              </button>
-            )
           )}
         </div>
       </div>

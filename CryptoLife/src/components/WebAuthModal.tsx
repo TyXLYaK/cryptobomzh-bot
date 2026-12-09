@@ -4,10 +4,12 @@ import {
   Eye,
   EyeOff,
   Globe,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
   RefreshCw,
+  Send,
   User,
   X,
 } from 'lucide-react';
@@ -21,6 +23,7 @@ import {
   loginWebAccount,
   pollTelegramLinkAuth,
   registerWebAccount,
+  sendWebRegisterCode,
   setSelectedServerRegion,
   startTelegramLinkAuth,
   type ServerRegion,
@@ -29,7 +32,7 @@ import { APK_OAUTH_REDIRECT_URL, isNativeApp, openExternalUrl, openOAuthUrl } fr
 import { validateNicknameClient } from './AccountDialogs';
 import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.jpg';
 
-const LAST_EMAIL_HINT_KEY = 'cryptobomzh_last_email_v1';
+const LAST_IDENTIFIER_HINT_KEY = 'cryptobomzh_last_email_v1';
 
 interface WebAuthModalProps {
   open: boolean;
@@ -45,33 +48,65 @@ interface WebAuthModalProps {
   onClose: () => void;
 }
 
-function translateWebAuthError(code: string | undefined, lang: 'ru' | 'en'): string {
+function translateWebAuthError(
+  code: string | undefined,
+  lang: 'ru' | 'en',
+  retryAfterSec?: number
+): string {
   const en = lang === 'en';
   switch (code) {
     case 'invalid_email':
       return en ? 'Enter a valid email address.' : 'Введи корректный адрес почты.';
     case 'weak_password':
-      return en ? 'Password must be at least 6 characters.' : 'Пароль должен быть от 6 символов.';
+      return en ? 'Password must be at least 8 characters.' : 'Пароль должен быть от 8 символов.';
     case 'email_taken':
       return en
         ? 'This email is already registered. Sign in instead.'
-        : 'Эта почта уже занята. Войди в существующий аккаунт.';
+        : 'Эта почта уже зарегистрирована. Войди в существующий аккаунт.';
     case 'nickname_taken':
       return en
-        ? 'This nickname is already taken. Choose another one.'
-        : 'Этот никнейм уже занят. Придумай другой.';
+        ? 'This login is already taken. Choose another one.'
+        : 'Этот логин уже занят. Придумай другой.';
     case 'nickname_too_short':
-      return en ? 'Nickname must be at least 3 characters.' : 'Никнейм должен быть от 3 символов.';
+      return en ? 'Login must be at least 3 characters.' : 'Логин должен быть от 3 символов.';
     case 'nickname_too_long':
-      return en ? 'Nickname can be at most 24 characters.' : 'Никнейм не длиннее 24 символов.';
+      return en ? 'Login can be at most 24 characters.' : 'Логин не длиннее 24 символов.';
     case 'nickname_invalid_chars':
       return en
-        ? 'Nickname: letters, numbers, spaces, _, -, .'
-        : 'В нике разрешены буквы, цифры, пробел и _ - .';
+        ? 'Login: letters, numbers, spaces, _, -, .'
+        : 'В логине разрешены буквы, цифры, пробел и _ - .';
     case 'nickname_reserved':
-      return en ? 'This nickname is reserved.' : 'Этот никнейм зарезервирован.';
+      return en ? 'This login is reserved.' : 'Этот логин зарезервирован.';
+    case 'code_required':
+      return en
+        ? 'Request a verification code to your email first.'
+        : 'Сначала нажми «Отправить код» на свою почту.';
+    case 'invalid_code':
+      return en
+        ? 'Incorrect 6-digit verification code.'
+        : 'Неверный 6-значный код подтверждения.';
+    case 'code_expired':
+      return en
+        ? 'Verification code expired. Request a new one.'
+        : 'Срок действия кода истёк. Запроси новый код.';
+    case 'code_cooldown':
+      return en
+        ? `Please wait ${retryAfterSec ?? 60}s before requesting another code.`
+        : `Повторная отправка кода доступна через ${retryAfterSec ?? 60}с.`;
+    case 'too_many_code_attempts':
+      return en
+        ? 'Too many wrong code attempts. Request a new code.'
+        : 'Слишком много неверных кодов. Запроси новый код.';
+    case 'email_service_not_configured':
+      return en
+        ? 'Email verification is temporarily unavailable on this server.'
+        : 'Отправка кодов на почту временно недоступна на сервере.';
+    case 'email_send_failed':
+      return en
+        ? 'Failed to send email. Check the address and try again.'
+        : 'Не удалось отправить письмо. Проверь адрес почты и попробуй снова.';
     case 'invalid_credentials':
-      return en ? 'Incorrect email or password.' : 'Неверная почта или пароль.';
+      return en ? 'Incorrect email/login or password.' : 'Неверная почта/логин или пароль.';
     case 'too_many_attempts':
       return en ? 'Too many attempts. Try again in a minute.' : 'Слишком много попыток. Подожди минуту.';
     case 'account_banned':
@@ -158,10 +193,17 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   const activeRegion = serverRegion ?? localRegion;
 
   const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [registerEmail, setRegisterEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [emailCode, setEmailCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [codeCooldownSec, setCodeCooldownSec] = useState(0);
+  const [codeSentEmail, setCodeSentEmail] = useState<string | null>(null);
+  const [sendingCode, setSendingCode] = useState(false);
+
   const [busy, setBusy] = useState<'email' | 'google' | 'tg' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -169,10 +211,12 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   const pollingRef = useRef(false);
 
   const handleSelectRegion = (next: ServerRegion) => {
-    if (next === activeRegion || busy) return;
+    if (next === activeRegion || busy || sendingCode) return;
     setErrorMsg(null);
     setInfoMsg(null);
     setTgPending(null);
+    setCodeSentEmail(null);
+    setCodeCooldownSec(0);
     if (onChangeServerRegion) {
       onChangeServerRegion(next);
     } else {
@@ -185,20 +229,35 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     if (!open) {
       setTgPending(null);
       setBusy(null);
+      setSendingCode(false);
       return;
     }
     setMode(defaultMode);
     setErrorMsg(null);
     setInfoMsg(null);
     setPassword('');
+    setEmailCode('');
     setTgPending(null);
     try {
-      const savedEmail = localStorage.getItem(LAST_EMAIL_HINT_KEY) || '';
-      if (savedEmail) setEmail(savedEmail);
+      const savedHint = localStorage.getItem(LAST_IDENTIFIER_HINT_KEY) || '';
+      if (savedHint) {
+        setLoginIdentifier(savedHint);
+        if (savedHint.includes('@')) {
+          setRegisterEmail(savedHint);
+        }
+      }
     } catch {
       // ignore
     }
   }, [open, defaultMode, activeRegion]);
+
+  useEffect(() => {
+    if (codeCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setCodeCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [codeCooldownSec]);
 
   const checkTelegramApproval = async (code: string, manual = false) => {
     if (pollingRef.current) return;
@@ -262,6 +321,59 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
 
   if (!open) return null;
 
+  const handleSwitchMode = (nextMode: 'login' | 'register') => {
+    if (nextMode === mode || busy || sendingCode) return;
+    setMode(nextMode);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setShowPassword(false);
+  };
+
+  const handleSendEmailCode = async () => {
+    if (busy || sendingCode || codeCooldownSec > 0) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (isNativeApp() && !isBackendConfigured()) {
+      setErrorMsg(translateWebAuthError('server_not_configured', lang));
+      return;
+    }
+    const cleanEmail = registerEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setErrorMsg(translateWebAuthError('invalid_email', lang));
+      return;
+    }
+
+    setSendingCode(true);
+    try {
+      const res = await sendWebRegisterCode({ email: cleanEmail, lang });
+      if (!res.ok) {
+        if (res.retryAfterSec && res.retryAfterSec > 0) {
+          setCodeCooldownSec(res.retryAfterSec);
+        }
+        setErrorMsg(translateWebAuthError(res.error, lang, res.retryAfterSec));
+        return;
+      }
+      setCodeSentEmail(cleanEmail);
+      setCodeCooldownSec(res.cooldownSec ?? 60);
+      if (res.devCode) {
+        setEmailCode(res.devCode);
+        setInfoMsg(
+          en
+            ? `Dev mode code: ${res.devCode}`
+            : `Режим разработки — код: ${res.devCode}`
+        );
+      } else {
+        setInfoMsg(
+          en
+            ? 'Code sent! Check your Inbox (and Spam folder).'
+            : 'Код отправлен на почту! Проверь «Входящие» и «Спам».'
+        );
+      }
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
   const handleTelegramLogin = async () => {
     if (busy) return;
     setErrorMsg(null);
@@ -323,59 +435,89 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     }
   };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || sendingCode) return;
     setErrorMsg(null);
     setInfoMsg(null);
     if (isNativeApp() && !isBackendConfigured()) {
       setErrorMsg(translateWebAuthError('server_not_configured', lang));
       return;
     }
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+
+    if (mode === 'login') {
+      const cleanIdent = loginIdentifier.trim();
+      if (cleanIdent.length < 3 || !password) {
+        setErrorMsg(translateWebAuthError('invalid_credentials', lang));
+        return;
+      }
+      setBusy('email');
+      try {
+        const res = await loginWebAccount({
+          identifier: cleanIdent,
+          password,
+        });
+        if (!res.ok) {
+          setErrorMsg(translateWebAuthError(res.error, lang));
+          return;
+        }
+        try {
+          localStorage.setItem(LAST_IDENTIFIER_HINT_KEY, cleanIdent);
+        } catch {
+          // ignore
+        }
+        await onSuccess('login');
+        if (!isScreen) onClose();
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+
+    // Registration validation
+    const cleanEmail = registerEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       setErrorMsg(translateWebAuthError('invalid_email', lang));
       return;
     }
-    if (mode === 'register') {
-      const nickCheck = validateNicknameClient(displayName, '');
-      if (!nickCheck.ok) {
-        setErrorMsg(translateWebAuthError(nickCheck.error, lang));
-        return;
-      }
-      if (password.length < 6) {
-        setErrorMsg(translateWebAuthError('weak_password', lang));
-        return;
-      }
-    } else if (!password) {
-      setErrorMsg(translateWebAuthError('invalid_credentials', lang));
+    const nickCheck = validateNicknameClient(displayName, '');
+    if (!nickCheck.ok) {
+      setErrorMsg(translateWebAuthError(nickCheck.error, lang));
+      return;
+    }
+    if (password.length < 8) {
+      setErrorMsg(translateWebAuthError('weak_password', lang));
+      return;
+    }
+    const cleanCode = emailCode.replace(/\D/g, '').slice(0, 6);
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setErrorMsg(
+        codeSentEmail === cleanEmail
+          ? translateWebAuthError('invalid_code', lang)
+          : translateWebAuthError('code_required', lang)
+      );
       return;
     }
 
     setBusy('email');
     try {
-      const res =
-        mode === 'register'
-          ? await registerWebAccount({
-              email: cleanEmail,
-              password,
-              displayName: displayName.trim(),
-              startParam,
-            })
-          : await loginWebAccount({
-              email: cleanEmail,
-              password,
-            });
+      const res = await registerWebAccount({
+        email: cleanEmail,
+        password,
+        code: cleanCode,
+        displayName: displayName.trim(),
+        startParam,
+      });
       if (!res.ok) {
         setErrorMsg(translateWebAuthError(res.error, lang));
         return;
       }
       try {
-        localStorage.setItem(LAST_EMAIL_HINT_KEY, cleanEmail);
+        localStorage.setItem(LAST_IDENTIFIER_HINT_KEY, cleanEmail);
       } catch {
         // ignore
       }
-      await onSuccess(mode);
+      await onSuccess('register');
       if (!isScreen) onClose();
     } finally {
       setBusy(null);
@@ -383,6 +525,11 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   };
 
   const anyBusy = busy !== null || Boolean(externalBusyMessage);
+  const canSendCode =
+    !anyBusy &&
+    !sendingCode &&
+    codeCooldownSec === 0 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(registerEmail.trim());
 
   return (
     <div
@@ -395,8 +542,8 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
           : 'fixed inset-0 z-[125] bg-black/80 backdrop-blur-sm safe-pt flex items-center justify-center p-4 overflow-y-auto'
       }
     >
-      <div className="w-full max-w-[360px] rounded-2xl bg-[#0e1320] border border-slate-800/90 shadow-2xl overflow-hidden my-auto">
-        {/* Compact Header */}
+      <div className="w-full max-w-[376px] rounded-2xl bg-[#0e1320] border border-slate-800/90 shadow-2xl overflow-hidden my-auto">
+        {/* Compact Brand Header */}
         <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-slate-800/70">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
@@ -416,7 +563,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                 {mode === 'register'
                   ? en
                     ? 'Create account'
-                    : 'Новый аккаунт'
+                    : 'Регистрация аккаунта'
                   : en
                     ? 'Sign in to account'
                     : 'Вход в аккаунт'}
@@ -455,7 +602,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800/80">
               <button
                 type="button"
-                disabled={anyBusy}
+                disabled={anyBusy || sendingCode}
                 onClick={() => handleSelectRegion('ru')}
                 className={`h-8 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
                   activeRegion === 'ru'
@@ -468,7 +615,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={anyBusy}
+                disabled={anyBusy || sendingCode}
                 onClick={() => handleSelectRegion('eu')}
                 className={`h-8 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
                   activeRegion === 'eu'
@@ -482,6 +629,42 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             </div>
           )}
 
+          {/* Mode Switcher: Вход / Регистрация */}
+          <div
+            role="tablist"
+            aria-label={en ? 'Authentication mode' : 'Режим авторизации'}
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              disabled={anyBusy || sendingCode}
+              onClick={() => handleSwitchMode('login')}
+              className={`h-9 rounded-lg text-xs font-black transition ${
+                mode === 'login'
+                  ? 'bg-slate-800 text-white shadow-sm border border-slate-700/80'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {en ? 'Sign In' : 'Вход'}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
+              disabled={anyBusy || sendingCode}
+              onClick={() => handleSwitchMode('register')}
+              className={`h-9 rounded-lg text-xs font-black transition ${
+                mode === 'register'
+                  ? 'bg-slate-800 text-white shadow-sm border border-slate-700/80'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {en ? 'Register' : 'Регистрация'}
+            </button>
+          </div>
+
           {externalBusyMessage && (
             <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-xs font-semibold text-emerald-200 flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -489,78 +672,170 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             </div>
           )}
 
-          {/* Compact Email / Nickname / Password Form */}
-          <form onSubmit={handleEmailSubmit} className="space-y-2.5">
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (errorMsg) setErrorMsg(null);
-                }}
-                placeholder={en ? 'Email' : 'Почта (email)'}
-                className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
-              />
-            </div>
+          {/* Auth Form */}
+          <form onSubmit={handleFormSubmit} className="space-y-2.5">
+            {mode === 'login' ? (
+              <>
+                {/* Login Field 1: Email or Login (Nickname) */}
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    required
+                    autoComplete="username"
+                    value={loginIdentifier}
+                    onChange={(e) => {
+                      setLoginIdentifier(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    placeholder={en ? 'Email or login' : 'Почта или логин'}
+                    className="w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                  />
+                </div>
 
-            {mode === 'register' && (
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={24}
-                  autoComplete="nickname"
-                  value={displayName}
-                  onChange={(e) => {
-                    setDisplayName(e.target.value);
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  placeholder={en ? 'Unique nickname (3–24 chars)' : 'Никнейм (уникальный, 3–24 симв.)'}
-                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-emerald-500/40 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 transition"
-                />
-              </div>
+                {/* Login Field 2: Password with visibility toggle */}
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    maxLength={128}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    placeholder={en ? 'Password' : 'Пароль'}
+                    className="w-full h-11 pl-9 pr-10 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? (en ? 'Hide password' : 'Скрыть пароль') : (en ? 'Show password' : 'Показать пароль')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 transition"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Register Field 1: Email + Send Code inline button */}
+                <div className="flex items-stretch gap-1.5">
+                  <div className="relative flex-1 min-w-0">
+                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={registerEmail}
+                      onChange={(e) => {
+                        setRegisterEmail(e.target.value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      placeholder={en ? 'Email' : 'Почта (email)'}
+                      className="w-full h-11 pl-9 pr-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canSendCode}
+                    onClick={() => void handleSendEmailCode()}
+                    className={`h-11 px-3 rounded-xl text-[11px] font-extrabold shrink-0 transition flex items-center justify-center gap-1 border ${
+                      codeCooldownSec > 0
+                        ? 'bg-slate-900 border-slate-800 text-slate-400 cursor-not-allowed'
+                        : canSendCode
+                          ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/45 text-emerald-200 active:scale-[0.98]'
+                          : 'bg-slate-900/70 border-slate-800/80 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {sendingCode ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : codeCooldownSec > 0 ? (
+                      <span>{codeCooldownSec}{en ? 's' : 'с'}</span>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{en ? 'Send code' : 'Отправить код'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Register Field 2: Login (Unique Nickname) */}
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={24}
+                    autoComplete="username"
+                    value={displayName}
+                    onChange={(e) => {
+                      setDisplayName(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    placeholder={en ? 'Login (3–24 chars)' : 'Логин (3–24 симв.)'}
+                    className="w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                  />
+                </div>
+
+                {/* Register Field 3: Password with show/hide eye toggle */}
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    placeholder={en ? 'Password (min 8 chars)' : 'Пароль (от 8 символов)'}
+                    className="w-full h-11 pl-9 pr-10 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? (en ? 'Hide password' : 'Скрыть пароль') : (en ? 'Show password' : 'Показать пароль')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 transition"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                {/* Register Field 4: Email verification code */}
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    required
+                    maxLength={6}
+                    value={emailCode}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setEmailCode(digits);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    placeholder={en ? '6-digit code from email' : 'Код с почты (6 цифр)'}
+                    className={`w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border text-[13px] tracking-[0.22em] font-bold text-white placeholder:tracking-normal placeholder:font-normal placeholder-slate-500 focus:outline-none transition ${
+                      codeSentEmail && codeSentEmail === registerEmail.trim().toLowerCase()
+                        ? 'border-emerald-500/50 focus:border-emerald-400'
+                        : 'border-slate-800 focus:border-emerald-500/70'
+                    }`}
+                  />
+                </div>
+              </>
             )}
-
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={mode === 'register' ? 6 : 1}
-                maxLength={128}
-                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (errorMsg) setErrorMsg(null);
-                }}
-                placeholder={
-                  mode === 'register'
-                    ? en
-                      ? 'Password (min 6 chars)'
-                      : 'Пароль (от 6 символов)'
-                    : en
-                      ? 'Password'
-                      : 'Пароль'
-                }
-                className="w-full h-10 pl-9 pr-10 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
-              />
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 transition"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
 
             {errorMsg && (
               <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/35 text-[11.5px] font-semibold text-rose-200 leading-snug">
@@ -574,63 +849,29 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               </div>
             )}
 
-            {/* Login & Register Action Buttons */}
-            <div className="grid grid-cols-2 gap-2 pt-0.5">
-              {mode === 'login' ? (
-                <>
-                  <button
-                    type="submit"
-                    disabled={anyBusy}
-                    className="h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 text-slate-950 font-black text-xs transition flex items-center justify-center gap-1.5"
-                  >
-                    {busy === 'email' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{en ? 'Sign In' : 'Войти'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={anyBusy}
-                    onClick={() => {
-                      setMode('register');
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                    }}
-                    className="h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-slate-100 font-bold text-xs transition flex items-center justify-center"
-                  >
-                    {en ? 'Register' : 'Регистрация'}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={anyBusy}
-                    onClick={() => {
-                      setMode('login');
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                    }}
-                    className="h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-slate-200 font-bold text-xs transition flex items-center justify-center"
-                  >
-                    {en ? 'Sign In' : 'Войти'}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={anyBusy}
-                    className="h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 text-slate-950 font-black text-xs transition flex items-center justify-center gap-1.5"
-                  >
-                    {busy === 'email' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{en ? 'Create Account' : 'Зарегистрироваться'}</span>
-                  </button>
-                </>
-              )}
-            </div>
+            <button
+              type="submit"
+              disabled={anyBusy || sendingCode}
+              className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 text-slate-950 font-black text-xs transition flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              {busy === 'email' && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>
+                {mode === 'login'
+                  ? en
+                    ? 'Sign In'
+                    : 'Войти'
+                  : en
+                    ? 'Create Account'
+                    : 'Зарегистрироваться'}
+              </span>
+            </button>
           </form>
 
-          {/* Divider + Social Sign-In Icons */}
+          {/* Horizontal Divider + Google & Telegram Sign-In */}
           <div className="flex items-center gap-2.5 pt-0.5">
             <div className="h-px flex-1 bg-slate-800" />
             <span className="text-[11px] font-semibold text-slate-400 shrink-0">
-              {en ? 'Or sign in with' : 'Войдите с помощью'}
+              {en ? 'Or sign in with' : 'Или войдите через'}
             </span>
             <div className="h-px flex-1 bg-slate-800" />
           </div>
@@ -638,7 +879,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={anyBusy}
+              disabled={anyBusy || sendingCode}
               onClick={() => void handleGoogleLogin()}
               aria-label="Google"
               className="h-11 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-60 text-slate-900 font-extrabold text-xs transition flex items-center justify-center gap-2 shadow-sm"
@@ -653,7 +894,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
 
             <button
               type="button"
-              disabled={anyBusy}
+              disabled={anyBusy || sendingCode}
               onClick={() => void handleTelegramLogin()}
               aria-label="Telegram"
               className="h-11 rounded-xl bg-[#0e263c] hover:bg-[#133250] active:scale-[0.99] disabled:opacity-60 border border-sky-400/35 text-sky-100 font-extrabold text-xs transition flex items-center justify-center gap-2"
@@ -713,7 +954,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
           <div className="pt-0.5 text-center">
             <button
               type="button"
-              disabled={anyBusy}
+              disabled={anyBusy || sendingCode}
               onClick={onClose}
               className="text-[11px] font-semibold text-slate-500 hover:text-slate-300 transition py-1"
             >

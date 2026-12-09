@@ -720,9 +720,52 @@ function applyWebAuthResponse(
   return true;
 }
 
+export interface SendEmailCodeResult {
+  ok: boolean;
+  cooldownSec?: number;
+  retryAfterSec?: number;
+  devCode?: string;
+  error?: string;
+}
+
+export async function sendWebRegisterCode(params: {
+  email: string;
+  lang: 'ru' | 'en';
+}): Promise<SendEmailCodeResult> {
+  try {
+    const rawRes = await apiFetch('/auth/send-code', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+      },
+      body: JSON.stringify({
+        email: params.email,
+        lang: params.lang,
+      }),
+    });
+    const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!rawRes.ok || !res?.ok) {
+      return {
+        ok: false,
+        error: typeof res?.error === 'string' ? res.error : 'email_send_failed',
+        retryAfterSec: typeof res?.retryAfterSec === 'number' ? res.retryAfterSec : undefined,
+      };
+    }
+    return {
+      ok: true,
+      cooldownSec: typeof res.cooldownSec === 'number' ? res.cooldownSec : 60,
+      devCode: typeof res.devCode === 'string' ? res.devCode : undefined,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
 export async function registerWebAccount(params: {
   email: string;
   password: string;
+  code: string;
   displayName?: string;
   startParam?: string;
 }): Promise<WebAuthResult> {
@@ -736,12 +779,13 @@ export async function registerWebAccount(params: {
       body: JSON.stringify({
         email: params.email,
         password: params.password,
+        code: params.code,
         displayName: params.displayName || '',
         startParam: params.startParam || '',
       }),
     });
     const res = (await rawRes.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!rawRes.ok || !res || !applyWebAuthResponse(res)) {
+    if (!rawRes.ok || !res || !applyWebAuthResponse(res, 'email')) {
       return {
         ok: false,
         error: typeof res?.error === 'string' ? res.error : 'register_failed',
@@ -754,10 +798,12 @@ export async function registerWebAccount(params: {
 }
 
 export async function loginWebAccount(params: {
-  email: string;
+  identifier?: string;
+  email?: string;
   password: string;
 }): Promise<WebAuthResult> {
   try {
+    const ident = (params.identifier ?? params.email ?? '').trim();
     const rawRes = await apiFetch('/auth/login', {
       method: 'POST',
       headers: {
@@ -765,7 +811,8 @@ export async function loginWebAccount(params: {
         ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
       },
       body: JSON.stringify({
-        email: params.email,
+        identifier: ident,
+        email: ident,
         password: params.password,
       }),
     });
@@ -2853,6 +2900,59 @@ export async function updateTgNotificationsRemote(enabled: boolean): Promise<boo
   const res = await request('/settings/notifications', {
     method: 'POST',
     body: JSON.stringify({ enabled: Boolean(enabled) }),
+  });
+  return Boolean(res?.ok);
+}
+
+export interface ServerNotificationItem {
+  id: number;
+  category: string;
+  title: string;
+  body: string;
+  createdAt: string;
+}
+
+export async function fetchPendingNotifications(): Promise<ServerNotificationItem[]> {
+  if (!token) return [];
+  const res = await request('/notifications/inbox', { method: 'GET' });
+  if (!res?.ok || !Array.isArray(res.items)) return [];
+  return (res.items as Array<Record<string, unknown>>)
+    .map((r) => ({
+      id: Math.trunc(Number(r.id) || 0),
+      category: typeof r.category === 'string' ? r.category : 'general',
+      title: typeof r.title === 'string' ? r.title : 'КриптоБомж',
+      body: typeof r.body === 'string' ? r.body : '',
+      createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+    }))
+    .filter((item) => item.id > 0 && item.body.length > 0);
+}
+
+export async function ackPendingNotifications(ids: number[]): Promise<boolean> {
+  if (!token || ids.length === 0) return false;
+  const res = await request('/notifications/ack', {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+  });
+  return Boolean(res?.ok);
+}
+
+export async function registerPushDeviceToken(
+  deviceToken: string,
+  platform: 'android' | 'ios' | 'web' = 'android'
+): Promise<boolean> {
+  if (!token || !deviceToken) return false;
+  const res = await request('/notifications/device-token', {
+    method: 'POST',
+    body: JSON.stringify({ token: deviceToken, platform }),
+  });
+  return Boolean(res?.ok);
+}
+
+export async function unregisterPushDeviceToken(deviceToken?: string): Promise<boolean> {
+  if (!token) return false;
+  const res = await request('/notifications/device-token', {
+    method: 'DELETE',
+    body: JSON.stringify(deviceToken ? { token: deviceToken } : {}),
   });
   return Boolean(res?.ok);
 }

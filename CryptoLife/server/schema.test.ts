@@ -10,13 +10,19 @@ import {
 } from '../supabase/functions/game-api/starsCatalog';
 import {
   extractPaddleTransactionCredit,
+  generateEmailOtpCode,
+  hashEmailOtpCode,
   hashWebPassword,
+  isValidEmailOtpCode,
   isValidWebEmail,
   isValidWebPassword,
+  normalizeEmailOtpCode,
+  normalizeLoginIdentifier,
   normalizeWebEmail,
   parsePaddlePriceMap,
   sanitizeWebDisplayName,
   validateAndNormalizeAccountNickname,
+  verifyEmailOtpCode,
   verifyPaddleWebhookSignature,
   verifyWebPassword,
 } from './webAuthAndPaddle';
@@ -102,6 +108,10 @@ const clanSuccessionBankMigrationUrl = new URL(
   '../supabase/migrations/202612090020_clan_succession_and_bank.sql',
   import.meta.url
 );
+const emailOtpNotifMigrationUrl = new URL(
+  '../supabase/migrations/202612100021_email_otp_and_apk_notifications.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -128,10 +138,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(p2pV2MigrationUrl, 'utf8'));
       await db.exec(await readFile(raceGrandPrixMigrationUrl, 'utf8'));
       await db.exec(await readFile(clanSuccessionBankMigrationUrl, 'utf8'));
+      await db.exec(await readFile(emailOtpNotifMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'web_accounts', 'telegram_auth_links')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
       expect(names.has('players.nickname_changes')).toBe(true);
@@ -456,6 +467,37 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         secondNickChangeBlocked = true;
       }
       expect(secondNickChangeBlocked).toBe(true);
+
+      // Verify migration 0021 tables (email OTP + APK notifications + device tokens) lock out anon/authenticated
+      expect(names.has('email_verification_codes.email')).toBe(true);
+      expect(names.has('email_verification_codes.code_hash')).toBe(true);
+      expect(names.has('player_device_tokens.token')).toBe(true);
+      expect(names.has('player_notifications.delivered_at')).toBe(true);
+
+      const otpNotifGrants = await db.query<{
+        anon_otp: boolean;
+        auth_otp: boolean;
+        service_otp: boolean;
+        anon_tokens: boolean;
+        service_tokens: boolean;
+        anon_notif: boolean;
+        service_notif: boolean;
+      }>(
+        `select has_table_privilege('anon', 'public.email_verification_codes', 'SELECT') as anon_otp,
+                has_table_privilege('authenticated', 'public.email_verification_codes', 'SELECT') as auth_otp,
+                has_table_privilege('service_role', 'public.email_verification_codes', 'INSERT') as service_otp,
+                has_table_privilege('anon', 'public.player_device_tokens', 'SELECT') as anon_tokens,
+                has_table_privilege('service_role', 'public.player_device_tokens', 'INSERT') as service_tokens,
+                has_table_privilege('anon', 'public.player_notifications', 'SELECT') as anon_notif,
+                has_table_privilege('service_role', 'public.player_notifications', 'INSERT') as service_notif`
+      );
+      expect(otpNotifGrants.rows[0]?.anon_otp).toBe(false);
+      expect(otpNotifGrants.rows[0]?.auth_otp).toBe(false);
+      expect(otpNotifGrants.rows[0]?.service_otp).toBe(true);
+      expect(otpNotifGrants.rows[0]?.anon_tokens).toBe(false);
+      expect(otpNotifGrants.rows[0]?.service_tokens).toBe(true);
+      expect(otpNotifGrants.rows[0]?.anon_notif).toBe(false);
+      expect(otpNotifGrants.rows[0]?.service_notif).toBe(true);
     } finally {
       await db.close();
     }
@@ -509,6 +551,10 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes('tg_notifications_enabled')).toBe(true);
     expect(indexSource.includes("'minigames/summary'")).toBe(true);
     expect(indexSource.includes("'settings/notifications'")).toBe(true);
+    expect(indexSource.includes("'notifications/inbox'")).toBe(true);
+    expect(indexSource.includes("'notifications/ack'")).toBe(true);
+    expect(indexSource.includes("'notifications/device-token'")).toBe(true);
+    expect(indexSource.includes("'auth/send-code'")).toBe(true);
     expect(indexSource.includes("'auth/register'")).toBe(true);
     expect(indexSource.includes("'auth/login'")).toBe(true);
     expect(indexSource.includes("'paddle/create-checkout'")).toBe(true);
@@ -775,6 +821,31 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(apkWorkflowSrc.includes('VITE_SUPABASE_FALLBACK_URL')).toBe(true);
     expect(vercelCfg.includes('/functions/v1/:path*')).toBe(true);
     expect(vercelCfg.includes('/auth/v1/:path*')).toBe(true);
+  });
+
+  test('Email OTP hashing/verification and email-or-nickname login identifier parsing', async () => {
+    const code = generateEmailOtpCode();
+    expect(isValidEmailOtpCode(code)).toBe(true);
+    expect(normalizeEmailOtpCode(' 12-34 56 ')).toBe('123456');
+    expect(isValidEmailOtpCode('12345')).toBe(false);
+
+    const hash = await hashEmailOtpCode('Trader@Example.COM', code);
+    expect(hash.startsWith('otp_sha256$')).toBe(true);
+    expect(await verifyEmailOtpCode('trader@example.com', code, hash)).toBe(true);
+    expect(await verifyEmailOtpCode('other@example.com', code, hash)).toBe(false);
+    expect(await verifyEmailOtpCode('trader@example.com', '000000', hash)).toBe(false);
+    expect(await verifyEmailOtpCode('trader@example.com', code, 'bad-hash')).toBe(false);
+
+    expect(normalizeLoginIdentifier('  Player@Example.COM ')).toEqual({
+      kind: 'email',
+      value: 'player@example.com',
+    });
+    expect(normalizeLoginIdentifier('  Крипто_Кит  ')).toEqual({
+      kind: 'nickname',
+      value: 'Крипто_Кит',
+    });
+    expect(normalizeLoginIdentifier('ab')).toBeNull();
+    expect(normalizeLoginIdentifier('bad@email')).toBeNull();
   });
 });
 
