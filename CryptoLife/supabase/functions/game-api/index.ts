@@ -3145,14 +3145,60 @@ const P2P_ALLOWED_METHODS = new Set([
   'TON Wallet',
 ]);
 
-const P2P_MIN_REVIEWS_FOR_RATING = 10;
+const P2P_MIN_DEALS_FOR_RATING = 5;
 const P2P_NEWBIE_MAX_DEAL_USD = 150;
-const P2P_PAIR_COOLDOWN_MS = 7 * 86_400_000;
-const P2P_DEAL_WINDOW_MS = 15 * 60 * 1000;
+const P2P_DEAL_WINDOW_MS = 2 * 60 * 60 * 1000;
 const P2P_MAX_OPEN_ORDERS = 3;
-const P2P_SCAM_STRIKE_PENALTY_PCT = 12;
+const P2P_SCAM_STRIKE_PENALTY_PCT = 15;
 const P2P_SCAM_FINE_RATE = 0.15;
 const P2P_MIN_SCAM_FINE_USD = 15;
+const P2P_COMPLETION_WEIGHT = 0.65;
+const P2P_SPEED_WEIGHT = 0.35;
+const P2P_DEFAULT_AUTO_SLEEP_MIN = 120;
+const P2P_CARRYOVER_MIN_RATING_PCT = 75;
+
+function getCurrentP2PSeasonWindow(nowMs = Date.now()): { seasonNumber: number; seasonStartIso: string } {
+  const seasonLengthMs = 21 * 86_400_000;
+  const epochMs = Date.UTC(2026, 10, 16, 0, 0, 0);
+  const elapsed = Math.max(0, nowMs - epochMs);
+  const seasonNumber = Math.floor(elapsed / seasonLengthMs) + 1;
+  const seasonStartMs = epochMs + (seasonNumber - 1) * seasonLengthMs;
+  return {
+    seasonNumber,
+    seasonStartIso: new Date(seasonStartMs).toISOString(),
+  };
+}
+
+function getP2PSpeedScorePct(avgResponseSec: number): number {
+  const sec = Math.max(0, Number(avgResponseSec) || 0);
+  if (sec <= 5 * 60) return 100;
+  if (sec <= 15 * 60) return 95;
+  if (sec <= 30 * 60) return 90;
+  if (sec <= 60 * 60) return 80;
+  if (sec <= 90 * 60) return 70;
+  if (sec <= 120 * 60) return 55;
+  return 40;
+}
+
+function sanitizeP2PAutoSleepMin(raw: unknown): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 0) return P2P_DEFAULT_AUTO_SLEEP_MIN;
+  if (n === 0) return 0;
+  return Math.max(15, Math.min(720, n));
+}
+
+function isP2PMakerSleeping(
+  lastActiveMs: number,
+  autoSleepMin: number,
+  manualOffline: boolean,
+  nowMs = Date.now()
+): boolean {
+  if (manualOffline) return true;
+  const mins = sanitizeP2PAutoSleepMin(autoSleepMin);
+  if (mins <= 0) return false;
+  if (!Number.isFinite(lastActiveMs) || lastActiveMs <= 0) return false;
+  return nowMs - lastActiveMs > mins * 60_000;
+}
 
 interface ServerP2PTrustProfile {
   tier: 'newbie' | 'elite' | 'trusted' | 'standard' | 'shaky' | 'scammer';
@@ -3165,6 +3211,7 @@ function getServerP2PTrustProfile(trust: {
   ratingPct: number | null;
   ratedDeals: number;
   scamStrikes: number;
+  prevSeasonRatingPct?: number | null;
 }): ServerP2PTrustProfile {
   const strikes = Math.max(0, Math.floor(Number(trust.scamStrikes) || 0));
   const rated = Math.max(0, Math.floor(Number(trust.ratedDeals) || 0));
@@ -3176,7 +3223,14 @@ function getServerP2PTrustProfile(trust: {
   if (strikes >= 2 && (rating === null || rating < 50)) {
     return { tier: 'scammer', maxDealUsd: 75, maxDealsPerDay: 2, p2pFeeRate: 0.045 };
   }
-  if (rated < P2P_MIN_REVIEWS_FOR_RATING || rating === null) {
+  if (rated < P2P_MIN_DEALS_FOR_RATING || rating === null) {
+    if (
+      trust.prevSeasonRatingPct !== null &&
+      trust.prevSeasonRatingPct !== undefined &&
+      Number(trust.prevSeasonRatingPct) >= P2P_CARRYOVER_MIN_RATING_PCT
+    ) {
+      return { tier: 'newbie', maxDealUsd: 1_200, maxDealsPerDay: 7, p2pFeeRate: 0.012 };
+    }
     return { tier: 'newbie', maxDealUsd: P2P_NEWBIE_MAX_DEAL_USD, maxDealsPerDay: 4, p2pFeeRate: 0.015 };
   }
   if (rating >= 98) return { tier: 'elite', maxDealUsd: 10_000, maxDealsPerDay: 15, p2pFeeRate: 0.004 };
@@ -3501,56 +3555,127 @@ async function recomputePlayerP2PTrust(targetUserId: number): Promise<{
   ratingPct: number | null;
   ratedDeals: number;
   scamStrikes: number;
+  completionPct: number | null;
+  avgResponseSec: number | null;
+  speedPct: number | null;
+  seasonNumber: number;
+  prevSeasonRatingPct: number | null;
+  likesCount: number;
+  dislikesCount: number;
 }> {
-  const [{ data: playerRow }, { data: reviews }] = await Promise.all([
+  const { seasonNumber, seasonStartIso } = getCurrentP2PSeasonWindow();
+  const [{ data: playerRow }, { data: deals }, { data: reviews }] = await Promise.all([
     db
       .from('players')
-      .select('p2p_scam_strikes')
+      .select('p2p_trust_score, p2p_trust_season, p2p_prev_season_rating')
       .eq('user_id', targetUserId)
       .maybeSingle(),
     db
-      .from('p2p_reviews')
-      .select('reviewer_user_id, rating, is_scam_flag, weight, created_at')
-      .eq('target_user_id', targetUserId)
+      .from('p2p_deals')
+      .select('maker_user_id, taker_user_id, status, created_at, payer_marked_paid_at, settled_at, expired_fault')
+      .or(`maker_user_id.eq.${targetUserId},taker_user_id.eq.${targetUserId}`)
+      .gte('created_at', seasonStartIso)
+      .in('status', ['completed', 'expired', 'disputed_scam_caught', 'completed_scam'])
       .order('created_at', { ascending: true })
       .limit(500),
+    db
+      .from('p2p_reviews')
+      .select('rating')
+      .eq('target_user_id', targetUserId)
+      .limit(1000),
   ]);
 
-  const lastByReviewer = new Map<number, number>();
-  const counted: Array<{ rating: number; weight: number; isScam: boolean }> = [];
-  for (const r of reviews || []) {
-    const revUid = Number(r.reviewer_user_id);
-    const createdMs = Date.parse(String(r.created_at || '')) || 0;
-    const isScam = Boolean(r.is_scam_flag);
-    const prevMs = lastByReviewer.get(revUid);
-    if (!isScam && prevMs !== undefined && createdMs - prevMs < P2P_PAIR_COOLDOWN_MS) {
-      continue;
-    }
-    lastByReviewer.set(revUid, createdMs);
-    counted.push({
-      rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 1))),
-      weight: Math.max(0.25, Math.min(1.5, Number(r.weight) || 1)),
-      isScam,
-    });
+  const prevStoredSeason = Math.max(0, Math.floor(Number(playerRow?.p2p_trust_season) || 0));
+  let prevSeasonRatingPct =
+    playerRow?.p2p_prev_season_rating === null || playerRow?.p2p_prev_season_rating === undefined
+      ? null
+      : Number(playerRow.p2p_prev_season_rating);
+  if (prevStoredSeason > 0 && prevStoredSeason < seasonNumber) {
+    prevSeasonRatingPct =
+      playerRow?.p2p_trust_score === null || playerRow?.p2p_trust_score === undefined
+        ? prevSeasonRatingPct
+        : Number(playerRow.p2p_trust_score);
   }
 
-  const scamStrikes = Math.max(
-    Math.floor(Number(playerRow?.p2p_scam_strikes) || 0),
-    counted.filter((c) => c.isScam).length
-  );
-  const ratedDeals = counted.length;
-  let ratingPct: number | null = null;
-  if (ratedDeals > 0) {
-    let sum = 0;
-    let totalW = 0;
-    for (const c of counted) {
-      sum += (c.rating / 5) * 100 * c.weight;
-      totalW += c.weight;
+  const pairDayCount = new Map<string, number>();
+  let totalCounted = 0;
+  let completedDeals = 0;
+  let scamStrikes = 0;
+  const responseSecSamples: number[] = [];
+
+  for (const d of deals || []) {
+    const makerId = Number(d.maker_user_id);
+    const takerId = Number(d.taker_user_id);
+    const isMaker = makerId === targetUserId;
+    const isTaker = takerId === targetUserId;
+    if (!isMaker && !isTaker) continue;
+
+    const st = String(d.status || '');
+    const createdMs = Date.parse(String(d.created_at || '')) || 0;
+    const paidMs = d.payer_marked_paid_at ? Date.parse(String(d.payer_marked_paid_at)) || null : null;
+    const settledMs = d.settled_at ? Date.parse(String(d.settled_at)) || null : null;
+    const counterpartyId = isMaker ? takerId : makerId;
+    const pairKey = `${counterpartyId}:${new Date(createdMs).toISOString().slice(0, 10)}`;
+
+    if (st === 'completed') {
+      const seenToday = pairDayCount.get(pairKey) || 0;
+      if (seenToday >= 2) continue;
+      pairDayCount.set(pairKey, seenToday + 1);
+
+      totalCounted += 1;
+      completedDeals += 1;
+
+      if (isTaker && paidMs && createdMs) {
+        responseSecSamples.push(Math.max(0, Math.min(7200, (paidMs - createdMs) / 1000)));
+      } else if (isMaker && settledMs && (paidMs || createdMs)) {
+        const startMs = paidMs || createdMs;
+        responseSecSamples.push(Math.max(0, Math.min(7200, (settledMs - startMs) / 1000)));
+      }
+    } else if (st === 'expired') {
+      const fault =
+        d.expired_fault === 'maker' || d.expired_fault === 'taker'
+          ? String(d.expired_fault)
+          : paidMs
+            ? 'maker'
+            : 'taker';
+      if ((fault === 'taker' && isTaker) || (fault === 'maker' && isMaker)) {
+        totalCounted += 1;
+      }
+    } else if (st === 'disputed_scam_caught' || st === 'completed_scam') {
+      if (isTaker) {
+        totalCounted += 1;
+        scamStrikes += 1;
+      }
     }
-    const basePct = totalW > 0 ? sum / totalW : 0;
-    const penalized = Math.max(0, Math.min(100, basePct - scamStrikes * P2P_SCAM_STRIKE_PENALTY_PCT));
-    if (ratedDeals >= P2P_MIN_REVIEWS_FOR_RATING || scamStrikes >= 2) {
-      ratingPct = Number(penalized.toFixed(1));
+  }
+
+  let likesCount = 0;
+  let dislikesCount = 0;
+  for (const r of reviews || []) {
+    const rt = Number(r.rating) || 0;
+    if (rt >= 4) likesCount += 1;
+    else if (rt <= 2) dislikesCount += 1;
+  }
+
+  let completionPct: number | null = null;
+  let avgResponseSec: number | null = null;
+  let speedPct: number | null = null;
+  let ratingPct: number | null = null;
+
+  if (totalCounted > 0) {
+    completionPct = Number(((completedDeals / totalCounted) * 100).toFixed(1));
+    avgResponseSec =
+      responseSecSamples.length > 0
+        ? Math.round(responseSecSamples.reduce((a, b) => a + b, 0) / responseSecSamples.length)
+        : null;
+    speedPct = avgResponseSec !== null ? getP2PSpeedScorePct(avgResponseSec) : 0;
+    const baseScore = completionPct * P2P_COMPLETION_WEIGHT + speedPct * P2P_SPEED_WEIGHT;
+    const penalized = Math.max(0, Math.min(100, baseScore - scamStrikes * P2P_SCAM_STRIKE_PENALTY_PCT));
+    const rounded = Number(penalized.toFixed(1));
+    if (scamStrikes >= 2) {
+      ratingPct = Math.min(45, rounded);
+    } else if (totalCounted >= P2P_MIN_DEALS_FOR_RATING) {
+      ratingPct = rounded;
     }
   } else if (scamStrikes >= 2) {
     ratingPct = Math.max(0, 45 - scamStrikes * 10);
@@ -3560,12 +3685,30 @@ async function recomputePlayerP2PTrust(targetUserId: number): Promise<{
     .from('players')
     .update({
       p2p_trust_score: ratingPct,
-      p2p_rated_deals: ratedDeals,
+      p2p_rated_deals: totalCounted,
       p2p_scam_strikes: scamStrikes,
+      p2p_completion_pct: completionPct,
+      p2p_avg_response_sec: avgResponseSec,
+      p2p_speed_pct: speedPct,
+      p2p_trust_season: seasonNumber,
+      p2p_prev_season_rating: prevSeasonRatingPct,
+      p2p_likes: likesCount,
+      p2p_dislikes: dislikesCount,
     })
     .eq('user_id', targetUserId);
 
-  return { ratingPct, ratedDeals, scamStrikes };
+  return {
+    ratingPct,
+    ratedDeals: totalCounted,
+    scamStrikes,
+    completionPct,
+    avgResponseSec,
+    speedPct,
+    seasonNumber,
+    prevSeasonRatingPct,
+    likesCount,
+    dislikesCount,
+  };
 }
 
 async function applyP2PSaveMutation(
@@ -3705,18 +3848,27 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
   const nowIso = new Date().toISOString();
   const { data: expiredDeals } = await db
     .from('p2p_deals')
-    .select('id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, usd_total')
-    .eq('status', 'active')
+    .select(
+      'id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, usd_total, status, taker_escrow_locked, is_scam_attempt'
+    )
+    .in('status', ['active', 'paid'])
     .lt('expires_at', nowIso)
     .or(`maker_user_id.eq.${uid},taker_user_id.eq.${uid}`)
     .limit(20);
 
   for (const deal of expiredDeals || []) {
+    const prevStatus = String(deal.status);
+    const expiredFault: 'taker' | 'maker' = prevStatus === 'paid' ? 'maker' : 'taker';
     const { data: updated } = await db
       .from('p2p_deals')
-      .update({ status: 'expired', settled_at: nowIso, updated_at: nowIso })
+      .update({
+        status: 'expired',
+        expired_fault: expiredFault,
+        settled_at: nowIso,
+        updated_at: nowIso,
+      })
       .eq('id', deal.id)
-      .eq('status', 'active')
+      .eq('status', prevStatus)
       .select('id');
     if (!updated || updated.length === 0) continue;
 
@@ -3725,24 +3877,49 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
       .update({ status: 'cancelled', updated_at: nowIso })
       .eq('id', deal.order_id);
 
-    const makerIsBuyer = Number(deal.maker_user_id) === Number(deal.buyer_user_id);
-    await db.from('p2p_settlements').insert({
-      user_id: Number(deal.maker_user_id),
-      deal_id: Number(deal.id),
-      order_id: Number(deal.order_id),
-      balance_delta: makerIsBuyer ? Number(deal.usd_total) : 0,
-      coin_id: makerIsBuyer ? null : String(deal.coin_id),
-      coin_delta: makerIsBuyer ? 0 : Number(deal.qty),
-      deals_count_delta: 0,
-      reason: `Возврат эскроу по истёкшей сделке #${deal.id}`,
-    });
+    const makerId = Number(deal.maker_user_id);
+    const takerId = Number(deal.taker_user_id);
+    const buyerId = Number(deal.buyer_user_id);
+    const makerIsBuyer = makerId === buyerId;
+    const takerIsBuyer = takerId === buyerId;
+
+    const refunds: Record<string, unknown>[] = [
+      {
+        user_id: makerId,
+        deal_id: Number(deal.id),
+        order_id: Number(deal.order_id),
+        balance_delta: makerIsBuyer ? Number(deal.usd_total) : 0,
+        coin_id: makerIsBuyer ? null : String(deal.coin_id),
+        coin_delta: makerIsBuyer ? 0 : Number(deal.qty),
+        deals_count_delta: 0,
+        reason: `Возврат эскроу по истёкшей сделке #${deal.id}`,
+      },
+    ];
+    if (prevStatus === 'paid' && Boolean(deal.taker_escrow_locked) && !Boolean(deal.is_scam_attempt)) {
+      refunds.push({
+        user_id: takerId,
+        deal_id: Number(deal.id),
+        order_id: Number(deal.order_id),
+        balance_delta: takerIsBuyer ? Number(deal.usd_total) : 0,
+        coin_id: takerIsBuyer ? null : String(deal.coin_id),
+        coin_delta: takerIsBuyer ? 0 : Number(deal.qty),
+        deals_count_delta: 0,
+        reason: `Возврат эскроу по истёкшей сделке #${deal.id} (создатель не подтвердил за 2ч)`,
+      });
+    }
+    await db.from('p2p_settlements').insert(refunds);
 
     await db.from('p2p_deal_messages').insert({
       deal_id: Number(deal.id),
-      sender_user_id: Number(deal.maker_user_id),
+      sender_user_id: makerId,
       is_system: true,
-      text: '⏰ Время сделки вышло. Эскроу возвращён создателю ордера.',
+      text:
+        prevStatus === 'paid'
+          ? '⏰ Создатель ордера не подтвердил сделку за 2ч. Сделка отменена, замороженные активы возвращены владельцам.'
+          : '⏰ Время на перевод (2ч) вышло. Сделка отменена, эскроу возвращён создателю ордера.',
     });
+
+    await recomputePlayerP2PTrust(expiredFault === 'maker' ? makerId : takerId);
   }
 }
 
@@ -8132,9 +8309,16 @@ Deno.serve(async (request) => {
     // --- Real Player-to-Player (P2P) Exchange Routes ------------------------
     if (action === 'p2p/board' && request.method === 'GET') {
       const todayKey = getP2PUtcDateKey();
-      const { data: mePlayer } = await db
+      const { seasonNumber } = getCurrentP2PSeasonWindow();
+      const nowIso = new Date().toISOString();
+
+      await db.from('players').update({ updated_at: nowIso }).eq('user_id', userId);
+
+      let { data: mePlayer } = await db
         .from('players')
-        .select('user_id, is_banned, cheat_reason, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date')
+        .select(
+          'user_id, is_banned, cheat_reason, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date, p2p_completion_pct, p2p_avg_response_sec, p2p_speed_pct, p2p_trust_season, p2p_prev_season_rating, p2p_auto_sleep_min, p2p_manual_offline, p2p_likes, p2p_dislikes'
+        )
         .eq('user_id', userId)
         .maybeSingle();
       if (mePlayer?.is_banned) {
@@ -8142,6 +8326,18 @@ Deno.serve(async (request) => {
       }
 
       await expireStaleP2PDealsForUser(userId);
+
+      if (mePlayer && Number(mePlayer.p2p_trust_season || 0) !== seasonNumber) {
+        await recomputePlayerP2PTrust(userId);
+        const refreshed = await db
+          .from('players')
+          .select(
+            'user_id, is_banned, cheat_reason, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date, p2p_completion_pct, p2p_avg_response_sec, p2p_speed_pct, p2p_trust_season, p2p_prev_season_rating, p2p_auto_sleep_min, p2p_manual_offline, p2p_likes, p2p_dislikes'
+          )
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (refreshed.data) mePlayer = refreshed.data;
+      }
 
       const [{ data: openOrders }, { data: myDeals }, { data: myReviews }, { data: unclaimedRows }] =
         await Promise.all([
@@ -8154,7 +8350,7 @@ Deno.serve(async (request) => {
           db
             .from('p2p_deals')
             .select(
-              'id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, rate, usd_total, fee_rate, method, maker_escrow_locked, taker_escrow_locked, payer_marked_paid_at, status, expires_at, settled_at, created_at'
+              'id, order_id, maker_user_id, taker_user_id, buyer_user_id, seller_user_id, coin_id, qty, rate, usd_total, fee_rate, method, maker_escrow_locked, taker_escrow_locked, payer_marked_paid_at, status, expired_fault, expires_at, settled_at, created_at'
             )
             .or(`maker_user_id.eq.${userId},taker_user_id.eq.${userId}`)
             .order('created_at', { ascending: false })
@@ -8181,7 +8377,9 @@ Deno.serve(async (request) => {
 
       const { data: playersList } = await db
         .from('players')
-        .select('user_id, display_name, username, avatar, syndicate_tag, updated_at, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes')
+        .select(
+          'user_id, display_name, username, avatar, syndicate_tag, updated_at, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_completion_pct, p2p_avg_response_sec, p2p_auto_sleep_min, p2p_manual_offline, p2p_likes, p2p_dislikes'
+        )
         .in('user_id', Array.from(relatedIds));
 
       const nowMs = Date.now();
@@ -8193,53 +8391,83 @@ Deno.serve(async (request) => {
           avatar: string;
           tag: string;
           isOnline: boolean;
+          isSleeping: boolean;
           ratingPct: number | null;
           ratedDeals: number;
           scamStrikes: number;
+          completionPct: number | null;
+          avgResponseSec: number | null;
+          likesCount: number;
+          dislikesCount: number;
         }
       >();
       for (const p of playersList || []) {
         const uid = Number(p.user_id);
         const updMs = p.updated_at ? Date.parse(String(p.updated_at)) : 0;
+        const autoSleepMin = sanitizeP2PAutoSleepMin(p.p2p_auto_sleep_min);
+        const manualOffline = Boolean(p.p2p_manual_offline);
         playerMap.set(uid, {
           userId: uid,
           nick: String(p.display_name || p.username || `Trader#${uid}`),
           avatar: String(p.avatar || '🥷'),
           tag: String(p.syndicate_tag || ''),
-          isOnline: Boolean(updMs && nowMs - updMs <= 90_000),
+          isOnline: Boolean(updMs && nowMs - updMs <= 90_000) && !manualOffline,
+          isSleeping: isP2PMakerSleeping(updMs, autoSleepMin, manualOffline, nowMs),
           ratingPct:
             p.p2p_trust_score === null || p.p2p_trust_score === undefined
               ? null
               : Number(p.p2p_trust_score),
           ratedDeals: Math.max(0, Math.floor(Number(p.p2p_rated_deals) || 0)),
           scamStrikes: Math.max(0, Math.floor(Number(p.p2p_scam_strikes) || 0)),
+          completionPct:
+            p.p2p_completion_pct === null || p.p2p_completion_pct === undefined
+              ? null
+              : Number(p.p2p_completion_pct),
+          avgResponseSec:
+            p.p2p_avg_response_sec === null || p.p2p_avg_response_sec === undefined
+              ? null
+              : Math.max(0, Math.round(Number(p.p2p_avg_response_sec))),
+          likesCount: Math.max(0, Math.floor(Number(p.p2p_likes) || 0)),
+          dislikesCount: Math.max(0, Math.floor(Number(p.p2p_dislikes) || 0)),
         });
       }
 
       const reviewedDealIds = new Set<number>((myReviews || []).map((r) => Number(r.deal_id)));
 
-      const formattedOrders = (openOrders || []).map((o) => {
-        const maker = playerMap.get(Number(o.maker_user_id));
-        return {
-          id: Number(o.id),
-          makerUserId: Number(o.maker_user_id),
-          isOwn: Number(o.maker_user_id) === userId,
-          makerNick: maker?.nick || `Trader#${o.maker_user_id}`,
-          makerAvatar: maker?.avatar || '🥷',
-          makerTag: maker?.tag || '',
-          makerOnline: Boolean(maker?.isOnline),
-          makerRatingPct: maker?.ratingPct ?? null,
-          makerRatedDeals: maker?.ratedDeals ?? 0,
-          makerScamStrikes: maker?.scamStrikes ?? 0,
-          side: o.side as 'buy' | 'sell',
-          coinId: String(o.coin_id),
-          qty: Number(o.qty),
-          rate: Number(o.rate),
-          usdTotal: Number(o.usd_total),
-          method: String(o.method),
-          createdAt: String(o.created_at),
-        };
-      });
+      const formattedOrders = (openOrders || [])
+        .filter((o) => {
+          const isOwn = Number(o.maker_user_id) === userId;
+          if (isOwn) return true;
+          const maker = playerMap.get(Number(o.maker_user_id));
+          return !maker?.isSleeping;
+        })
+        .map((o) => {
+          const maker = playerMap.get(Number(o.maker_user_id));
+          return {
+            id: Number(o.id),
+            makerUserId: Number(o.maker_user_id),
+            isOwn: Number(o.maker_user_id) === userId,
+            makerNick: maker?.nick || `Trader#${o.maker_user_id}`,
+            makerAvatar: maker?.avatar || '🥷',
+            makerTag: maker?.tag || '',
+            makerOnline: Boolean(maker?.isOnline),
+            makerSleeping: Boolean(maker?.isSleeping),
+            makerRatingPct: maker?.ratingPct ?? null,
+            makerRatedDeals: maker?.ratedDeals ?? 0,
+            makerScamStrikes: maker?.scamStrikes ?? 0,
+            makerCompletionPct: maker?.completionPct ?? null,
+            makerAvgResponseSec: maker?.avgResponseSec ?? null,
+            makerLikes: maker?.likesCount ?? 0,
+            makerDislikes: maker?.dislikesCount ?? 0,
+            side: o.side as 'buy' | 'sell',
+            coinId: String(o.coin_id),
+            qty: Number(o.qty),
+            rate: Number(o.rate),
+            usdTotal: Number(o.usd_total),
+            method: String(o.method),
+            createdAt: String(o.created_at),
+          };
+        });
 
       const formattedDeals = (myDeals || []).map((d) => {
         const dealId = Number(d.id);
@@ -8252,27 +8480,27 @@ Deno.serve(async (request) => {
         const counterpartyId = makerId === userId ? takerId : makerId;
         const counterparty = playerMap.get(counterpartyId);
         const st = String(d.status);
+        const expiredFault =
+          d.expired_fault === 'maker' || d.expired_fault === 'taker'
+            ? (String(d.expired_fault) as 'maker' | 'taker')
+            : null;
 
         let canReview = false;
-        let allowedMinStars = 4;
-        let allowedMaxStars = 5;
+        const allowedMinStars = 1;
+        const allowedMaxStars = 5;
         let allowScamFlag = false;
 
         if (!reviewedDealIds.has(dealId)) {
           if (st === 'completed') {
             canReview = true;
-            allowedMinStars = 4;
-            allowedMaxStars = 5;
-            allowScamFlag = false;
-          } else if (st === 'expired' && userId === makerId) {
-            canReview = true;
-            allowedMinStars = 1;
-            allowedMaxStars = 3;
-            allowScamFlag = false;
+          } else if (st === 'expired') {
+            if (expiredFault === 'maker') {
+              canReview = userId === takerId;
+            } else {
+              canReview = userId === makerId;
+            }
           } else if ((st === 'completed_scam' || st === 'disputed_scam_caught') && userId === makerId) {
             canReview = true;
-            allowedMinStars = 1;
-            allowedMaxStars = 2;
             allowScamFlag = true;
           }
         }
@@ -8297,6 +8525,10 @@ Deno.serve(async (request) => {
           counterpartyRatingPct: counterparty?.ratingPct ?? null,
           counterpartyRatedDeals: counterparty?.ratedDeals ?? 0,
           counterpartyScamStrikes: counterparty?.scamStrikes ?? 0,
+          counterpartyCompletionPct: counterparty?.completionPct ?? null,
+          counterpartyAvgResponseSec: counterparty?.avgResponseSec ?? null,
+          counterpartyLikes: counterparty?.likesCount ?? 0,
+          counterpartyDislikes: counterparty?.dislikesCount ?? 0,
           makerNick: maker?.nick || `Trader#${makerId}`,
           takerNick: taker?.nick || `Trader#${takerId}`,
           coinId: String(d.coin_id),
@@ -8309,6 +8541,7 @@ Deno.serve(async (request) => {
           takerEscrowLocked: Boolean(d.taker_escrow_locked),
           payerMarkedPaidAt: d.payer_marked_paid_at ? String(d.payer_marked_paid_at) : null,
           status: st,
+          expiredFault,
           expiresAt: String(d.expires_at),
           settledAt: d.settled_at ? String(d.settled_at) : null,
           createdAt: String(d.created_at),
@@ -8327,6 +8560,27 @@ Deno.serve(async (request) => {
         ratedDeals: Math.max(0, Math.floor(Number(mePlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(mePlayer?.p2p_scam_strikes) || 0)),
         dealsToday: getPlayerDealsToday(mePlayer, todayKey),
+        completionPct:
+          mePlayer?.p2p_completion_pct === null || mePlayer?.p2p_completion_pct === undefined
+            ? null
+            : Number(mePlayer.p2p_completion_pct),
+        avgResponseSec:
+          mePlayer?.p2p_avg_response_sec === null || mePlayer?.p2p_avg_response_sec === undefined
+            ? null
+            : Math.max(0, Math.round(Number(mePlayer.p2p_avg_response_sec))),
+        speedPct:
+          mePlayer?.p2p_speed_pct === null || mePlayer?.p2p_speed_pct === undefined
+            ? null
+            : Number(mePlayer.p2p_speed_pct),
+        seasonNumber,
+        prevSeasonRatingPct:
+          mePlayer?.p2p_prev_season_rating === null || mePlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(mePlayer.p2p_prev_season_rating),
+        likesCount: Math.max(0, Math.floor(Number(mePlayer?.p2p_likes) || 0)),
+        dislikesCount: Math.max(0, Math.floor(Number(mePlayer?.p2p_dislikes) || 0)),
+        autoSleepMin: sanitizeP2PAutoSleepMin(mePlayer?.p2p_auto_sleep_min),
+        manualOffline: Boolean(mePlayer?.p2p_manual_offline),
       };
 
       return json(
@@ -8340,6 +8594,86 @@ Deno.serve(async (request) => {
           orders: formattedOrders,
           deals: formattedDeals,
           unclaimedSettlementsCount: Array.isArray(unclaimedRows) ? unclaimedRows.length : 0,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'p2p/settings' && request.method === 'POST') {
+      const body = await readBody(request, 2_000);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+      const autoSleepMin = sanitizeP2PAutoSleepMin(body.autoSleepMin);
+      const manualOffline = Boolean(body.manualOffline);
+
+      await db
+        .from('players')
+        .update({
+          p2p_auto_sleep_min: autoSleepMin,
+          p2p_manual_offline: manualOffline,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId);
+
+      return json({ ok: true, autoSleepMin, manualOffline }, 200, origin);
+    }
+
+    if (action === 'p2p/reviews' && request.method === 'GET') {
+      const rawTarget = Number(url.searchParams.get('userId') || userId);
+      const targetUserId = Number.isSafeInteger(rawTarget) && rawTarget > 0 ? rawTarget : userId;
+
+      const [{ data: targetPlayer }, { data: rows }] = await Promise.all([
+        db
+          .from('players')
+          .select('user_id, display_name, username, avatar, p2p_likes, p2p_dislikes')
+          .eq('user_id', targetUserId)
+          .maybeSingle(),
+        db
+          .from('p2p_reviews')
+          .select('id, deal_id, reviewer_user_id, rating, comment, verified_outcome, created_at')
+          .eq('target_user_id', targetUserId)
+          .order('created_at', { ascending: false })
+          .limit(30),
+      ]);
+
+      const reviewerIds = Array.from(new Set((rows || []).map((r) => Number(r.reviewer_user_id))));
+      const { data: reviewers } = reviewerIds.length
+        ? await db
+            .from('players')
+            .select('user_id, display_name, username, avatar')
+            .in('user_id', reviewerIds)
+        : { data: [] };
+      const rMap = new Map<number, { nick: string; avatar: string }>();
+      for (const r of reviewers || []) {
+        rMap.set(Number(r.user_id), {
+          nick: String(r.display_name || r.username || `Trader#${r.user_id}`),
+          avatar: String(r.avatar || '🥷'),
+        });
+      }
+
+      return json(
+        {
+          ok: true,
+          targetUserId,
+          nick: String(targetPlayer?.display_name || targetPlayer?.username || `Trader#${targetUserId}`),
+          avatar: String(targetPlayer?.avatar || '🥷'),
+          likesCount: Math.max(0, Math.floor(Number(targetPlayer?.p2p_likes) || 0)),
+          dislikesCount: Math.max(0, Math.floor(Number(targetPlayer?.p2p_dislikes) || 0)),
+          reviews: (rows || []).map((r) => {
+            const rid = Number(r.reviewer_user_id);
+            const info = rMap.get(rid);
+            return {
+              id: Number(r.id),
+              dealId: Number(r.deal_id),
+              reviewerUserId: rid,
+              reviewerNick: info?.nick || `Trader#${rid}`,
+              reviewerAvatar: info?.avatar || '🥷',
+              sentiment: Number(r.rating) >= 4 ? ('like' as const) : ('dislike' as const),
+              comment: String(r.comment || ''),
+              verifiedOutcome: String(r.verified_outcome || 'completed_honest'),
+              createdAt: String(r.created_at),
+            };
+          }),
         },
         200,
         origin
@@ -8377,7 +8711,9 @@ Deno.serve(async (request) => {
       const [{ data: mePlayer }, { data: myOpenOrders }] = await Promise.all([
         db
           .from('players')
-          .select('is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date')
+          .select(
+            'is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_prev_season_rating, p2p_deals_today, p2p_deals_date'
+          )
           .eq('user_id', userId)
           .maybeSingle(),
         db
@@ -8396,6 +8732,10 @@ Deno.serve(async (request) => {
             : Number(mePlayer.p2p_trust_score),
         ratedDeals: Math.max(0, Math.floor(Number(mePlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(mePlayer?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          mePlayer?.p2p_prev_season_rating === null || mePlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(mePlayer.p2p_prev_season_rating),
       };
       const profile = getServerP2PTrustProfile(trust);
       const dealsToday = getPlayerDealsToday(mePlayer, todayKey);
@@ -8441,7 +8781,6 @@ Deno.serve(async (request) => {
         .single();
 
       if (insertErr) {
-        // Refund on unexpected DB error
         await applyP2PSaveMutation(userId, {
           balanceDelta: lockedUsd,
           coinDeltas: lockedCoinQty > 0 ? { [coinId]: lockedCoinQty } : {},
@@ -8529,7 +8868,9 @@ Deno.serve(async (request) => {
       const [{ data: takerPlayer }, { data: candidateOrder }] = await Promise.all([
         db
           .from('players')
-          .select('user_id, display_name, username, is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_deals_today, p2p_deals_date')
+          .select(
+            'user_id, display_name, username, is_banned, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_prev_season_rating, p2p_deals_today, p2p_deals_date'
+          )
           .eq('user_id', userId)
           .maybeSingle(),
         db
@@ -8547,6 +8888,28 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'cannot_take_own_order' }, 400, origin);
       }
 
+      const makerUserId = Number(candidateOrder.maker_user_id);
+      const { data: makerPlayer } = await db
+        .from('players')
+        .select(
+          'display_name, username, updated_at, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes, p2p_prev_season_rating, p2p_auto_sleep_min, p2p_manual_offline'
+        )
+        .eq('user_id', makerUserId)
+        .maybeSingle();
+
+      const nowMs = Date.now();
+      const makerUpdMs = makerPlayer?.updated_at ? Date.parse(String(makerPlayer.updated_at)) : 0;
+      if (
+        isP2PMakerSleeping(
+          makerUpdMs,
+          sanitizeP2PAutoSleepMin(makerPlayer?.p2p_auto_sleep_min),
+          Boolean(makerPlayer?.p2p_manual_offline),
+          nowMs
+        )
+      ) {
+        return json({ ok: false, error: 'maker_sleeping' }, 400, origin);
+      }
+
       const takerTrust = {
         ratingPct:
           takerPlayer?.p2p_trust_score === null || takerPlayer?.p2p_trust_score === undefined
@@ -8554,6 +8917,10 @@ Deno.serve(async (request) => {
             : Number(takerPlayer.p2p_trust_score),
         ratedDeals: Math.max(0, Math.floor(Number(takerPlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(takerPlayer?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          takerPlayer?.p2p_prev_season_rating === null || takerPlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(takerPlayer.p2p_prev_season_rating),
       };
       const takerProfile = getServerP2PTrustProfile(takerTrust);
       const takerDealsToday = getPlayerDealsToday(takerPlayer, todayKey);
@@ -8569,7 +8936,6 @@ Deno.serve(async (request) => {
         );
       }
 
-      const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
       const { data: lockedOrder } = await db
         .from('p2p_orders')
@@ -8584,13 +8950,6 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'order_already_taken' }, 409, origin);
       }
 
-      const makerUserId = Number(lockedOrder.maker_user_id);
-      const { data: makerPlayer } = await db
-        .from('players')
-        .select('display_name, username, p2p_trust_score, p2p_rated_deals, p2p_scam_strikes')
-        .eq('user_id', makerUserId)
-        .maybeSingle();
-
       const makerProfile = getServerP2PTrustProfile({
         ratingPct:
           makerPlayer?.p2p_trust_score === null || makerPlayer?.p2p_trust_score === undefined
@@ -8598,10 +8957,12 @@ Deno.serve(async (request) => {
             : Number(makerPlayer.p2p_trust_score),
         ratedDeals: Math.max(0, Math.floor(Number(makerPlayer?.p2p_rated_deals) || 0)),
         scamStrikes: Math.max(0, Math.floor(Number(makerPlayer?.p2p_scam_strikes) || 0)),
+        prevSeasonRatingPct:
+          makerPlayer?.p2p_prev_season_rating === null || makerPlayer?.p2p_prev_season_rating === undefined
+            ? null
+            : Number(makerPlayer.p2p_prev_season_rating),
       });
 
-      // If maker posted 'sell', maker sells coins -> buyer is taker, seller is maker
-      // If maker posted 'buy', maker buys coins -> buyer is maker, seller is taker
       const buyerUserId = lockedOrder.side === 'sell' ? userId : makerUserId;
       const sellerUserId = lockedOrder.side === 'sell' ? makerUserId : userId;
       const expiresAtIso = new Date(nowMs + P2P_DEAL_WINDOW_MS).toISOString();
@@ -8638,7 +8999,7 @@ Deno.serve(async (request) => {
           deal_id: Number(deal.id),
           sender_user_id: userId,
           is_system: true,
-          text: `🤝 ${takerNick} взял ордер #${lockedOrder.id} в исполнение. Активы создателя заморожены в эскроу сервера.`,
+          text: `🤝 ${takerNick} взял ордер #${lockedOrder.id} в исполнение. Активы создателя заморожены в эскроу. На перевод даётся 2 часа.`,
         }),
       ]);
 
@@ -8647,7 +9008,7 @@ Deno.serve(async (request) => {
         makerUserId,
         `🤝 Ваш P2P-ордер #${lockedOrder.id} на ${sideText} ${lockedOrder.qty} ${lockedOrder.coin_id} ($${lockedOrder.usd_total}) взяли в исполнение!\n` +
           `Контрагент: ${takerNick}\n` +
-          `Зайдите в игру → Рынок → Обмен → Сделки, чтобы открыть диалог и подтвердить обмен.`
+          `У контрагента 2 часа на перевод. Зайдите в игру → Рынок → Обмен → Сделки.`
       );
 
       return json({ ok: true, dealId: Number(deal.id), deal }, 200, origin);
@@ -8791,14 +9152,15 @@ Deno.serve(async (request) => {
           return json({ ok: false, error: debitRes.error }, 400, origin);
         }
       } else {
-        // Street scam attempt: no actual asset transferred, only collateral risk if caught
         scamCollateral = Number(
           Math.max(P2P_MIN_SCAM_FINE_USD, Number(deal.usd_total) * P2P_SCAM_FINE_RATE).toFixed(2)
         );
         debitRes = { ok: true, adminRevision: 0, appliedBalanceDelta: 0, appliedCoinDeltas: {} };
       }
 
-      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const nextExpiresIso = new Date(nowMs + P2P_DEAL_WINDOW_MS).toISOString();
       const { data: updated } = await db
         .from('p2p_deals')
         .update({
@@ -8807,6 +9169,7 @@ Deno.serve(async (request) => {
           is_scam_attempt: attemptScam,
           scam_collateral_usd: scamCollateral,
           payer_marked_paid_at: nowIso,
+          expires_at: nextExpiresIso,
           updated_at: nowIso,
         })
         .eq('id', dealId)
@@ -8814,7 +9177,6 @@ Deno.serve(async (request) => {
         .select('id');
 
       if (!updated || updated.length === 0) {
-        // Race guard: refund if we already debited
         if (!attemptScam) {
           await applyP2PSaveMutation(userId, {
             balanceDelta: takerIsBuyer ? Number(deal.usd_total) : 0,
@@ -8828,12 +9190,12 @@ Deno.serve(async (request) => {
         deal_id: dealId,
         sender_user_id: userId,
         is_system: true,
-        text: '💸 Контрагент отметил перевод средств. Создатель ордера может проверить перевод или подтвердить отпуск активов.',
+        text: '💸 Контрагент отметил перевод средств. У создателя ордера 2 часа, чтобы проверить перевод и отпустить эскроу (иначе сделка отменится и средства вернутся обеим сторонам).',
       });
 
       void notifyPlayerViaTelegramBot(
         Number(deal.maker_user_id),
-        `💸 По сделке #${dealId} (${deal.qty} ${deal.coin_id} / $${deal.usd_total}) контрагент отметил перевод!\nЗайдите в игру, проверьте перевод и подтвердите отпуск эскроу.`
+        `💸 По сделке #${dealId} (${deal.qty} ${deal.coin_id} / $${deal.usd_total}) контрагент отметил перевод!\nУ вас 2 часа, чтобы зайти в игру, проверить перевод и подтвердить отпуск эскроу.`
       );
 
       return json(
@@ -8897,7 +9259,6 @@ Deno.serve(async (request) => {
       const coinId = String(deal.coin_id);
 
       if (!isScam) {
-        // Honest settlement: maker gets net counterparty asset immediately, taker gets pending settlement
         const makerMutation = await applyP2PSaveMutation(userId, {
           balanceDelta: makerIsSeller ? netUsd : 0,
           coinDeltas: makerIsSeller ? {} : { [coinId]: netQty },
@@ -8932,12 +9293,17 @@ Deno.serve(async (request) => {
           deal_id: dealId,
           sender_user_id: userId,
           is_system: true,
-          text: '✅ Эскроу отпущен! Активы успешно зачислены обеим сторонам. Оставьте отзыв о сделке.',
+          text: '✅ Эскроу отпущен! Активы зачислены обеим сторонам, сезонный рейтинг обновлён. Можно оставить письменный отзыв 👍/👎.',
         });
+
+        await Promise.all([
+          recomputePlayerP2PTrust(userId),
+          recomputePlayerP2PTrust(takerUserId),
+        ]);
 
         void notifyPlayerViaTelegramBot(
           takerUserId,
-          `✅ P2P-сделка #${dealId} завершена! Ваша часть (${makerIsSeller ? `${netQty} ${coinId}` : `$${netUsd}`}) зачислена. Зайдите в игру и оцените продавца.`
+          `✅ P2P-сделка #${dealId} завершена! Ваша часть (${makerIsSeller ? `${netQty} ${coinId}` : `$${netUsd}`}) зачислена. Сезонный рейтинг обновлён.`
         );
 
         return json(
@@ -8956,8 +9322,6 @@ Deno.serve(async (request) => {
         );
       }
 
-      // Scam succeeded because maker released without verifying!
-      // Scammer receives maker's locked asset, BUT server immediately records a verified scam strike
       await db.from('p2p_settlements').insert({
         user_id: takerUserId,
         deal_id: dealId,
@@ -8969,27 +9333,18 @@ Deno.serve(async (request) => {
         reason: `Сделка #${dealId} (скам — записан страйк доверия)`,
       });
 
-      const { data: scammerRow } = await db
-        .from('players')
-        .select('p2p_scam_strikes')
-        .eq('user_id', takerUserId)
-        .maybeSingle();
-      await db
-        .from('players')
-        .update({ p2p_scam_strikes: Math.max(0, Number(scammerRow?.p2p_scam_strikes) || 0) + 1 })
-        .eq('user_id', takerUserId);
       await recomputePlayerP2PTrust(takerUserId);
 
       await db.from('p2p_deal_messages').insert({
         deal_id: dealId,
         sender_user_id: userId,
         is_system: true,
-        text: '🚨 КИДОК! Перевод оказался фейком — вы отпустили эскроу без проверки. Нарушителю выдан страйк доверия, вы можете оставить 1★ жалобу!',
+        text: '🚨 КИДОК! Перевод оказался фейком — вы отпустили эскроу без проверки. Нарушителю выдан сезонный страйк (-15% к рейтингу)!',
       });
 
       void notifyPlayerViaTelegramBot(
         takerUserId,
-        `🚨 По сделке #${dealId} вам выдан страйк за фейк-перевод! Ваш рейтинг доверия P2P снижен.`
+        `🚨 По сделке #${dealId} вам выдан страйк за фейк-перевод! Ваш сезонный рейтинг доверия P2P снижен.`
       );
 
       return json(
@@ -9022,7 +9377,7 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'forbidden' }, 403, origin);
       }
 
-      // Expired active deal dispute
+      // Expired deal refund (works for BOTH Stage 1 'active' and Stage 2 'paid')
       if (deal.status === 'active') {
         if (Date.parse(String(deal.expires_at)) > Date.now()) {
           return json({ ok: false, error: 'deal_not_expired_yet' }, 400, origin);
@@ -9031,11 +9386,15 @@ Deno.serve(async (request) => {
         return json({ ok: true, status: 'expired' }, 200, origin);
       }
 
+      if (deal.status === 'paid' && Date.parse(String(deal.expires_at)) <= Date.now()) {
+        await expireStaleP2PDealsForUser(userId);
+        return json({ ok: true, status: 'expired' }, 200, origin);
+      }
+
       if (deal.status !== 'paid' || Number(deal.maker_user_id) !== userId) {
         return json({ ok: false, error: 'dispute_not_allowed' }, 400, origin);
       }
 
-      // Honest payment check -> protect honest taker from false disputes!
       if (!deal.is_scam_attempt) {
         await db.from('p2p_deal_messages').insert({
           deal_id: dealId,
@@ -9046,7 +9405,6 @@ Deno.serve(async (request) => {
         return json({ ok: true, verifiedHonest: true, status: 'paid' }, 200, origin);
       }
 
-      // Scammer caught red-handed!
       const nowIso = new Date().toISOString();
       const { data: transitioned } = await db
         .from('p2p_deals')
@@ -9074,7 +9432,6 @@ Deno.serve(async (request) => {
         coinDeltas: makerIsBuyer ? {} : { [coinId]: Number(deal.qty) },
       });
 
-      // Fine the scammer and apply immediate scam strike + 1★ verified scam review
       await db.from('p2p_settlements').insert([
         {
           user_id: userId,
@@ -9099,16 +9456,6 @@ Deno.serve(async (request) => {
         },
       ]);
 
-      const { data: scammerRow } = await db
-        .from('players')
-        .select('p2p_scam_strikes')
-        .eq('user_id', takerUserId)
-        .maybeSingle();
-      await db
-        .from('players')
-        .update({ p2p_scam_strikes: Math.max(0, Number(scammerRow?.p2p_scam_strikes) || 0) + 1 })
-        .eq('user_id', takerUserId);
-
       await db.from('p2p_reviews').upsert(
         {
           deal_id: dealId,
@@ -9116,7 +9463,7 @@ Deno.serve(async (request) => {
           target_user_id: takerUserId,
           rating: 1,
           is_scam_flag: true,
-          weight: 1.5,
+          weight: 1,
           comment: 'Попытка фейк-перевода (выявлено сервером)',
           verified_outcome: 'disputed_scam_caught',
         },
@@ -9128,12 +9475,12 @@ Deno.serve(async (request) => {
         deal_id: dealId,
         sender_user_id: userId,
         is_system: true,
-        text: `🛡️ СКАМ ВЫЯВЛЕН! Эскроу возвращён создателю ордера + компенсация $${rewardUsd}. Кидала оштрафован на $${fineUsd} и получил страйк доверия.`,
+        text: `🛡️ СКАМ ВЫЯВЛЕН! Эскроу возвращён создателю ордера + компенсация $${rewardUsd}. Кидала оштрафован на $${fineUsd} и получил сезонный страйк.`,
       });
 
       void notifyPlayerViaTelegramBot(
         takerUserId,
-        `🛡️ Ваша попытка кидка по сделке #${dealId} раскрыта! Штраф -$${fineUsd} и страйк рейтинга доверия.`
+        `🛡️ Ваша попытка кидка по сделке #${dealId} раскрыта! Штраф -$${fineUsd} и сезонный страйк доверия.`
       );
 
       return json(
@@ -9155,15 +9502,26 @@ Deno.serve(async (request) => {
     if (action === 'p2p/reviews/submit' && request.method === 'POST') {
       const body = await readBody(request, 4_000);
       const dealId = Number(body?.dealId);
+      const sentimentRaw = typeof body?.sentiment === 'string' ? body.sentiment.trim().toLowerCase() : '';
       const rawRating = Math.round(Number(body?.rating) || 0);
-      const comment = typeof body?.comment === 'string' ? body.comment.trim().slice(0, 160) : '';
-      if (!Number.isSafeInteger(dealId) || dealId <= 0 || rawRating < 1 || rawRating > 5) {
+      const isLike =
+        sentimentRaw === 'like'
+          ? true
+          : sentimentRaw === 'dislike'
+            ? false
+            : rawRating >= 4
+              ? true
+              : rawRating >= 1 && rawRating <= 3
+                ? false
+                : null;
+      const comment = typeof body?.comment === 'string' ? body.comment.trim().slice(0, 120) : '';
+      if (!Number.isSafeInteger(dealId) || dealId <= 0 || isLike === null) {
         return json({ ok: false, error: 'invalid_review' }, 400, origin);
       }
 
       const { data: deal } = await db
         .from('p2p_deals')
-        .select('id, maker_user_id, taker_user_id, status')
+        .select('id, maker_user_id, taker_user_id, status, expired_fault')
         .eq('id', dealId)
         .maybeSingle();
 
@@ -9177,43 +9535,35 @@ Deno.serve(async (request) => {
       const st = String(deal.status);
 
       let verifiedOutcome = 'completed_honest';
-      let minStars = 4;
-      let maxStars = 5;
       let isScamFlag = false;
 
       if (st === 'completed') {
         verifiedOutcome = 'completed_honest';
-        minStars = 4;
-        maxStars = 5;
-        isScamFlag = false;
       } else if (st === 'expired') {
-        if (userId !== makerId) {
+        const fault = deal.expired_fault === 'maker' ? 'maker' : 'taker';
+        if ((fault === 'taker' && userId !== makerId) || (fault === 'maker' && userId !== takerId)) {
           return json({ ok: false, error: 'cannot_review_own_timeout' }, 400, origin);
         }
         verifiedOutcome = 'expired_ghost';
-        minStars = 1;
-        maxStars = 3;
       } else if (st === 'completed_scam' || st === 'disputed_scam_caught') {
         if (userId !== makerId) {
           return json({ ok: false, error: 'scammer_cannot_review_victim' }, 400, origin);
         }
         verifiedOutcome = st;
-        minStars = 1;
-        maxStars = 2;
         isScamFlag = true;
       } else {
         return json({ ok: false, error: 'deal_not_finished' }, 400, origin);
       }
 
-      const clampedRating = Math.max(minStars, Math.min(maxStars, rawRating));
+      const storedRating = isLike ? 5 : 1;
 
       const { error: revErr } = await db.from('p2p_reviews').insert({
         deal_id: dealId,
         reviewer_user_id: userId,
         target_user_id: targetUserId,
-        rating: clampedRating,
+        rating: storedRating,
         is_scam_flag: isScamFlag,
-        weight: isScamFlag ? 1.5 : 1,
+        weight: 1,
         comment,
         verified_outcome: verifiedOutcome,
       });
@@ -9226,7 +9576,16 @@ Deno.serve(async (request) => {
       }
 
       const targetTrust = await recomputePlayerP2PTrust(targetUserId);
-      return json({ ok: true, targetUserId, targetTrust }, 200, origin);
+      return json(
+        {
+          ok: true,
+          targetUserId,
+          sentiment: isLike ? 'like' : 'dislike',
+          targetTrust,
+        },
+        200,
+        origin
+      );
     }
 
     if (action === 'p2p/settlements/claim' && request.method === 'POST') {

@@ -777,5 +777,14 @@ export interface GameState {
     ratedDeals: number;
     scamStrikes: number;
     dealsToday: number;
+    completionPct?: number | null;
+    avgResponseSec?: number | null;
+    speedPct?: number | null;
+    seasonNumber?: number;
+    prevSeasonRatingPct?: number | null;
+    likesCount?: number;
+    dislikesCount?: number;
+    autoSleepMin?: number;
+    manualOffline?: boolean;
   };
 }

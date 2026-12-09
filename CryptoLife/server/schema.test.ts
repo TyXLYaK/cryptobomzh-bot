@@ -90,6 +90,10 @@ const nicknameLimitMigrationUrl = new URL(
   '../supabase/migrations/202612070017_nickname_change_limit.sql',
   import.meta.url
 );
+const p2pV2MigrationUrl = new URL(
+  '../supabase/migrations/202612090018_p2p_v2_seasonal_trust.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -113,6 +117,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(apkPaddleMigrationUrl, 'utf8'));
       await db.exec(await readFile(tgAuthLinksMigrationUrl, 'utf8'));
       await db.exec(await readFile(nicknameLimitMigrationUrl, 'utf8'));
+      await db.exec(await readFile(p2pV2MigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
@@ -184,10 +189,20 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(names.has('players.p2p_trust_score')).toBe(true);
       expect(names.has('players.p2p_rated_deals')).toBe(true);
       expect(names.has('players.p2p_scam_strikes')).toBe(true);
+      expect(names.has('players.p2p_completion_pct')).toBe(true);
+      expect(names.has('players.p2p_avg_response_sec')).toBe(true);
+      expect(names.has('players.p2p_speed_pct')).toBe(true);
+      expect(names.has('players.p2p_trust_season')).toBe(true);
+      expect(names.has('players.p2p_prev_season_rating')).toBe(true);
+      expect(names.has('players.p2p_auto_sleep_min')).toBe(true);
+      expect(names.has('players.p2p_manual_offline')).toBe(true);
+      expect(names.has('players.p2p_likes')).toBe(true);
+      expect(names.has('players.p2p_dislikes')).toBe(true);
       expect(names.has('p2p_orders.maker_user_id')).toBe(true);
       expect(names.has('p2p_orders.locked_usd')).toBe(true);
       expect(names.has('p2p_deals.maker_escrow_locked')).toBe(true);
       expect(names.has('p2p_deals.is_scam_attempt')).toBe(true);
+      expect(names.has('p2p_deals.expired_fault')).toBe(true);
       expect(names.has('p2p_deal_messages.deal_id')).toBe(true);
       expect(names.has('p2p_reviews.verified_outcome')).toBe(true);
       expect(names.has('p2p_settlements.claimed_at')).toBe(true);
@@ -418,6 +433,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes('ANTI_CHEAT_BAN_THRESHOLD')).toBe(true);
     expect(indexSource.includes('integrity_violation')).toBe(true);
     expect(indexSource.includes("'p2p/board'")).toBe(true);
+    expect(indexSource.includes("'p2p/settings'")).toBe(true);
+    expect(indexSource.includes("'p2p/reviews'")).toBe(true);
     expect(indexSource.includes("'p2p/orders/take'")).toBe(true);
     expect(indexSource.includes("'p2p/deals/dispute'")).toBe(true);
     expect(indexSource.includes("'p2p/reviews/submit'")).toBe(true);

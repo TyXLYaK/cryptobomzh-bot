@@ -1980,9 +1980,14 @@ export interface RemoteP2POrder {
   makerAvatar: string;
   makerTag: string;
   makerOnline: boolean;
+  makerSleeping?: boolean;
   makerRatingPct: number | null;
   makerRatedDeals: number;
   makerScamStrikes: number;
+  makerCompletionPct?: number | null;
+  makerAvgResponseSec?: number | null;
+  makerLikes?: number;
+  makerDislikes?: number;
   side: 'buy' | 'sell';
   coinId: CoinId;
   qty: number;
@@ -2012,6 +2017,10 @@ export interface RemoteP2PDeal {
   counterpartyRatingPct: number | null;
   counterpartyRatedDeals: number;
   counterpartyScamStrikes: number;
+  counterpartyCompletionPct?: number | null;
+  counterpartyAvgResponseSec?: number | null;
+  counterpartyLikes?: number;
+  counterpartyDislikes?: number;
   makerNick: string;
   takerNick: string;
   coinId: CoinId;
@@ -2031,6 +2040,7 @@ export interface RemoteP2PDeal {
     | 'completed_scam'
     | 'cancelled'
     | 'expired';
+  expiredFault?: 'maker' | 'taker' | null;
   expiresAt: string;
   settledAt: string | null;
   createdAt: string;
@@ -2051,6 +2061,28 @@ export interface RemoteP2PDealMessage {
   createdAt: string;
 }
 
+export interface RemoteP2PReviewItem {
+  id: number;
+  dealId: number;
+  reviewerUserId: number;
+  reviewerNick: string;
+  reviewerAvatar: string;
+  sentiment: 'like' | 'dislike';
+  comment: string;
+  verifiedOutcome: string;
+  createdAt: string;
+}
+
+export interface RemoteP2PReviewsResponse {
+  ok: boolean;
+  targetUserId: number;
+  nick: string;
+  avatar: string;
+  likesCount: number;
+  dislikesCount: number;
+  reviews: RemoteP2PReviewItem[];
+}
+
 export interface RemoteP2PBoardResponse {
   ok: boolean;
   me: {
@@ -2060,6 +2092,15 @@ export interface RemoteP2PBoardResponse {
       ratedDeals: number;
       scamStrikes: number;
       dealsToday: number;
+      completionPct?: number | null;
+      avgResponseSec?: number | null;
+      speedPct?: number | null;
+      seasonNumber?: number;
+      prevSeasonRatingPct?: number | null;
+      likesCount?: number;
+      dislikesCount?: number;
+      autoSleepMin?: number;
+      manualOffline?: boolean;
     };
     profile: {
       tier: 'newbie' | 'elite' | 'trusted' | 'standard' | 'shaky' | 'scammer';
@@ -2091,6 +2132,8 @@ export interface P2PMutationResponse {
   rewardUsd?: number;
   claimedCount?: number;
   reasons?: string[];
+  autoSleepMin?: number;
+  manualOffline?: boolean;
 }
 
 async function p2pPost(path: string, body: Record<string, unknown> = {}): Promise<P2PMutationResponse> {
@@ -2122,6 +2165,20 @@ export async function fetchP2PBoard(): Promise<RemoteP2PBoardResponse | null> {
   if (!token) return null;
   const res = await request('/p2p/board');
   return res && res.ok ? (res as RemoteP2PBoardResponse) : null;
+}
+
+export async function updateP2PSettingsRemote(params: {
+  autoSleepMin: number;
+  manualOffline: boolean;
+}): Promise<P2PMutationResponse> {
+  return p2pPost('/p2p/settings', params);
+}
+
+export async function fetchP2PReviews(userId?: number): Promise<RemoteP2PReviewsResponse | null> {
+  if (!token) return null;
+  const qs = userId && Number.isSafeInteger(userId) && userId > 0 ? `?userId=${userId}` : '';
+  const res = await request(`/p2p/reviews${qs}`);
+  return res && res.ok ? (res as RemoteP2PReviewsResponse) : null;
 }
 
 export async function createP2POrderRemote(params: {
@@ -2176,10 +2233,15 @@ export async function disputeP2PDealRemote(dealId: number): Promise<P2PMutationR
 
 export async function submitP2PReviewRemote(params: {
   dealId: number;
-  rating: number;
+  sentiment: 'like' | 'dislike';
   comment: string;
 }): Promise<P2PMutationResponse> {
-  return p2pPost('/p2p/reviews/submit', params);
+  return p2pPost('/p2p/reviews/submit', {
+    dealId: params.dealId,
+    sentiment: params.sentiment,
+    rating: params.sentiment === 'like' ? 5 : 1,
+    comment: params.comment,
+  });
 }
 
 export async function claimP2PSettlementsRemote(): Promise<P2PMutationResponse> {

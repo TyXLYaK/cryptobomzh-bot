@@ -3,11 +3,16 @@ import {
   AlertTriangle,
   Award,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Filter,
   Handshake,
   Lock,
   MessageSquare,
+  Moon,
+  PauseCircle,
+  PlayCircle,
   Plus,
   RefreshCw,
   Search,
@@ -15,13 +20,17 @@ import {
   ShieldAlert,
   ShieldCheck,
   Skull,
-  Star,
+  ThumbsDown,
+  ThumbsUp,
   X,
 } from 'lucide-react';
 import {
+  formatP2PResponseTime,
   getP2PTrustProfile,
+  P2P_AUTO_SLEEP_PRESETS_MIN,
   P2P_RULES,
   P2P_TRUST_TIERS,
+  sanitizeP2PAutoSleepMin,
   type P2PTrustSummary,
 } from '../core/p2pTrust';
 import { buildSyncPayload } from '../core/achievements';
@@ -33,17 +42,20 @@ import {
   disputeP2PDealRemote,
   fetchP2PBoard,
   fetchP2PDealMessages,
+  fetchP2PReviews,
   markP2PDealPaidRemote,
   releaseP2PDealRemote,
   sendP2PDealMessageRemote,
   submitP2PReviewRemote,
   syncNow,
   takeP2POrderRemote,
+  updateP2PSettingsRemote,
   type P2PMutationResponse,
   type RemoteP2PBoardResponse,
   type RemoteP2PDeal,
   type RemoteP2PDealMessage,
   type RemoteP2POrder,
+  type RemoteP2PReviewsResponse,
 } from '../utils/api';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
@@ -58,6 +70,11 @@ const PAYMENT_METHODS = [
   'TON Wallet',
 ] as const;
 
+const QUICK_REVIEW_TAGS = {
+  ru: ['Быстро ⚡', 'Чётко 🤝', 'Вежливый 👌', 'Долго отвечал 🐢'],
+  en: ['Fast ⚡', 'Smooth 🤝', 'Polite 👌', 'Slow reply 🐢'],
+} as const;
+
 interface P2PPanelProps {
   state: GameState;
   coins: Coin[];
@@ -71,13 +88,38 @@ interface P2PPanelProps {
   playSfx: (kind: SoundKind) => void;
 }
 
+function formatAutoSleepPreset(min: number, en: boolean): string {
+  if (min <= 0) return en ? 'Off' : 'Выкл';
+  if (min < 60) return en ? `${min}m` : `${min} мин`;
+  const h = Math.round(min / 60);
+  return en ? `${h}h` : `${h} ч`;
+}
+
+function formatDealCountdown(secLeft: number): string {
+  const safe = Math.max(0, Math.floor(secLeft));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 function formatTrustBadge(
   ratingPct: number | null,
   ratedDeals: number,
   scamStrikes: number,
-  lang: 'ru' | 'en'
+  lang: 'ru' | 'en',
+  prevSeasonRatingPct?: number | null
 ): { text: string; cls: string } {
-  const profile = getP2PTrustProfile({ ratingPct, ratedDeals, scamStrikes, dealsToday: 0 });
+  const profile = getP2PTrustProfile({
+    ratingPct,
+    ratedDeals,
+    scamStrikes,
+    dealsToday: 0,
+    prevSeasonRatingPct,
+  });
   if (profile.tier === 'scammer') {
     return {
       text:
@@ -91,8 +133,8 @@ function formatTrustBadge(
     return {
       text:
         lang === 'en'
-          ? `🌱 Newbie (${ratedDeals}/10)`
-          : `🌱 Новичок (${ratedDeals}/10)`,
+          ? `🌱 Calibration (${ratedDeals}/${P2P_RULES.minDealsForRating})`
+          : `🌱 Калибровка (${ratedDeals}/${P2P_RULES.minDealsForRating})`,
       cls: 'bg-slate-800/80 border-slate-700 text-slate-300',
     };
   }
@@ -143,15 +185,21 @@ function mapP2PError(error: string | undefined, lang: 'ru' | 'en', extra?: P2PMu
       return en ? 'Max 3 open orders at once' : 'Максимум 3 активных ордера одновременно';
     case 'cannot_take_own_order':
       return en ? 'You cannot take your own order' : 'Нельзя взять свой собственный ордер';
+    case 'maker_sleeping':
+      return en
+        ? 'Order creator is currently paused (auto-sleep)'
+        : 'Создатель ордера сейчас на паузе (авто-сон)';
     case 'order_already_taken':
     case 'order_unavailable':
       return en ? 'Order was already taken by another player' : 'Ордер уже забрал другой игрок';
     case 'deal_expired':
-      return en ? 'Deal timer expired' : 'Время сделки истекло';
+      return en ? 'Deal 2h timer expired' : '2-часовой таймер сделки истёк';
     case 'scammer_cannot_review_victim':
-      return en ? 'Verified scammer cannot rate the victim' : 'Кидала не может оставить отзыв жертве';
+      return en ? 'Verified scammer cannot review the victim' : 'Кидала не может оставить отзыв жертве';
+    case 'cannot_review_own_timeout':
+      return en ? 'Cannot leave a review after your own timeout' : 'Нельзя оставить отзыв за собственный таймаут';
     case 'already_reviewed':
-      return en ? 'You already reviewed this deal' : 'Отзыв по этой сделке уже оставлен';
+      return en ? 'You already left a review for this deal' : 'Отзыв по этой сделке уже оставлен';
     default:
       return en ? 'P2P operation failed' : 'Не удалось выполнить P2P-операцию';
   }
@@ -173,6 +221,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
   const [board, setBoard] = useState<RemoteP2PBoardResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [headerExpanded, setHeaderExpanded] = useState(false);
 
   // Filters for high player volume
   const [filterSide, setFilterSide] = useState<'all' | 'buy' | 'sell'>('all');
@@ -182,6 +231,15 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
   const [filterQuery, setFilterQuery] = useState('');
   const [sortBy, setSortBy] = useState<'newest' | 'best_rate' | 'trust' | 'amount'>('newest');
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  // Configurable Auto-Sleep & Manual Pause
+  const [autoSleepMin, setAutoSleepMin] = useState<number>(
+    sanitizeP2PAutoSleepMin(state.p2pTrust?.autoSleepMin)
+  );
+  const [manualOffline, setManualOffline] = useState<boolean>(
+    Boolean(state.p2pTrust?.manualOffline)
+  );
+  const [savingSleep, setSavingSleep] = useState(false);
 
   // Create order form
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -199,19 +257,34 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
   const [confirmScamDealId, setConfirmScamDealId] = useState<number | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Auto-popup Review Modal
+  // Auto-popup Cosmetic Review Modal (👍 / 👎, zero rating impact)
   const [reviewDeal, setReviewDeal] = useState<RemoteP2PDeal | null>(null);
-  const [reviewStars, setReviewStars] = useState<number>(5);
+  const [reviewSentiment, setReviewSentiment] = useState<'like' | 'dislike'>('like');
   const [reviewComment, setReviewComment] = useState('');
   const dismissedReviewIdsRef = useRef<Set<number>>(new Set());
+
+  // Player Reviews Viewer Modal
+  const [reviewsModal, setReviewsModal] = useState<{
+    loading: boolean;
+    data: RemoteP2PReviewsResponse | null;
+  } | null>(null);
 
   const currentTrust: P2PTrustSummary = board?.me?.trust ?? state.p2pTrust ?? {
     ratingPct: null,
     ratedDeals: 0,
     scamStrikes: 0,
     dealsToday: 0,
+    autoSleepMin: P2P_RULES.defaultAutoSleepMin,
+    manualOffline: false,
   };
   const myProfile = useMemo(() => getP2PTrustProfile(currentTrust), [currentTrust]);
+
+  useEffect(() => {
+    if (board?.me?.trust) {
+      setAutoSleepMin(sanitizeP2PAutoSleepMin(board.me.trust.autoSleepMin));
+      setManualOffline(Boolean(board.me.trust.manualOffline));
+    }
+  }, [board?.me?.trust]);
 
   const coinPriceMap = useMemo(() => {
     const m = new Map<CoinId, number>();
@@ -229,7 +302,6 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         setBoard(data);
         onUpdateTrust(data.me.trust);
 
-        // Automatically claim pending settlements (e.g., if counterparty released while we were offline)
         if (data.unclaimedSettlementsCount > 0) {
           const claimed = await claimP2PSettlementsRemote();
           if (claimed.ok && (claimed.claimedCount || 0) > 0) {
@@ -243,14 +315,15 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
           }
         }
 
-        // Auto-open review prompt for newly completed unreviewed deals
         const pendingRev = data.deals.find(
           (d) => d.canReview && !dismissedReviewIdsRef.current.has(d.id)
         );
         if (pendingRev) {
           setReviewDeal((cur) => {
             if (cur) return cur;
-            setReviewStars(pendingRev.allowScamFlag ? 1 : pendingRev.allowedMaxStars);
+            setReviewSentiment(
+              pendingRev.allowScamFlag || pendingRev.status === 'expired' ? 'dislike' : 'like'
+            );
             setReviewComment('');
             return pendingRev;
           });
@@ -294,6 +367,44 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [dealMessages.length]);
 
+  const handleSaveSleepSettings = async (nextAutoMin: number, nextManualOffline: boolean) => {
+    if (!sessionReady || savingSleep) return;
+    const safeMin = sanitizeP2PAutoSleepMin(nextAutoMin);
+    setAutoSleepMin(safeMin);
+    setManualOffline(nextManualOffline);
+    setSavingSleep(true);
+    try {
+      const res = await updateP2PSettingsRemote({
+        autoSleepMin: safeMin,
+        manualOffline: nextManualOffline,
+      });
+      if (!res.ok) {
+        notify(mapP2PError(res.error, state.lang, res));
+        return;
+      }
+      playSfx('click');
+      notify(
+        nextManualOffline
+          ? en
+            ? 'P2P orders paused — hidden from other players'
+            : 'Пауза включена — ваши ордера скрыты от других игроков'
+          : en
+            ? `P2P active · Auto-sleep: ${formatAutoSleepPreset(safeMin, true)}`
+            : `P2P активен · Авто-сон: ${formatAutoSleepPreset(safeMin, false)}`
+      );
+      await refreshBoard(true);
+    } finally {
+      setSavingSleep(false);
+    }
+  };
+
+  const openReviewsForUser = async (targetUserId: number) => {
+    if (!sessionReady) return;
+    setReviewsModal({ loading: true, data: null });
+    const data = await fetchP2PReviews(targetUserId);
+    setReviewsModal({ loading: false, data });
+  };
+
   const activeDeal = useMemo(
     () => (board?.deals || []).find((d) => d.id === activeDealId) || null,
     [activeDealId, board?.deals]
@@ -329,7 +440,11 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         if (tp.tier === 'scammer' || o.makerScamStrikes > 0) return false;
       } else if (filterMinTrust === '75' || filterMinTrust === '90' || filterMinTrust === '98') {
         const minPct = Number(filterMinTrust);
-        if (o.makerRatingPct === null || o.makerRatedDeals < P2P_RULES.minReviewsForRating || o.makerRatingPct < minPct) {
+        if (
+          o.makerRatingPct === null ||
+          o.makerRatedDeals < P2P_RULES.minDealsForRating ||
+          o.makerRatingPct < minPct
+        ) {
           return false;
         }
       }
@@ -347,7 +462,6 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
       if (sortBy === 'best_rate') {
         const pa = coinPriceMap.get(a.coinId) || a.rate;
         const pb = coinPriceMap.get(b.coinId) || b.rate;
-        // Relative advantage for the taker
         const advA = a.side === 'sell' ? (pa - a.rate) / pa : (a.rate - pa) / pa;
         const advB = b.side === 'sell' ? (pb - b.rate) / pb : (b.rate - pb) / pb;
         return advB - advA;
@@ -438,8 +552,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
       playSfx('trade');
       notify(
         en
-          ? 'Order taken! Telegram alert sent to creator'
-          : 'Ордер взят! Создателю отправлено уведомление в Telegram'
+          ? 'Order taken! 2 hours to send transfer'
+          : 'Ордер взят! На перевод даётся 2 часа'
       );
       await refreshBoard(true);
       if (res.dealId) {
@@ -473,10 +587,10 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         attemptScam
           ? en
             ? 'Fake receipt sent! Risky move...'
-            : 'Фейк-чек отправлен! Если проверят — штраф и страйк'
+            : 'Фейк-чек отправлен! Если проверят — штраф и сезонный страйк'
           : en
-            ? 'Transfer frozen on server! Waiting for creator confirmation'
-            : 'Перевод заморожен на сервере! Ждём подтверждение создателя'
+            ? 'Transfer frozen! Creator has 2 hours to release'
+            : 'Перевод заморожен! У создателя 2 часа на подтверждение'
       );
       await refreshBoard(true);
       const msgs = await fetchP2PDealMessages(deal.id);
@@ -500,13 +614,13 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         playSfx('loss');
         notify(
           en
-            ? '🚨 SCAM! Fake payment — scammer received a trust strike!'
-            : '🚨 КИДОК! Перевод был фейком — кидала получил страйк, оставь 1★ жалобу!'
+            ? '🚨 SCAM! Fake payment — scammer received a seasonal trust strike!'
+            : '🚨 КИДОК! Перевод был фейком — нарушителю выдан сезонный страйк (-15%)!'
         );
       } else {
         onApplyServerDelta(res, en ? `Completed P2P deal #${deal.id}` : `Завершена P2P-сделка #${deal.id}`);
         playSfx('win');
-        notify(en ? 'Deal completed! Assets settled' : 'Сделка завершена! Активы зачислены');
+        notify(en ? 'Deal completed! Seasonal rating updated' : 'Сделка завершена! Сезонный рейтинг обновлён');
       }
       await refreshBoard(true);
       const msgs = await fetchP2PDealMessages(deal.id);
@@ -547,7 +661,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
             : `🛡️ Кидала пойман! Эскроу возвращён + компенсация $${res.rewardUsd ?? 0}`
         );
       } else {
-        notify(en ? 'Expired deal closed, escrow returned' : 'Истёкшая сделка закрыта, эскроу возвращён');
+        notify(en ? 'Expired deal closed, escrow refunded' : 'Истёкшая сделка отменена, эскроу возвращён');
       }
       await refreshBoard(true);
       const msgs = await fetchP2PDealMessages(deal.id);
@@ -579,7 +693,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     try {
       const res = await submitP2PReviewRemote({
         dealId: reviewDeal.id,
-        rating: reviewStars,
+        sentiment: reviewSentiment,
         comment: reviewComment.trim(),
       });
       if (!res.ok) {
@@ -590,7 +704,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
       setReviewDeal(null);
       setReviewComment('');
       playSfx('win');
-      notify(en ? 'Trust review submitted!' : 'Оценка доверия сохранена!');
+      notify(en ? 'Written review saved!' : 'Письменный отзыв сохранён!');
       await refreshBoard(true);
     } finally {
       setBusyAction(null);
@@ -601,28 +715,64 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     currentTrust.ratingPct,
     currentTrust.ratedDeals,
     currentTrust.scamStrikes,
-    state.lang
+    state.lang,
+    currentTrust.prevSeasonRatingPct
   );
+
+  const hasCarryoverLimits =
+    myProfile.isProbation &&
+    currentTrust.prevSeasonRatingPct !== null &&
+    currentTrust.prevSeasonRatingPct !== undefined &&
+    currentTrust.prevSeasonRatingPct >= P2P_RULES.carryoverMinRatingPct;
 
   return (
     <div className="screen-enter space-y-2.5">
-      {/* Player Trust & Limits Header Card */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* Player Trust, Seasonal Telemetry & Auto-Sleep Header Card (Collapsed by default) */}
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setHeaderExpanded((v) => !v)}
+            className="flex items-center gap-2 min-w-0 flex-1 text-left"
+          >
             <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
               <Handshake className="w-4 h-4 text-emerald-300" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-black text-white flex items-center gap-1.5">
-                <span>{en ? 'P2P Exchange' : 'P2P-обменник'}</span>
+              <div className="text-xs font-black text-white flex items-center gap-1.5 flex-wrap">
+                <span className="truncate">{en ? 'P2P Exchange' : 'P2P-обменник'}</span>
+                {typeof currentTrust.seasonNumber === 'number' && currentTrust.seasonNumber > 0 && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-800/90 text-slate-300">
+                    {en ? `S${currentTrust.seasonNumber}` : `С${currentTrust.seasonNumber}`}
+                  </span>
+                )}
+                {manualOffline && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                    😴 {en ? 'Paused' : 'Пауза'}
+                  </span>
+                )}
               </div>
+              {!headerExpanded && (
+                <div className="text-[10px] text-slate-400 flex items-center gap-1.5 truncate mt-0.5">
+                  <span className="truncate">{myBadge.text}</span>
+                  <span>·</span>
+                  <span className="font-mono-num text-slate-300">
+                    ≤${myProfile.maxDealUsd.toLocaleString('en-US')}
+                  </span>
+                  <span>·</span>
+                  <span className="font-mono-num text-emerald-300">
+                    {(myProfile.p2pFeeRate * 100).toFixed(1)}%
+                  </span>
+                </div>
+              )}
             </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${myBadge.cls}`}>
-              {myBadge.text}
-            </span>
+          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {headerExpanded && (
+              <span className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${myBadge.cls}`}>
+                {myBadge.text}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => void refreshBoard(false)}
@@ -632,61 +782,165 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
+            <button
+              type="button"
+              onClick={() => setHeaderExpanded((v) => !v)}
+              className="p-1.5 rounded-lg bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white"
+              title={headerExpanded ? (en ? 'Collapse panel' : 'Свернуть панель') : en ? 'Expand panel' : 'Развернуть панель'}
+              aria-expanded={headerExpanded}
+            >
+              {headerExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
-        {/* Limits + Buffs/Debuffs strip */}
-        <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
-            <div className="text-[10px] text-slate-400">{en ? 'Max / deal' : 'Лимит / сделка'}</div>
-            <div className="font-mono-num font-extrabold text-white">
-              ${myProfile.maxDealUsd.toLocaleString('en-US')}
+        {headerExpanded && (
+          <div className="space-y-2 pt-0.5">
+            {/* Limits strip */}
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
+                <div className="text-[10px] text-slate-400">{en ? 'Max / deal' : 'Лимит / сделка'}</div>
+                <div className="font-mono-num font-extrabold text-white">
+                  ${myProfile.maxDealUsd.toLocaleString('en-US')}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
+                <div className="text-[10px] text-slate-400">{en ? 'Today' : 'Лимит / день'}</div>
+                <div className="font-mono-num font-extrabold text-white">
+                  {currentTrust.dealsToday} / {myProfile.maxDealsPerDay}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
+                <div className="text-[10px] text-slate-400">{en ? 'P2P fee' : 'Комиссия P2P'}</div>
+                <div className="font-mono-num font-extrabold text-emerald-300">
+                  {(myProfile.p2pFeeRate * 100).toFixed(1)}%
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
-            <div className="text-[10px] text-slate-400">{en ? 'Today' : 'Лимит / день'}</div>
-            <div className="font-mono-num font-extrabold text-white">
-              {currentTrust.dealsToday} / {myProfile.maxDealsPerDay}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
-            <div className="text-[10px] text-slate-400">{en ? 'P2P fee' : 'Комиссия P2P'}</div>
-            <div className="font-mono-num font-extrabold text-emerald-300">
-              {(myProfile.p2pFeeRate * 100).toFixed(1)}%
-            </div>
-          </div>
-        </div>
 
-        {myProfile.isProbation && (
-          <div className="rounded-xl bg-indigo-500/10 border border-indigo-400/25 px-2.5 py-1.5 text-[11px] text-indigo-200 flex items-center justify-between gap-2">
-            <span>
-              {en
-                ? `Probation: complete ${Math.max(0, P2P_RULES.minReviewsForRating - currentTrust.ratedDeals)} more unique rated deals to unlock public trust rating & higher limits.`
-                : `Первые 10 сделок: лимит $${P2P_RULES.newbieMaxDealUsd}. Осталось отзывов до рейтинга: ${Math.max(0, P2P_RULES.minReviewsForRating - currentTrust.ratedDeals)}.`}
-            </span>
-          </div>
-        )}
+            {/* Seasonal Telemetry & Reviews Summary Strip */}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+              <div className="flex items-center gap-2 text-slate-300 flex-wrap">
+                <span>
+                  {en ? 'Reliability:' : 'Надёжность:'}{' '}
+                  <strong className="text-white font-mono-num">
+                    {currentTrust.completionPct !== null && currentTrust.completionPct !== undefined
+                      ? `${currentTrust.completionPct.toFixed(0)}%`
+                      : '—'}
+                  </strong>
+                </span>
+                <span className="text-slate-600">·</span>
+                <span>
+                  {en ? 'Avg reply:' : 'Отклик:'}{' '}
+                  <strong className="text-sky-300 font-mono-num">
+                    {formatP2PResponseTime(currentTrust.avgResponseSec, state.lang)}
+                  </strong>
+                </span>
+              </div>
+              {board?.me?.userId && (
+                <button
+                  type="button"
+                  onClick={() => void openReviewsForUser(board.me.userId)}
+                  className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700/80 text-[10px] font-bold text-slate-200 hover:border-sky-400/50 transition"
+                >
+                  <span className="text-emerald-300">👍 {currentTrust.likesCount ?? 0}</span>
+                  <span className="text-slate-600">/</span>
+                  <span className="text-rose-300">👎 {currentTrust.dislikesCount ?? 0}</span>
+                </button>
+              )}
+            </div>
 
-        {(myProfile.isBuffed || myProfile.isDebuffed) && (
-          <div
-            className={`rounded-xl px-2.5 py-1.5 text-[11px] border ${
-              myProfile.isBuffed
-                ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
-                : 'bg-rose-500/10 border-rose-500/35 text-rose-200'
-            }`}
-          >
-            {myProfile.isBuffed ? (
-              <span>
-                {en
-                  ? `Trust Buffs: Spot fee ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Stress ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Bank +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
-                  : `Бафы доверия: Комиссия спота ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Стресс ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Банк +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
-              </span>
-            ) : (
-              <span>
-                {en
-                  ? `Trust Debuffs: Spot fee +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Stress +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Max lev ${myProfile.maxLeverageCap}x · Bank ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
-                  : `Дебафы репутации: Спот +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Стресс +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Плечо ≤${myProfile.maxLeverageCap}x · Банк ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
-              </span>
+            {/* Configurable Auto-Sleep & 1-Tap Pause Bar */}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Moon className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                <span className="text-slate-400 whitespace-nowrap">
+                  {en ? 'Auto-sleep:' : 'Авто-сон:'}
+                </span>
+                <select
+                  value={autoSleepMin}
+                  disabled={!sessionReady || savingSleep}
+                  onChange={(e) => void handleSaveSleepSettings(Number(e.target.value), manualOffline)}
+                  className="rounded-lg bg-[#0c101b] border border-slate-700 px-2 py-0.5 text-[11px] font-bold text-white focus:outline-none focus:border-indigo-400/60"
+                >
+                  {P2P_AUTO_SLEEP_PRESETS_MIN.map((preset) => (
+                    <option key={preset} value={preset}>
+                      {formatAutoSleepPreset(preset, en)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                disabled={!sessionReady || savingSleep}
+                onClick={() => void handleSaveSleepSettings(autoSleepMin, !manualOffline)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
+                  manualOffline
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20'
+                }`}
+              >
+                {manualOffline ? (
+                  <>
+                    <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{en ? 'Paused (Resume)' : 'На паузе (Включить)'}</span>
+                  </>
+                ) : (
+                  <>
+                    <PauseCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{en ? 'Pause orders' : 'Пауза ордеров'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {myProfile.isProbation && (
+              <div
+                className={`rounded-xl px-2.5 py-1.5 text-[11px] border flex items-center justify-between gap-2 ${
+                  hasCarryoverLimits
+                    ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
+                    : 'bg-indigo-500/10 border-indigo-400/25 text-indigo-200'
+                }`}
+              >
+                <span>
+                  {hasCarryoverLimits
+                    ? en
+                      ? `Season calibration: ${Math.max(0, P2P_RULES.minDealsForRating - currentTrust.ratedDeals)} deals left. Your $1,200 limit carried over from last season (${currentTrust.prevSeasonRatingPct?.toFixed(0)}%)!`
+                      : `Сезонная калибровка: осталось ${Math.max(0, P2P_RULES.minDealsForRating - currentTrust.ratedDeals)} сд. Лимит $1,200 сохранён за прошлый сезон (${currentTrust.prevSeasonRatingPct?.toFixed(0)}%)!`
+                    : en
+                      ? `Season calibration: complete ${Math.max(0, P2P_RULES.minDealsForRating - currentTrust.ratedDeals)} more deals to unlock seasonal trust rating & higher limits.`
+                      : `Сезонная калибровка: лимит $${P2P_RULES.newbieMaxDealUsd}. Осталось сделок до сезонного рейтинга: ${Math.max(0, P2P_RULES.minDealsForRating - currentTrust.ratedDeals)}.`}
+                </span>
+              </div>
+            )}
+
+            {(myProfile.isBuffed || myProfile.isDebuffed) && (
+              <div
+                className={`rounded-xl px-2.5 py-1.5 text-[11px] border ${
+                  myProfile.isBuffed
+                    ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
+                    : 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                }`}
+              >
+                {myProfile.isBuffed ? (
+                  <span>
+                    {en
+                      ? `Trust Buffs: Spot fee ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Stress ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Bank +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
+                      : `Бафы доверия: Комиссия спота ${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Стресс ${Math.round((myProfile.stressGainMult - 1) * 100)}% · Банк +${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
+                  </span>
+                ) : (
+                  <span>
+                    {en
+                      ? `Trust Debuffs: Spot fee +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Stress +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Max lev ${myProfile.maxLeverageCap}x · Bank ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`
+                      : `Дебафы репутации: Спот +${Math.round((myProfile.spotFeeMult - 1) * 100)}% · Стресс +${Math.round((myProfile.stressGainMult - 1) * 100)}% · Плечо ≤${myProfile.maxLeverageCap}x · Банк ${Math.round((myProfile.bankLoanMult - 1) * 100)}%`}
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -707,9 +961,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
           >
             <Handshake className="w-3.5 h-3.5 shrink-0" />
             <span>{en ? 'Orders' : 'Биржа'}</span>
-            {board && (
-              <span className="text-[10px] opacity-75">({board.orders.length})</span>
-            )}
+            {board && <span className="text-[10px] opacity-75">({board.orders.length})</span>}
           </button>
           <button
             type="button"
@@ -1018,7 +1270,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                       : `Заморозится: ${formatUsd(parsedUsd)}`}
                 </span>
                 <span className="text-emerald-300 font-bold">
-                  {en ? 'TG alert when taken' : 'Придёт алерт в ТГ'}
+                  {en ? '2h deal window' : 'Окно сделки 2 ч'}
                 </span>
               </div>
 
@@ -1074,7 +1326,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                       <div className="flex items-center gap-2 min-w-0">
                         <div className="relative w-8 h-8 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center text-base shrink-0">
                           <span>{order.makerAvatar}</span>
-                          {order.makerOnline && (
+                          {order.makerOnline && !order.makerSleeping && (
                             <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0c101b]" />
                           )}
                         </div>
@@ -1091,11 +1343,29 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                                 ({en ? 'You' : 'Вы'})
                               </span>
                             )}
+                            {order.isOwn && order.makerSleeping && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold shrink-0">
+                                😴 {en ? 'Paused' : 'Пауза'}
+                              </span>
+                            )}
                           </div>
-                          <div className="flex items-center gap-1.5 mt-0.5">
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                             <span className={`px-1.5 py-0.2 rounded border text-[10px] font-bold ${badge.cls}`}>
                               {badge.text}
                             </span>
+                            {order.makerAvgResponseSec !== null && order.makerAvgResponseSec !== undefined && (
+                              <span className="text-[10px] text-sky-300 font-mono-num">
+                                ⏱ {formatP2PResponseTime(order.makerAvgResponseSec, state.lang)}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void openReviewsForUser(order.makerUserId)}
+                              className="text-[10px] px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 hover:border-sky-400/50 text-slate-300 font-bold transition"
+                              title={en ? 'View player reviews' : 'Смотреть отзывы'}
+                            >
+                              👍{order.makerLikes ?? 0} 👎{order.makerDislikes ?? 0}
+                            </button>
                             <span className="text-[10px] text-slate-500">{order.method}</span>
                           </div>
                         </div>
@@ -1138,7 +1408,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                       <div className="text-[10px] text-slate-400 flex items-center gap-1">
                         <Lock className="w-3 h-3 text-emerald-400" />
                         <span>
-                          {en ? 'Creator asset locked in escrow' : 'Актив создателя заморожен в эскроу'}
+                          {en ? 'Escrow locked · 2h window' : 'Эскроу заморожен · окно 2 ч'}
                         </span>
                       </div>
 
@@ -1193,12 +1463,19 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
             <div className="rounded-2xl bg-[#0c101b] border border-indigo-500/40 p-3 space-y-2.5">
               {/* Deal Room Top Bar */}
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-black text-white flex items-center gap-1.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-white flex items-center gap-1.5 flex-wrap">
                     <span>
                       {en ? `Deal #${activeDeal.id}` : `Сделка #${activeDeal.id}`} ·{' '}
                       {formatCoinQty(activeDeal.qty, activeDeal.coinId)} {activeDeal.coinId}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => void openReviewsForUser(activeDeal.counterpartyUserId)}
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200 font-bold"
+                    >
+                      👍{activeDeal.counterpartyLikes ?? 0} 👎{activeDeal.counterpartyDislikes ?? 0}
+                    </button>
                   </div>
                   <div className="text-[11px] text-slate-400 font-mono-num">
                     {formatUsd(activeDeal.usdTotal)} · {activeDeal.method} ·{' '}
@@ -1208,7 +1485,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveDealId(null)}
-                  className="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold text-slate-300"
+                  className="px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold text-slate-300 shrink-0"
                 >
                   {en ? 'All deals' : 'К списку'}
                 </button>
@@ -1236,11 +1513,9 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 </div>
               </div>
 
-              {/* Escrow Lock & Countdown Banner */}
+              {/* Escrow Lock & 2-Hour Countdown Banner */}
               {(() => {
                 const secLeft = Math.max(0, Math.floor((Date.parse(activeDeal.expiresAt) - nowMs) / 1000));
-                const mins = Math.floor(secLeft / 60);
-                const secs = secLeft % 60;
                 return (
                   <div className="rounded-xl bg-indigo-500/10 border border-indigo-400/30 px-2.5 py-2 text-[11px] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-indigo-200 font-bold">
@@ -1248,12 +1523,12 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                       <span>
                         {activeDeal.status === 'active'
                           ? en
-                            ? 'Creator escrow frozen · waiting for taker transfer'
-                            : 'Эскроу создателя заморожен · ждём перевод контрагента'
+                            ? 'Stage 1 (2h): waiting for taker transfer'
+                            : 'Этап 1 (2 ч): ждём перевод контрагента'
                           : activeDeal.status === 'paid'
                             ? en
-                              ? 'Transfer marked! Creator must verify & release'
-                              : 'Перевод отмечен! Создатель должен проверить и отпустить'
+                              ? 'Stage 2 (2h): creator must verify & release'
+                              : 'Этап 2 (2 ч): создатель должен подтвердить и отпустить'
                             : activeDeal.status === 'completed'
                               ? en
                                 ? 'Deal completed & settled'
@@ -1264,17 +1539,17 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                                   : 'Кидок раскрыт! Эскроу возвращён'
                                 : activeDeal.status === 'completed_scam'
                                   ? en
-                                    ? 'Scam reported · strike issued'
-                                    : 'Кидок зафиксирован · страйк выдан'
+                                    ? 'Scam reported · seasonal strike issued'
+                                    : 'Кидок зафиксирован · сезонный страйк выдан'
                                   : en
-                                    ? 'Deal expired'
-                                    : 'Сделка истекла'}
+                                    ? 'Deal expired · escrows refunded'
+                                    : 'Время (2 ч) истекло · эскроу возвращён'}
                       </span>
                     </div>
                     {(activeDeal.status === 'active' || activeDeal.status === 'paid') && (
                       <span className="font-mono-num text-amber-300 font-bold flex items-center gap-1 shrink-0">
                         <Clock className="w-3 h-3" />
-                        {mins}:{String(secs).padStart(2, '0')}
+                        {formatDealCountdown(secLeft)}
                       </span>
                     )}
                   </div>
@@ -1365,8 +1640,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                     <div className="rounded-xl bg-rose-500/15 border border-rose-500/45 p-2.5 space-y-2">
                       <div className="text-[11px] text-rose-200 font-bold">
                         {en
-                          ? 'Warning: if creator verifies the transfer, you lose a 15% fine (min $15) + permanent trust strike & game-wide debuffs!'
-                          : 'Осторожно: если создатель проверит перевод, ты получишь штраф 15% (мин. $15), страйк доверия и жёсткие дебафы по всей игре!'}
+                          ? 'Warning: if creator verifies the transfer, you lose a 15% fine (min $15) + seasonal trust strike (-15%) & game-wide debuffs!'
+                          : 'Осторожно: если создатель проверит перевод, ты получишь штраф 15% (мин. $15), сезонный страйк (-15%) и жёсткие дебафы по всей игре!'}
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         <button
@@ -1403,8 +1678,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-[11px] text-slate-300 flex items-center justify-between gap-2">
                   <span>
                     {en
-                      ? 'Waiting for counterparty to send & freeze their transfer...'
-                      : 'Ждём, пока контрагент переведёт средства и отметит оплату...'}
+                      ? 'Waiting for counterparty transfer (2h auto-cancel + full escrow refund)...'
+                      : 'Ждём перевод контрагента (через 2 ч автоотмена и возврат эскроу)...'}
                   </span>
                   {Date.parse(activeDeal.expiresAt) <= nowMs && (
                     <button
@@ -1442,10 +1717,22 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
               )}
 
               {activeDeal.status === 'paid' && !activeDeal.amIMaker && (
-                <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-[11px] text-slate-300 text-center">
-                  {en
-                    ? 'Transfer marked! Waiting for the order creator to verify and release escrow.'
-                    : 'Оплата отмечена! Ждём, пока создатель ордера проверит перевод и отпустит эскроу.'}
+                <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-[11px] text-slate-300 flex items-center justify-between gap-2">
+                  <span>
+                    {en
+                      ? 'Transfer frozen! Creator has 2h to release (auto-refunds both sides if expired).'
+                      : 'Перевод в эскроу! У создателя 2 часа на подтверждение — при просрочке средства вернутся обеим сторонам.'}
+                  </span>
+                  {Date.parse(activeDeal.expiresAt) <= nowMs && (
+                    <button
+                      type="button"
+                      disabled={busyAction === `dispute_${activeDeal.id}`}
+                      onClick={() => void handleDisputeDeal(activeDeal)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black shrink-0"
+                    >
+                      {en ? 'Refund Escrow' : 'Вернуть эскроу'}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1454,13 +1741,15 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                   type="button"
                   onClick={() => {
                     setReviewDeal(activeDeal);
-                    setReviewStars(activeDeal.allowScamFlag ? 1 : activeDeal.allowedMaxStars);
+                    setReviewSentiment(
+                      activeDeal.allowScamFlag || activeDeal.status === 'expired' ? 'dislike' : 'like'
+                    );
                     setReviewComment('');
                   }}
-                  className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5"
+                  className="w-full py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5"
                 >
-                  <Star className="w-4 h-4" />
-                  <span>{en ? 'Rate Counterparty' : 'Оценить контрагента'}</span>
+                  <ThumbsUp className="w-4 h-4" />
+                  <span>{en ? 'Leave Written Review (👍/👎)' : 'Оставить отзыв (👍/👎)'}</span>
                 </button>
               )}
             </div>
@@ -1472,8 +1761,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
               </div>
               <div className="text-xs text-slate-400">
                 {en
-                  ? 'Take an order from the board or post your own — a private deal chat with server escrow opens automatically.'
-                  : 'Возьми ордер на бирже или выстави свой — как только сделка начнётся, здесь откроется диалог и заморозка эскроу.'}
+                  ? 'Take an order from the board or post your own — a private deal chat with 2h server escrow opens automatically.'
+                  : 'Возьми ордер на бирже или выстави свой — как только сделка начнётся, здесь откроется диалог и заморозка эскроу на 2 часа.'}
               </div>
             </div>
           ) : (
@@ -1485,6 +1774,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                   deal.counterpartyScamStrikes,
                   state.lang
                 );
+                const secLeft = Math.max(0, Math.floor((Date.parse(deal.expiresAt) - nowMs) / 1000));
                 return (
                   <button
                     key={deal.id}
@@ -1508,8 +1798,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                         <div className="text-xs font-black font-mono-num text-white">
                           {formatUsd(deal.usdTotal)}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono-num">
-                          {formatCoinQty(deal.qty, deal.coinId)} {deal.coinId}
+                        <div className="text-[10px] text-amber-300 font-mono-num">
+                          ⏱ {formatDealCountdown(secLeft)}
                         </div>
                       </div>
                     </div>
@@ -1541,30 +1831,49 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         </div>
       )}
 
-      {/* SUBTAB 3: TRUST TIERS, BUFFS/DEBUFFS, ANTI-BOMBING & HISTORY */}
+      {/* SUBTAB 3: SEASONAL TRUST FORMULA, TIERS & HISTORY */}
       {subtab === 'trust' && (
         <div className="space-y-2.5">
-          {/* Fair anti-bombing explanation */}
-          <div className="rounded-2xl bg-[#0c101b] border border-sky-500/30 p-3 space-y-1.5">
-            <div className="text-xs font-black text-sky-300 flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" />
-              <span>{en ? 'Fair Anti-Abuse Rating Protection' : 'Защита от накрутки и фейк-жалоб'}</span>
+          {/* Objective Seasonal Rating Explanation */}
+          <div className="rounded-2xl bg-[#0c101b] border border-sky-500/30 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-black text-sky-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4" />
+                <span>
+                  {en ? 'Objective Seasonal Rating (Anti-Bombing)' : 'Сезонный объективный рейтинг'}
+                </span>
+              </div>
+              {board?.me?.userId && (
+                <button
+                  type="button"
+                  onClick={() => void openReviewsForUser(board.me.userId)}
+                  className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-200 hover:border-sky-400/50"
+                >
+                  {en ? 'My reviews' : 'Мои отзывы'} (👍{currentTrust.likesCount ?? 0} / 👎
+                  {currentTrust.dislikesCount ?? 0})
+                </button>
+              )}
             </div>
             <ul className="text-[11px] text-slate-300 space-y-1 list-disc pl-4">
               <li>
                 {en
-                  ? 'Honest completed deals are server-verified (4–5★ only) — salty players cannot review-bomb honest traders.'
-                  : 'Честно завершённые сделки подтверждены сервером (оценка 4–5★) — никто не сможет просто так занизить тебе рейтинг.'}
+                  ? 'Formula: 65% completion reliability + 35% response speed − 15% per server-verified scam strike.'
+                  : 'Формула: 65% надёжность (доля закрытых сделок) + 35% скорость ответа − 15% за каждый доказанный скам.'}
               </li>
               <li>
                 {en
-                  ? '1★ scam flags & strikes ONLY unlock when the server catches a fake transfer or ghosting timeout.'
-                  : 'Жалоба 1★ и страйк открываются ТОЛЬКО по факту доказанного сервером кидка или срыва сделки; кидала не может мстить отзывом жертве.'}
+                  ? 'Speed tiers (measured only on your turn): ≤5m = 100%, 5–15m = 95%, 15–30m = 90%, 30–60m = 80%, 60–90m = 70%, 90–120m = 55%.'
+                  : 'Скорость (только ваш ход): ≤5 мин = 100%, 5–15 мин = 95%, 15–30 мин = 90%, 30–60 мин = 80%, 60–90 мин = 70%, 90–120 мин = 55%.'}
               </li>
               <li>
                 {en
-                  ? 'First 10 deals are capped at $150; max 1 counted review per counterparty every 7 days.'
-                  : 'Первые 10 сделок — лимит $150/сделка; в рейтинг идёт не более 1 отзыва от одного игрока за 7 дней.'}
+                  ? '2-hour window per stage: if expired, deal cancels & all frozen escrows return automatically; only the stalling party gets a reliability hit.'
+                  : '2 часа на перевод и 2 часа на подтверждение: при просрочке сделка отменяется, эскроу возвращается, а штраф получает только виновник.'}
+              </li>
+              <li>
+                {en
+                  ? 'Resets every 21-day season (5-deal calibration; ≥75% last season keeps $1,200 limit). Written 👍/👎 reviews never affect rating or buffs.'
+                  : 'Обновляется каждый сезон (калибровка 5 сделок; при ≥75% в прошлом сезоне сохраняется лимит $1,200). Отзывы 👍/👎 не влияют на рейтинг и бафы.'}
               </li>
             </ul>
           </div>
@@ -1611,8 +1920,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                             ? `Debuffs: Spot fee +${Math.round((tier.spotFeeMult - 1) * 100)}%, Slip +${(tier.spotSlipAdd * 100).toFixed(1)}%, Stress +${Math.round((tier.stressGainMult - 1) * 100)}%, Lev ≤${tier.maxLeverageCap}x, Bank ${Math.round((tier.bankLoanMult - 1) * 100)}%`
                             : `Дебафы: Спот +${Math.round((tier.spotFeeMult - 1) * 100)}%, Проскальз. +${(tier.spotSlipAdd * 100).toFixed(1)}%, Стресс +${Math.round((tier.stressGainMult - 1) * 100)}%, Плечо ≤${tier.maxLeverageCap}x, Банк ${Math.round((tier.bankLoanMult - 1) * 100)}%`
                           : en
-                            ? 'Neutral game modifiers (build 10+ reviews to unlock Elite buffs)'
-                            : 'Нейтральные модификаторы (набери 10+ отзывов для бафов)'}
+                            ? 'Neutral game modifiers (complete 5+ seasonal deals to unlock Elite buffs)'
+                            : 'Нейтральные модификаторы (заверши 5+ сделок за сезон для открытия бафов)'}
                     </div>
                   </div>
                 );
@@ -1652,8 +1961,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                                 ? '🚨 Scammed'
                                 : '🚨 Кидок'
                               : en
-                                ? '⏰ Expired'
-                                : '⏰ Истекла'}
+                                ? '⏰ Expired (refunded)'
+                                : '⏰ Истекла (возврат)'}
                       </div>
                     </div>
                     {d.canReview && (
@@ -1661,12 +1970,14 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                         type="button"
                         onClick={() => {
                           setReviewDeal(d);
-                          setReviewStars(d.allowScamFlag ? 1 : d.allowedMaxStars);
+                          setReviewSentiment(
+                            d.allowScamFlag || d.status === 'expired' ? 'dislike' : 'like'
+                          );
                           setReviewComment('');
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px] shrink-0"
+                        className="px-2.5 py-1 rounded-lg bg-sky-400 text-slate-950 font-black text-[11px] shrink-0"
                       >
-                        {en ? 'Rate' : 'Оценить'}
+                        {en ? 'Review' : 'Отзыв'}
                       </button>
                     )}
                   </div>
@@ -1677,14 +1988,14 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         </div>
       )}
 
-      {/* AUTO-POPUP POST-DEAL REVIEW MODAL */}
+      {/* COSMETIC POST-DEAL WRITTEN REVIEW MODAL (👍 / 👎, ZERO RATING IMPACT) */}
       {reviewDeal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-amber-400/45 p-4 space-y-3 shadow-2xl">
+          <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-sky-400/45 p-4 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-black text-white flex items-center gap-1.5">
-                <Star className="w-4 h-4 text-amber-400" />
-                <span>{en ? 'Rate P2P Counterparty' : 'Оцените контрагента'}</span>
+                <MessageSquare className="w-4 h-4 text-sky-400" />
+                <span>{en ? 'Leave Counterparty Review' : 'Отзыв о контрагенте'}</span>
               </div>
               <button
                 type="button"
@@ -1708,48 +2019,63 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-[11px] text-slate-300">
-                {reviewDeal.allowScamFlag
-                  ? en
-                    ? 'Server verified a scam attempt — leave a 1–2★ report:'
-                    : 'Сервер зафиксировал кидок — оставь жалобу (1–2★):'
-                  : en
-                    ? 'Deal completed honestly (verified 4–5★):'
-                    : 'Сделка прошла честно и вовремя (доступно 4–5★):'}
-              </div>
-              <div className="flex items-center justify-center gap-2 py-1">
-                {[1, 2, 3, 4, 5].map((star) => {
-                  const allowed =
-                    star >= reviewDeal.allowedMinStars && star <= reviewDeal.allowedMaxStars;
-                  const active = star <= reviewStars;
-                  return (
-                    <button
-                      key={star}
-                      type="button"
-                      disabled={!allowed}
-                      onClick={() => setReviewStars(star)}
-                      className={`p-1.5 rounded-lg border transition ${
-                        !allowed
-                          ? 'opacity-25 border-slate-800 cursor-not-allowed'
-                          : active
-                            ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                            : 'bg-[#070a12] border-slate-800 text-slate-500'
-                      }`}
-                    >
-                      <Star className="w-5 h-5 fill-current" />
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="rounded-xl bg-sky-500/10 border border-sky-400/25 px-2.5 py-1.5 text-[11px] text-sky-200">
+              {en
+                ? 'Saved on player profile for others to read. Does NOT affect rating, limits, or buffs.'
+                : 'Сохраняется в профиле игрока для чтения. Не влияет на рейтинг, лимиты и бафы.'}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setReviewSentiment('like')}
+                className={`py-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                  reviewSentiment === 'like'
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400'
+                }`}
+              >
+                <ThumbsUp className="w-4 h-4" />
+                <span>{en ? 'Like' : 'Лайк'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReviewSentiment('dislike')}
+                className={`py-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                  reviewSentiment === 'dislike'
+                    ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400'
+                }`}
+              >
+                <ThumbsDown className="w-4 h-4" />
+                <span>{en ? 'Dislike' : 'Дизлайк'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(en ? QUICK_REVIEW_TAGS.en : QUICK_REVIEW_TAGS.ru).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() =>
+                    setReviewComment((prev) => {
+                      const next = prev ? `${prev} · ${tag}` : tag;
+                      return next.slice(0, 120);
+                    })
+                  }
+                  className="px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800 hover:border-sky-400/50 text-[10px] font-bold text-slate-300"
+                >
+                  {tag}
+                </button>
+              ))}
             </div>
 
             <input
               type="text"
               value={reviewComment}
               onChange={(e) => setReviewComment(e.target.value)}
-              maxLength={160}
-              placeholder={en ? 'Short review (optional)...' : 'Короткий отзыв (необязательно)...'}
+              maxLength={120}
+              placeholder={en ? 'Short note (optional, up to 120 chars)...' : 'Короткий комментарий (до 120 симв.)...'}
               className="w-full rounded-xl bg-[#070a12] border border-slate-800 px-3 py-2 text-xs text-white placeholder:text-slate-500"
             />
 
@@ -1757,10 +2083,88 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
               type="button"
               disabled={busyAction === `review_${reviewDeal.id}`}
               onClick={() => void handleSubmitReview()}
-              className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-black text-xs"
+              className="w-full py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 font-black text-xs"
             >
-              {en ? 'Submit Fair Review' : 'Отправить отзыв'}
+              {en ? 'Save Review' : 'Сохранить отзыв'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* PLAYER REVIEWS VIEWER MODAL */}
+      {reviewsModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-slate-700 p-4 space-y-3 shadow-2xl max-h-[80vh] flex flex-col">
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="text-sm font-black text-white flex items-center gap-1.5 truncate">
+                <span>{reviewsModal.data?.avatar || '🥷'}</span>
+                <span className="truncate">
+                  {reviewsModal.data?.nick || (en ? 'Player Reviews' : 'Отзывы игрока')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewsModal(null)}
+                className="text-slate-400 hover:text-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {reviewsModal.loading ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                {en ? 'Loading reviews...' : 'Загружаем отзывы...'}
+              </div>
+            ) : !reviewsModal.data ? (
+              <div className="py-6 text-center text-xs text-slate-400">
+                {en ? 'Failed to load reviews' : 'Не удалось загрузить отзывы'}
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between rounded-xl bg-[#070a12] border border-slate-800 px-3 py-2 text-xs shrink-0">
+                  <div className="flex items-center gap-3 font-bold">
+                    <span className="text-emerald-300">👍 {reviewsModal.data.likesCount}</span>
+                    <span className="text-rose-300">👎 {reviewsModal.data.dislikesCount}</span>
+                  </div>
+                  <span className="text-[10px] text-slate-400">
+                    {en ? 'Informational only' : 'Не влияет на рейтинг'}
+                  </span>
+                </div>
+
+                <div className="overflow-y-auto space-y-1.5 pr-0.5">
+                  {reviewsModal.data.reviews.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-500">
+                      {en ? 'No written reviews yet' : 'Письменных отзывов пока нет'}
+                    </div>
+                  ) : (
+                    reviewsModal.data.reviews.map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="font-bold text-slate-200 truncate">
+                            {rev.reviewerAvatar} {rev.reviewerNick}
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[10px] font-black shrink-0 ${
+                              rev.sentiment === 'like'
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : 'bg-rose-500/15 text-rose-300'
+                            }`}
+                          >
+                            {rev.sentiment === 'like' ? '👍' : '👎'}
+                          </span>
+                        </div>
+                        {rev.comment && (
+                          <div className="text-xs text-slate-300 break-words">{rev.comment}</div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

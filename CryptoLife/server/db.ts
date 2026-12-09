@@ -595,6 +595,15 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table players add column if not exists p2p_scam_strikes integer not null default 0;`);
   await db.exec(`alter table players add column if not exists p2p_deals_today integer not null default 0;`);
   await db.exec(`alter table players add column if not exists p2p_deals_date text not null default '';`);
+  await db.exec(`alter table players add column if not exists p2p_completion_pct double precision default null;`);
+  await db.exec(`alter table players add column if not exists p2p_avg_response_sec integer default null;`);
+  await db.exec(`alter table players add column if not exists p2p_speed_pct double precision default null;`);
+  await db.exec(`alter table players add column if not exists p2p_trust_season integer not null default 0;`);
+  await db.exec(`alter table players add column if not exists p2p_prev_season_rating double precision default null;`);
+  await db.exec(`alter table players add column if not exists p2p_auto_sleep_min integer not null default 120;`);
+  await db.exec(`alter table players add column if not exists p2p_manual_offline boolean not null default false;`);
+  await db.exec(`alter table players add column if not exists p2p_likes integer not null default 0;`);
+  await db.exec(`alter table players add column if not exists p2p_dislikes integer not null default 0;`);
   await db.exec(SCHEMA_WEB_ACCOUNTS);
   await db.exec(SCHEMA_TELEGRAM_AUTH_LINKS);
   await db.exec(SCHEMA_SAVES);
@@ -614,6 +623,7 @@ export async function initSchema(): Promise<void> {
   await db.exec(SCHEMA_SUPPORT_TICKETS);
   await db.exec(SCHEMA_P2P_ORDERS);
   await db.exec(SCHEMA_P2P_DEALS);
+  await db.exec(`alter table p2p_deals add column if not exists expired_fault text not null default '';`);
   await db.exec(SCHEMA_P2P_DEAL_MESSAGES);
   await db.exec(SCHEMA_P2P_REVIEWS);
   await db.exec(SCHEMA_P2P_SETTLEMENTS);

@@ -43,9 +43,10 @@ import { DONATE_CATALOG } from '../src/core/donate';
 import { COPY_STYLE_PARAMS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 import {
-  calculateP2PTrustScore,
-  getAllowedReviewRatingBounds,
+  calculateSeasonalP2PTrust,
+  getP2PSpeedScorePct,
   getP2PTrustProfile,
+  isP2PMakerSleeping,
   P2P_RULES,
 } from '../src/core/p2pTrust';
 import { hydrateState } from '../src/core/save';
@@ -538,19 +539,24 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(hydrated.state.lastPassiveAtMs).toBe(nowAt);
   });
 
-  test('P2P trust enforces newbie $150 cap (<10 reviews), anti-bombing unique-pair dedup, and game-wide buffs/debuffs', () => {
-    const baseMs = 1_700_000_000_000;
-    // Duplicate reviews from the same reviewer within 7 days only count once
-    const farmed = calculateP2PTrustScore(
-      Array.from({ length: 12 }, (_, i) => ({
-        reviewerUserId: 9001,
-        rating: 5,
-        isScamFlag: false,
+  test('P2P v2 seasonal trust enforces 5-deal calibration, 65/35 speed+reliability formula, fault isolation, carryover limits, auto-sleep, and game-wide buffs/debuffs', () => {
+    const baseMs = Date.UTC(2026, 11, 1, 10, 0, 0);
+    const playerId = 1001;
+
+    // 1. Anti-farming: max 2 completed deals per same counterparty per UTC day count
+    const farmed = calculateSeasonalP2PTrust(
+      Array.from({ length: 8 }, (_, i) => ({
+        makerUserId: 9001,
+        takerUserId: playerId,
+        status: 'completed' as const,
         createdAtMs: baseMs + i * 60_000,
-      }))
+        payerMarkedPaidAtMs: baseMs + i * 60_000 + 120_000,
+        settledAtMs: baseMs + i * 60_000 + 240_000,
+      })),
+      playerId
     );
-    expect(farmed.ratedDeals).toBe(1);
-    expect(farmed.ratingPct).toBeNull(); // still probation (<10 unique reviews)
+    expect(farmed.ratedDeals).toBe(2);
+    expect(farmed.ratingPct).toBeNull(); // still calibration (<5 deals)
 
     const newbieProfile = getP2PTrustProfile({
       ratingPct: farmed.ratingPct,
@@ -561,27 +567,92 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(newbieProfile.tier).toBe('newbie');
     expect(newbieProfile.maxDealUsd).toBe(P2P_RULES.newbieMaxDealUsd);
 
-    // 10 unique 5-star reviews unlock Elite (98-100%)
-    const eliteScore = calculateP2PTrustScore(
-      Array.from({ length: 10 }, (_, i) => ({
-        reviewerUserId: 2000 + i,
-        rating: 5,
-        isScamFlag: false,
-        createdAtMs: baseMs + i * 60_000,
-      }))
+    // Returning player with >= 75% last season keeps Standard $1,200 limit during calibration
+    const carryoverProfile = getP2PTrustProfile({
+      ratingPct: null,
+      ratedDeals: 2,
+      scamStrikes: 0,
+      dealsToday: 0,
+      prevSeasonRatingPct: 92,
+    });
+    expect(carryoverProfile.tier).toBe('newbie');
+    expect(carryoverProfile.maxDealUsd).toBe(1_200);
+    expect(carryoverProfile.maxDealsPerDay).toBe(7);
+
+    // 2. Speed score brackets
+    expect(getP2PSpeedScorePct(180)).toBe(100);
+    expect(getP2PSpeedScorePct(600)).toBe(95);
+    expect(getP2PSpeedScorePct(1200)).toBe(90);
+    expect(getP2PSpeedScorePct(2400)).toBe(80);
+    expect(getP2PSpeedScorePct(4500)).toBe(70);
+    expect(getP2PSpeedScorePct(6600)).toBe(55);
+    expect(getP2PSpeedScorePct(8000)).toBe(40);
+
+    // 3. 5 fast honest deals (<=5 min own turn) unlock 100% Elite
+    const eliteScore = calculateSeasonalP2PTrust(
+      Array.from({ length: 5 }, (_, i) => ({
+        makerUserId: playerId,
+        takerUserId: 2000 + i,
+        status: 'completed' as const,
+        createdAtMs: baseMs + i * 600_000,
+        payerMarkedPaidAtMs: baseMs + i * 600_000 + 3_000_000, // taker took 50 min (not maker's fault)
+        settledAtMs: baseMs + i * 600_000 + 3_000_000 + 120_000, // maker confirmed in 2 min -> 100% speed!
+      })),
+      playerId
     );
-    expect(eliteScore.ratedDeals).toBe(10);
+    expect(eliteScore.ratedDeals).toBe(5);
+    expect(eliteScore.completionPct).toBe(100);
+    expect(eliteScore.speedPct).toBe(100);
     expect(eliteScore.ratingPct).toBe(100);
 
-    // Honest completed deals cannot be review-bombed below 4 stars
-    expect(getAllowedReviewRatingBounds('completed_honest')).toEqual({
-      minStars: 4,
-      maxStars: 5,
-      allowScamFlag: false,
-    });
-    expect(getAllowedReviewRatingBounds('disputed_scam_caught').allowScamFlag).toBe(true);
+    // 4. Fault isolation on 2-stage expiry: taker timeout does NOT hurt maker; maker timeout hurts maker
+    const faultCheck = calculateSeasonalP2PTrust(
+      [
+        ...Array.from({ length: 4 }, (_, i) => ({
+          makerUserId: playerId,
+          takerUserId: 3000 + i,
+          status: 'completed' as const,
+          createdAtMs: baseMs + i * 600_000,
+          payerMarkedPaidAtMs: baseMs + i * 600_000 + 60_000,
+          settledAtMs: baseMs + i * 600_000 + 180_000, // 2m -> 100% speed
+        })),
+        // Taker timed out in Stage 1 -> maker is innocent (ignored)
+        {
+          makerUserId: playerId,
+          takerUserId: 3999,
+          status: 'expired' as const,
+          expiredFault: 'taker' as const,
+          createdAtMs: baseMs + 4_000_000,
+          payerMarkedPaidAtMs: null,
+          settledAtMs: null,
+        },
+        // Maker timed out in Stage 2 -> counts as 1 failed deal (4/5 = 80% completion)
+        {
+          makerUserId: playerId,
+          takerUserId: 4000,
+          status: 'expired' as const,
+          expiredFault: 'maker' as const,
+          createdAtMs: baseMs + 5_000_000,
+          payerMarkedPaidAtMs: baseMs + 5_060_000,
+          settledAtMs: null,
+        },
+      ],
+      playerId
+    );
+    expect(faultCheck.ratedDeals).toBe(5);
+    expect(faultCheck.completionPct).toBe(80);
+    expect(faultCheck.speedPct).toBe(100);
+    // 80 * 0.65 + 100 * 0.35 = 52 + 35 = 87.0%
+    expect(faultCheck.ratingPct).toBe(87);
 
-    // Game-wide buffs for Elite vs debuffs for Scammer
+    // 5. Configurable auto-sleep & manual pause
+    const now = baseMs + 3_600_000;
+    expect(isP2PMakerSleeping(baseMs, 120, false, now)).toBe(false); // 60m < 120m
+    expect(isP2PMakerSleeping(baseMs, 30, false, now)).toBe(true); // 60m > 30m
+    expect(isP2PMakerSleeping(baseMs, 0, false, now)).toBe(false); // auto-sleep Off
+    expect(isP2PMakerSleeping(now, 0, true, now)).toBe(true); // manual pause overrides
+
+    // 6. Game-wide buffs for Elite vs debuffs for Scammer
     const neutralState = { ...createInitialState(), focus: 100, stress: 10 };
     const eliteState = {
       ...neutralState,
