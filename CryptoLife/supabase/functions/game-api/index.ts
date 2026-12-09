@@ -5865,12 +5865,12 @@ Deno.serve(async (request) => {
         if (tradesGain > 0 && nextContrib <= prevContrib + 0.01 && nextXp > prevXp) {
           const tradeXpDelta = Math.min(80, Math.min(tradesGain * 12, nextXp - prevXp));
           if (tradeXpDelta > 0) {
-            const { data: clanXpRow } = await db
+            const { data: clanXpRow, error: clanXpErr } = await db
               .from('clans')
               .select('clan_xp')
               .eq('tag', activeClanTag)
               .maybeSingle();
-            if (clanXpRow) {
+            if (!clanXpErr && clanXpRow) {
               const curClanXp = Math.max(0, Math.round(Number(clanXpRow.clan_xp ?? 100)));
               await db
                 .from('clans')
@@ -6956,11 +6956,20 @@ Deno.serve(async (request) => {
 
     // --- Player-Created Clans Directory & Management ------------------------
     if (action === 'clans' && request.method === 'GET') {
-      const { data: clanRows, error: clanErr } = await db
+      let { data: clanRows, error: clanErr } = await db
         .from('clans')
         .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, clan_xp, treasury_usd, created_at')
         .order('created_at', { ascending: false })
         .limit(100);
+      if (clanErr) {
+        const legacyClans = await db
+          .from('clans')
+          .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
+          .order('created_at', { ascending: false })
+          .limit(100);
+        clanRows = legacyClans.data as typeof clanRows;
+        clanErr = legacyClans.error;
+      }
 
       const clanMap = new Map<
         string,
@@ -7091,22 +7100,40 @@ Deno.serve(async (request) => {
       const clanTag = requestedTag || myTag;
       if (!clanTag) return json({ members: [], myTag: '', isMember: false }, 200, origin);
 
-      const { data: clanRow } = await db
+      let { data: clanRow, error: clanRowErr } = await db
         .from('clans')
         .select('founder_user_id, founder_name, motto, icon, role_labels, member_roles, clan_xp, treasury_usd')
         .eq('tag', clanTag)
         .maybeSingle();
+      if (clanRowErr) {
+        const legacyClanRow = await db
+          .from('clans')
+          .select('founder_user_id, founder_name, motto, icon, role_labels, member_roles')
+          .eq('tag', clanTag)
+          .maybeSingle();
+        clanRow = legacyClanRow.data as typeof clanRow;
+      }
       const founderId = clanRow?.founder_user_id ? String(clanRow.founder_user_id) : '';
       const founderName = typeof clanRow?.founder_name === 'string' ? clanRow.founder_name : '';
       const roleLabels = sanitizeRoleLabels(clanRow?.role_labels);
       const memberRoles = clanRow?.member_roles || {};
 
-      const { data: memberRows, error: memErr } = await db
+      let { data: memberRows, error: memErr } = await db
         .from('players')
         .select('user_id, display_name, avatar, syndicate_tag, updated_at, clan_joined_at, created_at')
         .eq('syndicate_tag', clanTag)
         .eq('is_banned', false)
         .limit(100);
+      if (memErr) {
+        const legacyMembers = await db
+          .from('players')
+          .select('user_id, display_name, avatar, syndicate_tag, updated_at, created_at')
+          .eq('syndicate_tag', clanTag)
+          .eq('is_banned', false)
+          .limit(100);
+        memberRows = legacyMembers.data as typeof memberRows;
+        memErr = legacyMembers.error;
+      }
       if (memErr) throw memErr;
 
       const ids = (memberRows || []).map((m) => m.user_id);
@@ -7255,7 +7282,7 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'tag_taken' }, 409, origin);
       }
 
-      const { data: created, error: createErr } = await db
+      let { data: created, error: createErr } = await db
         .from('clans')
         .insert({
           tag,
@@ -7272,15 +7299,37 @@ Deno.serve(async (request) => {
         .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, clan_xp, treasury_usd, created_at')
         .maybeSingle();
 
+      if (createErr && (createErr as { code?: string }).code !== '23505') {
+        const legacyCreated = await db
+          .from('clans')
+          .insert({
+            tag,
+            name,
+            icon,
+            motto,
+            founder_user_id: userId,
+            founder_name: founderName,
+            role_labels: {},
+            member_roles: {},
+          })
+          .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
+          .maybeSingle();
+        created = legacyCreated.data as typeof created;
+        createErr = legacyCreated.error;
+      }
+
       if (createErr && (createErr as { code?: string }).code === '23505') {
         return json({ ok: false, error: 'tag_taken' }, 409, origin);
       }
 
       const nowIso = new Date().toISOString();
-      await db
+      const { error: joinUpdErr } = await db
         .from('players')
         .update({ syndicate_tag: tag, clan_joined_at: nowIso })
         .eq('user_id', userId);
+      if (joinUpdErr) {
+        await db.from('players').update({ syndicate_tag: tag }).eq('user_id', userId);
+      }
 
       const clanXp = Math.max(0, Math.round(Number(created?.clan_xp ?? 100)));
       const clanTreasury = Math.max(0, Math.round(Number(created?.treasury_usd ?? 50) * 100) / 100);
@@ -7333,11 +7382,19 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'invalid_tag' }, 400, origin);
       }
 
-      const { data: clanRow } = await db
+      let { data: clanRow, error: clanLookupErr } = await db
         .from('clans')
         .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, clan_xp, treasury_usd, created_at')
         .eq('tag', tag)
         .maybeSingle();
+      if (clanLookupErr) {
+        const legacyClan = await db
+          .from('clans')
+          .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
+          .eq('tag', tag)
+          .maybeSingle();
+        clanRow = legacyClan.data as typeof clanRow;
+      }
 
       let resolved = clanRow
         ? {
@@ -7398,10 +7455,13 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'clan_full', maxMembers, currentMembers }, 409, origin);
       }
 
-      await db
+      const { error: joinSetErr } = await db
         .from('players')
         .update({ syndicate_tag: resolved.tag, clan_joined_at: new Date().toISOString() })
         .eq('user_id', userId);
+      if (joinSetErr) {
+        await db.from('players').update({ syndicate_tag: resolved.tag }).eq('user_id', userId);
+      }
       await db
         .from('clan_invites')
         .update({ status: 'accepted' })
@@ -7448,12 +7508,21 @@ Deno.serve(async (request) => {
         const isFounder = clanRow && String(clanRow.founder_user_id) === String(userId);
 
         if (isFounder) {
-          const { data: otherPlayers } = await db
+          let { data: otherPlayers, error: otherErr } = await db
             .from('players')
             .select('user_id, display_name, season_points, balance, net_worth, clan_joined_at, created_at')
             .eq('syndicate_tag', prevTag)
             .neq('user_id', userId)
             .eq('is_banned', false);
+          if (otherErr) {
+            const legacyOthers = await db
+              .from('players')
+              .select('user_id, display_name, season_points, balance, net_worth, created_at')
+              .eq('syndicate_tag', prevTag)
+              .neq('user_id', userId)
+              .eq('is_banned', false);
+            otherPlayers = legacyOthers.data as typeof otherPlayers;
+          }
 
           if (!otherPlayers || otherPlayers.length === 0) {
             await db.from('chat_messages').delete().eq('channel', 'clan').eq('clan_tag', prevTag);
@@ -7527,7 +7596,13 @@ Deno.serve(async (request) => {
           await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
         }
       }
-      await db.from('players').update({ syndicate_tag: null, clan_joined_at: null }).eq('user_id', userId);
+      const { error: leaveClrErr } = await db
+        .from('players')
+        .update({ syndicate_tag: null, clan_joined_at: null })
+        .eq('user_id', userId);
+      if (leaveClrErr) {
+        await db.from('players').update({ syndicate_tag: null }).eq('user_id', userId);
+      }
       return json({ ok: true, disbanded, newLeaderId, newLeaderName }, 200, origin);
     }
 
@@ -7566,10 +7641,13 @@ Deno.serve(async (request) => {
         .eq('syndicate_tag', clanTag);
       const memberIds = (memberRows || []).map((r) => Number(r.user_id)).filter((n) => Number.isSafeInteger(n) && n > 0);
 
-      await db
+      const { error: disbandClrErr } = await db
         .from('players')
         .update({ syndicate_tag: null, clan_joined_at: null })
         .eq('syndicate_tag', clanTag);
+      if (disbandClrErr) {
+        await db.from('players').update({ syndicate_tag: null }).eq('syndicate_tag', clanTag);
+      }
 
       if (memberIds.length > 0) {
         const { data: saveRows } = await db
@@ -7945,7 +8023,13 @@ Deno.serve(async (request) => {
           : {};
       delete nextRoles[String(targetUserId)];
       await db.from('clans').update({ member_roles: nextRoles }).eq('tag', clanTag);
-      await db.from('players').update({ syndicate_tag: null, clan_joined_at: null }).eq('user_id', targetUserId);
+      const { error: kickClrErr } = await db
+        .from('players')
+        .update({ syndicate_tag: null, clan_joined_at: null })
+        .eq('user_id', targetUserId);
+      if (kickClrErr) {
+        await db.from('players').update({ syndicate_tag: null }).eq('user_id', targetUserId);
+      }
 
       // Clear clan fields from target's cloud snapshot so they cleanly sync out
       const { data: targetSave } = await db
@@ -8195,11 +8279,19 @@ Deno.serve(async (request) => {
       const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
       if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
 
-      const { data: clanRow } = await db
+      let { data: clanRow, error: invClanErr } = await db
         .from('clans')
         .select('tag, founder_user_id, member_roles, clan_xp')
         .eq('tag', clanTag)
         .maybeSingle();
+      if (invClanErr) {
+        const legacyInvClan = await db
+          .from('clans')
+          .select('tag, founder_user_id, member_roles')
+          .eq('tag', clanTag)
+          .maybeSingle();
+        clanRow = legacyInvClan.data as typeof clanRow;
+      }
       if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
 
       const callerRole = getMemberRoleFromClan(String(clanRow.founder_user_id || ''), clanRow.member_roles, String(userId));
@@ -8356,11 +8448,19 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'already_in_clan' }, 409, origin);
       }
 
-      const { data: clanRow } = await db
+      let { data: clanRow, error: accClanErr } = await db
         .from('clans')
         .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, clan_xp, treasury_usd, created_at')
         .eq('tag', invRow.clan_tag)
         .maybeSingle();
+      if (accClanErr) {
+        const legacyAccClan = await db
+          .from('clans')
+          .select('tag, name, icon, motto, founder_user_id, founder_name, role_labels, created_at')
+          .eq('tag', invRow.clan_tag)
+          .maybeSingle();
+        clanRow = legacyAccClan.data as typeof clanRow;
+      }
       if (!clanRow) {
         await db.from('clan_invites').update({ status: 'declined' }).eq('id', inviteId);
         return json({ ok: false, error: 'clan_not_found' }, 404, origin);
@@ -8380,10 +8480,13 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'clan_full', maxMembers, currentMembers }, 409, origin);
       }
 
-      await db
+      const { error: accJoinErr } = await db
         .from('players')
         .update({ syndicate_tag: clanRow.tag, clan_joined_at: new Date().toISOString() })
         .eq('user_id', userId);
+      if (accJoinErr) {
+        await db.from('players').update({ syndicate_tag: clanRow.tag }).eq('user_id', userId);
+      }
       await db.from('clan_invites').update({ status: 'accepted' }).eq('id', inviteId);
       await db
         .from('clan_invites')
@@ -8815,13 +8918,67 @@ Deno.serve(async (request) => {
         if (prevTag) {
           const { data: clanRow } = await db
             .from('clans')
-            .select('member_roles')
+            .select('founder_user_id, member_roles')
             .eq('tag', prevTag)
             .maybeSingle();
-          if (clanRow?.member_roles && typeof clanRow.member_roles === 'object') {
-            const nextRoles = { ...(clanRow.member_roles as Record<string, unknown>) };
+          if (clanRow) {
+            const isFounder = String(clanRow.founder_user_id || '') === String(targetUserId);
+            const nextRoles =
+              clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+                ? { ...(clanRow.member_roles as Record<string, unknown>) }
+                : {};
             delete nextRoles[String(targetUserId)];
-            await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
+            if (isFounder) {
+              let { data: others, error: othErr } = await db
+                .from('players')
+                .select('user_id, display_name, season_points, net_worth, clan_joined_at, created_at')
+                .eq('syndicate_tag', prevTag)
+                .neq('user_id', targetUserId)
+                .eq('is_banned', false);
+              if (othErr) {
+                const legacyOth = await db
+                  .from('players')
+                  .select('user_id, display_name, season_points, net_worth, created_at')
+                  .eq('syndicate_tag', prevTag)
+                  .neq('user_id', targetUserId)
+                  .eq('is_banned', false);
+                others = legacyOth.data as typeof others;
+              }
+              if (!others || others.length === 0) {
+                await db.from('chat_messages').delete().eq('channel', 'clan').eq('clan_tag', prevTag);
+                await db.from('clan_invites').delete().eq('clan_tag', prevTag);
+                await db.from('clans').delete().eq('tag', prevTag);
+              } else {
+                const candidates = others.map((cand) => {
+                  const roleId = normalizeClanRole(nextRoles[String(cand.user_id)]);
+                  const rank = CLAN_ROLE_RANK[roleId] || 1;
+                  const joinedIso = cand.clan_joined_at || cand.created_at || '9999-12-31T00:00:00.000Z';
+                  const joinedMs = Number.isFinite(Date.parse(String(joinedIso)))
+                    ? Date.parse(String(joinedIso))
+                    : Number.MAX_SAFE_INTEGER;
+                  return { ...cand, rank, joinedMs };
+                });
+                candidates.sort(
+                  (a, b) =>
+                    b.rank - a.rank ||
+                    a.joinedMs - b.joinedMs ||
+                    Number(b.season_points || 0) - Number(a.season_points || 0) ||
+                    Number(b.net_worth || 0) - Number(a.net_worth || 0)
+                );
+                const successor = candidates[0];
+                delete nextRoles[String(successor.user_id)];
+                await db
+                  .from('clans')
+                  .update({
+                    founder_user_id: successor.user_id,
+                    founder_name: String(successor.display_name || 'CryptoBum'),
+                    member_roles: nextRoles,
+                  })
+                  .eq('tag', prevTag);
+              }
+            } else {
+              await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
+            }
           }
         }
         await Promise.all([
@@ -8844,34 +9001,37 @@ Deno.serve(async (request) => {
           typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
             ? applied.state.balance
             : 100;
-        await db
-          .from('players')
-          .update({
-            avatar: '👤',
-            balance: resetBal,
-            net_worth: resetBal,
-            season_points: 0,
-            league_id: 'league_bronze',
-            syndicate_tag: null,
-            cheat_strikes: 0,
-            cheat_reason: null,
-            is_banned: false,
-            score_verified: true,
-            message_frame_id: 'msg_default',
-            cosmetic_id: 'cos_default',
-            daily_tournament_pnl: 0,
-            clan_contrib_total: 0,
-            profile_hidden: false,
-            trades_count: 0,
-            copy_profile: {},
-            p2p_trust_score: null,
-            p2p_rated_deals: 0,
-            p2p_scam_strikes: 0,
-            p2p_deals_today: 0,
-            p2p_deals_date: '',
-            updated_at: nowIso,
-          })
-          .eq('user_id', targetUserId);
+        const resetPayload: Record<string, unknown> = {
+          avatar: '👤',
+          balance: resetBal,
+          net_worth: resetBal,
+          season_points: 0,
+          league_id: 'league_bronze',
+          syndicate_tag: null,
+          clan_joined_at: null,
+          cheat_strikes: 0,
+          cheat_reason: null,
+          is_banned: false,
+          score_verified: true,
+          message_frame_id: 'msg_default',
+          cosmetic_id: 'cos_default',
+          daily_tournament_pnl: 0,
+          clan_contrib_total: 0,
+          profile_hidden: false,
+          trades_count: 0,
+          copy_profile: {},
+          p2p_trust_score: null,
+          p2p_rated_deals: 0,
+          p2p_scam_strikes: 0,
+          p2p_deals_today: 0,
+          p2p_deals_date: '',
+          updated_at: nowIso,
+        };
+        const { error: resetPlErr } = await db.from('players').update(resetPayload).eq('user_id', targetUserId);
+        if (resetPlErr) {
+          delete resetPayload.clan_joined_at;
+          await db.from('players').update(resetPayload).eq('user_id', targetUserId);
+        }
         return json({ ok: true, targetUserId, state: applied.state, resetAccount: true }, 200, origin);
       }
 

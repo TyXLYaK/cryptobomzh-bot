@@ -848,14 +848,39 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(normalizeLoginIdentifier('bad@email')).toBeNull();
   });
 
-  test('Supabase Edge Functions parse and transpile cleanly with zero duplicate declarations', async () => {
+  test('Supabase Edge Functions parse, transpile, and syntax-validate cleanly with zero duplicate declarations', async () => {
     const transpiler = new Bun.Transpiler({ loader: 'ts' });
     const [gameApiSrc, webhookSrc] = await Promise.all([
       readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
       readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
     ]);
-    expect(transpiler.transformSync(gameApiSrc).length).toBeGreaterThan(1000);
-    expect(transpiler.transformSync(webhookSrc).length).toBeGreaterThan(200);
+    for (const src of [gameApiSrc, webhookSrc]) {
+      const stripped = src
+        .replace(/^import\s+[^\n]+;?\n/gm, '')
+        .replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|var|class)\b)/gm, '');
+      const js = transpiler.transformSync(stripped);
+      expect(js.length).toBeGreaterThan(200);
+      // Compiling via Function() catches block-scoped duplicate const/let declarations that transpilation alone misses.
+      expect(() => new Function(js)).not.toThrow();
+    }
+  });
+
+  test('Moscow server CORS respects ALLOWED_ORIGINS even without NODE_ENV=production and resetAccount handles clan succession', async () => {
+    const [serverSrc, edgeSrc] = await Promise.all([
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+    ]);
+    const corsIdx = serverSrc.indexOf('function corsHeaders(');
+    expect(corsIdx).toBeGreaterThan(-1);
+    const corsSnippet = serverSrc.slice(corsIdx, corsIdx + 450);
+    expect(corsSnippet.indexOf('isProdOriginAllowed(origin)')).toBeGreaterThan(-1);
+    expect(corsSnippet.indexOf('isProdOriginAllowed(origin)')).toBeLessThan(
+      corsSnippet.indexOf('!IS_PRODUCTION')
+    );
+    expect(serverSrc.includes('DEFAULT_TRUSTED_ORIGINS')).toBe(true);
+    expect(serverSrc.includes('clan_joined_at = null')).toBe(true);
+    expect(edgeSrc.includes('legacyClanRow')).toBe(true);
+    expect(edgeSrc.includes('legacyMembers')).toBe(true);
   });
 });
 

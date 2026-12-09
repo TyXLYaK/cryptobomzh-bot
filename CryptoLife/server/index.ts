@@ -253,9 +253,15 @@ const CAPACITOR_APP_ORIGINS = new Set([
   'http://localhost',
   'capacitor://localhost',
 ]);
+const DEFAULT_TRUSTED_ORIGINS = new Set([
+  'https://cryptohobo.ru',
+  'https://www.cryptohobo.ru',
+  'https://ru.cryptohobo.ru',
+]);
 function isProdOriginAllowed(origin: string | null): boolean {
   if (!origin) return true;
-  return ALLOWED_ORIGINS.includes(origin) || CAPACITOR_APP_ORIGINS.has(origin);
+  if (ALLOWED_ORIGINS.includes(origin) || CAPACITOR_APP_ORIGINS.has(origin)) return true;
+  return ALLOWED_ORIGINS.length === 0 && DEFAULT_TRUSTED_ORIGINS.has(origin);
 }
 
 const DEV_SUPPORT_COOLDOWN_MS = 180_000;
@@ -352,13 +358,14 @@ function secretMatches(provided: string, expected: string): boolean {
 
 function corsHeaders(origin: string | null): Record<string, string> {
   const isLocalDevOrigin = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
-  const allowedOrigin = !IS_PRODUCTION
-    ? isLocalDevOrigin && origin
+  const allowedOrigin =
+    origin && isProdOriginAllowed(origin)
       ? origin
-      : 'http://localhost:3000'
-    : origin && isProdOriginAllowed(origin)
-      ? origin
-      : 'null';
+      : !IS_PRODUCTION
+        ? isLocalDevOrigin && origin
+          ? origin
+          : 'http://localhost:3000'
+        : 'null';
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -4051,17 +4058,66 @@ const server = Bun.serve({
               [targetUserId, JSON.stringify(applied.state), JSON.stringify(coinsJson)]
             );
             if (prevTag) {
-              const cRes = await tx.query<{ member_roles: unknown }>(
-                `select member_roles from clans where tag = $1`,
+              const cRes = await tx.query<{ founder_user_id: string | null; member_roles: unknown }>(
+                `select founder_user_id, member_roles from clans where tag = $1`,
                 [prevTag]
               );
-              if (cRes.rows[0]?.member_roles && typeof cRes.rows[0].member_roles === 'object') {
-                const nextRoles = { ...(cRes.rows[0].member_roles as Record<string, unknown>) };
+              const clanRow = cRes.rows[0];
+              if (clanRow) {
+                const isFounder = String(clanRow.founder_user_id || '') === String(targetUserId);
+                const nextRoles =
+                  clanRow.member_roles && typeof clanRow.member_roles === 'object' && !Array.isArray(clanRow.member_roles)
+                    ? { ...(clanRow.member_roles as Record<string, unknown>) }
+                    : {};
                 delete nextRoles[String(targetUserId)];
-                await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [
-                  prevTag,
-                  JSON.stringify(nextRoles),
-                ]);
+                if (isFounder) {
+                  const others = await tx.query<{
+                    user_id: string;
+                    display_name: string | null;
+                    season_points: number;
+                    net_worth: number;
+                    clan_joined_at: string | null;
+                    created_at: string | null;
+                  }>(
+                    `select user_id, display_name, season_points, net_worth, clan_joined_at, created_at
+                     from players
+                     where syndicate_tag = $1 and user_id <> $2 and is_banned = false`,
+                    [prevTag, targetUserId]
+                  );
+                  if (others.rows.length === 0) {
+                    await tx.query(`delete from chat_messages where channel = 'clan' and clan_tag = $1`, [prevTag]);
+                    await tx.query(`delete from clan_invites where clan_tag = $1`, [prevTag]);
+                    await tx.query(`delete from clans where tag = $1`, [prevTag]);
+                  } else {
+                    const candidates = others.rows.map((cand) => {
+                      const roleId = normalizeClanRole(nextRoles[String(cand.user_id)]);
+                      const rank = CLAN_ROLE_RANK[roleId] || 1;
+                      const joinedIso = cand.clan_joined_at || cand.created_at || '9999-12-31T00:00:00.000Z';
+                      const joinedMs = Number.isFinite(Date.parse(String(joinedIso)))
+                        ? Date.parse(String(joinedIso))
+                        : Number.MAX_SAFE_INTEGER;
+                      return { ...cand, rank, joinedMs };
+                    });
+                    candidates.sort(
+                      (a, b) =>
+                        b.rank - a.rank ||
+                        a.joinedMs - b.joinedMs ||
+                        Number(b.season_points || 0) - Number(a.season_points || 0) ||
+                        Number(b.net_worth || 0) - Number(a.net_worth || 0)
+                    );
+                    const successor = candidates[0];
+                    delete nextRoles[String(successor.user_id)];
+                    await tx.query(
+                      `update clans set founder_user_id = $2, founder_name = $3, member_roles = $4::jsonb where tag = $1`,
+                      [prevTag, successor.user_id, String(successor.display_name || 'CryptoBum'), JSON.stringify(nextRoles)]
+                    );
+                  }
+                } else {
+                  await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [
+                    prevTag,
+                    JSON.stringify(nextRoles),
+                  ]);
+                }
               }
             }
             await tx.query(
@@ -4076,6 +4132,7 @@ const server = Bun.serve({
                    season_points = 0,
                    league_id = 'league_bronze',
                    syndicate_tag = null,
+                   clan_joined_at = null,
                    cheat_strikes = 0,
                    cheat_reason = null,
                    is_banned = false,
