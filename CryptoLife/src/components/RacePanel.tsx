@@ -249,6 +249,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   const animDistRef = useRef<Record<number, number>>({});
   const animAnchorRef = useRef<{
     roomCode: string;
+    tick: number;
     snapshotAtMs: number;
     racers: RaceRoomView['racers'];
     status: string;
@@ -329,21 +330,47 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     })();
   }, [pendingRoomCode, hasOnlineSession]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Active room polling (1.5s while racing/setup, 3s while waiting/finished)
+  // Tick-aligned non-overlapping room polling (~1.52s while racing/setup, 3s while waiting/finished)
+  // Aiming slightly past the 1500ms server tick boundary eliminates wasted "0-step" polls without adding server load.
   useEffect(() => {
     if (!hasOnlineSession || !room) return;
-    const intervalMs = room.status === 'racing' || room.status === 'setup' ? 1400 : 3000;
-    const id = window.setInterval(async () => {
+    let cancelled = false;
+    let timerId = 0;
+    let lastTickSeen = room.tick;
+    const baseMs = room.status === 'racing' || room.status === 'setup' ? 1520 : 3000;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => void pollOnce(), Math.max(400, delayMs));
+    };
+
+    const pollOnce = async () => {
+      if (cancelled) return;
+      const startedAt = performance.now();
       const res = await fetchRaceRoom(room.code);
+      if (cancelled) return;
+      const rtt = performance.now() - startedAt;
+
       if (res.ok && res.room) {
+        const sameTickInRace =
+          room.status === 'racing' && res.room.status === 'racing' && res.room.tick === lastTickSeen;
+        lastTickSeen = res.room.tick;
         setRoom(res.room);
         applyEconomy(res.myEconomy);
+        scheduleNext(sameTickInRace ? 520 : baseMs - rtt);
       } else if (res.error === 'not_found') {
         setRoom(null);
         void loadLobby();
+      } else {
+        scheduleNext(baseMs);
       }
-    }, intervalMs);
-    return () => window.clearInterval(id);
+    };
+
+    scheduleNext(baseMs);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
   }, [hasOnlineSession, room?.code, room?.status, applyEconomy, loadLobby]);
 
   // Sync smooth interpolation anchor whenever server race snapshot arrives
@@ -356,7 +383,12 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     }
     const prevAnchor = animAnchorRef.current;
     const isSameRace =
-      prevAnchor && prevAnchor.roomCode === room.code && room.status === 'racing';
+      Boolean(prevAnchor) && prevAnchor!.roomCode === room.code && room.status === 'racing';
+    const isSameTick =
+      Boolean(isSameRace) &&
+      prevAnchor!.status === 'racing' &&
+      prevAnchor!.tick === room.tick;
+
     const nextDist: Record<number, number> = {};
     for (const r of room.racers) {
       const prev = animDistRef.current[r.slot];
@@ -365,7 +397,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         r.finished ||
         r.pitRemainingTicks > 0 ||
         typeof prev !== 'number' ||
-        Math.abs(r.totalDistanceM - prev) > 360
+        Math.abs(r.totalDistanceM - prev) > 380
       ) {
         nextDist[r.slot] = r.totalDistanceM;
       } else {
@@ -375,7 +407,9 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     animDistRef.current = nextDist;
     animAnchorRef.current = {
       roomCode: room.code,
-      snapshotAtMs: performance.now(),
+      tick: room.tick,
+      // Keep original tick clock if only metadata (e.g. pit/pace button) changed without advancing tick
+      snapshotAtMs: isSameTick && prevAnchor ? prevAnchor.snapshotAtMs : performance.now(),
       racers: room.racers,
       status: room.status,
     };
@@ -384,34 +418,41 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     }
   }, [room]);
 
-  // Client-side 60ms (~17 FPS) path-following interpolation along track curve (zero extra server requests)
+  // Client-side 40ms (~25 FPS) continuous forward-only velocity interpolation (zero extra server requests)
   useEffect(() => {
     if (!room || room.status !== 'racing') return;
+    let lastFrameMs = performance.now();
     const id = window.setInterval(() => {
       const anchor = animAnchorRef.current;
       if (!anchor || anchor.status !== 'racing') return;
-      const elapsedSec = Math.min(1.45, Math.max(0, (performance.now() - anchor.snapshotAtMs) / 1000));
+      const now = performance.now();
+      const frameDtSec = Math.min(0.12, Math.max(0.015, (now - lastFrameMs) / 1000));
+      lastFrameMs = now;
+      const elapsedSec = Math.min(2.8, Math.max(0, (now - anchor.snapshotAtMs) / 1000));
       const updated: Record<number, number> = {};
       for (const r of anchor.racers) {
         if (r.finished || r.pitRemainingTicks > 0) {
           updated[r.slot] = r.totalDistanceM;
           continue;
         }
-        const speed = Math.max(48, r.lastSpeedMs || 98);
-        const predicted = r.totalDistanceM + speed * elapsedSec;
+        const speed = Math.max(52, r.lastSpeedMs || 105);
+        const target = r.totalDistanceM + speed * elapsedSec;
         const cur = animDistRef.current[r.slot] ?? r.totalDistanceM;
-        let next = cur;
-        if (predicted >= cur) {
-          const diff = predicted - cur;
-          next = cur + Math.min(diff, speed * 0.06 + diff * 0.24);
-        } else if (cur - predicted > 28) {
-          next = cur - (cur - predicted) * 0.25;
+        const err = target - cur;
+        if (Math.abs(err) > 380) {
+          updated[r.slot] = r.totalDistanceM;
+        } else {
+          // Forward-only proportional velocity blending: cars slow slightly if ahead of target, never freeze or reverse
+          const blendVel =
+            err >= 0
+              ? speed + Math.min(speed * 0.6, err * 1.8)
+              : Math.max(speed * 0.58, speed + err * 1.35);
+          updated[r.slot] = cur + blendVel * frameDtSec;
         }
-        updated[r.slot] = next;
       }
       animDistRef.current = updated;
       setAnimDistBySlot(updated);
-    }, 60);
+    }, 40);
     return () => window.clearInterval(id);
   }, [room?.code, room?.status]);
 
