@@ -64,6 +64,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+button,
+[role="button"] {
+  touch-action: manipulation;
+  transition: transform 0.08s cubic-bezier(0.2, 0.8, 0.4, 1), filter 0.08s ease, box-shadow 0.08s ease;
+}
+
+button:active:not(:disabled),
+[role="button"]:active:not([aria-disabled="true"]) {
+  transform: scale(0.96) translateY(1px);
+  filter: brightness(0.92);
+}
+
 .safe-pt {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -73,15 +85,15 @@ body {
 }
 
 .safe-pb {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.25rem);
+  padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom, 0px) + 5.75rem));
 }
 
 .safe-pb-compact {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  padding-bottom: max(1.25rem, calc(env(safe-area-inset-bottom, 0px) + 1.25rem));
 }
 
 .safe-bottom-nav {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.35rem);
+  padding-bottom: max(0.85rem, calc(env(safe-area-inset-bottom, 0px) + 0.65rem));
 }
 
 @keyframes screenFade {

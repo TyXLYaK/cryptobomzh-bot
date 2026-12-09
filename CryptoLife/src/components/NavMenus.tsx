@@ -456,8 +456,8 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
         </>
       )}
 
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/95 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav">
-        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-0.5 px-1 pt-1.5">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/98 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav shadow-[0_-4px_24px_rgba(0,0,0,0.7)]">
+        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1 px-1.5 pt-1.5 pb-1">
           {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;
             const primary = item.id === 'home' || item.id === 'market';
@@ -485,6 +485,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                   type="button"
                   data-tour={`nav-${item.id}`}
                   onClick={() => {
+                    playSfx('click');
                     if (item.id === 'clans' && !unlockedFeatures.clans) {
                       onLockedFeature('clans');
                       return;
@@ -494,9 +495,9 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                     onSwitchTab(item.id);
                   }}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
+                  className={`w-full relative min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
                     active
-                      ? 'text-emerald-300 bg-emerald-500/12'
+                      ? 'text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.3)]'
                       : locked
                         ? 'text-slate-600'
                         : primary

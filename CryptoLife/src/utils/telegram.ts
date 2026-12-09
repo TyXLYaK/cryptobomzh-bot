@@ -31,6 +31,7 @@ interface TgWebApp {
   HapticFeedback?: {
     notificationOccurred: (kind: 'success' | 'error' | 'warning') => void;
     impactOccurred: (style: 'light' | 'medium' | 'heavy') => void;
+    selectionChanged?: () => void;
   };
   CloudStorage?: {
     setItem: (key: string, val: string, cb?: (err: unknown, ok?: boolean) => void) => void;
@@ -157,14 +158,41 @@ class TelegramMiniAppBridge {
     };
   }
 
-  haptic(kind: 'success' | 'error' | 'warning' | 'light') {
+  haptic(kind: 'success' | 'error' | 'warning' | 'light' | 'medium' | 'heavy' | 'selection' = 'light') {
     const tg = getTg();
-    if (!tg?.HapticFeedback || !isVersionAtLeast(tg, '6.1')) return;
-    try {
-      if (kind === 'light') tg.HapticFeedback.impactOccurred('light');
-      else tg.HapticFeedback.notificationOccurred(kind);
-    } catch {
-      // Ignore
+    let triggeredInTg = false;
+    if (tg?.HapticFeedback && isVersionAtLeast(tg, '6.1')) {
+      try {
+        if (kind === 'light' || kind === 'medium' || kind === 'heavy') {
+          tg.HapticFeedback.impactOccurred(kind);
+          triggeredInTg = true;
+        } else if (kind === 'selection') {
+          tg.HapticFeedback.selectionChanged?.();
+          triggeredInTg = true;
+        } else {
+          tg.HapticFeedback.notificationOccurred(kind);
+          triggeredInTg = true;
+        }
+      } catch {
+        // Fall back to navigator.vibrate
+      }
+    }
+    if (!triggeredInTg && typeof window !== 'undefined' && 'navigator' in window && typeof navigator.vibrate === 'function') {
+      try {
+        if (kind === 'light' || kind === 'selection') {
+          navigator.vibrate(10);
+        } else if (kind === 'medium') {
+          navigator.vibrate(22);
+        } else if (kind === 'heavy') {
+          navigator.vibrate(40);
+        } else if (kind === 'success') {
+          navigator.vibrate([15, 35, 20]);
+        } else if (kind === 'error' || kind === 'warning') {
+          navigator.vibrate([25, 45, 25]);
+        }
+      } catch {
+        // Ignore unsupported vibration
+      }
     }
   }
 

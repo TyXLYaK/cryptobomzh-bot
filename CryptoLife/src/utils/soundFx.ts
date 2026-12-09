@@ -154,13 +154,15 @@ class SoundSynth {
     src.stop(t1 + 0.02);
   }
 
-  play(kind: SoundKind, enabled: boolean, _extra: { mult?: number } = {}) {
-    if (kind === 'win' || kind === 'trade') {
-      telegram.haptic('success');
-    } else if (kind === 'loss') {
-      telegram.haptic('error');
-    } else {
-      telegram.haptic('light');
+  play(kind: SoundKind, enabled: boolean, _extra: { mult?: number } = {}, hapticsEnabled = true) {
+    if (hapticsEnabled) {
+      if (kind === 'win' || kind === 'trade') {
+        telegram.haptic('success');
+      } else if (kind === 'loss') {
+        telegram.haptic('error');
+      } else {
+        telegram.haptic('light');
+      }
     }
 
     if (!enabled) return;

@@ -43,8 +43,10 @@ import {
   LogOut,
   Server,
   Globe2,
+  Smartphone,
   ArrowRightLeft,
   RefreshCw,
+  Download,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -1268,6 +1270,7 @@ interface SettingsModalProps {
   isAdmin?: boolean;
   onClose: () => void;
   onToggleSound: () => void;
+  onToggleHaptics?: () => void;
   onToggleLang: () => void;
   onToggleTgNotifications?: () => void;
   onOpenWebAuth?: () => void;
@@ -1297,6 +1300,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isAdmin,
   onClose,
   onToggleSound,
+  onToggleHaptics,
   onToggleLang,
   onToggleTgNotifications,
   onOpenWebAuth,
@@ -1615,11 +1619,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {/* Compact Quick Toggles Grid */}
-          <div className={`grid gap-1.5 ${onToggleTgNotifications ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             <button
               type="button"
               onClick={onToggleSound}
-              className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition ${
+              className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
                 state.soundEnabled
                   ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
                   : 'bg-[#080b14] border-slate-800 text-slate-400'
@@ -1629,10 +1633,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span>{en ? 'Sound' : 'Звук'}</span>
             </button>
 
+            {onToggleHaptics && (
+              <button
+                type="button"
+                onClick={onToggleHaptics}
+                className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
+                  state.hapticsEnabled !== false
+                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                    : 'bg-[#080b14] border-slate-800 text-slate-400'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>{en ? 'Haptic' : 'Вибро'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onToggleLang}
-              className="h-11 px-2 rounded-xl bg-[#080b14] border border-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-slate-200 transition"
+              className="h-11 px-2 rounded-xl bg-[#080b14] border border-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-slate-200 transition active:scale-95"
             >
               <Languages className="w-3.5 h-3.5 text-sky-400" />
               <span>{state.lang.toUpperCase()}</span>
@@ -1642,7 +1661,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onToggleTgNotifications}
-                className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition ${
+                className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
                   state.tgNotificationsEnabled !== false
                     ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
                     : 'bg-[#080b14] border-slate-800 text-slate-400'
@@ -1680,6 +1699,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             )}
           </div>
+
+          <a
+            href="/downloads/cryptobomzh-full-project.zip"
+            download="cryptobomzh-full-project.zip"
+            className="w-full h-9 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 flex items-center justify-between gap-2 text-xs text-sky-200 font-bold transition active:scale-95"
+          >
+            <span className="flex items-center gap-1.5">
+              <Download className="w-3.5 h-3.5 text-sky-300" />
+              <span>{en ? 'Download Project (ZIP)' : 'Скачать проект (ZIP)'}</span>
+            </span>
+            <span className="text-[10px] text-sky-300/80 font-mono-num">8.8 MB</span>
+          </a>
 
           {isAdmin && onOpenAdmin && (
             <button

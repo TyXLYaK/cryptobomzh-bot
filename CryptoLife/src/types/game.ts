@@ -652,6 +652,7 @@ export interface AchievementDef {
 export interface GameState {
   lang: Lang;
   soundEnabled: boolean;
+  hapticsEnabled?: boolean;
   tgNotificationsEnabled?: boolean;
   avatar: string;
   activeTab: TabId;

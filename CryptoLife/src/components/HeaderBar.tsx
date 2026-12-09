@@ -186,9 +186,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     <div
       className={`${
         hiddenOnMobile ? 'hidden lg:block ' : ''
-      }sticky top-0 z-30 -mx-2.5 px-2.5 sm:-mx-4 sm:px-4 pt-1.5 sm:pt-2.5 pb-0.5 -mt-2 sm:-mt-3 bg-gradient-to-b from-[#070910] via-[#070910]/95 to-transparent`}
+      }sticky top-0 z-30 -mx-2.5 px-2.5 sm:-mx-4 sm:px-4 pt-1 sm:pt-2 pb-2.5 -mt-1 sm:-mt-2 bg-gradient-to-b from-[#070910] via-[#070910]/95 to-transparent`}
     >
-      <header className="rounded-2xl bg-[#0c101b]/95 backdrop-blur-md border border-slate-800/90 px-2 py-1.5 sm:p-2.5 space-y-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+      <header className="relative rounded-2xl bg-gradient-to-b from-[#182544] via-[#121c33] to-[#0c1424] backdrop-blur-xl border border-sky-400/40 px-2.5 py-1.5 sm:p-2.5 space-y-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.85),_0_0_24px_rgba(56,189,248,0.18)] ring-1 ring-sky-300/30 before:pointer-events-none before:absolute before:inset-x-3 before:top-0 before:h-[2px] before:rounded-t-2xl before:bg-gradient-to-r before:from-transparent before:via-sky-300/80 before:to-transparent">
         {/* Row 1: Character + day/time + quick actions + expand toggle */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
@@ -196,7 +196,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={onOpenProfile}
             title={en ? 'Player profile' : 'Профиль игрока'}
             aria-label={en ? 'Player profile' : 'Профиль игрока'}
-            className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 border overflow-hidden flex items-center justify-center shrink-0 hover:border-amber-400/60 active:scale-95 transition ${cosmetic.ringClass}`}
+            className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 hover:border-amber-400/70 active:scale-95 transition shadow-sm ${cosmetic.ringClass}`}
           >
             <AvatarDisplay avatar={state.avatar} emojiClassName="text-lg" alt={playerName} />
           </button>
@@ -345,7 +345,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {/* Row 2: Crisp 3-column Balance, Focus & Stress HUD strip */}
         <div
           data-tour="header-stats"
-          className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden"
+          className="grid grid-cols-3 divide-x divide-slate-800/90 rounded-xl bg-[#060a14]/95 border border-slate-700/60 shadow-[inset_0_1px_4px_rgba(0,0,0,0.6)] overflow-hidden"
         >
           {/* Column 1: Balance & Rent */}
           <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">

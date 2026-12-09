@@ -363,7 +363,7 @@ export default function App() {
   );
 
   const playSfx = useCallback((kind: SoundKind, extra?: { mult?: number }) => {
-    soundFx.play(kind, stateRef.current.soundEnabled, extra);
+    soundFx.play(kind, stateRef.current.soundEnabled, extra, stateRef.current.hapticsEnabled !== false);
   }, []);
 
   const authGateBlockedRef = useRef(false);
@@ -2773,6 +2773,20 @@ export default function App() {
               updateAndSave((s) => ({ ...s, soundEnabled: next }));
               if (next) soundFx.play('win', true);
               notify(next ? t.soundOnMsg : t.soundOffMsg);
+            }}
+            onToggleHaptics={() => {
+              const next = state.hapticsEnabled === false;
+              updateAndSave((s) => ({ ...s, hapticsEnabled: next }));
+              if (next) telegram.haptic('success');
+              notify(
+                next
+                  ? state.lang === 'en'
+                    ? 'Haptic feedback enabled'
+                    : 'Виброотклик включён'
+                  : state.lang === 'en'
+                    ? 'Haptic feedback disabled'
+                    : 'Виброотклик выключен'
+              );
             }}
             onToggleLang={() => {
               playSfx('click');
