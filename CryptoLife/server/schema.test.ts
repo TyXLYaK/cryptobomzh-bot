@@ -847,5 +847,15 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(normalizeLoginIdentifier('ab')).toBeNull();
     expect(normalizeLoginIdentifier('bad@email')).toBeNull();
   });
+
+  test('Supabase Edge Functions parse and transpile cleanly with zero duplicate declarations', async () => {
+    const transpiler = new Bun.Transpiler({ loader: 'ts' });
+    const [gameApiSrc, webhookSrc] = await Promise.all([
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
+    ]);
+    expect(transpiler.transformSync(gameApiSrc).length).toBeGreaterThan(1000);
+    expect(transpiler.transformSync(webhookSrc).length).toBeGreaterThan(200);
+  });
 });
 

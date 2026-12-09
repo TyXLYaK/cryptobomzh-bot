@@ -8575,7 +8575,7 @@ Deno.serve(async (request) => {
       }
 
       const [{ data: senderRow }, { data: peerRow }] = await Promise.all([
-        db.from('players').select('is_banned').eq('user_id', userId).maybeSingle(),
+        db.from('players').select('is_banned, display_name').eq('user_id', userId).maybeSingle(),
         db.from('players').select('user_id').eq('user_id', peerId).maybeSingle(),
       ]);
       if (senderRow?.is_banned) {
@@ -8617,11 +8617,6 @@ Deno.serve(async (request) => {
         .single();
       if (insErr) throw insErr;
 
-      const { data: senderRow } = await db
-        .from('players')
-        .select('display_name')
-        .eq('user_id', userId)
-        .maybeSingle();
       const senderNick = String(senderRow?.display_name || 'Трейдер').slice(0, 28);
       const preview = cleanText.length > 110 ? `${cleanText.slice(0, 107)}...` : cleanText;
       void notifyPlayerViaTelegramBot(
