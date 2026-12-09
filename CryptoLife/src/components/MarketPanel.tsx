@@ -656,12 +656,12 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 )}
                 <ChevronDown className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-y-0.5 transition-transform shrink-0" />
               </button>
-              <div className="flex items-baseline gap-1.5 font-mono-num min-w-0">
-                <span className="text-base sm:text-2xl font-extrabold text-white tracking-tight truncate">
+              <div className="flex items-baseline gap-1 sm:gap-1.5 font-mono-num whitespace-nowrap shrink-0">
+                <span className="text-sm sm:text-2xl font-extrabold text-white tracking-tight whitespace-nowrap">
                   {formatUsdUnit(activeCoin.price)}
                 </span>
                 <span
-                  className={`text-[11px] sm:text-xs font-bold shrink-0 ${
+                  className={`text-[10px] sm:text-xs font-bold whitespace-nowrap shrink-0 ${
                     pctChange >= 0 ? 'text-emerald-400' : 'text-rose-400'
                   }`}
                 >
@@ -701,26 +701,28 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               type="button"
               onClick={() => onSetChartStyle('line')}
               title={t.chartLineLabel}
-              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 transition active:scale-95 whitespace-nowrap ${
+              aria-label={t.chartLineLabel}
+              className={`h-7 w-7 sm:w-auto px-0 sm:px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap ${
                 state.chartStyle === 'line'
                   ? 'bg-slate-800 text-white'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <TrendingUp className="w-3.5 h-3.5" />
+              <TrendingUp className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.chartLineLabel}</span>
             </button>
             <button
               type="button"
               onClick={() => onSetChartStyle('candles')}
               title={t.chartCandlesLabel}
-              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 transition active:scale-95 whitespace-nowrap ${
+              aria-label={t.chartCandlesLabel}
+              className={`h-7 w-7 sm:w-auto px-0 sm:px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap ${
                 state.chartStyle === 'candles'
                   ? 'bg-slate-800 text-white'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <CandlestickChart className="w-3.5 h-3.5" />
+              <CandlestickChart className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.chartCandlesLabel}</span>
             </button>
             <button
@@ -735,7 +737,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 }
               }}
               title={chartCompact ? (state.lang === 'en' ? 'Normal chart' : 'Обычный график') : (state.lang === 'en' ? 'Compact chart' : 'Компактный график')}
-              className={`h-7 px-2 rounded-md text-[11px] font-bold flex items-center gap-1 transition active:scale-95 whitespace-nowrap ${
+              aria-label={chartCompact ? (state.lang === 'en' ? 'Normal chart' : 'Обычный график') : (state.lang === 'en' ? 'Compact chart' : 'Компактный график')}
+              className={`h-7 w-7 sm:w-auto px-0 sm:px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap ${
                 chartCompact
                   ? 'bg-sky-500/25 border border-sky-400/50 text-sky-200 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
@@ -743,13 +746,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             >
               {chartCompact ? (
                 <>
-                  <Maximize2 className="w-3.5 h-3.5 text-sky-300" />
-                  <span className="text-[10px] sm:text-[11px] font-mono-num">{state.lang === 'en' ? 'Full' : 'Полный'}</span>
+                  <Maximize2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <span className="hidden sm:inline text-[11px] font-mono-num">{state.lang === 'en' ? 'Full' : 'Полный'}</span>
                 </>
               ) : (
                 <>
-                  <Minimize2 className="w-3.5 h-3.5" />
-                  <span className="text-[10px] sm:text-[11px] font-mono-num">{state.lang === 'en' ? 'Compact' : 'Компакт'}</span>
+                  <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline text-[11px] font-mono-num">{state.lang === 'en' ? 'Compact' : 'Компакт'}</span>
                 </>
               )}
             </button>

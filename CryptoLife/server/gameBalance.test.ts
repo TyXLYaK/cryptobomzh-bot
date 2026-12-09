@@ -987,5 +987,32 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const gBasementAfterMoped = getStoryPurchaseGate(afterMoped, 'housing', 'home_basement');
     expect(gBasementAfterMoped.allowed).toBe(true);
     expect(gBasementAfterMoped.status).toBe('ready');
+
+    // Clothing gating:
+    // cloth_beanie (#2) is starter tier and allowed immediately
+    const gBeanie = getStoryPurchaseGate(s0, 'clothing', 'cloth_beanie');
+    expect(gBeanie.allowed).toBe(true);
+
+    // cloth_hoodie (#3) requires car_moped (#2)
+    const sWithBeanie = { ...s0, ownedClothingIds: ['cloth_rags', 'cloth_beanie'] };
+    const gHoodieBlocked = getStoryPurchaseGate(sWithBeanie, 'clothing', 'cloth_hoodie');
+    expect(gHoodieBlocked.allowed).toBe(false);
+    expect(gHoodieBlocked.status).toBe('blocked_by_other_category');
+    expect(gHoodieBlocked.redirectCategory).toBe('cars');
+    expect(gHoodieBlocked.requiredId).toBe('car_moped');
+
+    // After buying car_moped, cloth_hoodie is ready
+    const sWithMopedAndBeanie = { ...sWithBeanie, carId: 'car_moped' };
+    const gHoodieReady = getStoryPurchaseGate(sWithMopedAndBeanie, 'clothing', 'cloth_hoodie');
+    expect(gHoodieReady.allowed).toBe(true);
+    expect(gHoodieReady.status).toBe('ready');
+
+    // cloth_jacket (#4) requires home_basement (#2)
+    const sWithHoodie = { ...sWithMopedAndBeanie, ownedClothingIds: ['cloth_rags', 'cloth_beanie', 'cloth_hoodie'] };
+    const gJacketBlocked = getStoryPurchaseGate(sWithHoodie, 'clothing', 'cloth_jacket');
+    expect(gJacketBlocked.allowed).toBe(false);
+    expect(gJacketBlocked.status).toBe('blocked_by_other_category');
+    expect(gJacketBlocked.redirectCategory).toBe('housing');
+    expect(gJacketBlocked.requiredId).toBe('home_basement');
   });
 });

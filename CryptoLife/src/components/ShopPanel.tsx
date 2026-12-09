@@ -37,8 +37,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const [failedHomeImgs, setFailedHomeImgs] = useState<Record<string, boolean>>({});
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
 
-  const redirectToStoryItem = (targetCat: 'housing' | 'cars', targetId?: string) => {
-    setCategory(targetCat);
+  const redirectToStoryItem = (targetCat: 'housing' | 'cars' | 'clothing', targetId?: string) => {
+    setCategory(targetCat === 'clothing' ? 'clothes' : targetCat);
     if (targetId) {
       setHighlightedItemId(targetId);
       window.setTimeout(() => {
@@ -740,6 +740,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               const isEquipped = state.clothingId === cloth.id;
               const isNext = idx === maxClothIdx + 1;
               const isLockedFuture = idx > maxClothIdx + 1;
+              const gate = getStoryPurchaseGate(state, 'clothing', cloth.id);
+              const isHighlighted = highlightedItemId === cloth.id;
               const prevCloth = idx > 0 ? CLOTHES[idx - 1] : null;
               const canAfford = cloth.price === 0 || state.balance >= cloth.price;
               const bonusChips = formatShopBonusChips(cloth.bonus, state.lang);
@@ -747,12 +749,17 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               return (
                 <div
                   key={cloth.id}
-                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 ${
-                    isEquipped
-                      ? 'border-fuchsia-400/60'
-                      : isNext
-                        ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                        : 'border-slate-800/90'
+                  id={`shop-item-${cloth.id}`}
+                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 transition ${
+                    isHighlighted
+                      ? 'border-amber-400 ring-2 ring-amber-400/50 shadow-[0_0_20px_rgba(245,158,11,0.28)]'
+                      : isEquipped
+                        ? 'border-fuchsia-400/60'
+                        : gate.allowed && isNext
+                          ? 'border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
+                          : isNext
+                            ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
+                            : 'border-slate-800/90'
                   }`}
                 >
                   <div
@@ -773,7 +780,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         <Check className="w-2.5 h-2.5" />
                       </span>
                     )}
-                    {isLockedFuture && (
+                    {!isOwned && !gate.allowed && (
                       <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-slate-900 border border-slate-700 text-slate-500 flex items-center justify-center">
                         <Lock className="w-2.5 h-2.5" />
                       </span>
@@ -816,7 +823,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     >
                       {en ? 'Wear Outfit' : 'Надеть'}
                     </button>
-                  ) : isNext ? (
+                  ) : gate.allowed ? (
                     <button
                       type="button"
                       data-tour="shop-buy"
@@ -829,10 +836,25 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     >
                       ${cloth.price.toLocaleString('en-US')}
                     </button>
+                  ) : gate.status === 'blocked_by_other_category' ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        redirectToStoryItem(gate.redirectCategory || 'cars', gate.requiredId)
+                      }
+                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97]"
+                    >
+                      <span>{gate.requiredIcon}</span>
+                      <span>
+                        {en
+                          ? `Story: Need ${gate.redirectCategory === 'cars' ? 'Ride' : 'Home'} "${gate.requiredNameEn}" →`
+                          : `По сюжету: к ${gate.redirectCategory === 'cars' ? 'машине' : 'жилью'} «${gate.requiredNameRu}» →`}
+                      </span>
+                    </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onBuyClothing(cloth.id)}
+                      onClick={() => redirectToStoryItem('clothing', gate.requiredId)}
                       className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
                     >
                       <Lock className="w-3 h-3 shrink-0" />

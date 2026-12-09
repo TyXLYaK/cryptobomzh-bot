@@ -783,7 +783,7 @@ export function getSpotOrderImpactSlip(state: GameState, orderUsd: number): numb
 export interface StoryPurchaseGate {
   allowed: boolean;
   status: 'owned' | 'ready' | 'blocked_by_other_category' | 'blocked_by_same_category';
-  redirectCategory?: 'housing' | 'cars';
+  redirectCategory?: 'housing' | 'cars' | 'clothing';
   requiredId?: string;
   requiredStepNum?: number;
   requiredNameRu?: string;
@@ -793,30 +793,186 @@ export interface StoryPurchaseGate {
 }
 
 /**
- * Enforces strict Story Chapter interleaving between Cars and Housing:
- * Start: home_box (#1) + car_none (#1)
- * -> Car #2 (car_moped) -> Housing #2 (home_basement)
- * -> Car #3 (car_beater) -> Housing #3 (home_dorm)
- * -> Car #4 (car_sedan_old) -> Housing #4 (home_pod)
+ * Enforces strict Story Chapter interleaving between Cars, Clothing, and Housing:
+ * Start: home_box (#1) + car_none (#1) + cloth_rags (#1)
+ * -> Car #2 (car_moped) -> Clothing #3 (cloth_hoodie) -> Housing #2 (home_basement)
+ * -> Car #3 (car_beater) -> Clothing #4 (cloth_street) -> Housing #3 (home_dorm)
+ * -> Car #4 (car_sedan_old) -> Housing #4 (home_pod) -> Clothing #7 (cloth_founder)
  * -> Car #5 (car_sedan) -> Housing #5 (home_studio)
  * -> Car #6 (car_crossover) -> Housing #6 (home_loft)
- * -> Car #7 (car_coupe) -> Housing #7 (home_villa)
+ * -> Car #7 (car_coupe) -> Housing #7 (home_villa) -> Clothing #10 (cloth_tux)
  * -> Car #8 (car_hyper) -> Housing #8 (home_penthouse)
  */
 export function getStoryPurchaseGate(
   state: GameState,
-  kind: 'housing' | 'car',
+  kind: 'housing' | 'car' | 'clothing',
   targetId: string
 ): StoryPurchaseGate {
   const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
   const carIdx = Math.max(0, CARS.findIndex((c) => c.id === state.carId));
+  const ownedClothesSet = new Set<string>([
+    'cloth_rags',
+    ...(Array.isArray(state.ownedClothingIds) ? state.ownedClothingIds : []),
+    state.clothingId,
+  ]);
+  let maxClothIdx = 0;
+  for (let i = 0; i < CLOTHES.length; i++) {
+    if (ownedClothesSet.has(CLOTHES[i].id)) maxClothIdx = i;
+  }
+
   const targetIdx =
     kind === 'housing'
       ? HOUSING.findIndex((h) => h.id === targetId)
-      : CARS.findIndex((c) => c.id === targetId);
+      : kind === 'car'
+        ? CARS.findIndex((c) => c.id === targetId)
+        : CLOTHES.findIndex((c) => c.id === targetId);
 
   if (targetIdx < 0) {
     return { allowed: false, status: 'blocked_by_same_category' };
+  }
+
+  if (kind === 'clothing') {
+    if (targetIdx <= maxClothIdx || ownedClothesSet.has(targetId)) {
+      return { allowed: false, status: 'owned' };
+    }
+    // Must unlock previous clothes first
+    if (targetIdx > maxClothIdx + 1) {
+      const reqCloth = CLOTHES[maxClothIdx + 1] || CLOTHES[CLOTHES.length - 1];
+      return {
+        allowed: false,
+        status: 'blocked_by_same_category',
+        redirectCategory: 'clothing',
+        requiredId: reqCloth.id,
+        requiredStepNum: maxClothIdx + 2,
+        requiredNameRu: reqCloth.ruName,
+        requiredNameEn: reqCloth.enName,
+        requiredPrice: reqCloth.price,
+        requiredIcon: reqCloth.icon,
+      };
+    }
+    // Target is maxClothIdx + 1: Check story prerequisites
+    // Index 1 (cloth_beanie, $75): Starter tier, always allowed
+    // Index 2 (cloth_hoodie, $170): Story Chapter 2 -> requires Car #2 (car_moped, carIdx >= 1)
+    if (targetIdx === 2 && carIdx < 1) {
+      const reqCar = CARS[1] || CARS[0]; // car_moped
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'cars',
+        requiredId: reqCar.id,
+        requiredStepNum: 2,
+        requiredNameRu: reqCar.ruName,
+        requiredNameEn: reqCar.enName,
+        requiredPrice: reqCar.price,
+        requiredIcon: reqCar.icon,
+      };
+    }
+    // Index 3 (cloth_jacket, $310): requires Housing #2 (home_basement, homeIdx >= 1)
+    if (targetIdx === 3 && homeIdx < 1) {
+      const reqHome = HOUSING[1]; // home_basement
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: 2,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    // Index 4 (cloth_street, $520): requires Car #3 (car_beater, carIdx >= 2)
+    if (targetIdx === 4 && carIdx < 2) {
+      const reqCar = CARS[2]; // car_beater
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'cars',
+        requiredId: reqCar.id,
+        requiredStepNum: 3,
+        requiredNameRu: reqCar.ruName,
+        requiredNameEn: reqCar.enName,
+        requiredPrice: reqCar.price,
+        requiredIcon: reqCar.icon,
+      };
+    }
+    // Index 5 (cloth_casual, $820): requires Housing #3 (home_dorm, homeIdx >= 2)
+    if (targetIdx === 5 && homeIdx < 2) {
+      const reqHome = HOUSING[2]; // home_dorm
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: 3,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    // Index 6 (cloth_founder, $1250): Story Chapter 12 -> requires Housing #4 (home_pod, homeIdx >= 3)
+    if (targetIdx === 6 && homeIdx < 3) {
+      const reqHome = HOUSING[3]; // home_pod
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: 4,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    // Index 7 (cloth_suit, $1950): requires Housing #5 (home_studio, homeIdx >= 4)
+    if (targetIdx === 7 && homeIdx < 4) {
+      const reqHome = HOUSING[4]; // home_studio
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: 5,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    // Index 8 (cloth_italian, $3100): requires Housing #6 (home_loft, homeIdx >= 5)
+    if (targetIdx === 8 && homeIdx < 5) {
+      const reqHome = HOUSING[5]; // home_loft
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: 6,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    // Index 9 (cloth_tux, $4800): Story Chapter 19 -> requires Housing #7 (home_villa, homeIdx >= 6)
+    if (targetIdx === 9 && homeIdx < 6) {
+      const reqHome = HOUSING[6]; // home_villa
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: 7,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    return { allowed: true, status: 'ready' };
   }
 
   const currentIdx = kind === 'housing' ? homeIdx : carIdx;

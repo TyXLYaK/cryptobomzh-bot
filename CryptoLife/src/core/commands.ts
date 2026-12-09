@@ -393,25 +393,26 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const targetIdx = CLOTHES.findIndex((c) => c.id === cmd.id);
       if (targetIdx < 0) return fail(state, 'invalid');
       const item = CLOTHES[targetIdx];
-      const ownedList = Array.isArray(state.ownedClothingIds) && state.ownedClothingIds.length
-        ? state.ownedClothingIds
-        : ['cloth_rags'];
-      if (ownedList.includes(item.id)) return fail(state, 'already', undefined, 'click');
-      let maxOwnedIdx = 0;
-      for (let i = 0; i < CLOTHES.length; i++) {
-        if (ownedList.includes(CLOTHES[i].id) || state.clothingId === CLOTHES[i].id) {
-          maxOwnedIdx = i;
+      const gate = getStoryPurchaseGate(state, 'clothing', cmd.id);
+      if (!gate.allowed) {
+        if (gate.status === 'owned') return fail(state, 'already', undefined, 'click');
+        if (gate.status === 'blocked_by_other_category') {
+          const catLabelRu = gate.redirectCategory === 'cars' ? 'транспорт' : 'жильё';
+          const catLabelEn = gate.redirectCategory === 'cars' ? 'ride' : 'housing';
+          return fail(state, 'locked', {
+            ru: `Сначала открой по сюжету ${catLabelRu}: «${gate.requiredNameRu}»`,
+            en: `Unlock story ${catLabelEn} first: "${gate.requiredNameEn}"`,
+          });
         }
-      }
-      if (targetIdx <= maxOwnedIdx) return fail(state, 'already', undefined, 'click');
-      if (targetIdx > maxOwnedIdx + 1) {
-        const reqCloth = CLOTHES[maxOwnedIdx + 1];
         return fail(state, 'locked', {
-          ru: `Сначала купи предыдущий образ: «${reqCloth.ruName}»`,
-          en: `Unlock the previous outfit first: "${reqCloth.enName}"`,
+          ru: `Сначала купи предыдущий образ: «${gate.requiredNameRu}»`,
+          en: `Unlock the previous outfit first: "${gate.requiredNameEn}"`,
         });
       }
       if (item.price > 0 && state.balance < item.price) return fail(state, 'noMoney', noMoneyMsg);
+      const ownedList = Array.isArray(state.ownedClothingIds) && state.ownedClothingIds.length
+        ? state.ownedClothingIds
+        : ['cloth_rags'];
       const nextOwned = Array.from(new Set([...ownedList, item.id]));
       const nextState: GameState = {
         ...state,
