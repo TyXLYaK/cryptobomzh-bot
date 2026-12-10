@@ -3,6 +3,12 @@ import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, test } from 'bun:test';
 import { DONATE_CATALOG, DONATE_CONFIG } from '../src/core/donate';
 import {
+  AD_REWARD_CONFIG,
+  getSkuRubPrice,
+  isValidPromoCode,
+  normalizePromoCode,
+} from '../src/core/promosAndAds';
+import {
   applyStarPurchaseToSnapshot,
   getServerStarSku,
   MAX_CASH_PACKS_PER_UTC_DAY,
@@ -884,6 +890,68 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     const apkNotifSrc = await readFile(new URL('../src/utils/apkNotifications.ts', import.meta.url), 'utf8');
     expect(apkNotifSrc.includes("VITE_FCM_PUSH_ENABLED === '1'")).toBe(true);
     expect(apkNotifSrc.includes('if (!FCM_PUSH_ENABLED) return;')).toBe(true);
+  });
+
+  test('Migration 0022, Stars wallet, rewarded ads, promo codes, Google Play AAB & RuStore APK parity', async () => {
+    expect(AD_REWARD_CONFIG.maxPerUtcDay).toBe(5);
+    expect(AD_REWARD_CONFIG.cooldownSec).toBe(60);
+    expect(AD_REWARD_CONFIG.rewardStars).toBe(5);
+    expect(normalizePromoCode('  bomzh_2026 ')).toBe('BOMZH_2026');
+    expect(isValidPromoCode('BOMZH_2026')).toBe(true);
+    expect(isValidPromoCode('AB')).toBe(false);
+    expect(isValidPromoCode('BAD CODE!')).toBe(false);
+    expect(getSkuRubPrice(50)).toBe(99);
+    expect(getSkuRubPrice(100)).toBe(199);
+
+    const [mig0022, extraSrc, edgeSrc, donatePanelSrc, appSrc, workflowSrc] = await Promise.all([
+      readFile(new URL('../supabase/migrations/202612100022_stars_promos_and_ads.sql', import.meta.url), 'utf8'),
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/DonatePanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../.github/workflows/build-android-apk.yml', import.meta.url), 'utf8'),
+    ]);
+
+    expect(mig0022.includes('stars_balance integer not null default 0')).toBe(true);
+    expect(mig0022.includes('create table if not exists public.promo_codes')).toBe(true);
+    expect(mig0022.includes('create table if not exists public.promo_redemptions')).toBe(true);
+    expect(mig0022.includes('enable row level security')).toBe(true);
+
+    for (const route of [
+      '/api/stars/wallet',
+      '/api/stars/spend',
+      '/api/ads/reward',
+      '/api/promo/redeem',
+      '/api/admin/promos',
+      '/api/admin/promos/toggle',
+      '/api/yookassa/create-payment',
+      '/api/yookassa/webhook',
+    ]) {
+      expect(extraSrc.includes(route)).toBe(true);
+    }
+
+    for (const action of [
+      "'stars/wallet'",
+      "'stars/spend'",
+      "'ads/reward'",
+      "'promo/redeem'",
+      "'admin/promos'",
+      "'admin/promos/toggle'",
+    ]) {
+      expect(edgeSrc.includes(action)).toBe(true);
+    }
+
+    // Paddle UI completely removed from client components
+    expect(donatePanelSrc.includes('Paddle')).toBe(false);
+    expect(appSrc.includes('openPaddleCheckout')).toBe(false);
+    expect(appSrc.includes('createPaddleCheckout')).toBe(false);
+    expect(appSrc.includes("storeChannel === 'google_play'")).toBe(true);
+
+    // Dual build workflow creates both RuStore APK and Google Play policy-clean AAB
+    expect(workflowSrc.includes('VITE_STORE_CHANNEL: rustore')).toBe(true);
+    expect(workflowSrc.includes('VITE_STORE_CHANNEL: google_play')).toBe(true);
+    expect(workflowSrc.includes('bundleRelease')).toBe(true);
+    expect(workflowSrc.includes('CryptoBomzh-GooglePlay.aab')).toBe(true);
   });
 });
 

@@ -1503,6 +1503,253 @@ export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceRes
   }
 }
 
+export interface StarsWalletResponse {
+  ok: boolean;
+  starsBalance: number;
+  dailyAdsUsed: number;
+  dailyAdsLimit: number;
+  adRewardStars: number;
+  adRewardFocus: number;
+  cooldownRemainingSec: number;
+  rubPaymentsEnabled: boolean;
+  error?: string;
+}
+
+export async function fetchStarsWallet(): Promise<StarsWalletResponse | null> {
+  if (!token) return null;
+  try {
+    const res = await apiFetch('/stars/wallet', {
+      method: 'GET',
+      headers: {
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data = (await res.json().catch(() => null)) as Partial<StarsWalletResponse> | null;
+    if (res.ok && data?.ok) {
+      return {
+        ok: true,
+        starsBalance: Math.max(0, Number(data.starsBalance) || 0),
+        dailyAdsUsed: Math.max(0, Number(data.dailyAdsUsed) || 0),
+        dailyAdsLimit: Math.max(1, Number(data.dailyAdsLimit) || 5),
+        adRewardStars: Math.max(1, Number(data.adRewardStars) || 5),
+        adRewardFocus: Math.max(0, Number(data.adRewardFocus) || 10),
+        cooldownRemainingSec: Math.max(0, Number(data.cooldownRemainingSec) || 0),
+        rubPaymentsEnabled: Boolean(data.rubPaymentsEnabled),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface StarsSpendResponse {
+  ok: boolean;
+  skuId?: string;
+  starsBalance?: number;
+  state?: Record<string, unknown>;
+  error?: string;
+}
+
+export async function spendInGameStars(skuId: string): Promise<StarsSpendResponse> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/stars/spend', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ skuId }),
+    });
+    const data = (await res.json().catch(() => null)) as StarsSpendResponse | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || 'spend_failed', starsBalance: data?.starsBalance };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface AdRewardResponse {
+  ok: boolean;
+  starsGranted?: number;
+  focusGranted?: number;
+  starsBalance?: number;
+  dailyAdsUsed?: number;
+  dailyAdsLimit?: number;
+  cooldownRemainingSec?: number;
+  state?: Record<string, unknown>;
+  error?: string;
+}
+
+export async function claimAdReward(): Promise<AdRewardResponse> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/ads/reward', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json().catch(() => null)) as AdRewardResponse | null;
+    if (res.ok && data?.ok) return data;
+    return {
+      ok: false,
+      error: data?.error || 'ad_reward_failed',
+      cooldownRemainingSec: data?.cooldownRemainingSec,
+    };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface PromoRedeemResponse {
+  ok: boolean;
+  code?: string;
+  rewardStars?: number;
+  rewardCash?: number;
+  starsBalance?: number;
+  state?: Record<string, unknown>;
+  error?: string;
+}
+
+export async function redeemPromoCode(code: string): Promise<PromoRedeemResponse> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/promo/redeem', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ code }),
+    });
+    const data = (await res.json().catch(() => null)) as PromoRedeemResponse | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || 'promo_redeem_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface AdminPromoRecord {
+  code: string;
+  rewardStars: number;
+  rewardCash: number;
+  maxUses: number;
+  usedCount: number;
+  active: boolean;
+  note: string;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export async function fetchAdminPromos(): Promise<{ ok: boolean; promos: AdminPromoRecord[]; error?: string }> {
+  if (!token) return { ok: false, promos: [], error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/admin/promos', {
+      method: 'GET',
+      headers: {
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      promos?: AdminPromoRecord[];
+      error?: string;
+    } | null;
+    if (res.ok && data?.ok) {
+      return { ok: true, promos: Array.isArray(data.promos) ? data.promos : [] };
+    }
+    return { ok: false, promos: [], error: data?.error || 'fetch_failed' };
+  } catch {
+    return { ok: false, promos: [], error: 'network_error' };
+  }
+}
+
+export async function createAdminPromo(payload: {
+  code: string;
+  rewardStars: number;
+  rewardCash?: number;
+  maxUses: number;
+  expiresInDays?: number;
+  note?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/admin/promos', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (res.ok && data?.ok) return { ok: true };
+    return { ok: false, error: data?.error || 'create_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export async function toggleAdminPromo(code: string, active: boolean): Promise<{ ok: boolean; error?: string }> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/admin/promos/toggle', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ code, active }),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (res.ok && data?.ok) return { ok: true };
+    return { ok: false, error: data?.error || 'toggle_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+export interface YooKassaCheckoutResponse {
+  ok: boolean;
+  paymentId?: string;
+  confirmationUrl?: string;
+  rubAmount?: number;
+  error?: string;
+}
+
+/** Creates a Russian RUB checkout (SBP/MIR/cards) via YooKassa on the RU server (RuStore/Web only). */
+export async function createYooKassaPayment(skuId: string): Promise<YooKassaCheckoutResponse> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/yookassa/create-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ skuId }),
+    });
+    const data = (await res.json().catch(() => null)) as YooKassaCheckoutResponse | null;
+    if (res.ok && data?.ok && data.confirmationUrl) return data;
+    return { ok: false, error: data?.error || 'yookassa_not_configured' };
+  } catch {
+    return { ok: false, error: 'yookassa_not_configured' };
+  }
+}
+
 export interface PaddleCheckoutResponse {
   ok: boolean;
   transactionId?: string;

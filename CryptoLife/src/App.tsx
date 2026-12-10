@@ -70,10 +70,12 @@ import { telegram } from './utils/telegram';
 import {
   auth as apiAuth,
   bindReferralRemote,
-  createPaddleCheckout,
+  claimAdReward,
   createStarsInvoice,
+  createYooKassaPayment,
   fetchMinigamesSummary,
   fetchSavedState,
+  fetchStarsWallet,
   getActiveSaveStorageKey,
   getAuthDisplayName,
   getAuthEmail,
@@ -89,9 +91,11 @@ import {
   isRuServerConfigured,
   loginWithGoogleAccessToken,
   queueSync,
+  redeemPromoCode,
   SERVER_REGION_KEY,
   setLocalSaveOwnerUserId,
   setSelectedServerRegion,
+  spendInGameStars,
   transferProgressFromPeerServer,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
@@ -110,7 +114,12 @@ import {
   syncApkNotificationsLifecycle,
   unregisterApkPushOnSignOut,
 } from './utils/apkNotifications';
-import { openPaddleCheckout } from './utils/paddlePay';
+import {
+  getSafeTelegramCommunityUrl,
+  getStoreChannel,
+  runRewardedAd,
+} from './utils/ads';
+import { AD_REWARD_CONFIG } from './core/promosAndAds';
 import type { P2PTrustSummary } from './core/p2pTrust';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
@@ -357,7 +366,16 @@ export default function App() {
   );
   const [welcomePlaqueOpen, setWelcomePlaqueOpen] = useState(false);
   const [nicknameModalOpen, setNicknameModalOpen] = useState(false);
-  const [pendingPaddleSku, setPendingPaddleSku] = useState<DonateSkuDef | null>(null);
+  const [starsWalletBalance, setStarsWalletBalance] = useState<number>(() =>
+    Math.max(0, Math.floor(Number(state.donate?.starsBalance) || 0))
+  );
+  const [dailyAdsUsed, setDailyAdsUsed] = useState<number>(0);
+  const [dailyAdsLimit, setDailyAdsLimit] = useState<number>(AD_REWARD_CONFIG.maxPerUtcDay);
+  const [adCooldownSec, setAdCooldownSec] = useState<number>(0);
+  const [adCountdownSec, setAdCountdownSec] = useState<number>(0);
+  const [adBusy, setAdBusy] = useState<boolean>(false);
+  const [promoBusy, setPromoBusy] = useState<boolean>(false);
+  const [rubPaymentsEnabled, setRubPaymentsEnabled] = useState<boolean>(false);
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [apkUpdateDismissed, setApkUpdateDismissed] = useState(false);
   const [tourContext, setTourContext] = useState<TourContextId | null>(null);
@@ -649,7 +667,6 @@ export default function App() {
       else if (m.welcomePlaqueOpen) dismissWelcomePlaque();
       else if (m.webAuthOpen) {
         setWebAuthOpen(false);
-        setPendingPaddleSku(null);
       } else if (m.storyModalOpen) {
         setStoryModalOpen(false);
         setManualStoryChapter(null);
@@ -1679,188 +1696,332 @@ export default function App() {
     [notify, persist, playSfx]
   );
 
-  const pendingPaddleTxnHandledRef = useRef(false);
+  const storeChannel = getStoreChannel();
+  const communityChannelUrl = getSafeTelegramCommunityUrl();
+
+  const refreshStarsWallet = useCallback(async () => {
+    if (!social.sessionReady) return;
+    const wallet = await fetchStarsWallet();
+    if (!wallet || !wallet.ok) return;
+    setStarsWalletBalance(wallet.starsBalance);
+    setDailyAdsUsed(wallet.dailyAdsUsed);
+    setDailyAdsLimit(wallet.dailyAdsLimit);
+    setAdCooldownSec(wallet.cooldownRemainingSec);
+    setRubPaymentsEnabled(wallet.rubPaymentsEnabled);
+  }, [social.sessionReady]);
+
   useEffect(() => {
-    if (!social.sessionReady || pendingPaddleTxnHandledRef.current || typeof window === 'undefined') {
-      return;
-    }
-    const qs = new URLSearchParams(window.location.search);
-    const ptxn = qs.get('_ptxn');
-    if (!ptxn) return;
-    pendingPaddleTxnHandledRef.current = true;
-    try {
-      qs.delete('_ptxn');
-      const nextQs = qs.toString();
-      window.history.replaceState(
-        null,
-        '',
-        `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`
-      );
-    } catch {
-      // ignore URL cleanup issues
-    }
-    const env = (import.meta.env.VITE_PADDLE_ENV || '').trim().toLowerCase() === 'production'
-      ? 'production'
-      : 'sandbox';
-    const prevSpent = stateRef.current.donate.totalStarsSpent;
-    void openPaddleCheckout({ transactionId: ptxn, env }).then(async (outcome) => {
-      if (outcome === 'completed' || outcome === 'external') {
-        await pollRemotePurchaseDelivery(
-          prevSpent,
-          'Payment received! Item unlocked on your account.',
-          'Оплата прошла! Покупка начислена на аккаунт.'
-        );
+    if (!social.sessionReady) return;
+    void refreshStarsWallet();
+  }, [refreshStarsWallet, social.sessionReady, state.activeTab]);
+
+  useEffect(() => {
+    if (adCooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      setAdCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [adCooldownSec]);
+
+  const applyServerMutatedState = useCallback(
+    (rawState: Record<string, unknown> | undefined, nextStars?: number) => {
+      if (typeof nextStars === 'number' && Number.isFinite(nextStars)) {
+        setStarsWalletBalance(Math.max(0, Math.floor(nextStars)));
       }
-    });
-  }, [pollRemotePurchaseDelivery, social.sessionReady]);
-
-  const startPaddlePurchase = useCallback(
-    async (sku: DonateSkuDef) => {
-      setBusyDonateSkuId(sku.id);
-      try {
-        const res = await createPaddleCheckout(sku.id);
-        if (!res.ok || !res.transactionId) {
-          const err = res.error;
-          if (err === 'already_owned') {
-            notify(stateRef.current.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
-          } else if (err === 'cash_pack_daily_limit') {
-            notify(
-              stateRef.current.lang === 'en'
-                ? 'Daily cash pack limit reached.'
-                : 'Дневной лимит наборов кэша исчерпан.'
-            );
-          } else if (err === 'paddle_not_configured') {
-            notify(
-              stateRef.current.lang === 'en'
-                ? 'International card checkout (Paddle) is not configured on the server yet.'
-                : 'Оплата через Paddle пока не подключена в секретах сервера.'
-            );
-          } else {
-            notify(
-              stateRef.current.lang === 'en'
-                ? 'Could not start Paddle checkout. Try again.'
-                : 'Не удалось открыть оплату Paddle. Попробуй ещё раз.'
-            );
-          }
-          return;
-        }
-
-        const outcome = await openPaddleCheckout({
-          transactionId: res.transactionId,
-          checkoutUrl: res.checkoutUrl,
-          env: res.env ?? 'sandbox',
-        });
-
-        if (outcome === 'unavailable') {
-          notify(
-            stateRef.current.lang === 'en'
-              ? 'Configure VITE_PADDLE_CLIENT_TOKEN or PADDLE_CHECKOUT_URL to open checkout.'
-              : 'Для открытия формы оплаты укажи VITE_PADDLE_CLIENT_TOKEN или PADDLE_CHECKOUT_URL.'
-          );
-          return;
-        }
-
-        if (outcome === 'closed') {
-          notify(stateRef.current.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
-          return;
-        }
-
-        notify(
-          stateRef.current.lang === 'en'
-            ? 'Checking payment status and crediting reward...'
-            : 'Проверяем оплату и начисляем покупку...'
-        );
-        const credited = await pollRemotePurchaseDelivery(
-          stateRef.current.donate.totalStarsSpent,
-          'Paddle payment confirmed! Item credited.',
-          'Оплата через Paddle подтверждена! Покупка начислена.'
-        );
-        if (!credited && outcome === 'external') {
-          notify(
-            stateRef.current.lang === 'en'
-              ? 'If payment succeeded, your item will appear automatically in a few seconds.'
-              : 'Если оплата завершилась успешно, награда появится автоматически через пару секунд.'
-          );
-        }
-      } finally {
-        setBusyDonateSkuId(null);
-      }
+      if (!rawState) return;
+      const hydrated = hydrateState({
+        state: rawState as Partial<GameState>,
+        coins: coinsRef.current,
+      });
+      stateRef.current = hydrated.state;
+      setState(hydrated.state);
+      persist(hydrated.state, coinsRef.current);
     },
-    [notify, pollRemotePurchaseDelivery]
+    [persist]
   );
 
-  const paddleClientEnabled = Boolean((import.meta.env.VITE_PADDLE_CLIENT_TOKEN || '').trim());
-  const telegramBotUsername = String(import.meta.env?.VITE_TELEGRAM_BOT_USERNAME || '')
-    .trim()
-    .replace(/^@/, '');
+  const handleWatchRewardedAd = useCallback(async () => {
+    if (adBusy || adCooldownSec > 0) return;
+    playSfx('click');
+    if (!social.sessionReady) {
+      setWebAuthMode('register');
+      setWebAuthOpen(true);
+      notify(
+        stateRef.current.lang === 'en'
+          ? 'Sign in to claim ⭐ Stars from rewarded ads.'
+          : 'Войди в аккаунт, чтобы получать ⭐ звёзды за просмотр рекламы.'
+      );
+      return;
+    }
+    if (dailyAdsUsed >= dailyAdsLimit) {
+      notify(
+        stateRef.current.lang === 'en'
+          ? `Daily ad limit reached (${dailyAdsLimit}/${dailyAdsLimit}). Come back tomorrow!`
+          : `Дневной лимит рекламы (${dailyAdsLimit}/${dailyAdsLimit}) исчерпан. Возвращайся завтра!`
+      );
+      return;
+    }
+
+    setAdBusy(true);
+    try {
+      const adRes = await runRewardedAd({
+        onCountdownTick: (sec) => setAdCountdownSec(sec),
+      });
+      setAdCountdownSec(0);
+      if (!adRes.ok) {
+        notify(
+          stateRef.current.lang === 'en'
+            ? adRes.error === 'cancelled'
+              ? 'Watch the full ad to receive your ⭐ Stars reward.'
+              : 'No ads available right now. Please try again shortly.'
+            : adRes.error === 'cancelled'
+              ? 'Досмотри рекламу до конца, чтобы получить ⭐ звёзды.'
+              : 'Сейчас нет доступной рекламы. Попробуй чуть позже.'
+        );
+        return;
+      }
+
+      const claim = await claimAdReward();
+      if (!claim.ok) {
+        if (claim.error === 'ad_daily_limit_reached') {
+          setDailyAdsUsed(dailyAdsLimit);
+          notify(
+            stateRef.current.lang === 'en'
+              ? `Daily ad limit reached (${dailyAdsLimit}/${dailyAdsLimit}).`
+              : `Дневной лимит рекламы (${dailyAdsLimit}/${dailyAdsLimit}) исчерпан.`
+          );
+        } else if (claim.error === 'ad_cooldown') {
+          setAdCooldownSec(claim.cooldownRemainingSec || AD_REWARD_CONFIG.cooldownSec);
+          notify(
+            stateRef.current.lang === 'en'
+              ? `Please wait ${claim.cooldownRemainingSec || 60}s before next ad.`
+              : `Подожди ${claim.cooldownRemainingSec || 60} сек. до следующего просмотра.`
+          );
+        } else {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Could not claim ad reward. Try again.'
+              : 'Не удалось начислить награду. Попробуй ещё раз.'
+          );
+        }
+        return;
+      }
+
+      applyServerMutatedState(claim.state, claim.starsBalance);
+      if (typeof claim.dailyAdsUsed === 'number') setDailyAdsUsed(claim.dailyAdsUsed);
+      if (typeof claim.dailyAdsLimit === 'number') setDailyAdsLimit(claim.dailyAdsLimit);
+      setAdCooldownSec(claim.cooldownRemainingSec ?? AD_REWARD_CONFIG.cooldownSec);
+      playSfx('win');
+      notify(
+        stateRef.current.lang === 'en'
+          ? `Reward claimed: +${claim.starsGranted ?? AD_REWARD_CONFIG.rewardStars} ⭐ & +${claim.focusGranted ?? AD_REWARD_CONFIG.rewardFocus} ⚡!`
+          : `Награда начислена: +${claim.starsGranted ?? AD_REWARD_CONFIG.rewardStars} ⭐ и +${claim.focusGranted ?? AD_REWARD_CONFIG.rewardFocus} ⚡!`
+      );
+    } finally {
+      setAdCountdownSec(0);
+      setAdBusy(false);
+    }
+  }, [adBusy, adCooldownSec, applyServerMutatedState, dailyAdsLimit, dailyAdsUsed, notify, playSfx, social.sessionReady]);
+
+  const handleRedeemPromoCode = useCallback(
+    async (rawCode: string): Promise<boolean> => {
+      if (promoBusy) return false;
+      playSfx('click');
+      if (!social.sessionReady) {
+        setWebAuthMode('register');
+        setWebAuthOpen(true);
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Sign in to redeem promo codes.'
+            : 'Войди в аккаунт, чтобы активировать промокод.'
+        );
+        return false;
+      }
+      setPromoBusy(true);
+      try {
+        const res = await redeemPromoCode(rawCode);
+        if (!res.ok) {
+          const isEnLang = stateRef.current.lang === 'en';
+          const msgMap: Record<string, string> = {
+            invalid_promo_code: isEnLang ? 'Invalid promo code format.' : 'Неверный формат промокода.',
+            promo_not_found: isEnLang ? 'Promo code not found or inactive.' : 'Промокод не найден или отключён.',
+            promo_expired: isEnLang ? 'This promo code has expired.' : 'Срок действия промокода истёк.',
+            promo_exhausted: isEnLang ? 'Promo code activation limit reached.' : 'Лимит активаций промокода исчерпан.',
+            promo_already_redeemed: isEnLang ? 'You already redeemed this promo code.' : 'Ты уже активировал этот промокод.',
+          };
+          notify(
+            msgMap[res.error || ''] ||
+              (isEnLang ? 'Could not redeem promo code.' : 'Не удалось активировать промокод.')
+          );
+          return false;
+        }
+
+        applyServerMutatedState(res.state, res.starsBalance);
+        playSfx('win');
+        const parts: string[] = [];
+        if ((res.rewardStars || 0) > 0) parts.push(`+${res.rewardStars} ⭐`);
+        if ((res.rewardCash || 0) > 0) parts.push(`+$${res.rewardCash}`);
+        notify(
+          stateRef.current.lang === 'en'
+            ? `Promo ${res.code} redeemed! ${parts.join(' ')}`
+            : `Промокод ${res.code} активирован! ${parts.join(' ')}`
+        );
+        return true;
+      } finally {
+        setPromoBusy(false);
+      }
+    },
+    [applyServerMutatedState, notify, playSfx, promoBusy, social.sessionReady]
+  );
 
   const handleBuyDonateSku = async (sku: DonateSkuDef) => {
     if (busyDonateSkuId) return;
     playSfx('click');
 
-    if (!telegram.isActive()) {
-      if (!paddleClientEnabled) {
-        notify(
-          state.lang === 'en'
-            ? `Open the game in Telegram to unlock items for ${sku.stars} ⭐ Stars.`
-            : `Открой игру в Telegram, чтобы приобрести предмет за ${sku.stars} ⭐.`
-        );
-        return;
-      }
-      if (!social.sessionReady) {
-        setPendingPaddleSku(sku);
-        setWebAuthMode('register');
-        setWebAuthOpen(true);
-        notify(
-          state.lang === 'en'
-            ? 'Sign in or register to link your purchase to the cloud server.'
-            : 'Войди или создай онлайн-аккаунт, чтобы покупка сохранилась на сервере.'
-        );
-        return;
-      }
-      await startPaddlePurchase(sku);
+    if (!social.sessionReady) {
+      setWebAuthMode('register');
+      setWebAuthOpen(true);
+      notify(
+        state.lang === 'en'
+          ? 'Sign in to unlock items and save them to your cloud account.'
+          : 'Войди в аккаунт, чтобы разблокировать предмет и сохранить его в облаке.'
+      );
       return;
     }
 
-    setBusyDonateSkuId(sku.id);
-    try {
-      const res = await createStarsInvoice(sku.id);
-      if (res.ok && res.invoiceUrl) {
-        const payStatus = await telegram.openInvoice(res.invoiceUrl);
-        if (payStatus === 'paid') {
+    // 1. Spend earned / promo in-game ⭐ balance directly (works identically across ALL platforms including Google Play!)
+    if (starsWalletBalance >= sku.stars) {
+      setBusyDonateSkuId(sku.id);
+      try {
+        const res = await spendInGameStars(sku.id);
+        if (res.ok) {
+          applyServerMutatedState(res.state, res.starsBalance);
+          playSfx('win');
           notify(
             state.lang === 'en'
-              ? 'Payment received! Syncing your Telegram Stars reward...'
-              : 'Оплата прошла! Синхронизируем покупку с сервером...'
+              ? `Unlocked for ${sku.stars} ⭐!`
+              : `Куплено за ${sku.stars} ⭐!`
           );
-          await pollRemotePurchaseDelivery(
-            stateRef.current.donate.totalStarsSpent,
-            'Telegram Stars purchase credited!',
-            'Покупка за Telegram Stars успешно начислена!'
-          );
-        } else if (payStatus === 'cancelled') {
-          notify(state.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
-        } else if (payStatus === 'unsupported') {
-          notify(
-            state.lang === 'en'
-              ? 'Open the game inside Telegram to pay with Telegram Stars.'
-              : 'Открой игру внутри Telegram, чтобы оплатить через Stars.'
-          );
-        } else if (payStatus === 'failed') {
-          playSfx('loss');
-          notify(state.lang === 'en' ? 'Telegram Stars payment failed.' : 'Ошибка оплаты Telegram Stars.');
+          return;
         }
-        return;
+        if (res.error === 'already_owned') {
+          notify(state.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
+          return;
+        }
+        if (res.error === 'cash_pack_daily_limit') {
+          notify(
+            state.lang === 'en'
+              ? 'Daily cash pack limit reached.'
+              : 'Дневной лимит наборов кэша исчерпан.'
+          );
+          return;
+        }
+        if (typeof res.starsBalance === 'number') {
+          setStarsWalletBalance(res.starsBalance);
+        }
+      } finally {
+        setBusyDonateSkuId(null);
       }
+      return;
+    }
 
+    // 2. Google Play build: 100% policy-clean — NEVER open external payment checkouts
+    if (storeChannel === 'google_play') {
+      const missing = Math.max(1, sku.stars - starsWalletBalance);
       notify(
         state.lang === 'en'
-          ? `Telegram Stars payments (${sku.stars} ⭐) will go live once the bot & backend are connected.`
-          : `Оплата за ${sku.stars} ⭐ заработает сразу после подключения Telegram-бота и сервера.`
+          ? `Need ${missing} more ⭐! Earn free ⭐ from daily ads and promo codes.`
+          : `Не хватает ${missing} ⭐! Получай ⭐ бесплатно за рекламу и промокоды.`
       );
-    } finally {
-      setBusyDonateSkuId(null);
+      return;
     }
+
+    // 3. Telegram Mini App: native Telegram Stars invoice
+    if (telegram.isActive()) {
+      setBusyDonateSkuId(sku.id);
+      try {
+        const res = await createStarsInvoice(sku.id);
+        if (res.ok && res.invoiceUrl) {
+          const payStatus = await telegram.openInvoice(res.invoiceUrl);
+          if (payStatus === 'paid') {
+            notify(
+              state.lang === 'en'
+                ? 'Payment received! Syncing your Telegram Stars reward...'
+                : 'Оплата прошла! Синхронизируем покупку с сервером...'
+            );
+            await pollRemotePurchaseDelivery(
+              stateRef.current.donate.totalStarsSpent,
+              'Telegram Stars purchase credited!',
+              'Покупка за Telegram Stars успешно начислена!'
+            );
+            void refreshStarsWallet();
+          } else if (payStatus === 'cancelled') {
+            notify(state.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
+          } else if (payStatus === 'failed') {
+            playSfx('loss');
+            notify(state.lang === 'en' ? 'Telegram Stars payment failed.' : 'Ошибка оплаты Telegram Stars.');
+          }
+          return;
+        }
+        notify(
+          state.lang === 'en'
+            ? `Telegram Stars payments (${sku.stars} ⭐) will go live once the bot is connected.`
+            : `Оплата за ${sku.stars} ⭐ заработает сразу после подключения Telegram-бота.`
+        );
+      } finally {
+        setBusyDonateSkuId(null);
+      }
+      return;
+    }
+
+    // 4. RuStore / Web on RU server with YooKassa configured: RUB SBP/MIR checkout
+    if (rubPaymentsEnabled) {
+      setBusyDonateSkuId(sku.id);
+      try {
+        const res = await createYooKassaPayment(sku.id);
+        if (!res.ok || !res.confirmationUrl) {
+          if (res.error === 'already_owned') {
+            notify(state.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
+          } else if (res.error === 'cash_pack_daily_limit') {
+            notify(
+              state.lang === 'en'
+                ? 'Daily cash pack limit reached.'
+                : 'Дневной лимит наборов кэша исчерпан.'
+            );
+          } else {
+            notify(
+              state.lang === 'en'
+                ? 'Could not start payment. Try again later.'
+                : 'Не удалось открыть оплату. Попробуй чуть позже.'
+            );
+          }
+          return;
+        }
+        const prevSpent = stateRef.current.donate.totalStarsSpent;
+        await openExternalUrl(res.confirmationUrl);
+        notify(
+          state.lang === 'en'
+            ? 'Checking payment status and crediting reward...'
+            : 'Проверяем оплату и начисляем покупку...'
+        );
+        await pollRemotePurchaseDelivery(
+          prevSpent,
+          'Payment confirmed! Item credited.',
+          'Оплата подтверждена! Покупка начислена на аккаунт.'
+        );
+      } finally {
+        setBusyDonateSkuId(null);
+      }
+      return;
+    }
+
+    // 5. Fallback when not enough stars and no RUB gateway configured yet
+    const missing = Math.max(1, sku.stars - starsWalletBalance);
+    notify(
+      state.lang === 'en'
+        ? `Need ${missing} more ⭐! Earn ⭐ via daily ads, promo codes, or Telegram.`
+        : `Не хватает ${missing} ⭐! Получай ⭐ за рекламу, промокоды или в Telegram.`
+    );
   };
 
   const handleJumpToWhale = (coinId: CoinId) => {
@@ -2042,11 +2203,6 @@ export default function App() {
               );
             }
             maybeShowWelcomePlaque();
-            if (pendingPaddleSku) {
-              const sku = pendingPaddleSku;
-              setPendingPaddleSku(null);
-              void startPaddlePurchase(sku);
-            }
           }}
           onClose={() => {
             try {
@@ -2055,7 +2211,6 @@ export default function App() {
               // ignore
             }
             setAuthGatePassed(true);
-            setPendingPaddleSku(null);
             maybeShowWelcomePlaque();
           }}
         />
@@ -2522,18 +2677,28 @@ export default function App() {
                   playerName={playerName}
                   nowMs={nowMs}
                   busySkuId={busyDonateSkuId}
-                  paymentRail={telegram.isActive() || !paddleClientEnabled ? 'stars' : 'paddle'}
-                  externalStarsOnly={!telegram.isActive() && !paddleClientEnabled}
+                  storeChannel={storeChannel}
+                  starsBalance={starsWalletBalance}
+                  dailyAdsUsed={dailyAdsUsed}
+                  dailyAdsLimit={dailyAdsLimit}
+                  adCooldownSec={adCooldownSec}
+                  adCountdownSec={adCountdownSec}
+                  adBusy={adBusy}
+                  promoBusy={promoBusy}
+                  rubPaymentsEnabled={rubPaymentsEnabled}
                   sessionReady={social.sessionReady}
+                  communityUrl={communityChannelUrl}
                   onRequestAuth={() => {
                     setWebAuthMode('register');
                     setWebAuthOpen(true);
                   }}
-                  onOpenTelegramBot={
-                    telegramBotUsername
-                      ? () => void openExternalUrl(`https://t.me/${telegramBotUsername}`)
+                  onOpenCommunity={
+                    communityChannelUrl
+                      ? () => void openExternalUrl(communityChannelUrl)
                       : undefined
                   }
+                  onWatchRewardedAd={handleWatchRewardedAd}
+                  onRedeemPromo={handleRedeemPromoCode}
                   onBuySku={handleBuyDonateSku}
                   onEquipCosmetic={handleEquipCosmetic}
                   onEquipMessageFrame={handleEquipMessageFrame}
@@ -3072,11 +3237,6 @@ export default function App() {
                       : 'Вход выполнен, облачный сейв синхронизирован!'
               );
               maybeShowWelcomePlaque();
-              if (pendingPaddleSku) {
-                const sku = pendingPaddleSku;
-                setPendingPaddleSku(null);
-                void startPaddlePurchase(sku);
-              }
             }}
             onClose={() => {
               try {
@@ -3085,7 +3245,6 @@ export default function App() {
                 // ignore
               }
               setWebAuthOpen(false);
-              setPendingPaddleSku(null);
             }}
           />
         )}

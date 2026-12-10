@@ -469,6 +469,9 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
         dailyCashPacksCount: 0,
         totalStarsSpent: 0,
         claimedChargeIds: [],
+        starsBalance: 0,
+        dailyAdsDate: new Date(nowMs).toISOString().slice(0, 10),
+        dailyAdsCount: 0,
       };
 
   const existingRef = asObj(existing?.referral);

@@ -2154,6 +2154,9 @@ function sanitizeAndVerifySync(input: {
         dailyCashPacksCount: 0,
         totalStarsSpent: 0,
         claimedChargeIds: [],
+        starsBalance: 0,
+        dailyAdsDate: new Date(nowMs).toISOString().slice(0, 10),
+        dailyAdsCount: 0,
       };
 
   const existingRef = acObj(existing?.referral);
@@ -6415,6 +6418,458 @@ Deno.serve(async (request) => {
       }
 
       return json({ ok: true, invoiceUrl: tgData.result }, 200, origin);
+    }
+
+    // --- In-game Premium Stars Wallet, Rewarded Ads & Promo Codes -----------
+    const AD_DAILY_LIMIT = 5;
+    const AD_COOLDOWN_SEC = 60;
+    const AD_REWARD_STARS = 5;
+    const AD_REWARD_FOCUS = 10;
+    const PROMO_CODE_RE = /^[A-Z0-9_-]{3,24}$/;
+    const normalizePromoInput = (raw: unknown): string =>
+      typeof raw === 'string' ? raw.trim().toUpperCase().replace(/\s+/g, '') : '';
+
+    if (action === 'stars/wallet' && request.method === 'GET') {
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const { data: pRow, error: pErr } = await db
+        .from('players')
+        .select('stars_balance, daily_ads_date, daily_ads_count, last_ad_reward_at, is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (pErr && String(pErr.message || '').includes('stars_balance')) {
+        // Schema lag fallback before migration 0022 is applied
+        return json(
+          {
+            ok: true,
+            starsBalance: 0,
+            dailyAdsUsed: 0,
+            dailyAdsLimit: AD_DAILY_LIMIT,
+            adRewardStars: AD_REWARD_STARS,
+            adRewardFocus: AD_REWARD_FOCUS,
+            cooldownRemainingSec: 0,
+            rubPaymentsEnabled: false,
+          },
+          200,
+          origin
+        );
+      }
+      if (pErr) throw pErr;
+      if (!pRow) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      const adsUsed =
+        pRow.daily_ads_date === todayUtc ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
+      const lastMs = pRow.last_ad_reward_at ? Date.parse(String(pRow.last_ad_reward_at)) : 0;
+      const cooldownRemainingSec =
+        Number.isFinite(lastMs) && lastMs > 0
+          ? Math.max(0, Math.ceil((lastMs + AD_COOLDOWN_SEC * 1000 - Date.now()) / 1000))
+          : 0;
+      return json(
+        {
+          ok: true,
+          starsBalance: Math.max(0, Number(pRow.stars_balance) || 0),
+          dailyAdsUsed: adsUsed,
+          dailyAdsLimit: AD_DAILY_LIMIT,
+          adRewardStars: AD_REWARD_STARS,
+          adRewardFocus: AD_REWARD_FOCUS,
+          cooldownRemainingSec,
+          rubPaymentsEnabled: false,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'stars/spend' && request.method === 'POST') {
+      const body = await readBody(request, 4_000);
+      const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
+      const sku = getServerStarSku(skuId);
+      if (!sku) return json({ ok: false, error: 'invalid_sku' }, 400, origin);
+
+      const { data: pRow, error: pErr } = await db
+        .from('players')
+        .select('stars_balance, is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (pErr && String(pErr.message || '').includes('stars_balance')) {
+        return json({ ok: false, error: 'migration_0022_required' }, 503, origin);
+      }
+      if (pErr) throw pErr;
+      if (!pRow) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      if (pRow.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+
+      const currentStars = Math.max(0, Number(pRow.stars_balance) || 0);
+      if (currentStars < sku.stars) {
+        return json(
+          { ok: false, error: 'insufficient_stars', starsBalance: currentStars, requiredStars: sku.stars },
+          400,
+          origin
+        );
+      }
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state, coins')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const nowMs = Date.now();
+      const chargeId = `wallet_${userId}_${sku.id}_${nowMs}_${crypto.randomUUID().slice(0, 8)}`;
+      const applied = applyStarPurchaseToSnapshot(
+        (saveRow?.state as Record<string, unknown> | null) ?? null,
+        sku,
+        chargeId,
+        nowMs
+      );
+      if (!applied.ok) {
+        return json({ ok: false, error: applied.error || 'sku_not_eligible' }, 400, origin);
+      }
+
+      const nextStars = currentStars - sku.stars;
+      const { data: deductedRow, error: updErr } = await db
+        .from('players')
+        .update({ stars_balance: nextStars, updated_at: new Date(nowMs).toISOString() })
+        .eq('user_id', userId)
+        .eq('stars_balance', currentStars)
+        .select('stars_balance')
+        .maybeSingle();
+      if (updErr) throw updErr;
+      if (!deductedRow) {
+        return json({ ok: false, error: 'balance_conflict_retry' }, 409, origin);
+      }
+
+      const prevDonate =
+        applied.state.donate && typeof applied.state.donate === 'object'
+          ? (applied.state.donate as Record<string, unknown>)
+          : {};
+      const nextState: Record<string, unknown> = {
+        ...applied.state,
+        donate: {
+          ...prevDonate,
+          starsBalance: nextStars,
+        },
+      };
+      const { error: saveErr } = await db.from('saves').upsert(
+        {
+          user_id: userId,
+          state: nextState,
+          coins: saveRow?.coins ?? [],
+          updated_at: new Date(nowMs).toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+      if (saveErr) throw saveErr;
+
+      return json({ ok: true, skuId: sku.id, starsBalance: nextStars, state: nextState }, 200, origin);
+    }
+
+    if (action === 'ads/reward' && request.method === 'POST') {
+      const nowMs = Date.now();
+      const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+      const { data: pRow, error: pErr } = await db
+        .from('players')
+        .select('stars_balance, daily_ads_date, daily_ads_count, last_ad_reward_at, is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (pErr && String(pErr.message || '').includes('stars_balance')) {
+        return json({ ok: false, error: 'migration_0022_required' }, 503, origin);
+      }
+      if (pErr) throw pErr;
+      if (!pRow) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      if (pRow.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+
+      const usedToday =
+        pRow.daily_ads_date === todayUtc ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
+      if (usedToday >= AD_DAILY_LIMIT) {
+        return json({ ok: false, error: 'ad_daily_limit_reached' }, 429, origin);
+      }
+      const lastMs = pRow.last_ad_reward_at ? Date.parse(String(pRow.last_ad_reward_at)) : 0;
+      if (Number.isFinite(lastMs) && lastMs > 0) {
+        const remSec = Math.ceil((lastMs + AD_COOLDOWN_SEC * 1000 - nowMs) / 1000);
+        if (remSec > 0) {
+          return json({ ok: false, error: 'ad_cooldown', cooldownRemainingSec: remSec }, 429, origin);
+        }
+      }
+
+      const currentStars = Math.max(0, Number(pRow.stars_balance) || 0);
+      const nextStars = currentStars + AD_REWARD_STARS;
+      const nextCount = usedToday + 1;
+      const nowIso = new Date(nowMs).toISOString();
+
+      let updQuery = db
+        .from('players')
+        .update({
+          stars_balance: nextStars,
+          daily_ads_date: todayUtc,
+          daily_ads_count: nextCount,
+          last_ad_reward_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('user_id', userId)
+        .eq('stars_balance', currentStars);
+      if (pRow.last_ad_reward_at) {
+        updQuery = updQuery.eq('last_ad_reward_at', pRow.last_ad_reward_at);
+      }
+      const { data: updatedPlayer, error: updErr } = await updQuery.select('stars_balance').maybeSingle();
+      if (updErr) throw updErr;
+      if (!updatedPlayer) {
+        return json({ ok: false, error: 'ad_cooldown', cooldownRemainingSec: AD_COOLDOWN_SEC }, 429, origin);
+      }
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state, coins')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const prevState =
+        saveRow?.state && typeof saveRow.state === 'object'
+          ? (structuredClone(saveRow.state) as Record<string, unknown>)
+          : {};
+      const prevDonate =
+        prevState.donate && typeof prevState.donate === 'object'
+          ? (prevState.donate as Record<string, unknown>)
+          : {};
+      const nextFocus = Math.min(200, Math.round((Number(prevState.focus) || 0) + AD_REWARD_FOCUS));
+      const nextState: Record<string, unknown> = {
+        ...prevState,
+        focus: nextFocus,
+        donate: {
+          ...prevDonate,
+          starsBalance: nextStars,
+          dailyAdsDate: todayUtc,
+          dailyAdsCount: nextCount,
+        },
+      };
+
+      const { error: saveErr } = await db.from('saves').upsert(
+        {
+          user_id: userId,
+          state: nextState,
+          coins: saveRow?.coins ?? [],
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      );
+      if (saveErr) throw saveErr;
+
+      return json(
+        {
+          ok: true,
+          starsGranted: AD_REWARD_STARS,
+          focusGranted: AD_REWARD_FOCUS,
+          starsBalance: nextStars,
+          dailyAdsUsed: nextCount,
+          dailyAdsLimit: AD_DAILY_LIMIT,
+          cooldownRemainingSec: AD_COOLDOWN_SEC,
+          state: nextState,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'promo/redeem' && request.method === 'POST') {
+      const body = await readBody(request, 2_000);
+      const code = normalizePromoInput(body?.code);
+      if (!PROMO_CODE_RE.test(code)) {
+        return json({ ok: false, error: 'invalid_promo_code' }, 400, origin);
+      }
+
+      const { data: pRow, error: pErr } = await db
+        .from('players')
+        .select('stars_balance, balance, is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (pErr && String(pErr.message || '').includes('stars_balance')) {
+        return json({ ok: false, error: 'migration_0022_required' }, 503, origin);
+      }
+      if (pErr) throw pErr;
+      if (!pRow) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      if (pRow.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+
+      const { data: promo, error: promoErr } = await db
+        .from('promo_codes')
+        .select('code, reward_stars, reward_cash, max_uses, used_count, active, expires_at')
+        .eq('code', code)
+        .maybeSingle();
+      if (promoErr && String(promoErr.message || '').includes('promo_codes')) {
+        return json({ ok: false, error: 'migration_0022_required' }, 503, origin);
+      }
+      if (promoErr) throw promoErr;
+      if (!promo || !promo.active) return json({ ok: false, error: 'promo_not_found' }, 404, origin);
+      if (promo.expires_at && Date.parse(String(promo.expires_at)) <= Date.now()) {
+        return json({ ok: false, error: 'promo_expired' }, 400, origin);
+      }
+      const usedCount = Math.max(0, Number(promo.used_count) || 0);
+      const maxUses = Math.max(1, Number(promo.max_uses) || 1);
+      if (usedCount >= maxUses) {
+        return json({ ok: false, error: 'promo_exhausted' }, 400, origin);
+      }
+
+      const rewardStars = Math.max(0, Math.floor(Number(promo.reward_stars) || 0));
+      const rewardCash = Math.max(0, Number(promo.reward_cash) || 0);
+
+      // Insert redemption first (primary key (code, user_id) atomically blocks double redeem)
+      const { error: redErr } = await db.from('promo_redemptions').insert({
+        code,
+        user_id: userId,
+        reward_stars: rewardStars,
+        reward_cash: rewardCash,
+      });
+      if (redErr) {
+        if (String(redErr.code || '') === '23505' || String(redErr.message || '').toLowerCase().includes('duplicate')) {
+          return json({ ok: false, error: 'promo_already_redeemed' }, 400, origin);
+        }
+        throw redErr;
+      }
+
+      // Optimistically increment used_count
+      await db
+        .from('promo_codes')
+        .update({ used_count: usedCount + 1 })
+        .eq('code', code)
+        .eq('used_count', usedCount);
+
+      const nextStars = Math.max(0, Number(pRow.stars_balance) || 0) + rewardStars;
+      const nowIso = new Date().toISOString();
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state, coins')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const prevState =
+        saveRow?.state && typeof saveRow.state === 'object'
+          ? (structuredClone(saveRow.state) as Record<string, unknown>)
+          : {};
+      const prevDonate =
+        prevState.donate && typeof prevState.donate === 'object'
+          ? (prevState.donate as Record<string, unknown>)
+          : {};
+      const nextBalance = Number(((Number(prevState.balance) || Number(pRow.balance) || 0) + rewardCash).toFixed(2));
+      const nextState: Record<string, unknown> = {
+        ...prevState,
+        balance: nextBalance,
+        donate: {
+          ...prevDonate,
+          starsBalance: nextStars,
+        },
+      };
+
+      await db
+        .from('players')
+        .update({
+          stars_balance: nextStars,
+          balance: Math.max(Number(pRow.balance) || 0, nextBalance),
+          updated_at: nowIso,
+        })
+        .eq('user_id', userId);
+      await db.from('saves').upsert(
+        {
+          user_id: userId,
+          state: nextState,
+          coins: saveRow?.coins ?? [],
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      );
+
+      return json(
+        {
+          ok: true,
+          code,
+          rewardStars,
+          rewardCash,
+          starsBalance: nextStars,
+          state: nextState,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'admin/promos' && request.method === 'GET') {
+      if (!isAdminUser(userId)) return json({ error: 'forbidden' }, 403, origin);
+      const { data: rows, error: listErr } = await db
+        .from('promo_codes')
+        .select('code, reward_stars, reward_cash, max_uses, used_count, active, note, expires_at, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (listErr && String(listErr.message || '').includes('promo_codes')) {
+        return json({ ok: true, promos: [] }, 200, origin);
+      }
+      if (listErr) throw listErr;
+      return json(
+        {
+          ok: true,
+          promos: (rows || []).map((r) => ({
+            code: String(r.code || ''),
+            rewardStars: Number(r.reward_stars) || 0,
+            rewardCash: Number(r.reward_cash) || 0,
+            maxUses: Number(r.max_uses) || 0,
+            usedCount: Number(r.used_count) || 0,
+            active: Boolean(r.active),
+            note: String(r.note || ''),
+            expiresAt: r.expires_at ? String(r.expires_at) : null,
+            createdAt: String(r.created_at || ''),
+          })),
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'admin/promos' && request.method === 'POST') {
+      if (!isAdminUser(userId)) return json({ error: 'forbidden' }, 403, origin);
+      const body = await readBody(request, 4_000);
+      const code = normalizePromoInput(body?.code);
+      if (!PROMO_CODE_RE.test(code)) {
+        return json({ ok: false, error: 'invalid_promo_code' }, 400, origin);
+      }
+      const rewardStars = Math.max(0, Math.min(5000, Math.floor(Number(body?.rewardStars) || 0)));
+      const rewardCash = Math.max(0, Math.min(100000, Math.round((Number(body?.rewardCash) || 0) * 100) / 100));
+      if (rewardStars <= 0 && rewardCash <= 0) {
+        return json({ ok: false, error: 'empty_promo_reward' }, 400, origin);
+      }
+      const maxUses = Math.max(1, Math.min(1_000_000, Math.floor(Number(body?.maxUses) || 100)));
+      const expiresInDays = Math.max(0, Math.min(3650, Math.floor(Number(body?.expiresInDays) || 0)));
+      const expiresAt =
+        expiresInDays > 0 ? new Date(Date.now() + expiresInDays * 86_400_000).toISOString() : null;
+      const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 120) : '';
+
+      const { error: upErr } = await db.from('promo_codes').upsert(
+        {
+          code,
+          reward_stars: rewardStars,
+          reward_cash: rewardCash,
+          max_uses: maxUses,
+          active: true,
+          note,
+          expires_at: expiresAt,
+        },
+        { onConflict: 'code' }
+      );
+      if (upErr) throw upErr;
+      return json(
+        { ok: true, promo: { code, rewardStars, rewardCash, maxUses, active: true, note, expiresAt } },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'admin/promos/toggle' && request.method === 'POST') {
+      if (!isAdminUser(userId)) return json({ error: 'forbidden' }, 403, origin);
+      const body = await readBody(request, 2_000);
+      const code = normalizePromoInput(body?.code);
+      if (!PROMO_CODE_RE.test(code)) {
+        return json({ ok: false, error: 'invalid_promo_code' }, 400, origin);
+      }
+      const active = Boolean(body?.active);
+      const { data: updated, error: updErr } = await db
+        .from('promo_codes')
+        .update({ active })
+        .eq('code', code)
+        .select('code, active')
+        .maybeSingle();
+      if (updErr) throw updErr;
+      if (!updated) return json({ ok: false, error: 'promo_not_found' }, 404, origin);
+      return json({ ok: true, code: String(updated.code), active: Boolean(updated.active) }, 200, origin);
     }
 
     // --- Paddle Billing international USD checkout creation -----------------

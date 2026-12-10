@@ -137,6 +137,9 @@ export interface DonateState {
   dailyCashPacksCount: number;
   totalStarsSpent: number;
   claimedChargeIds: string[];
+  starsBalance?: number;
+  dailyAdsDate?: string;
+  dailyAdsCount?: number;
 }
 
 export interface SeasonMedal {

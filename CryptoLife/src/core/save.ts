@@ -571,6 +571,12 @@ export function hydrateState(
       claimedChargeIds: Array.isArray(parsed.state.donate?.claimedChargeIds)
         ? parsed.state.donate.claimedChargeIds.filter((x): x is string => typeof x === 'string').slice(-50)
         : [],
+      starsBalance: Math.max(0, Math.floor(Number(parsed.state.donate?.starsBalance) || 0)),
+      dailyAdsDate:
+        typeof parsed.state.donate?.dailyAdsDate === 'string' && parsed.state.donate.dailyAdsDate
+          ? parsed.state.donate.dailyAdsDate
+          : baseState.donate.dailyAdsDate || baseState.donate.dailyCashPacksDate,
+      dailyAdsCount: Math.max(0, Math.floor(Number(parsed.state.donate?.dailyAdsCount) || 0)),
     },
     dailyTournamentDate: parsed.state.dailyTournamentDate || baseState.dailyTournamentDate,
     dailyTournamentPnl: Number(parsed.state.dailyTournamentPnl) || 0,

@@ -11,6 +11,17 @@ import {
 import { INITIAL_COINS, SEASON_DAYS, SEASON_EPOCH_MS } from '../src/data/gameData';
 import { sanitizeAndVerifySync, VALID_COIN_IDS } from '../src/core/antiCheat';
 import { normalizeTrafficSourceTag } from '../src/core/attribution';
+import { getDonateSku } from '../src/core/donate';
+import { applyCommand } from '../src/core/commands';
+import { hydrateState, type SavedCoin } from '../src/core/save';
+import {
+  AD_REWARD_CONFIG,
+  getSkuRubPrice,
+  getUtcDateKey,
+  isValidPromoCode,
+  normalizePromoCode,
+} from '../src/core/promosAndAds';
+import type { GameState } from '../src/types/game';
 import {
   calculateSeasonalP2PTrust,
   getP2PTrustProfile,
@@ -3025,6 +3036,587 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         updated_at: new Date(nowMs).toISOString(),
       },
     });
+  }
+
+  // --- Premium Stars Wallet, Rewarded Ads, Promo Codes & YooKassa RUB -----
+  const yookassaShopId = (process.env.YOOKASSA_SHOP_ID || '').trim();
+  const yookassaSecretKey = (process.env.YOOKASSA_SECRET_KEY || '').trim();
+  const yookassaEnabled = Boolean(yookassaShopId && yookassaSecretKey);
+
+  if (path === '/api/stars/wallet' && req.method === 'GET') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const todayUtc = getUtcDateKey();
+    const res = await db.query<{
+      stars_balance: number;
+      daily_ads_date: string;
+      daily_ads_count: number;
+      last_ad_reward_at: string | null;
+      is_banned: boolean;
+    }>(
+      `select stars_balance, daily_ads_date, daily_ads_count, last_ad_reward_at, is_banned
+       from players where user_id = $1`,
+      [uid]
+    );
+    const row = res.rows[0];
+    if (!row) return sendJson({ ok: false, error: 'player_not_found' }, 404);
+    const adsUsed = row.daily_ads_date === todayUtc ? Math.max(0, Number(row.daily_ads_count) || 0) : 0;
+    const lastMs = row.last_ad_reward_at ? Date.parse(String(row.last_ad_reward_at)) : 0;
+    const cooldownRemainingSec =
+      Number.isFinite(lastMs) && lastMs > 0
+        ? Math.max(0, Math.ceil((lastMs + AD_REWARD_CONFIG.cooldownSec * 1000 - Date.now()) / 1000))
+        : 0;
+    return sendJson({
+      ok: true,
+      starsBalance: Math.max(0, Number(row.stars_balance) || 0),
+      dailyAdsUsed: adsUsed,
+      dailyAdsLimit: AD_REWARD_CONFIG.maxPerUtcDay,
+      adRewardStars: AD_REWARD_CONFIG.rewardStars,
+      adRewardFocus: AD_REWARD_CONFIG.rewardFocus,
+      cooldownRemainingSec,
+      rubPaymentsEnabled: yookassaEnabled,
+    });
+  }
+
+  if (path === '/api/stars/spend' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const body = await readJson(req, 4_000);
+    const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
+    const sku = getDonateSku(skuId);
+    if (!sku) return sendJson({ ok: false, error: 'invalid_sku' }, 400);
+
+    const nowMs = Date.now();
+    const chargeId = `wallet_${uid}_${sku.id}_${nowMs}_${randomBytes(4).toString('hex')}`;
+
+    const txResult = await withTransaction(async (tx) => {
+      const pRes = await tx.query<{ stars_balance: number; is_banned: boolean }>(
+        `select stars_balance, is_banned from players where user_id = $1 for update`,
+        [uid]
+      );
+      const pRow = pRes.rows[0];
+      if (!pRow) return { ok: false as const, status: 404, error: 'player_not_found' };
+      if (pRow.is_banned) return { ok: false as const, status: 403, error: 'account_banned' };
+
+      const currentStars = Math.max(0, Number(pRow.stars_balance) || 0);
+      if (currentStars < sku.stars) {
+        return {
+          ok: false as const,
+          status: 400,
+          error: 'insufficient_stars',
+          starsBalance: currentStars,
+          requiredStars: sku.stars,
+        };
+      }
+
+      const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+        `select state, coins from saves where user_id = $1 for update`,
+        [uid]
+      );
+      const existing = saveRes.rows[0];
+      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+      const applied = applyCommand(
+        hydrated.state,
+        {
+          type: 'applyVerifiedStarPurchase',
+          skuId: sku.id,
+          chargeId,
+          nowMs,
+        },
+        { coins: hydrated.coins }
+      );
+      if (!applied.ok) {
+        const msgRu = applied.msg?.ru || '';
+        const errCode = msgRu.includes('лимит') ? 'cash_pack_daily_limit' : 'already_owned';
+        return { ok: false as const, status: 400, error: errCode };
+      }
+
+      const nextStars = currentStars - sku.stars;
+      const nextState: GameState = {
+        ...applied.state,
+        donate: {
+          ...applied.state.donate,
+          starsBalance: nextStars,
+        },
+      };
+
+      await tx.query(
+        `update players set stars_balance = $2, updated_at = now() where user_id = $1`,
+        [uid, nextStars]
+      );
+      await tx.query(
+        `insert into saves (user_id, state, coins, updated_at)
+         values ($1, $2::jsonb, $3::jsonb, now())
+         on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
+        [uid, JSON.stringify(nextState), JSON.stringify(hydrated.coins)]
+      );
+
+      return { ok: true as const, starsBalance: nextStars, state: nextState };
+    });
+
+    if (!txResult.ok) {
+      return sendJson(
+        {
+          ok: false,
+          error: txResult.error,
+          ...('starsBalance' in txResult ? { starsBalance: txResult.starsBalance } : {}),
+        },
+        txResult.status
+      );
+    }
+
+    return sendJson({
+      ok: true,
+      skuId: sku.id,
+      starsBalance: txResult.starsBalance,
+      state: txResult.state,
+    });
+  }
+
+  if (path === '/api/ads/reward' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const nowMs = Date.now();
+    const todayUtc = getUtcDateKey(nowMs);
+
+    const txResult = await withTransaction(async (tx) => {
+      const pRes = await tx.query<{
+        stars_balance: number;
+        daily_ads_date: string;
+        daily_ads_count: number;
+        last_ad_reward_at: string | null;
+        is_banned: boolean;
+      }>(
+        `select stars_balance, daily_ads_date, daily_ads_count, last_ad_reward_at, is_banned
+         from players where user_id = $1 for update`,
+        [uid]
+      );
+      const pRow = pRes.rows[0];
+      if (!pRow) return { ok: false as const, status: 404, error: 'player_not_found' };
+      if (pRow.is_banned) return { ok: false as const, status: 403, error: 'account_banned' };
+
+      const usedToday = pRow.daily_ads_date === todayUtc ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
+      if (usedToday >= AD_REWARD_CONFIG.maxPerUtcDay) {
+        return { ok: false as const, status: 429, error: 'ad_daily_limit_reached' };
+      }
+      const lastMs = pRow.last_ad_reward_at ? Date.parse(String(pRow.last_ad_reward_at)) : 0;
+      if (Number.isFinite(lastMs) && lastMs > 0) {
+        const remSec = Math.ceil((lastMs + AD_REWARD_CONFIG.cooldownSec * 1000 - nowMs) / 1000);
+        if (remSec > 0) {
+          return { ok: false as const, status: 429, error: 'ad_cooldown', cooldownRemainingSec: remSec };
+        }
+      }
+
+      const nextStars = Math.max(0, Number(pRow.stars_balance) || 0) + AD_REWARD_CONFIG.rewardStars;
+      const nextCount = usedToday + 1;
+
+      const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+        `select state, coins from saves where user_id = $1 for update`,
+        [uid]
+      );
+      const existing = saveRes.rows[0];
+      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+      const nextFocus = Math.min(200, Math.round((Number(hydrated.state.focus) || 0) + AD_REWARD_CONFIG.rewardFocus));
+      const nextState: GameState = {
+        ...hydrated.state,
+        focus: nextFocus,
+        donate: {
+          ...hydrated.state.donate,
+          starsBalance: nextStars,
+          dailyAdsDate: todayUtc,
+          dailyAdsCount: nextCount,
+        },
+      };
+
+      await tx.query(
+        `update players
+         set stars_balance = $2,
+             daily_ads_date = $3,
+             daily_ads_count = $4,
+             last_ad_reward_at = now(),
+             updated_at = now()
+         where user_id = $1`,
+        [uid, nextStars, todayUtc, nextCount]
+      );
+      await tx.query(
+        `insert into saves (user_id, state, coins, updated_at)
+         values ($1, $2::jsonb, $3::jsonb, now())
+         on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
+        [uid, JSON.stringify(nextState), JSON.stringify(hydrated.coins)]
+      );
+
+      return {
+        ok: true as const,
+        starsBalance: nextStars,
+        dailyAdsUsed: nextCount,
+        state: nextState,
+      };
+    });
+
+    if (!txResult.ok) {
+      return sendJson(
+        {
+          ok: false,
+          error: txResult.error,
+          ...('cooldownRemainingSec' in txResult ? { cooldownRemainingSec: txResult.cooldownRemainingSec } : {}),
+        },
+        txResult.status
+      );
+    }
+
+    return sendJson({
+      ok: true,
+      starsGranted: AD_REWARD_CONFIG.rewardStars,
+      focusGranted: AD_REWARD_CONFIG.rewardFocus,
+      starsBalance: txResult.starsBalance,
+      dailyAdsUsed: txResult.dailyAdsUsed,
+      dailyAdsLimit: AD_REWARD_CONFIG.maxPerUtcDay,
+      cooldownRemainingSec: AD_REWARD_CONFIG.cooldownSec,
+      state: txResult.state,
+    });
+  }
+
+  if (path === '/api/promo/redeem' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const body = await readJson(req, 2_000);
+    const code = normalizePromoCode(body?.code);
+    if (!isValidPromoCode(code)) {
+      return sendJson({ ok: false, error: 'invalid_promo_code' }, 400);
+    }
+
+    const txResult = await withTransaction(async (tx) => {
+      const pRes = await tx.query<{ stars_balance: number; is_banned: boolean }>(
+        `select stars_balance, is_banned from players where user_id = $1 for update`,
+        [uid]
+      );
+      const pRow = pRes.rows[0];
+      if (!pRow) return { ok: false as const, status: 404, error: 'player_not_found' };
+      if (pRow.is_banned) return { ok: false as const, status: 403, error: 'account_banned' };
+
+      const promoRes = await tx.query<{
+        code: string;
+        reward_stars: number;
+        reward_cash: number;
+        max_uses: number;
+        used_count: number;
+        active: boolean;
+        expires_at: string | null;
+      }>(
+        `select code, reward_stars, reward_cash, max_uses, used_count, active, expires_at
+         from promo_codes where code = $1 for update`,
+        [code]
+      );
+      const promo = promoRes.rows[0];
+      if (!promo || !promo.active) {
+        return { ok: false as const, status: 404, error: 'promo_not_found' };
+      }
+      if (promo.expires_at && Date.parse(String(promo.expires_at)) <= Date.now()) {
+        return { ok: false as const, status: 400, error: 'promo_expired' };
+      }
+      if (Number(promo.used_count) >= Number(promo.max_uses)) {
+        return { ok: false as const, status: 400, error: 'promo_exhausted' };
+      }
+
+      const alreadyRes = await tx.query<{ code: string }>(
+        `select code from promo_redemptions where code = $1 and user_id = $2`,
+        [code, uid]
+      );
+      if (alreadyRes.rows.length > 0) {
+        return { ok: false as const, status: 400, error: 'promo_already_redeemed' };
+      }
+
+      const rewardStars = Math.max(0, Math.floor(Number(promo.reward_stars) || 0));
+      const rewardCash = Math.max(0, Number(promo.reward_cash) || 0);
+
+      await tx.query(
+        `insert into promo_redemptions (code, user_id, reward_stars, reward_cash)
+         values ($1, $2, $3, $4)`,
+        [code, uid, rewardStars, rewardCash]
+      );
+      await tx.query(
+        `update promo_codes set used_count = used_count + 1 where code = $1`,
+        [code]
+      );
+
+      const nextStars = Math.max(0, Number(pRow.stars_balance) || 0) + rewardStars;
+      const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+        `select state, coins from saves where user_id = $1 for update`,
+        [uid]
+      );
+      const existing = saveRes.rows[0];
+      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+      const nextBalance = Number(((Number(hydrated.state.balance) || 0) + rewardCash).toFixed(2));
+      const nextState: GameState = {
+        ...hydrated.state,
+        balance: nextBalance,
+        donate: {
+          ...hydrated.state.donate,
+          starsBalance: nextStars,
+        },
+      };
+
+      await tx.query(
+        `update players
+         set stars_balance = $2,
+             balance = greatest(balance, $3),
+             updated_at = now()
+         where user_id = $1`,
+        [uid, nextStars, nextBalance]
+      );
+      await tx.query(
+        `insert into saves (user_id, state, coins, updated_at)
+         values ($1, $2::jsonb, $3::jsonb, now())
+         on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
+        [uid, JSON.stringify(nextState), JSON.stringify(hydrated.coins)]
+      );
+
+      return {
+        ok: true as const,
+        code,
+        rewardStars,
+        rewardCash,
+        starsBalance: nextStars,
+        state: nextState,
+      };
+    });
+
+    if (!txResult.ok) {
+      return sendJson({ ok: false, error: txResult.error }, txResult.status);
+    }
+
+    return sendJson(txResult);
+  }
+
+  if (path === '/api/admin/promos' && req.method === 'GET') {
+    const uid = authUserId(req);
+    if (!uid || !isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+    const res = await db.query<{
+      code: string;
+      reward_stars: number;
+      reward_cash: number;
+      max_uses: number;
+      used_count: number;
+      active: boolean;
+      note: string;
+      expires_at: string | null;
+      created_at: string;
+    }>(
+      `select code, reward_stars, reward_cash, max_uses, used_count, active, note, expires_at, created_at
+       from promo_codes
+       order by created_at desc
+       limit 100`
+    );
+    return sendJson({
+      ok: true,
+      promos: res.rows.map((r) => ({
+        code: r.code,
+        rewardStars: Number(r.reward_stars) || 0,
+        rewardCash: Number(r.reward_cash) || 0,
+        maxUses: Number(r.max_uses) || 0,
+        usedCount: Number(r.used_count) || 0,
+        active: Boolean(r.active),
+        note: String(r.note || ''),
+        expiresAt: r.expires_at ? String(r.expires_at) : null,
+        createdAt: String(r.created_at || ''),
+      })),
+    });
+  }
+
+  if (path === '/api/admin/promos' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid || !isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+    const body = await readJson(req, 4_000);
+    const code = normalizePromoCode(body?.code);
+    if (!isValidPromoCode(code)) {
+      return sendJson({ ok: false, error: 'invalid_promo_code' }, 400);
+    }
+    const rewardStars = Math.max(0, Math.min(5000, Math.floor(Number(body?.rewardStars) || 0)));
+    const rewardCash = Math.max(0, Math.min(100000, Math.round((Number(body?.rewardCash) || 0) * 100) / 100));
+    if (rewardStars <= 0 && rewardCash <= 0) {
+      return sendJson({ ok: false, error: 'empty_promo_reward' }, 400);
+    }
+    const maxUses = Math.max(1, Math.min(1_000_000, Math.floor(Number(body?.maxUses) || 100)));
+    const expiresInDays = Math.max(0, Math.min(3650, Math.floor(Number(body?.expiresInDays) || 0)));
+    const expiresAt = expiresInDays > 0 ? new Date(Date.now() + expiresInDays * 86_400_000).toISOString() : null;
+    const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 120) : '';
+
+    await db.query(
+      `insert into promo_codes (code, reward_stars, reward_cash, max_uses, active, note, expires_at)
+       values ($1, $2, $3, $4, true, $5, $6)
+       on conflict (code) do update set
+         reward_stars = excluded.reward_stars,
+         reward_cash = excluded.reward_cash,
+         max_uses = excluded.max_uses,
+         active = true,
+         note = excluded.note,
+         expires_at = excluded.expires_at`,
+      [code, rewardStars, rewardCash, maxUses, note, expiresAt]
+    );
+
+    return sendJson({
+      ok: true,
+      promo: { code, rewardStars, rewardCash, maxUses, active: true, note, expiresAt },
+    });
+  }
+
+  if (path === '/api/admin/promos/toggle' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid || !isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+    const body = await readJson(req, 2_000);
+    const code = normalizePromoCode(body?.code);
+    if (!isValidPromoCode(code)) {
+      return sendJson({ ok: false, error: 'invalid_promo_code' }, 400);
+    }
+    const active = Boolean(body?.active);
+    const upd = await db.query<{ code: string; active: boolean }>(
+      `update promo_codes set active = $2 where code = $1 returning code, active`,
+      [code, active]
+    );
+    if (upd.rows.length === 0) return sendJson({ ok: false, error: 'promo_not_found' }, 404);
+    return sendJson({ ok: true, code: upd.rows[0].code, active: Boolean(upd.rows[0].active) });
+  }
+
+  // --- YooKassa RUB checkout (RuStore / Web only; never exposed in Google Play builds) ---
+  if (path === '/api/yookassa/create-payment' && req.method === 'POST') {
+    if (!yookassaEnabled) {
+      return sendJson({ ok: false, error: 'yookassa_not_configured' }, 503);
+    }
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+    const banRes = await db.query<{ is_banned: boolean }>(
+      `select is_banned from players where user_id = $1`,
+      [uid]
+    );
+    if (banRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+
+    const body = await readJson(req, 4_000);
+    const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
+    const sku = getDonateSku(skuId);
+    if (!sku) return sendJson({ ok: false, error: 'invalid_sku' }, 400);
+
+    const saveRes = await db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+      `select state, coins from saves where user_id = $1`,
+      [uid]
+    );
+    const existing = saveRes.rows[0];
+    const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+    const dryRun = applyCommand(
+      hydrated.state,
+      { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId: `yk_check_${Date.now()}`, nowMs: Date.now() },
+      { coins: hydrated.coins }
+    );
+    if (!dryRun.ok) {
+      const msgRu = dryRun.msg?.ru || '';
+      return sendJson({ ok: false, error: msgRu.includes('лимит') ? 'cash_pack_daily_limit' : 'already_owned' }, 400);
+    }
+
+    const rubAmount = getSkuRubPrice(sku.stars);
+    const returnBase =
+      (publicBaseUrl && publicBaseUrl.startsWith('https://') ? publicBaseUrl : '') ||
+      (allowedOrigins[0] && allowedOrigins[0].startsWith('https://') ? allowedOrigins[0] : 'https://cryptohobo.ru');
+    const idempotenceKey = `cb_${uid}_${sku.id}_${Date.now()}_${randomBytes(4).toString('hex')}`;
+    const authHeader = `Basic ${Buffer.from(`${yookassaShopId}:${yookassaSecretKey}`).toString('base64')}`;
+
+    const ykRes = await fetch('https://api.yookassa.ru/v3/payments', {
+      method: 'POST',
+      signal: AbortSignal.timeout(8_000),
+      headers: {
+        Authorization: authHeader,
+        'Idempotence-Key': idempotenceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: { value: rubAmount.toFixed(2), currency: 'RUB' },
+        capture: true,
+        confirmation: { type: 'redirect', return_url: returnBase },
+        description: `CryptoBomzh: ${sku.ruTitle}`,
+        metadata: { userId: String(uid), skuId: sku.id },
+      }),
+    });
+    const ykData = (await ykRes.json().catch(() => null)) as {
+      id?: string;
+      confirmation?: { confirmation_url?: string };
+    } | null;
+    const confirmationUrl = ykData?.confirmation?.confirmation_url || '';
+    if (!ykRes.ok || !ykData?.id || !confirmationUrl.startsWith('https://')) {
+      return sendJson({ ok: false, error: 'yookassa_checkout_failed' }, 502);
+    }
+    return sendJson({
+      ok: true,
+      paymentId: ykData.id,
+      confirmationUrl,
+      rubAmount,
+    });
+  }
+
+  if (path === '/api/yookassa/webhook' && req.method === 'POST') {
+    if (!yookassaEnabled) return sendJson({ ok: false, error: 'yookassa_not_configured' }, 503);
+    const body = await readJson(req, 32_000);
+    const obj = body?.object && typeof body.object === 'object' ? (body.object as Record<string, unknown>) : null;
+    const paymentId = typeof obj?.id === 'string' ? obj.id.trim() : '';
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(paymentId)) {
+      return sendJson({ ok: false, error: 'invalid_payment_id' }, 400);
+    }
+
+    // Independently verify payment directly with YooKassa API (never trust unverified webhook body)
+    const authHeader = `Basic ${Buffer.from(`${yookassaShopId}:${yookassaSecretKey}`).toString('base64')}`;
+    const verifyRes = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8_000),
+      headers: { Authorization: authHeader },
+    });
+    const verifiedPay = (await verifyRes.json().catch(() => null)) as {
+      id?: string;
+      status?: string;
+      paid?: boolean;
+      amount?: { value?: string; currency?: string };
+      metadata?: { userId?: string; skuId?: string };
+    } | null;
+
+    if (!verifyRes.ok || !verifiedPay || verifiedPay.id !== paymentId) {
+      return sendJson({ ok: false, error: 'payment_verification_failed' }, 403);
+    }
+    if (verifiedPay.status !== 'succeeded' || !verifiedPay.paid) {
+      return sendJson({ ok: true, ignored: true });
+    }
+
+    const targetUid = Number(verifiedPay.metadata?.userId);
+    const skuId = String(verifiedPay.metadata?.skuId || '').trim();
+    const sku = getDonateSku(skuId);
+    if (!Number.isSafeInteger(targetUid) || targetUid <= 0 || !sku) {
+      return sendJson({ ok: true, ignored: true });
+    }
+
+    const expectedRub = getSkuRubPrice(sku.stars);
+    const paidValue = Number(verifiedPay.amount?.value || 0);
+    if (verifiedPay.amount?.currency !== 'RUB' || !Number.isFinite(paidValue) || paidValue + 0.01 < expectedRub) {
+      return sendJson({ ok: false, error: 'amount_mismatch' }, 400);
+    }
+
+    const chargeId = `yk_${paymentId}`;
+    await withTransaction(async (tx) => {
+      const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+        `select state, coins from saves where user_id = $1 for update`,
+        [targetUid]
+      );
+      const existing = saveRes.rows[0];
+      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+      const applied = applyCommand(
+        hydrated.state,
+        { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId, nowMs: Date.now() },
+        { coins: hydrated.coins }
+      );
+      if (!applied.ok) return;
+      await tx.query(
+        `insert into saves (user_id, state, coins, updated_at)
+         values ($1, $2::jsonb, $3::jsonb, now())
+         on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
+        [targetUid, JSON.stringify(applied.state), JSON.stringify(hydrated.coins)]
+      );
+    });
+
+    return sendJson({ ok: true });
   }
 
   return null;

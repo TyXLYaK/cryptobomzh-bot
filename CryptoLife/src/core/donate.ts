@@ -756,12 +756,16 @@ export function getDonateSku(skuId: string): DonateSkuDef | null {
 }
 
 export function createInitialDonateState(nowMs = Date.now()): DonateState {
+  const today = utcDateKey(nowMs);
   return {
     activeBoosts: {},
-    dailyCashPacksDate: utcDateKey(nowMs),
+    dailyCashPacksDate: today,
     dailyCashPacksCount: 0,
     totalStarsSpent: 0,
     claimedChargeIds: [],
+    starsBalance: 0,
+    dailyAdsDate: today,
+    dailyAdsCount: 0,
   };
 }
 

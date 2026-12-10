@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>КриптоБомж — Полная инструкция по запуску монетизации, рекламы и публикаций</title>
+    <style>
+      :root {
+        --bg: #070910;
+        --card: #0e1320;
+        --card-alt: #0a0e18;
+        --border: #1e293b;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #f59e0b;
+        --green: #10b981;
+        --sky: #38bdf8;
+        --purple: #c084fc;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        line-height: 1.6;
+        padding: 16px;
+      }
+      .wrap {
+        max-width: 860px;
+        margin: 0 auto 64px;
+      }
+      header {
+        background: linear-gradient(135deg, rgba(245,158,11,0.14), rgba(56,189,248,0.08));
+        border: 1px solid rgba(245,158,11,0.35);
+        border-radius: 18px;
+        padding: 20px;
+        margin-bottom: 18px;
+      }
+      h1 { margin: 0 0 8px; font-size: 22px; color: #fff; line-height: 1.3; }
+      h2 { margin: 0 0 12px; font-size: 18px; color: #fff; display: flex; align-items: center; gap: 8px; }
+      h3 { margin: 16px 0 8px; font-size: 15px; color: var(--sky); }
+      p { margin: 8px 0; color: var(--text); font-size: 14px; }
+      .sub { color: var(--muted); font-size: 13px; margin: 0; }
+      section {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px;
+        margin-bottom: 16px;
+      }
+      .toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .toc a {
+        color: #fde68a;
+        background: rgba(245,158,11,0.12);
+        border: 1px solid rgba(245,158,11,0.3);
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 6px 10px;
+        border-radius: 10px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        margin-top: 8px;
+        overflow-x: auto;
+        display: block;
+      }
+      th, td {
+        border: 1px solid var(--border);
+        padding: 8px 10px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th { background: var(--card-alt); color: #fff; white-space: nowrap; }
+      ol, ul { padding-left: 20px; margin: 8px 0; font-size: 14px; }
+      li { margin-bottom: 6px; }
+      code {
+        background: #172033;
+        color: #fcd34d;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12.5px;
+      }
+      pre {
+        background: #06080f;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        overflow-x: auto;
+        font-size: 12px;
+        line-height: 1.5;
+        color: #cbd5e1;
+        margin: 10px 0;
+      }
+      pre code { background: none; padding: 0; color: inherit; }
+      .note {
+        background: rgba(16,185,129,0.1);
+        border: 1px solid rgba(16,185,129,0.35);
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-size: 13px;
+        color: #d1fae5;
+        margin: 10px 0;
+      }
+      .warn {
+        background: rgba(245,158,11,0.1);
+        border: 1px solid rgba(245,158,11,0.35);
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-size: 13px;
+        color: #fef3c7;
+        margin: 10px 0;
+      }
+      .copy-btn {
+        background: #1e293b;
+        color: #fff;
+        border: 1px solid #334155;
+        border-radius: 8px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        float: right;
+        margin-bottom: 6px;
+      }
+      .copy-btn:active { transform: scale(0.97); }
+      .check-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-bottom: 8px;
+        font-size: 14px;
+      }
+      .check-item input { margin-top: 4px; accent-color: var(--green); }
+      a { color: var(--sky); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <h1>КриптоБомж — Полная инструкция по запуску</h1>
+        <p class="sub">
+          Пошаговое руководство: обновление серверов (Supabase + RU VPS), Telegram-канал и промокоды, реклама Adsgram и Android (Яндекс РСЯ / медиация), рублёвые оплаты ЮKassa (СБП/МИР), сборка и публикация в Google Play (.aab) и RuStore (.apk).
+        </p>
+        <div class="toc">
+          <a href="#arch">0. Схема</a>
+          <a href="#db">1. База и серверы</a>
+          <a href="#promo">2. ТГ-канал и промокоды</a>
+          <a href="#adsgram">3. Adsgram (Telegram)</a>
+          <a href="#android-ads">4. Реклама в Android</a>
+          <a href="#yookassa">5. ЮKassa (СБП/МИР)</a>
+          <a href="#stores">6. Google Play и RuStore</a>
+          <a href="#checklist">7. Чек-лист</a>
+        </div>
+      </header>
+
+      <section id="arch">
+        <h2>0. Как всё устроено (без риска бана и с честным рейтингом)</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Площадка</th>
+              <th>Файл / сборка</th>
+              <th>Оплаты</th>
+              <th>Реклама</th>
+              <th>Промокоды</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Google Play</strong></td>
+              <td><code>CryptoBomzh-GooglePlay.aab</code><br />(<code>VITE_STORE_CHANNEL=google_play</code>)</td>
+              <td>Нет внешних оплат (100% безопасно для РФ-аккаунта). Покупки только за накопленные ⭐ звёзды.</td>
+              <td>До <strong>5/день</strong> (+5 ⭐ и +10 ⚡, кд 60с)</td>
+              <td>Да + ссылка на ТГ-канал с новостями и промокодами</td>
+            </tr>
+            <tr>
+              <td><strong>RuStore / Прямой APK</strong></td>
+              <td><code>CryptoBomzh.apk</code><br />(<code>VITE_STORE_CHANNEL=rustore</code>)</td>
+              <td>Тратить ⭐ <strong>или</strong> ЮKassa (СБП / МИР / карты РФ в ₽)</td>
+              <td>До <strong>5/день</strong> (+5 ⭐ и +10 ⚡, кд 60с)</td>
+              <td>Да + ссылка на ТГ-канал</td>
+            </tr>
+            <tr>
+              <td><strong>Сайт (cryptohobo.ru)</strong></td>
+              <td>Vercel (хостинг сайта) (<code>VITE_STORE_CHANNEL=web</code>)</td>
+              <td>Тратить ⭐ <strong>или</strong> ЮKassa (СБП / МИР)</td>
+              <td>До <strong>5/день</strong></td>
+              <td>Да + ссылка на ТГ-канал</td>
+            </tr>
+            <tr>
+              <td><strong>Telegram Mini App</strong></td>
+              <td>Тот же сайт внутри Telegram</td>
+              <td>Тратить ⭐ <strong>или</strong> Telegram Stars (XTR)</td>
+              <td><strong>Adsgram</strong> (до <strong>5/день</strong>)</td>
+              <td>Да + ссылка на ТГ-канал</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="note">
+          <strong>Почему рейтинг остаётся честным:</strong> реклама даёт только ⭐ (до 25 ⭐/день) и +10 ⚡ фокуса, лимит 5 просмотров/сутки и пауза 60 сек проверяются строго на сервере. Прямые деньги и очки сезона за рекламу не выдаются.
+        </div>
+      </section>
+
+      <section id="db">
+        <h2>1. Обновление базы данных и серверов</h2>
+
+        <h3>1.1. EU-сервер (Supabase)</h3>
+        <ol>
+          <li>Открой <strong>Supabase Dashboard → SQL Editor → New Query</strong>.</li>
+          <li>Скопируй и выполни SQL миграции <code>0022</code>:</li>
+        </ol>
+        <button class="copy-btn" onclick="copyText('sql0022', this)">Копировать SQL</button>
+        <pre id="sql0022"><code>alter table public.players
+  add column if not exists stars_balance integer not null default 0 check (stars_balance >= 0),
+  add column if not exists daily_ads_date text not null default '',
+  add column if not exists daily_ads_count integer not null default 0 check (daily_ads_count >= 0),
+  add column if not exists last_ad_reward_at timestamptz;
+
+create table if not exists public.promo_codes (
+  code text primary key,
+  reward_stars integer not null default 0 check (reward_stars >= 0 and reward_stars <= 5000),
+  reward_cash double precision not null default 0 check (reward_cash >= 0 and reward_cash <= 100000),
+  max_uses integer not null default 100 check (max_uses >= 1 and max_uses <= 1000000),
+  used_count integer not null default 0 check (used_count >= 0),
+  active boolean not null default true,
+  note text not null default '',
+  expires_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists promo_codes_active_idx
+  on public.promo_codes (active, created_at desc);
+
+create table if not exists public.promo_redemptions (
+  code text not null references public.promo_codes(code) on delete cascade,
+  user_id bigint not null references public.players(user_id) on delete cascade,
+  reward_stars integer not null default 0,
+  reward_cash double precision not null default 0,
+  redeemed_at timestamptz not null default now(),
+  primary key (code, user_id)
+);
+
+create index if not exists promo_redemptions_user_idx
+  on public.promo_redemptions (user_id, redeemed_at desc);
+
+alter table public.promo_codes enable row level security;
+alter table public.promo_redemptions enable row level security;
+revoke all on public.promo_codes from anon, authenticated;
+revoke all on public.promo_redemptions from anon, authenticated;
+grant select, insert, update, delete on public.promo_codes to service_role;
+grant select, insert, update, delete on public.promo_redemptions to service_role;</code></pre>
+        <ol start="3">
+          <li>Обнови Edge Function <code>game-api</code> из файла <code>supabase/functions/game-api/index.ts</code> и нажми <strong>Deploy</strong>.</li>
+        </ol>
+
+        <h3>1.2. RU-сервер (Московский VPS)</h3>
+        <ol>
+          <li>Залей свежий код из архива/GitHub на VPS.</li>
+          <li>Перезапусти бэкенд (<code>pm2 restart ...</code> или <code>systemctl restart ...</code>).</li>
+          <li>Новые таблицы и колонки создадутся автоматически при запуске сервера (<code>server/db.ts</code>).</li>
+        </ol>
+      </section>
+
+      <section id="promo">
+        <h2>2. Официальный Telegram-канал и промокоды</h2>
+        <p>
+          В Google Play запрещено писать «оплатите в Telegram», но <strong>полностью легально</strong> разместить кнопку официального сообщества с новостями и промокодами. Игроки сами подпишутся на канал ради промокодов на ⭐, а уже в канале увидят все новости и бота.
+        </p>
+        <ol>
+          <li>Создай публичный Telegram-канал (например, <code>@cryptobomzh_news</code>, ссылка <code>https://t.me/cryptobomzh_news</code>).</li>
+          <li>Пропиши переменную <code>VITE_TELEGRAM_CHANNEL_URL=https://t.me/твой_канал</code> в:
+            <ul>
+              <li><strong>Vercel (хостинг сайта)</strong> → Settings → Environment variables (Production + Preview).</li>
+              <li><strong>GitHub</strong> → Settings → Secrets and variables → Actions → Variables.</li>
+            </ul>
+          </li>
+          <li><strong>Создание промокодов прямо в игре:</strong>
+            <ul>
+              <li>Войди в игру под своим админ-аккаунтом (<code>ADMIN_USER_IDS</code>).</li>
+              <li>Открой <strong>Админ-панель → вкладка «Промо»</strong>.</li>
+              <li>Задай код (напр. <code>START2026</code>), награду в ⭐ (напр. <code>25</code>), лимит активаций (напр. <code>500</code>) и срок в днях.</li>
+              <li>Нажми <strong>«Создать / Обновить промокод»</strong>, скопируй кнопкой <strong>«Коп.»</strong> и выложи в канал.</li>
+            </ul>
+          </li>
+        </ol>
+        <div class="warn">
+          <strong>Важно про 2 сервера (RU + EU):</strong> базы у московского VPS и Supabase раздельные. Чтобы один и тот же промокод из поста сработал у всех игроков, создай его в админке сначала на RU-сервере, затем переключи сервер на EU и создай такой же код там (занимает 10 секунд).
+        </div>
+      </section>
+
+      <section id="adsgram">
+        <h2>3. Реклама в Telegram Mini App — Adsgram</h2>
+        <p><strong>Adsgram</strong> — основная сеть видео-рекламы для Telegram Mini Apps (выплаты в TON / USDT, работает с РФ и миром).</p>
+        <ol>
+          <li>Открой <a href="https://partner.adsgram.ai/" target="_blank" rel="noopener noreferrer">partner.adsgram.ai</a> и войди через Telegram.</li>
+          <li>Нажми <strong>Add Platform (Добавить площадку)</strong>:
+            <ul>
+              <li>Тип: <strong>Telegram Mini App</strong>.</li>
+              <li>Укажи своего бота и адрес сайта (<code>https://cryptohobo.ru</code>).</li>
+            </ul>
+          </li>
+          <li>Создай блок (<strong>Add Ad Block</strong>):
+            <ul>
+              <li>Формат: обязательно <strong>Rewarded Video (Видео с вознаграждением)</strong>.</li>
+              <li>Скопируй <strong>Block ID</strong> (например, <code>12345</code>).</li>
+            </ul>
+          </li>
+          <li>Дождись одобрения модерации (обычно до 24 часов).</li>
+          <li>Добавь переменную <code>VITE_ADSGRAM_BLOCK_ID=твой_id</code> в <strong>Vercel (хостинг сайта)</strong> и сделай Redeploy.</li>
+        </ol>
+        <div class="note">
+          В коде <code>src/utils/ads.ts</code> интеграция Adsgram <strong>уже готова</strong>: как только переменная задана, SDK сам подгрузится и покажет реальный видеоролик перед начислением <code>+5 ⭐</code>. Пока переменной нет — работает 5-секундная тестовая карточка (с реальным серверным лимитом 5/день).
+        </div>
+      </section>
+
+      <section id="android-ads">
+        <h2>4. Реклама в Android (Google Play и RuStore)</h2>
+        <p>
+          Лучшая связка для разработчика из РФ: <strong>Яндекс Рекламная сеть (Yandex Mobile Ads) + Медиация Яндекса</strong>. Выплаты в рублях на карту/самозанятого/ИП, высокий доход в РФ, а через медиацию подключаются зарубежные сети (Unity Ads, Mintegral, Bigo) для Европы.
+        </p>
+        <ol>
+          <li>Зарегистрируйся в <a href="https://partner.yandex.ru/" target="_blank" rel="noopener noreferrer">partner.yandex.ru</a> (РСЯ) как физлицо, самозанятый или ИП.</li>
+          <li>Открой <strong>Реклама в приложениях → Добавить приложение</strong>:
+            <ul>
+              <li>Package name: <code>com.cryptobomzh.game</code>.</li>
+              <li>Сначала можно добавить без ссылки на стор (а после публикации привязать ссылки на Google Play и RuStore).</li>
+            </ul>
+          </li>
+          <li>Создай рекламный блок типа <strong>Реклама с вознаграждением (Rewarded)</strong> и скопируй <strong>Ad Unit ID</strong> (вида <code>R-M-1234567-1</code>).</li>
+          <li>Для трафика из Европы в этом же кабинете открой вкладку <strong>Медиация</strong> и подключи зарубежные сети (Unity Ads / Mintegral / Bigo).</li>
+          <li><strong>Внедрение в Android-сборку (уже готово!):</strong> нативный <strong>Yandex Mobile Ads SDK 7.18.7</strong> с твоим блоком <code>R-M-20630866-1</code> уже встроен в <code>build-android-apk.yml</code> (<code>MainActivity.java</code> + ProGuard-правила + мост <code>src/utils/ads.ts</code>). После следующего пуша обе сборки (<code>CryptoBomzh.apk</code> и <code>CryptoBomzh-GooglePlay.aab</code>) выйдут уже с настоящей рекламой Яндекса. При желании ID можно переопределить в GitHub Actions переменной <code>YANDEX_REWARDED_AD_UNIT_ID</code>.</li>
+        </ol>
+      </section>
+
+      <section id="yookassa">
+        <h2>5. Рублёвые оплаты (СБП / МИР) в RuStore и на сайте — ЮKassa</h2>
+        <p>
+          В сборке для <strong>Google Play</strong> ЮKassa полностью вырезана на уровне флага сборки. В <strong>RuStore APK</strong> и на <strong>сайте</strong> оплата рублями заработает автоматически, как только пропишешь 2 ключа на московском сервере.
+        </p>
+        <ol>
+          <li>Зарегистрируйся в <a href="https://yookassa.ru/" target="_blank" rel="noopener noreferrer">yookassa.ru</a> (доступно для <strong>Самозанятых</strong>, ИП и ООО).</li>
+          <li>В анкете укажи сайт <code>https://cryptohobo.ru</code>.</li>
+          <li>После активации магазина в личном кабинете ЮKassa скопируй:
+            <ul>
+              <li><strong>Shop ID</strong> (Настройки → Магазин).</li>
+              <li><strong>Секретный ключ</strong> (Интеграция → Ключи API → Выпустить секретный ключ, начинается с <code>live_...</code>).</li>
+            </ul>
+          </li>
+          <li>Настрой <strong>HTTP-уведомления (Webhook)</strong> в ЮKassa (Интеграция → HTTP-уведомления):
+            <ul>
+              <li>URL: <code>https://ru.cryptohobo.ru/api/yookassa/webhook</code></li>
+              <li>Событие: поставь галочку <code>payment.succeeded</code>.</li>
+            </ul>
+          </li>
+          <li>Добавь 2 строки в <code>.env</code> на московском VPS и перезапусти сервер:</li>
+        </ol>
+        <button class="copy-btn" onclick="copyText('ykEnv', this)">Копировать .env</button>
+        <pre id="ykEnv"><code>YOOKASSA_SHOP_ID=123456
+YOOKASSA_SECRET_KEY=live_ваш_секретный_ключ</code></pre>
+        <div class="note">
+          Безопасность: вебхук <code>/api/yookassa/webhook</code> никогда не верит присланному телу запроса на слово — он сам делает защищённый запрос в API ЮKassa по <code>paymentId</code>, проверяет <code>status === 'succeeded'</code> и сумму в рублях, и только потом начисляет покупку.
+        </div>
+      </section>
+
+      <section id="stores">
+        <h2>6. Сборка и публикация в Google Play и RuStore</h2>
+
+        <h3>6.1. Переменные в GitHub (Settings → Secrets and variables → Actions)</h3>
+        <ul>
+          <li><code>VITE_RU_SERVER_URL</code> = <code>https://ru.cryptohobo.ru</code></li>
+          <li><code>VITE_SUPABASE_URL</code> и <code>VITE_SUPABASE_ANON_KEY</code> (уже есть)</li>
+          <li><code>VITE_TELEGRAM_BOT_USERNAME</code> (без <code>@</code>)</li>
+          <li><code>VITE_TELEGRAM_CHANNEL_URL</code> = <code>https://t.me/твой_канал</code></li>
+          <li><code>VITE_ADSGRAM_BLOCK_ID</code> (когда одобрят Adsgram)</li>
+          <li><code>YANDEX_REWARDED_AD_UNIT_ID</code> (необязательно — по умолчанию уже вшит <code>R-M-20630866-1</code>)</li>
+          <li><code>VITE_WEB_APP_URL</code> = <code>https://cryptohobo.ru</code></li>
+          <li>Secrets для подписи: <code>ANDROID_KEYSTORE_BASE64</code>, <code>ANDROID_KEYSTORE_PASS</code>, <code>ANDROID_KEY_ALIAS</code>, <code>ANDROID_KEY_PASS</code> (уже настроены).</li>
+        </ul>
+
+        <h3>6.2. Два файла из одной сборки</h3>
+        <p>После пуша в <code>main</code> GitHub Actions сам соберёт и прикрепит в Release / Artifacts два подписанных файла:</p>
+        <ul>
+          <li><code>CryptoBomzh.apk</code> — для <strong>RuStore</strong> и прямой скачки с сайта.</li>
+          <li><code>CryptoBomzh-GooglePlay.aab</code> — чистая сборка для <strong>Google Play Console</strong>.</li>
+        </ul>
+
+        <h3>6.3. Что указывать в Google Play Console</h3>
+        <ol>
+          <li><strong>Цена:</strong> Бесплатно (Free).</li>
+          <li><strong>Реклама:</strong> Да, приложение содержит рекламу.</li>
+          <li><strong>Рекламный идентификатор (Advertising ID):</strong> Да → «Реклама или маркетинг» (требуется для Yandex Mobile Ads SDK).</li>
+          <li><strong>Покупки в приложении:</strong> Нет (в <code>.aab</code> их физически нет).</li>
+          <li><strong>Иконка 512×512:</strong> файл <code>public/downloads/google-play-icon-512.png</code>.</li>
+          <li>Загрузи <code>CryptoBomzh-GooglePlay.aab</code> в раздел «Закрытое тестирование» (для новых личных аккаунтов Google требует 12 тестеров на 14 дней перед выходом в продакшн).</li>
+        </ol>
+
+        <h3>6.4. Загрузка в RuStore</h3>
+        <ol>
+          <li>Открой <a href="https://console.rustore.ru/" target="_blank" rel="noopener noreferrer">console.rustore.ru</a>.</li>
+          <li>Создай приложение (<code>com.cryptobomzh.game</code>) и загрузи подписанный <code>CryptoBomzh.apk</code>.</li>
+          <li>В RuStore внешние оплаты ЮKassa/СБП разрешены официально.</li>
+        </ol>
+      </section>
+
+      <section id="checklist">
+        <h2>7. Интерактивный чек-лист запуска</h2>
+        <label class="check-item"><input type="checkbox" /> <span>Выполнена SQL-миграция 0022 в Supabase SQL Editor</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Переразвёрнут <code>game-api</code> в Supabase Edge Functions</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Обновлён и перезапущен сервер в Москве (RU VPS)</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Создан Telegram-канал и прописан <code>VITE_TELEGRAM_CHANNEL_URL</code></span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Создан тестовый промокод в Админ-панели → «Промо» и проверена активация</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Проверена реклама: даёт +5 ⭐ и +10 ⚡, лимит ровно 5/5 в сутки, кд 60 сек</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Создан блок Rewarded Video в Adsgram и прописан <code>VITE_ADSGRAM_BLOCK_ID</code></span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Подключена ЮKassa (<code>YOOKASSA_SHOP_ID</code>, <code>YOOKASSA_SECRET_KEY</code> + webhook) на RU VPS</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Получены <code>CryptoBomzh.apk</code> и <code>CryptoBomzh-GooglePlay.aab</code> из GitHub Actions</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Отправлены сборки на публикацию в RuStore и Google Play Console</span></label>
+      </section>
+    </div>
+
+    <script>
+      function copyText(id, btn) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        navigator.clipboard.writeText(el.innerText).then(() => {
+          const prev = btn.textContent;
+          btn.textContent = 'Скопировано ✓';
+          setTimeout(() => (btn.textContent = prev), 1600);
+        });
+      }
+    </script>
+  </body>
+</html>
