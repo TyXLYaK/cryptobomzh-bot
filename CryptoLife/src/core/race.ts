@@ -168,6 +168,9 @@ export interface RaceRoomView {
   phaseEndsAt: string | null;
   secLeft: number;
   tick: number;
+  tickMs?: number;
+  lastTickAtMs?: number;
+  serverNowMs?: number;
   weather: RaceWeatherKind;
   rainLevel: number;
   forecast: RaceWeatherWindow[];
@@ -216,13 +219,13 @@ export interface RaceLeaderboardEntry {
   rankTitleEn: string;
 }
 
-export const RACE_TICK_MS = 1500;
+export const RACE_TICK_MS = 1000;
 export const RACE_SETUP_SEC = 22;
 export const RACE_ENTRY_FEE_USD = 25;
 export const RACE_DAILY_REWARD_CAP = 5;
 export const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
-export const RACE_FINISH_GRACE_TICKS = 18; // max wait after 1st finisher
-export const RACE_MAX_TICKS = 210;
+export const RACE_FINISH_GRACE_TICKS = 27; // max wait after 1st finisher
+export const RACE_MAX_TICKS = 315;
 
 // Matches CARS order in src/data/gameData.ts
 export const RACE_CAR_ORDER = [
@@ -863,7 +866,7 @@ function runBotDecision(racer: RaceRacerState, state: RaceServerState, track: Ra
   if (racer.ersBoostTicks === 0 && racer.ers >= 45 && !racer.pitQueuedCompound) {
     if (racer.position > 1 || lapsLeft <= 2) {
       racer.ers -= 28;
-      racer.ersBoostTicks = 3;
+      racer.ersBoostTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
     }
   }
 }
@@ -880,16 +883,18 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
   );
 
   // Weather evolution based on current forecast window
+  const dtSec = RACE_TICK_MS / 1000;
+  const tickScale = RACE_TICK_MS / 1500;
   const window = next.forecast.find((w) => leaderLap >= w.fromLap && leaderLap <= w.toLap) || next.forecast[next.forecast.length - 1];
   const prevWeather = next.weather;
   if (window) {
     if (window.weather === 'rain') {
-      next.rainLevel = Math.min(0.85, Number((next.rainLevel + 0.08).toFixed(2)));
+      next.rainLevel = Math.min(0.85, Number((next.rainLevel + 0.08 * tickScale).toFixed(3)));
     } else if (window.weather === 'cloudy') {
       const target = 0.2;
-      next.rainLevel = Number((next.rainLevel + (target - next.rainLevel) * 0.25).toFixed(2));
+      next.rainLevel = Number((next.rainLevel + (target - next.rainLevel) * 0.25 * tickScale).toFixed(3));
     } else {
-      next.rainLevel = Math.max(0, Number((next.rainLevel - 0.07).toFixed(2)));
+      next.rainLevel = Math.max(0, Number((next.rainLevel - 0.07 * tickScale).toFixed(3)));
     }
     next.weather = next.rainLevel >= 0.38 ? 'rain' : next.rainLevel >= 0.14 ? 'cloudy' : 'dry';
   }
@@ -907,7 +912,6 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
 
   // Pre-compute slipstream gaps
   const sortedPrev = [...next.racers].sort((a, b) => b.totalDistanceM - a.totalDistanceM);
-  const dtSec = RACE_TICK_MS / 1000;
 
   for (const racer of next.racers) {
     if (racer.finished) continue;
@@ -988,7 +992,7 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       Math.max(0.55, 1 - upg.cooling * 0.045 - (racer.perk === 'cold_rubber' ? 0.2 : 0));
     if (tempDelta > 0) tempDelta *= coolingFactor;
 
-    racer.tireTemp = Math.max(24, Math.min(115, Number((racer.tireTemp + tempDelta).toFixed(1))));
+    racer.tireTemp = Math.max(24, Math.min(115, Number((racer.tireTemp + tempDelta * tickScale).toFixed(1))));
 
     // Thermal penalty
     let tempMul = 1.0;
@@ -1003,7 +1007,7 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     // Tyre wear & cliff
     const carTireFactor = 100 / Math.max(70, car.tireSave);
     const wearDelta =
-      baseWearPerTick * track.wearMul * wearPaceMul * overheatWearMul * coolingFactor * carTireFactor;
+      baseWearPerTick * track.wearMul * wearPaceMul * overheatWearMul * coolingFactor * carTireFactor * tickScale;
     racer.tireWear = Math.max(0, Number((racer.tireWear - wearDelta).toFixed(1)));
 
     let cliffMul = 1.0;
@@ -1020,7 +1024,7 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       racer.ersBoostTicks -= 1;
     } else {
       const baseCharge = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
-      racer.ers = Math.min(100, Number((racer.ers + baseCharge * ersUpgradeMul * regenPerkMul).toFixed(1)));
+      racer.ers = Math.min(100, Number((racer.ers + baseCharge * ersUpgradeMul * regenPerkMul * tickScale).toFixed(1)));
     }
 
     // Slipstream check
@@ -1032,7 +1036,7 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       if (gapM >= 6 && gapM <= 65 && !carAhead.finished) {
         slipstreamMul = 1.022;
         if (racer.ersBoostTicks === 0) {
-          racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerkMul).toFixed(1)));
+          racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerkMul * tickScale).toFixed(1)));
         }
       }
     }
@@ -1163,7 +1167,7 @@ export function catchUpRaceState(
   nowMs = Date.now()
 ): { state: RaceServerState; changed: boolean; raceEnded: boolean } {
   const elapsedMs = Math.max(0, nowMs - (state.lastTickAtMs || nowMs));
-  const stepsDue = Math.min(15, Math.floor(elapsedMs / RACE_TICK_MS));
+  const stepsDue = Math.min(25, Math.floor(elapsedMs / RACE_TICK_MS));
   if (stepsDue <= 0) {
     return { state, changed: false, raceEnded: false };
   }
@@ -1209,13 +1213,13 @@ export function computeMultiplayerMmrDeltas(
   return out;
 }
 
-/** Interpolate (x, y) on normalized 320x150 SVG track path at progress 0..1 */
-export function interpolateTrackPoint(
+/** Interpolate (x, y), heading angleDeg, and unit track normal (nx, ny) on normalized 320x150 SVG track path */
+export function interpolateTrackPose(
   points: Array<[number, number]>,
   progress01: number
-): { x: number; y: number } {
-  if (!points.length) return { x: 160, y: 75 };
-  if (points.length === 1) return { x: points[0][0], y: points[0][1] };
+): { x: number; y: number; angleDeg: number; nx: number; ny: number } {
+  if (!points.length) return { x: 160, y: 75, angleDeg: 0, nx: 0, ny: -1 };
+  if (points.length === 1) return { x: points[0][0], y: points[0][1], angleDeg: 0, nx: 0, ny: -1 };
 
   const segLens: number[] = [];
   let totalLen = 0;
@@ -1233,13 +1237,52 @@ export function interpolateTrackPoint(
     if (dist <= segLen || i === points.length - 1) {
       const a = points[i];
       const b = points[(i + 1) % points.length];
+      const prevA = points[(i - 1 + points.length) % points.length];
+      const nextB = points[(i + 2) % points.length];
       const t = segLen > 0 ? Math.max(0, Math.min(1, dist / segLen)) : 0;
+
+      const curAngle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      // Smoothly blend heading across the first/last 18% of each segment to avoid sharp corner snaps
+      let angleRad = curAngle;
+      if (t < 0.18) {
+        const prevAngle = Math.atan2(a[1] - prevA[1], a[0] - prevA[0]);
+        let diff = curAngle - prevAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const w = 0.5 + (t / 0.18) * 0.5;
+        angleRad = prevAngle + diff * w;
+      } else if (t > 0.82) {
+        const nextAngle = Math.atan2(nextB[1] - b[1], nextB[0] - b[0]);
+        let diff = nextAngle - curAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const w = ((t - 0.82) / 0.18) * 0.5;
+        angleRad = curAngle + diff * w;
+      }
+
+      const tx = Math.cos(angleRad);
+      const ty = Math.sin(angleRad);
       return {
-        x: Number((a[0] + (b[0] - a[0]) * t).toFixed(1)),
-        y: Number((a[1] + (b[1] - a[1]) * t).toFixed(1)),
+        x: a[0] + (b[0] - a[0]) * t,
+        y: a[1] + (b[1] - a[1]) * t,
+        angleDeg: (angleRad * 180) / Math.PI,
+        nx: -ty,
+        ny: tx,
       };
     }
     dist -= segLen;
   }
-  return { x: points[0][0], y: points[0][1] };
+  return { x: points[0][0], y: points[0][1], angleDeg: 0, nx: 0, ny: -1 };
+}
+
+/** Interpolate (x, y) on normalized 320x150 SVG track path at progress 0..1 */
+export function interpolateTrackPoint(
+  points: Array<[number, number]>,
+  progress01: number
+): { x: number; y: number } {
+  const pose = interpolateTrackPose(points, progress01);
+  return {
+    x: Number(pose.x.toFixed(2)),
+    y: Number(pose.y.toFixed(2)),
+  };
 }

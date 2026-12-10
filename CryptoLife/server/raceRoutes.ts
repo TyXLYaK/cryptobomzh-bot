@@ -391,6 +391,9 @@ async function buildRaceRoomView(roomId: number, viewerUserId: number): Promise<
     phaseEndsAt: room.phase_ends_at,
     secLeft,
     tick: gs.tick,
+    tickMs: RACE_TICK_MS,
+    lastTickAtMs: gs.lastTickAtMs,
+    serverNowMs: Date.now(),
     weather: gs.weather,
     rainLevel: gs.rainLevel,
     forecast: gs.forecast,
@@ -637,8 +640,8 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
     const view = await buildRaceRoomView(roomId, uid);
     if (!view) return sendJson({ ok: false, error: 'not_found' }, 404);
-    const myEconomy = await buildMyRaceEconomy(uid);
-    return sendJson({ ok: true, room: view, myEconomy });
+    const myEconomy = view.status === 'racing' ? undefined : await buildMyRaceEconomy(uid);
+    return sendJson({ ok: true, room: view, ...(myEconomy ? { myEconomy } : {}) });
   }
 
   if (path === '/api/race/rooms/create' && req.method === 'POST') {
@@ -1055,7 +1058,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         }
         if (body?.activateErs === true && me.ersBoostTicks === 0 && me.ers >= 25 && me.pitRemainingTicks === 0) {
           me.ers = Number(Math.max(0, me.ers - 25).toFixed(1));
-          me.ersBoostTicks = 3;
+          me.ersBoostTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
         }
       }
 

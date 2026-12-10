@@ -13136,13 +13136,13 @@ Deno.serve(async (request) => {
 
     // --- Crypto Grand Prix ("Пит-Уолл / Гран-При") 2-4p Racing Mini-Game ----
     if (action.startsWith('race/')) {
-      const RACE_TICK_MS = 1500;
+      const RACE_TICK_MS = 1000;
       const RACE_SETUP_SEC = 22;
       const RACE_ENTRY_FEE_USD = 25;
       const RACE_DAILY_REWARD_CAP = 5;
       const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
-      const RACE_FINISH_GRACE_TICKS = 18;
-      const RACE_MAX_TICKS = 210;
+      const RACE_FINISH_GRACE_TICKS = 27;
+      const RACE_MAX_TICKS = 315;
       const RACE_CAR_ORDER = [
         'car_none', 'car_moped', 'car_beater', 'car_sedan_old',
         'car_sedan', 'car_crossover', 'car_coupe', 'car_hyper',
@@ -13257,13 +13257,15 @@ Deno.serve(async (request) => {
         const track = RACE_TRACKS[next.trackId] || RACE_TRACKS.avenue;
         next.tick += 1;
         next.lastTickAtMs = tickAtMs;
+        const dtSec = RACE_TICK_MS / 1000;
+        const tickScale = RACE_TICK_MS / 1500;
         const leaderLap = Math.min(track.totalLaps, Math.max(1, ...next.racers.map((r: any) => r.lap + 1)));
         const win = (next.forecast || []).find((w: any) => leaderLap >= w.fromLap && leaderLap <= w.toLap) || next.forecast?.[next.forecast.length - 1];
         const prevW = next.weather;
         if (win) {
-          if (win.weather === 'rain') next.rainLevel = Math.min(0.85, Number((next.rainLevel + 0.08).toFixed(2)));
-          else if (win.weather === 'cloudy') next.rainLevel = Number((next.rainLevel + (0.2 - next.rainLevel) * 0.25).toFixed(2));
-          else next.rainLevel = Math.max(0, Number((next.rainLevel - 0.07).toFixed(2)));
+          if (win.weather === 'rain') next.rainLevel = Math.min(0.85, Number((next.rainLevel + 0.08 * tickScale).toFixed(3)));
+          else if (win.weather === 'cloudy') next.rainLevel = Number((next.rainLevel + (0.2 - next.rainLevel) * 0.25 * tickScale).toFixed(3));
+          else next.rainLevel = Math.max(0, Number((next.rainLevel - 0.07 * tickScale).toFixed(3)));
           next.weather = next.rainLevel >= 0.38 ? 'rain' : next.rainLevel >= 0.14 ? 'cloudy' : 'dry';
         }
         const pushFeed = (lap: number, ru: string, en: string) => {
@@ -13273,7 +13275,6 @@ Deno.serve(async (request) => {
         if (prevW !== 'rain' && next.weather === 'rain') pushFeed(leaderLap, '🌧️ Пошёл дождь! Слики теряют сцепление!', '🌧️ Rain arrived! Slicks lose grip!');
         else if (prevW === 'rain' && next.weather !== 'rain') pushFeed(leaderLap, '☀️ Трасса подсыхает — пора на слики!', '☀️ Track drying — switch to slicks!');
         const sortedPrev = [...next.racers].sort((a: any, b: any) => b.totalDistanceM - a.totalDistanceM);
-        const dtSec = RACE_TICK_MS / 1000;
         for (const racer of next.racers) {
           if (racer.finished) continue;
           if (racer.isBot && racer.pitRemainingTicks === 0) {
@@ -13288,7 +13289,7 @@ Deno.serve(async (request) => {
             else if (racer.tireTemp <= 76 && racer.tireWear >= 42 && (racer.botStyle === 'aggressive' || racer.position > 1)) racer.pace = 'push';
             else racer.pace = 'balanced';
             if (racer.ersBoostTicks === 0 && racer.ers >= 45 && !racer.pitQueuedCompound && (racer.position > 1 || lapsLeft <= 2)) {
-              racer.ers -= 28; racer.ersBoostTicks = 3;
+              racer.ers -= 28; racer.ersBoostTicks = Math.max(3, Math.round(4.5 / dtSec));
             }
           }
           racer.currentLapTicks += 1;
@@ -13324,19 +13325,19 @@ Deno.serve(async (request) => {
           if (next.rainLevel >= 0.32) tempDelta -= 1.2;
           const coolF = Math.max(0.55, 1 - upg.cooling * 0.045 - (racer.perk === 'cold_rubber' ? 0.2 : 0));
           if (tempDelta > 0) tempDelta *= coolF;
-          racer.tireTemp = Math.max(24, Math.min(115, Number((racer.tireTemp + tempDelta).toFixed(1))));
+          racer.tireTemp = Math.max(24, Math.min(115, Number((racer.tireTemp + tempDelta * tickScale).toFixed(1))));
           let tempMul = 1.0; let overWear = 1.0;
           if (racer.tireTemp > 92) { tempMul = Math.max(0.88, 1 - (racer.tireTemp - 92) * 0.0055); overWear = 1.35; }
           else if (racer.tireTemp < 42) { tempMul = Math.max(0.93, 1 - (42 - racer.tireTemp) * 0.003); }
           const carTireF = 100 / Math.max(70, car.tireSave);
-          racer.tireWear = Math.max(0, Number((racer.tireWear - baseWear * track.wearMul * wearPace * overWear * coolF * carTireF).toFixed(1)));
+          racer.tireWear = Math.max(0, Number((racer.tireWear - baseWear * track.wearMul * wearPace * overWear * coolF * carTireF * tickScale).toFixed(1)));
           const cliffMul = racer.tireWear <= 25 ? Math.max(0.76, 1 - ((25 - racer.tireWear) / 25) * 0.22) : 1.0;
           const ersUpg = 1 + upg.ers * 0.06; const regenPerk = racer.perk === 'regen_pro' ? 1.3 : 1.0;
           let ersMul = 1.0;
           if (racer.ersBoostTicks > 0) { ersMul = 1.085 + upg.ers * 0.007; racer.ersBoostTicks -= 1; }
           else {
             const baseCh = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
-            racer.ers = Math.min(100, Number((racer.ers + baseCh * ersUpg * regenPerk).toFixed(1)));
+            racer.ers = Math.min(100, Number((racer.ers + baseCh * ersUpg * regenPerk * tickScale).toFixed(1)));
           }
           const myIdx = sortedPrev.findIndex((x: any) => x.slot === racer.slot);
           let slipMul = 1.0;
@@ -13345,7 +13346,7 @@ Deno.serve(async (request) => {
             const gapM = ahead.totalDistanceM - racer.totalDistanceM;
             if (gapM >= 6 && gapM <= 65 && !ahead.finished) {
               slipMul = 1.022;
-              if (racer.ersBoostTicks === 0) racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerk).toFixed(1)));
+              if (racer.ersBoostTicks === 0) racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerk * tickScale).toFixed(1)));
             }
           }
           const launchMul = racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
@@ -13592,7 +13593,7 @@ Deno.serve(async (request) => {
         }
         if (room.status === 'racing') {
           const elapsed = Math.max(0, now - (Number(gs.lastTickAtMs) || now));
-          const steps = Math.min(15, Math.floor(elapsed / RACE_TICK_MS));
+          const steps = Math.min(25, Math.floor(elapsed / RACE_TICK_MS));
           if (steps > 0) {
             let cur = gs; let ended = false;
             for (let i = 0; i < steps; i++) {
@@ -13617,6 +13618,7 @@ Deno.serve(async (request) => {
           carClass: efNormClass(room.car_class), fillBots: Boolean(room.fill_bots),
           entryFeeUsd: Number(room.entry_fee_usd) || 0, maxPlayers: Number(room.max_players) || 4,
           phaseEndsAt: room.phase_ends_at, secLeft, tick: Number(gs.tick) || 0,
+          tickMs: RACE_TICK_MS, lastTickAtMs: Number(gs.lastTickAtMs) || Date.now(), serverNowMs: Date.now(),
           weather: gs.weather || 'dry', rainLevel: Number(gs.rainLevel) || 0,
           forecast: Array.isArray(gs.forecast) ? gs.forecast : [],
           racers, feed: Array.isArray(gs.feed) ? gs.feed : [],
@@ -13717,8 +13719,10 @@ Deno.serve(async (request) => {
           ? await db.from('race_rooms').select('id').eq('code', code).contains('participant_ids', [userId]).maybeSingle()
           : await db.from('race_rooms').select('id').contains('participant_ids', [userId]).order('updated_at', { ascending: false }).limit(1).maybeSingle();
         if (!found?.id) return json({ ok: false, error: 'not_found' }, 404, origin);
-        const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(found.id), userId), efLoadRaceEconomy(userId)]);
-        return view ? json({ ok: true, room: view, myEconomy }, 200, origin) : json({ ok: false, error: 'not_found' }, 404, origin);
+        const view = await efBuildRaceView(Number(found.id), userId);
+        if (!view) return json({ ok: false, error: 'not_found' }, 404, origin);
+        const myEconomy = view.status === 'racing' ? undefined : await efLoadRaceEconomy(userId);
+        return json(myEconomy ? { ok: true, room: view, myEconomy } : { ok: true, room: view }, 200, origin);
       }
 
       if (action === 'race/rooms/create' && request.method === 'POST') {
@@ -13899,7 +13903,7 @@ Deno.serve(async (request) => {
         if (room.status !== 'racing') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
         const now = Date.now();
         let gs = room.game_state; let ended = false;
-        const steps = Math.min(15, Math.floor(Math.max(0, now - (Number(gs.lastTickAtMs) || now)) / RACE_TICK_MS));
+        const steps = Math.min(25, Math.floor(Math.max(0, now - (Number(gs.lastTickAtMs) || now)) / RACE_TICK_MS));
         for (let i = 0; i < steps; i++) {
           const res = efStepTick(gs, (Number(gs.lastTickAtMs) || now) + (i + 1) * RACE_TICK_MS);
           gs = res.state;
@@ -13910,7 +13914,8 @@ Deno.serve(async (request) => {
           if (body?.pace !== undefined) me.pace = efNormPace(body.pace);
           if (body?.pitCompound !== undefined) me.pitQueuedCompound = body.pitCompound === null ? null : efNormTire(body.pitCompound);
           if (body?.activateErs === true && me.ersBoostTicks === 0 && me.ers >= 25 && me.pitRemainingTicks === 0) {
-            me.ers = Number(Math.max(0, me.ers - 25).toFixed(1)); me.ersBoostTicks = 3;
+            me.ers = Number(Math.max(0, me.ers - 25).toFixed(1));
+            me.ersBoostTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
           }
         }
         if (ended) gs = await efFinalizeRace(room, gs);

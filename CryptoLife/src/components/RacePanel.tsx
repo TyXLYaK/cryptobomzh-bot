@@ -27,7 +27,7 @@ import {
 import {
   getRaceRankTitle,
   getUnlockedRaceCarIds,
-  interpolateTrackPoint,
+  interpolateTrackPose,
   isCarAllowedInClass,
   RACE_CAR_ORDER,
   RACE_CAR_SPECS,
@@ -35,6 +35,7 @@ import {
   RACE_ENTRY_FEE_USD,
   RACE_PERKS,
   RACE_PRIZES_USD,
+  RACE_TICK_MS,
   RACE_TRACKS,
   RACE_UPGRADES,
   sanitizeRaceRoomCode,
@@ -137,6 +138,30 @@ const TIRE_META: Record<
 };
 
 const SLOT_COLORS = ['#10b981', '#38bdf8', '#f59e0b', '#f43f5e'] as const;
+const SLOT_LANE_OFFSET = [-2.4, -0.8, 0.8, 2.4] as const;
+
+function computeRacerSvgCoords(
+  r: RaceRoomView['racers'][number],
+  totalM: number,
+  track: (typeof RACE_TRACKS)[RaceTrackId]
+): { x: number; y: number; angleDeg: number } {
+  const lapDist = r.finished
+    ? 0
+    : r.pitRemainingTicks > 0
+      ? r.lapDistanceM
+      : ((totalM % track.lapLengthM) + track.lapLengthM) % track.lapLengthM;
+  const pct = r.finished ? 0 : Math.max(0, Math.min(0.9995, lapDist / track.lapLengthM));
+  const pose = interpolateTrackPose(track.svgPoints, pct);
+  const laneShift =
+    r.pitRemainingTicks > 0
+      ? -4.4
+      : SLOT_LANE_OFFSET[r.slot % SLOT_LANE_OFFSET.length];
+  return {
+    x: pose.x + pose.nx * laneShift,
+    y: pose.y + pose.ny * laneShift,
+    angleDeg: pose.angleDeg,
+  };
+}
 
 function mapRaceError(code: string | undefined, isEn: boolean): string {
   switch (code) {
@@ -245,14 +270,18 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   const [rulesOpen, setRulesOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [animDistBySlot, setAnimDistBySlot] = useState<Record<number, number>>({});
   const animDistRef = useRef<Record<number, number>>({});
+  const lastPollRttRef = useRef<number>(80);
+  const racerGroupRefs = useRef<Record<number, SVGGElement | null>>({});
+  const racerBodyRefs = useRef<Record<number, SVGGElement | null>>({});
   const animAnchorRef = useRef<{
     roomCode: string;
     tick: number;
+    tickMs: number;
     snapshotAtMs: number;
     racers: RaceRoomView['racers'];
     status: string;
+    trackId: RaceTrackId;
   } | null>(null);
 
   const mutationEpochRef = useRef(0);
@@ -345,31 +374,49 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     })();
   }, [pendingRoomCode, hasOnlineSession]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tick-aligned non-overlapping room polling (~1.52s while racing/setup, 3s while waiting/finished)
-  // Aiming slightly past the 1500ms server tick boundary eliminates wasted "0-step" polls without adding server load.
+  // Phase-locked non-overlapping room polling synchronized to the server tick clock (~1000ms)
+  // Aims ~45ms past the next server tick boundary minus half RTT so every poll captures a fresh tick with zero pauses.
   useEffect(() => {
     if (!hasOnlineSession || !room) return;
     let cancelled = false;
     let timerId = 0;
-    let lastTickSeen = room.tick;
-    const baseMs = room.status === 'racing' || room.status === 'setup' ? 1520 : 3000;
+
+    const calcPhaseLockedDelay = (rm: RaceRoomView, rttMs: number): number => {
+      const smoothedRtt = lastPollRttRef.current;
+      if (rm.status === 'racing') {
+        const tickMs = rm.tickMs && rm.tickMs >= 400 ? rm.tickMs : RACE_TICK_MS;
+        if (rm.serverNowMs && rm.lastTickAtMs) {
+          const ageInTick = Math.max(0, rm.serverNowMs - rm.lastTickAtMs);
+          const msSinceLast = ageInTick % tickMs;
+          const msUntilNext = tickMs - msSinceLast;
+          const leadCompensation = Math.min(280, Math.round(smoothedRtt * 0.45));
+          return Math.max(200, Math.min(tickMs + 140, msUntilNext + 45 - leadCompensation));
+        }
+        return Math.max(320, tickMs + 35 - Math.round(smoothedRtt * 0.45));
+      }
+      if (rm.status === 'setup') {
+        return Math.max(450, 950 - Math.round(rttMs));
+      }
+      return Math.max(900, 2500 - Math.round(rttMs));
+    };
 
     const scheduleNext = (delayMs: number) => {
       if (cancelled) return;
-      timerId = window.setTimeout(() => void pollOnce(), Math.max(400, delayMs));
+      timerId = window.setTimeout(() => void pollOnce(), Math.max(200, delayMs));
     };
 
     const pollOnce = async () => {
       if (cancelled) return;
       if (setupFlushActiveRef.current || controlFlushActiveRef.current) {
-        scheduleNext(650);
+        scheduleNext(350);
         return;
       }
       const reqEpoch = mutationEpochRef.current;
       const startedAt = performance.now();
       const res = await fetchRaceRoom(room.code);
       if (cancelled) return;
-      const rtt = performance.now() - startedAt;
+      const rtt = Math.max(0, performance.now() - startedAt);
+      lastPollRttRef.current = Math.round(lastPollRttRef.current * 0.65 + rtt * 0.35);
 
       if (res.ok && res.room) {
         if (
@@ -377,24 +424,21 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           setupFlushActiveRef.current ||
           controlFlushActiveRef.current
         ) {
-          scheduleNext(baseMs - rtt);
+          scheduleNext(calcPhaseLockedDelay(res.room, rtt));
           return;
         }
-        const sameTickInRace =
-          room.status === 'racing' && res.room.status === 'racing' && res.room.tick === lastTickSeen;
-        lastTickSeen = res.room.tick;
         setRoom(res.room);
         applyEconomy(res.myEconomy);
-        scheduleNext(sameTickInRace ? 520 : baseMs - rtt);
+        scheduleNext(calcPhaseLockedDelay(res.room, rtt));
       } else if (res.error === 'not_found') {
         setRoom(null);
         void loadLobby();
       } else {
-        scheduleNext(baseMs);
+        scheduleNext(900);
       }
     };
 
-    scheduleNext(baseMs);
+    scheduleNext(calcPhaseLockedDelay(room, lastPollRttRef.current));
     return () => {
       cancelled = true;
       window.clearTimeout(timerId);
@@ -408,7 +452,6 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       animAnchorRef.current = null;
       setupQueuedPatchRef.current = null;
       controlQueuedPatchRef.current = null;
-      setAnimDistBySlot({});
       return;
     }
     const prevAnchor = animAnchorRef.current;
@@ -418,6 +461,14 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       Boolean(isSameRace) &&
       prevAnchor!.status === 'racing' &&
       prevAnchor!.tick === room.tick;
+
+    const tickMs = room.tickMs && room.tickMs >= 400 ? room.tickMs : RACE_TICK_MS;
+    const serverAgeMs =
+      room.serverNowMs && room.lastTickAtMs
+        ? Math.max(0, room.serverNowMs - room.lastTickAtMs)
+        : 0;
+    const rttHalfMs = Math.round(lastPollRttRef.current * 0.5);
+    const tickLagMs = Math.min(tickMs * 0.9, serverAgeMs + rttHalfMs);
 
     const nextDist: Record<number, number> = {};
     for (const r of room.racers) {
@@ -438,52 +489,76 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     animAnchorRef.current = {
       roomCode: room.code,
       tick: room.tick,
-      // Keep original tick clock if only metadata (e.g. pit/pace button) changed without advancing tick
-      snapshotAtMs: isSameTick && prevAnchor ? prevAnchor.snapshotAtMs : performance.now(),
+      tickMs,
+      // Compensate server tick age + half RTT so predicted path matches real-time car positions
+      snapshotAtMs: isSameTick && prevAnchor ? prevAnchor.snapshotAtMs : performance.now() - tickLagMs,
       racers: room.racers,
       status: room.status,
+      trackId: room.trackId,
     };
-    if (!isSameRace) {
-      setAnimDistBySlot(nextDist);
+
+    const track = RACE_TRACKS[room.trackId] || RACE_TRACKS.avenue;
+    for (const r of room.racers) {
+      const gEl = racerGroupRefs.current[r.slot];
+      if (!gEl) continue;
+      const totalM = nextDist[r.slot] ?? r.totalDistanceM;
+      const coords = computeRacerSvgCoords(r, totalM, track);
+      gEl.setAttribute('transform', `translate(${coords.x.toFixed(2)}, ${coords.y.toFixed(2)})`);
+      const bEl = racerBodyRefs.current[r.slot];
+      if (bEl) bEl.setAttribute('transform', `rotate(${coords.angleDeg.toFixed(1)})`);
     }
   }, [room]);
 
-  // Client-side 40ms (~25 FPS) continuous forward-only velocity interpolation (zero extra server requests)
+  // Client-side 60 FPS requestAnimationFrame direct SVG DOM interpolation (zero React re-renders per frame)
   useEffect(() => {
     if (!room || room.status !== 'racing') return;
+    let rafId = 0;
     let lastFrameMs = performance.now();
-    const id = window.setInterval(() => {
+
+    const stepFrame = (now: number) => {
       const anchor = animAnchorRef.current;
-      if (!anchor || anchor.status !== 'racing') return;
-      const now = performance.now();
-      const frameDtSec = Math.min(0.12, Math.max(0.015, (now - lastFrameMs) / 1000));
-      lastFrameMs = now;
-      const elapsedSec = Math.min(2.8, Math.max(0, (now - anchor.snapshotAtMs) / 1000));
-      const updated: Record<number, number> = {};
-      for (const r of anchor.racers) {
-        if (r.finished || r.pitRemainingTicks > 0) {
-          updated[r.slot] = r.totalDistanceM;
-          continue;
+      if (anchor && anchor.status === 'racing') {
+        const frameDtSec = Math.min(0.08, Math.max(0.001, (now - lastFrameMs) / 1000));
+        lastFrameMs = now;
+        const maxExtrapSec = Math.max(1.8, (anchor.tickMs / 1000) * 1.9);
+        const elapsedSec = Math.min(maxExtrapSec, Math.max(0, (now - anchor.snapshotAtMs) / 1000));
+        const track = RACE_TRACKS[anchor.trackId] || RACE_TRACKS.avenue;
+
+        for (const r of anchor.racers) {
+          let nextM: number;
+          if (r.finished || r.pitRemainingTicks > 0) {
+            nextM = r.totalDistanceM;
+          } else {
+            const speed = Math.max(52, r.lastSpeedMs || 105);
+            const target = r.totalDistanceM + speed * elapsedSec;
+            const cur = animDistRef.current[r.slot] ?? target;
+            const err = target - cur;
+            if (Math.abs(err) > 380) {
+              nextM = target;
+            } else {
+              // Critically damped forward-only velocity tracking (no sudden braking or freezes)
+              const blendVel = Math.max(speed * 0.72, Math.min(speed * 1.45, speed + err * 2.4));
+              nextM = cur + blendVel * frameDtSec;
+            }
+          }
+          animDistRef.current[r.slot] = nextM;
+
+          const gEl = racerGroupRefs.current[r.slot];
+          if (gEl) {
+            const coords = computeRacerSvgCoords(r, nextM, track);
+            gEl.setAttribute('transform', `translate(${coords.x.toFixed(2)}, ${coords.y.toFixed(2)})`);
+            const bEl = racerBodyRefs.current[r.slot];
+            if (bEl) bEl.setAttribute('transform', `rotate(${coords.angleDeg.toFixed(1)})`);
+          }
         }
-        const speed = Math.max(52, r.lastSpeedMs || 105);
-        const target = r.totalDistanceM + speed * elapsedSec;
-        const cur = animDistRef.current[r.slot] ?? r.totalDistanceM;
-        const err = target - cur;
-        if (Math.abs(err) > 380) {
-          updated[r.slot] = r.totalDistanceM;
-        } else {
-          // Forward-only proportional velocity blending: cars slow slightly if ahead of target, never freeze or reverse
-          const blendVel =
-            err >= 0
-              ? speed + Math.min(speed * 0.6, err * 1.8)
-              : Math.max(speed * 0.58, speed + err * 1.35);
-          updated[r.slot] = cur + blendVel * frameDtSec;
-        }
+      } else {
+        lastFrameMs = now;
       }
-      animDistRef.current = updated;
-      setAnimDistBySlot(updated);
-    }, 40);
-    return () => window.clearInterval(id);
+      rafId = window.requestAnimationFrame(stepFrame);
+    };
+
+    rafId = window.requestAnimationFrame(stepFrame);
+    return () => window.cancelAnimationFrame(rafId);
   }, [room?.code, room?.status]);
 
   // Lobby auto-refresh
@@ -660,7 +735,8 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         prev.me.ers >= 25 &&
         prev.me.pitRemainingTicks === 0;
       const nextErs = canBoost ? Number(Math.max(0, prev.me.ers - 25).toFixed(1)) : prev.me.ers;
-      const nextBoostTicks = canBoost ? 3 : prev.me.ersBoostTicks;
+      const boostDurationTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
+      const nextBoostTicks = canBoost ? boostDurationTicks : prev.me.ersBoostTicks;
       const nextMe = {
         ...prev.me,
         pace: patch.pace !== undefined ? patch.pace : prev.me.pace,
@@ -1584,15 +1660,15 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   </div>
                 </div>
 
-                {/* Live 2D SVG Track Map (smooth 60ms path interpolation) */}
+                {/* Live 2D SVG Track Map (60 FPS requestAnimationFrame direct DOM interpolation) */}
                 <div className="relative rounded-xl bg-[#070a12] border border-slate-800/80 overflow-hidden">
                   <svg viewBox="0 0 320 150" className="w-full h-[126px] sm:h-[154px]">
-                    {/* Track Outer Shoulder */}
+                    {/* Track Outer Curb / Shoulder */}
                     <polygon
                       points={activeTrack.svgPoints.map((p) => `${p[0]},${p[1]}`).join(' ')}
                       fill="none"
                       stroke="#1e293b"
-                      strokeWidth="16"
+                      strokeWidth="17"
                       strokeLinejoin="round"
                     />
                     {/* Asphalt */}
@@ -1600,7 +1676,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       points={activeTrack.svgPoints.map((p) => `${p[0]},${p[1]}`).join(' ')}
                       fill="none"
                       stroke={room.weather === 'rain' ? '#0f2537' : '#334155'}
-                      strokeWidth="10"
+                      strokeWidth="11"
                       strokeLinejoin="round"
                     />
                     {/* Racing Centerline */}
@@ -1615,54 +1691,97 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     {/* Start / Finish Marker */}
                     <line
                       x1={activeTrack.svgPoints[0][0]}
-                      y1={activeTrack.svgPoints[0][1] - 8}
+                      y1={activeTrack.svgPoints[0][1] - 8.5}
                       x2={activeTrack.svgPoints[0][0]}
-                      y2={activeTrack.svgPoints[0][1] + 8}
+                      y2={activeTrack.svgPoints[0][1] + 8.5}
                       stroke="#f8fafc"
                       strokeWidth="2.5"
                     />
-                    {/* Racer Dots */}
-                    {room.racers.map((r) => {
-                      const totalM =
-                        room.status === 'racing'
-                          ? (animDistBySlot[r.slot] ?? r.totalDistanceM)
-                          : r.totalDistanceM;
-                      const lapDist =
-                        r.finished
-                          ? activeTrack.lapLengthM
-                          : r.pitRemainingTicks > 0
-                            ? r.lapDistanceM
-                            : totalM % activeTrack.lapLengthM;
-                      const pct = Math.max(0, Math.min(0.999, lapDist / activeTrack.lapLengthM));
-                      const pt = interpolateTrackPoint(activeTrack.svgPoints, pct);
-                      const isMe = room.me && r.slot === room.me.slot;
-                      const col = SLOT_COLORS[r.slot % SLOT_COLORS.length];
-                      return (
-                        <g
-                          key={r.slot}
-                          style={{
-                            transform: `translate(${pt.x.toFixed(2)}px, ${pt.y.toFixed(2)}px)`,
-                          }}
-                        >
-                          {r.ersBoostTicks > 0 && (
-                            <circle r="12" fill="none" stroke="#f59e0b" strokeWidth="1.6" opacity="0.85" />
-                          )}
-                          {isMe && (
-                            <circle r="10" fill="none" stroke="#ffffff" strokeWidth="1.5" opacity="0.75" />
-                          )}
-                          <circle r="6.5" fill={col} stroke="#070a12" strokeWidth="1.8" />
-                          <text
-                            y="3"
-                            textAnchor="middle"
-                            fontSize="7.5"
-                            fontWeight="800"
-                            fill="#070a12"
+                    {/* Racer Cars (sorted so player's car draws on top) */}
+                    {[...room.racers]
+                      .sort(
+                        (a, b) =>
+                          Number(a.slot === room.me?.slot) - Number(b.slot === room.me?.slot)
+                      )
+                      .map((r) => {
+                        const totalM =
+                          room.status === 'racing'
+                            ? (animDistRef.current[r.slot] ?? r.totalDistanceM)
+                            : r.totalDistanceM;
+                        const coords = computeRacerSvgCoords(r, totalM, activeTrack);
+                        const isMe = Boolean(room.me && r.slot === room.me.slot);
+                        const col = SLOT_COLORS[r.slot % SLOT_COLORS.length];
+                        const isBoosting = r.ersBoostTicks > 0;
+                        const isPitting = r.pitRemainingTicks > 0;
+                        return (
+                          <g
+                            key={r.slot}
+                            ref={(el) => {
+                              racerGroupRefs.current[r.slot] = el;
+                            }}
+                            transform={`translate(${coords.x.toFixed(2)}, ${coords.y.toFixed(2)})`}
                           >
-                            {r.position}
-                          </text>
-                        </g>
-                      );
-                    })}
+                            {isMe && (
+                              <circle
+                                r="11"
+                                fill="none"
+                                stroke="#ffffff"
+                                strokeWidth="1.4"
+                                opacity="0.82"
+                              />
+                            )}
+                            {isPitting && (
+                              <circle
+                                r="10.5"
+                                fill="none"
+                                stroke="#f59e0b"
+                                strokeWidth="1.4"
+                                strokeDasharray="2.5 2"
+                                opacity="0.9"
+                              />
+                            )}
+                            <g
+                              ref={(el) => {
+                                racerBodyRefs.current[r.slot] = el;
+                              }}
+                              transform={`rotate(${coords.angleDeg.toFixed(1)})`}
+                            >
+                              {isBoosting && (
+                                <polygon
+                                  points="-15,-3 -7.5,0 -15,3"
+                                  fill="#fbbf24"
+                                  opacity="0.95"
+                                />
+                              )}
+                              <rect
+                                x="-8.5"
+                                y="-4.8"
+                                width="17"
+                                height="9.6"
+                                rx="4.2"
+                                fill={col}
+                                stroke={isBoosting ? '#fde68a' : '#070a12'}
+                                strokeWidth="1.5"
+                              />
+                              {/* Front windshield / nose direction indicator */}
+                              <polygon
+                                points="2.5,-2.6 6.5,-1.5 6.5,1.5 2.5,2.6"
+                                fill="rgba(7,10,18,0.55)"
+                              />
+                            </g>
+                            <text
+                              x="-0.8"
+                              y="2.4"
+                              textAnchor="middle"
+                              fontSize="6.8"
+                              fontWeight="900"
+                              fill="#070a12"
+                            >
+                              {r.position}
+                            </text>
+                          </g>
+                        );
+                      })}
                   </svg>
                 </div>
 

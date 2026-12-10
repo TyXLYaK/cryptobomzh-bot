@@ -7,6 +7,7 @@ import {
   getRaceRankTitle,
   getUnlockedRaceCarIds,
   interpolateTrackPoint,
+  interpolateTrackPose,
   normalizeRaceUpgrades,
   pickAllowedCarForPlayer,
   populateBotsAndStartRace,
@@ -121,9 +122,14 @@ describe('Crypto Grand Prix racing engine', () => {
     const tr = RACE_TRACKS.mountain;
     const p0 = interpolateTrackPoint(tr.svgPoints, 0);
     const pMid = interpolateTrackPoint(tr.svgPoints, 0.5);
+    const pose0 = interpolateTrackPose(tr.svgPoints, 0);
+    const poseMid = interpolateTrackPose(tr.svgPoints, 0.37);
     expect(p0.x).toBe(tr.svgPoints[0][0]);
     expect(p0.y).toBe(tr.svgPoints[0][1]);
     expect(Number.isFinite(pMid.x)).toBe(true);
+    expect(Math.hypot(pose0.nx, pose0.ny)).toBeCloseTo(1, 5);
+    expect(Math.hypot(poseMid.nx, poseMid.ny)).toBeCloseTo(1, 5);
+    expect(Number.isFinite(poseMid.angleDeg)).toBe(true);
     expect(tr.totalLaps).toBeGreaterThanOrEqual(15);
     const forecast = buildTrackForecast('mountain', 42);
     expect(forecast.length).toBe(3);
