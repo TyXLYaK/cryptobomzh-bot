@@ -15,6 +15,10 @@ const CHANNEL_REMINDERS = 'game_reminders';
 const REMINDER_ID_FIRST = 9101;
 const REMINDER_ID_SECOND = 9102;
 const DEVICE_TOKEN_STORAGE_KEY = 'cryptobomzh_fcm_token_v1';
+// Native @capacitor/push-notifications calls FirebaseMessaging.getInstance() which throws a fatal
+// Java IllegalStateException on Android if google-services.json was not bundled into the APK.
+// Only enable FCM registration when the APK build actually included google-services.json.
+const FCM_PUSH_ENABLED = import.meta.env.VITE_FCM_PUSH_ENABLED === '1';
 
 const REMINDER_DELAY_FIRST_MS = 16 * 3600_000; // 16 hours after leaving
 const REMINDER_DELAY_SECOND_MS = 48 * 3600_000; // 48 hours after leaving
@@ -169,6 +173,7 @@ export async function rescheduleComebackReminders(): Promise<void> {
 }
 
 async function setupNativeFcmPush(): Promise<void> {
+  if (!FCM_PUSH_ENABLED) return;
   if (!isNativeApp() || !activeConfig.authenticated || !activeConfig.enabled) return;
 
   if (!pushListenersBound) {

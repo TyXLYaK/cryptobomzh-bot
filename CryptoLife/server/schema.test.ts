@@ -881,6 +881,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(serverSrc.includes('clan_joined_at = null')).toBe(true);
     expect(edgeSrc.includes('legacyClanRow')).toBe(true);
     expect(edgeSrc.includes('legacyMembers')).toBe(true);
+    const apkNotifSrc = await readFile(new URL('../src/utils/apkNotifications.ts', import.meta.url), 'utf8');
+    expect(apkNotifSrc.includes("VITE_FCM_PUSH_ENABLED === '1'")).toBe(true);
+    expect(apkNotifSrc.includes('if (!FCM_PUSH_ENABLED) return;')).toBe(true);
   });
 });
 
