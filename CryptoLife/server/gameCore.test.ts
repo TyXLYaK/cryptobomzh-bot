@@ -122,7 +122,7 @@ describe('spot, limit & futures anti-abuse', () => {
     // Sub-$10 micro-sell (~$6.40) also does not count for trade quests or clan XP
     const microSell = applyCommand(
       dustSell.state,
-      { type: 'spotTrade', side: 'sell', qty: 1, nowMs: 1_700_000_000_500 },
+      { type: 'spotTrade', side: 'sell', qty: 1, nowMs: 1_700_000_005_000 },
       { coins }
     );
     expect(microSell.ok).toBe(true);
@@ -133,7 +133,7 @@ describe('spot, limit & futures anti-abuse', () => {
     // Profitable real sell (>= $10, sold above $4 avg cost) counts trade and grants clan XP
     const realSell = applyCommand(
       microSell.state,
-      { type: 'spotTrade', side: 'sell', qty: 2, nowMs: 1_700_000_001_000 },
+      { type: 'spotTrade', side: 'sell', qty: 2, nowMs: 1_700_000_010_000 },
       { coins }
     );
     expect(realSell.ok).toBe(true);
@@ -148,12 +148,48 @@ describe('spot, limit & futures anti-abuse', () => {
         ...realSell.state,
         avgEntryPrices: { ...realSell.state.avgEntryPrices, TON: 20 },
       },
-      { type: 'spotTrade', side: 'sell', qty: 2, nowMs: 1_700_000_002_000 },
+      { type: 'spotTrade', side: 'sell', qty: 2, nowMs: 1_700_000_015_000 },
       { coins }
     );
     expect(losingSell.ok).toBe(true);
     expect(losingSell.state.dailyStats.tradesToday).toBe(2);
     expect(losingSell.state.clanXp).toBe(xpAfterProfit);
+  });
+
+  test('spot buy and sell enforce a 5-second cooldown between market spot trades', () => {
+    const coins = createInitialCoins();
+    const initial = createInitialState();
+    const state = {
+      ...initial,
+      balance: 1000,
+      focus: 100,
+      selectedCoin: 'TON' as const,
+      holdings: { ...initial.holdings, TON: 10 },
+    };
+
+    const firstBuy = applyCommand(
+      state,
+      { type: 'spotTrade', side: 'buy', qty: 2, nowMs: 1_700_000_000_000 },
+      { coins }
+    );
+    expect(firstBuy.ok).toBe(true);
+    expect(firstBuy.state.lastSpotTradeAtMs).toBe(1_700_000_000_000);
+
+    const tooFastSell = applyCommand(
+      firstBuy.state,
+      { type: 'spotTrade', side: 'sell', qty: 1, nowMs: 1_700_000_004_999 },
+      { coins }
+    );
+    expect(tooFastSell.ok).toBe(false);
+    expect(tooFastSell.error).toBe('cooldown');
+
+    const readySell = applyCommand(
+      firstBuy.state,
+      { type: 'spotTrade', side: 'sell', qty: 1, nowMs: 1_700_000_005_000 },
+      { coins }
+    );
+    expect(readySell.ok).toBe(true);
+    expect(readySell.state.lastSpotTradeAtMs).toBe(1_700_000_005_000);
   });
 
   test('buy limit order locks fee-inclusive USD and rejects dust orders', () => {

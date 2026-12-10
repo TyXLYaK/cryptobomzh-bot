@@ -2192,7 +2192,7 @@ const server = Bun.serve({
         );
         if (recentChat.rows[0]?.created_at) {
           const lastMs = Date.parse(recentChat.rows[0].created_at);
-          if (Number.isFinite(lastMs) && Date.now() - lastMs < 1_000) {
+          if (Number.isFinite(lastMs) && Date.now() - lastMs < 2_000) {
             return sendJson({ ok: false, error: 'rate_limited' }, 429);
           }
         }
@@ -3828,7 +3828,7 @@ const server = Bun.serve({
           `select created_at from direct_messages where sender_user_id = $1 order by id desc limit 1`,
           [uid]
         );
-        if (recent.rows[0]?.created_at && Date.now() - Date.parse(recent.rows[0].created_at) < 800) {
+        if (recent.rows[0]?.created_at && Date.now() - Date.parse(recent.rows[0].created_at) < 2_000) {
           return sendJson({ ok: false, error: 'rate_limited' }, 429);
         }
 

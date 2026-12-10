@@ -615,6 +615,11 @@ export function hydrateState(
         : null,
     p2pTrust: sanitizeP2PTrust(parsed.state.p2pTrust),
     lastPassiveAtMs: nowMs,
+    lastSpotTradeAtMs:
+      Number.isFinite(Number(parsed.state.lastSpotTradeAtMs)) &&
+      Number(parsed.state.lastSpotTradeAtMs) > 0
+        ? Math.floor(Number(parsed.state.lastSpotTradeAtMs))
+        : undefined,
   };
 
   const mergedAny = merged as unknown as Record<string, unknown>;

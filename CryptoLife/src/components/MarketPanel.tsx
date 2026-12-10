@@ -137,9 +137,24 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const [spotSide, setSpotSide] = useState<SpotSide>('buy');
   const [spotOrderMode, setSpotOrderMode] = useState<SpotOrderMode>('market');
   const [spotQty, setSpotQty] = useState<number>(0);
+  const [spotClockMs, setSpotClockMs] = useState<number>(() => nowMs);
   const [confirm, setConfirm] = useState<null | { title: string; body: string; action: () => void }>(
     null
   );
+
+  const lastSpotAtMs = Math.max(0, Number(state.lastSpotTradeAtMs) || 0);
+  useEffect(() => {
+    setSpotClockMs(Date.now());
+    if (lastSpotAtMs <= 0) return;
+    const targetEnd = lastSpotAtMs + BALANCE.spot.tradeCooldownMs;
+    if (Date.now() >= targetEnd) return;
+    const id = window.setInterval(() => {
+      const cur = Date.now();
+      setSpotClockMs(cur);
+      if (cur >= targetEnd) window.clearInterval(id);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [lastSpotAtMs]);
 
   useEffect(() => {
     if (requestedSpotMode) {
@@ -248,6 +263,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         )
       : 0;
   const totalMarketSlip = m.spotSlipRate + spotImpactSlip;
+  const effectiveNowMs = Math.max(nowMs, spotClockMs);
+  const spotCooldownLeftMs =
+    effectiveSpotMode === 'market' && !tourSandboxActive && lastSpotAtMs > 0
+      ? Math.max(0, lastSpotAtMs + BALANCE.spot.tradeCooldownMs - effectiveNowMs)
+      : 0;
+  const spotCooldownLeftSec =
+    spotCooldownLeftMs > 0 && spotCooldownLeftMs <= BALANCE.spot.tradeCooldownMs
+      ? Math.ceil(spotCooldownLeftMs / 1000)
+      : 0;
   const execPrices = getSpotExecutionPrices(activeCoin.price, totalMarketSlip, spotFeeRate);
   const effectiveBuyPrice =
     effectiveSpotMode === 'limit' ? baseBuyPrice : execPrices.buyPrice;
@@ -1568,6 +1592,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <button
                 type="button"
                 data-tour="market-confirm"
+                disabled={spotCooldownLeftSec > 0}
                 onClick={() => {
                   const submitQty =
                     tourSandboxActive && clampedSpotQty <= 0 && maxSpotQty > 0
@@ -1581,18 +1606,22 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   setSpotQty(0);
                 }}
                 className={`min-h-[44px] px-4.5 rounded-xl border text-xs font-extrabold transition active:scale-95 whitespace-nowrap shrink-0 shadow-md active:shadow-inner ${
-                  effectiveSpotMode === 'limit'
-                    ? 'bg-sky-600 hover:bg-sky-500 border-sky-400 text-white shadow-sky-950/40'
-                    : spotSide === 'buy'
-                      ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-emerald-950/40'
-                      : 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-rose-950/40'
+                  spotCooldownLeftSec > 0
+                    ? 'bg-slate-800 border-slate-700 text-slate-300 cursor-not-allowed opacity-80'
+                    : effectiveSpotMode === 'limit'
+                      ? 'bg-sky-600 hover:bg-sky-500 border-sky-400 text-white shadow-sky-950/40'
+                      : spotSide === 'buy'
+                        ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-emerald-950/40'
+                        : 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-rose-950/40'
                 }`}
               >
                 {effectiveSpotMode === 'limit'
                   ? t.placeLimitBtn
-                  : spotSide === 'buy'
-                    ? `${t.spotConfirmBuy} ${activeCoin.name}`
-                    : `${t.spotConfirmSell} ${activeCoin.name}`}
+                  : spotCooldownLeftSec > 0
+                    ? `⏳ ${spotSide === 'buy' ? t.spotConfirmBuy : t.spotConfirmSell} (${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'})`
+                    : spotSide === 'buy'
+                      ? `${t.spotConfirmBuy} ${activeCoin.name}`
+                      : `${t.spotConfirmSell} ${activeCoin.name}`}
               </button>
             </div>
 

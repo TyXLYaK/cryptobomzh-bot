@@ -109,6 +109,7 @@ export const BALANCE = {
   spot: {
     baseFeeRate: 0.004,
     minFeeRate: 0.0012,
+    tradeCooldownMs: 5_000,
     minStressReliefUsd: 20,
     sellStressRelief: 2,
     /** Free orderbook depth share before progressive volume impact kicks in */

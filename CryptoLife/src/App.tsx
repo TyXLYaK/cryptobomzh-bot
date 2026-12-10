@@ -2281,6 +2281,7 @@ export default function App() {
           forceExpanded={false}
           hiddenOnMobile={hideMobileHeaderForTour}
           unreadDmCount={social.dmUnreadCount}
+          starsBalance={starsWalletBalance}
           focusRegenSecLeft={focusRegenSecLeft}
           stressReliefSecLeft={stressReliefSecLeft}
           futuresDrainSecLeft={futuresDrainSecLeft}
@@ -2295,6 +2296,7 @@ export default function App() {
             launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
           }}
           onOpenChat={openChatRouting}
+          onOpenDonate={() => handleSwitchTab('donate')}
           onSleep={handleSleep}
           onOpenRoadmap={() => {
             playSfx('click');

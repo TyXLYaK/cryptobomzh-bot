@@ -7245,7 +7245,7 @@ Deno.serve(async (request) => {
         .order('id', { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (latestMsg?.created_at && Date.now() - Date.parse(latestMsg.created_at) < 1000) {
+      if (latestMsg?.created_at && Date.now() - Date.parse(latestMsg.created_at) < 2000) {
         return json({ ok: false, error: 'rate_limited' }, 429, origin);
       }
 
@@ -9203,7 +9203,7 @@ Deno.serve(async (request) => {
         .order('id', { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (latestDm?.created_at && Date.now() - Date.parse(latestDm.created_at) < 800) {
+      if (latestDm?.created_at && Date.now() - Date.parse(latestDm.created_at) < 2000) {
         return json({ ok: false, error: 'rate_limited' }, 429, origin);
       }
 

@@ -171,6 +171,8 @@ export function useSocialSync({
     global: null,
     clan: null,
   });
+  const lastChatSentAtRef = useRef(0);
+  const lastDmSentAtRef = useRef(0);
   const globalChatBaselineDoneRef = useRef(false);
   const globalChatBaselineMaxNumRef = useRef<number>(0);
   const globalChatBaselineIdsRef = useRef<Set<string>>(new Set());
@@ -1180,7 +1182,17 @@ export function useSocialSync({
     (peerId: string, rawText: string) => {
       const trimmed = rawText.trim();
       if (!trimmed || !hasSession()) return;
-      const tempId = `tmp_dm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const nowMs = Date.now();
+      if (nowMs - lastDmSentAtRef.current < 2_000) {
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Max 1 message every 2 seconds'
+            : 'Не чаще 1 сообщения в 2 секунды'
+        );
+        return;
+      }
+      lastDmSentAtRef.current = nowMs;
+      const tempId = `tmp_dm_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
       const nowIso = new Date().toISOString();
       playSfx('chat');
 
@@ -1214,8 +1226,8 @@ export function useSocialSync({
         if (res.error === 'rate_limited') {
           notify(
             stateRef.current.lang === 'en'
-              ? 'Wait a second before sending another message'
-              : 'Подожди секунду перед следующим сообщением'
+              ? 'Max 1 message every 2 seconds'
+              : 'Не чаще 1 сообщения в 2 секунды'
           );
         } else {
           notify(
@@ -1234,11 +1246,21 @@ export function useSocialSync({
       if (channel === 'clan' && !hasClan(stateRef.current)) return;
       const trimmed = text.trim();
       if (!trimmed) return;
+      const nowMs = Date.now();
+      if (nowMs - lastChatSentAtRef.current < 2_000) {
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Max 1 message every 2 seconds'
+            : 'Не чаще 1 сообщения в 2 секунды'
+        );
+        return;
+      }
+      lastChatSentAtRef.current = nowMs;
 
       const now = new Date();
       const hh = String(now.getHours()).padStart(2, '0');
       const mm = String(now.getMinutes()).padStart(2, '0');
-      const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const tempId = `tmp_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
       const role =
         channel === 'clan'
           ? stateRef.current.lang === 'en'
@@ -1296,8 +1318,8 @@ export function useSocialSync({
         if (res.error === 'rate_limited') {
           notify(
             stateRef.current.lang === 'en'
-              ? 'Wait a second before sending another message'
-              : 'Подожди секунду перед следующим сообщением'
+              ? 'Max 1 message every 2 seconds'
+              : 'Не чаще 1 сообщения в 2 секунды'
           );
           setState((s) => {
             const list = (channel === 'clan' ? s.clanChatMessages : s.chatMessages).filter(

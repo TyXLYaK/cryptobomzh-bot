@@ -46,9 +46,11 @@ export default defineConfig(() => {
                 return;
               } else if (urlPath.endsWith('.zip')) {
                 const filename = path.basename(filePath);
+                const stat = fs.statSync(filePath);
                 res.setHeader('Content-Type', 'application/zip');
+                res.setHeader('Content-Length', String(stat.size));
                 res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-                res.end(fs.readFileSync(filePath));
+                fs.createReadStream(filePath).pipe(res);
                 return;
               } else if (urlPath.endsWith('.xml')) {
                 const filename = path.basename(filePath);

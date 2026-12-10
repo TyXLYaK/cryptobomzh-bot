@@ -174,7 +174,8 @@ export type CommandError =
   | 'locked'
   | 'invalid'
   | 'already'
-  | 'busy';
+  | 'busy'
+  | 'cooldown';
 
 export interface LocalizedText {
   ru: string;
@@ -618,6 +619,16 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!Number.isFinite(cmd.qty) || cmd.qty <= 0) {
         return fail(state, 'invalid', { ru: 'Задай количество монет', en: 'Set coin amount' });
       }
+      const spotCooldownMs = BALANCE.spot.tradeCooldownMs;
+      const prevSpotAtMs = Math.max(0, Number(state.lastSpotTradeAtMs) || 0);
+      const cooldownLeftMs = prevSpotAtMs + spotCooldownMs - cmd.nowMs;
+      if (prevSpotAtMs > 0 && cooldownLeftMs > 0 && cooldownLeftMs <= spotCooldownMs) {
+        const secLeft = Math.max(1, Math.ceil(cooldownLeftMs / 1000));
+        return fail(state, 'cooldown', {
+          ru: `Перезарядка спота: подожди ${secLeft}с`,
+          en: `Spot cooldown: wait ${secLeft}s`,
+        });
+      }
       const m = getStatusModifiers(state);
       const feeRate = getSpotFeeRate(state);
       const rawOrderUsd =
@@ -666,6 +677,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             ...state,
             balance: round2(state.balance - cappedSpend),
             focus: Math.max(0, state.focus - focusCost),
+            lastSpotTradeAtMs: cmd.nowMs,
             holdings: { ...state.holdings, [coin.id]: Number((prevQty + boughtQty).toFixed(6)) },
             avgEntryPrices: { ...state.avgEntryPrices, [coin.id]: nextAvg },
             unlockedCosmetics: nextUnlocked,
@@ -723,6 +735,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           holdings: { ...state.holdings, [coin.id]: remQty },
           avgEntryPrices: nextAvg,
           balance: round2(state.balance + proceeds),
+          lastSpotTradeAtMs: cmd.nowMs,
           unlockedCosmetics: nextUnlocked,
           dailyTournamentPnl: round2(state.dailyTournamentPnl + realizedPnl * tInfo.mult),
           seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(realizedPnl * 0.25)),

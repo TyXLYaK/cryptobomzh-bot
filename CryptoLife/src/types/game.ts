@@ -779,6 +779,7 @@ export interface GameState {
   storySeenIds: string[];
   adminRevision?: number;
   lastPassiveAtMs?: number;
+  lastSpotTradeAtMs?: number;
   p2pTrust?: {
     ratingPct: number | null;
     ratedDeals: number;

@@ -33,12 +33,14 @@ interface HeaderBarProps {
   forceExpanded?: boolean;
   hiddenOnMobile?: boolean;
   unreadDmCount?: number;
+  starsBalance: number;
   focusRegenSecLeft?: number;
   stressReliefSecLeft?: number;
   futuresDrainSecLeft?: number;
   onOpenProfile: () => void;
   onOpenTour: () => void;
   onOpenChat: () => void;
+  onOpenDonate: () => void;
   onSleep: () => void;
   onOpenRoadmap: () => void;
   onOpenHousingShop: () => void;
@@ -59,12 +61,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   forceExpanded = false,
   hiddenOnMobile = false,
   unreadDmCount = 0,
+  starsBalance,
   focusRegenSecLeft = 0,
   stressReliefSecLeft = 0,
   futuresDrainSecLeft = 0,
   onOpenProfile,
   onOpenTour,
   onOpenChat,
+  onOpenDonate,
   onSleep,
   onOpenRoadmap,
   onOpenHousingShop,
@@ -347,7 +351,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           data-tour="header-stats"
           className="grid grid-cols-3 divide-x divide-slate-800/90 rounded-xl bg-[#060a14]/95 border border-slate-700/60 shadow-[inset_0_1px_4px_rgba(0,0,0,0.6)] overflow-hidden"
         >
-          {/* Column 1: Balance & Rent */}
+          {/* Column 1: Balance, Stars & Rent */}
           <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">
             <div
               className={`text-xs sm:text-sm font-extrabold leading-none truncate font-mono-num transition-colors ${
@@ -361,14 +365,27 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               {formatUsd(state.balance)}
             </div>
-            <div
-              className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num text-slate-400"
-              title={en ? 'Days until rent' : 'Дней до аренды'}
-            >
-              <span className="truncate">{en ? 'Rent' : 'Аренда'}</span>
-              <span className="font-bold text-slate-300 shrink-0">
-                {state.rentDaysLeft}
-                {en ? 'd' : 'д'}
+            <div className="flex items-center justify-between gap-1 min-w-0">
+              <button
+                type="button"
+                onClick={onOpenDonate}
+                title={en ? 'Stars balance — open Shop & Ads' : 'Баланс звёзд — в Донат-магазин и рекламу'}
+                aria-label={en ? `Stars balance ${starsBalance}, open Donate Shop` : `Баланс звёзд ${starsBalance}, открыть Донат-магазин`}
+                className="inline-flex items-center gap-0.5 px-1.5 py-[3px] rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-[10px] font-extrabold leading-none font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
+              >
+                <span aria-hidden="true">⭐</span>
+                <span>{starsBalance}</span>
+              </button>
+              <span
+                className="text-[9.5px] sm:text-[10px] leading-none font-mono-num text-slate-400 whitespace-nowrap shrink-0"
+                title={en ? 'Days until rent' : 'Дней до аренды'}
+              >
+                <span className="sm:hidden" aria-hidden="true">🏠</span>
+                <span className="hidden sm:inline">{en ? 'Rent ' : 'Аренда '}</span>
+                <strong className="font-bold text-slate-300">
+                  {state.rentDaysLeft}
+                  {en ? 'd' : 'д'}
+                </strong>
               </span>
             </div>
           </div>
