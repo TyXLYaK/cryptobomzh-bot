@@ -746,8 +746,8 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     if (!room) return;
     const link = `https://t.me/CryptoGameLifebot/play?startapp=bs_${room.code}`;
     const text = isEn
-      ? `⚓ Challenge you to Battleship 1v1 in CryptoBum! Room code: ${room.code}\n${link}`
-      : `⚓ Вызываю тебя на Морской бой 1×1 в КриптоБомж! Код комнаты: ${room.code}\n${link}`;
+      ? `⚓ Challenge you to Battleship 1v1 in CryptoHobo! Room code: ${room.code}\n${link}`
+      : `⚓ Вызываю тебя на Морской бой 1×1 в CryptoHobo! Код комнаты: ${room.code}\n${link}`;
     onShareInvite(text);
   };
 

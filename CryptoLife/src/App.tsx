@@ -442,7 +442,7 @@ export default function App() {
   const playerName =
     getAuthDisplayName() ||
     telegram.getUserInfo()?.displayName ||
-    (state.lang === 'en' ? 'CryptoHobo' : 'КриптоБомж');
+    'CryptoHobo';
 
   const nicknameChangesLeft = getNicknameChangesLeft();
 
@@ -543,7 +543,7 @@ export default function App() {
       const pName =
         getAuthDisplayName() ||
         telegram.getUserInfo()?.displayName ||
-        (prev.lang === 'en' ? 'CryptoHobo' : 'КриптоБомж');
+        'CryptoHobo';
       const updated = evaluateAchievements(
         updater(prev),
         nextCoins,
@@ -1598,8 +1598,8 @@ export default function App() {
     const title = state.lang === 'en' ? career.current.enTitle : career.current.ruTitle;
     const text =
       state.lang === 'en'
-        ? `${career.current.icon} CryptoBum · Rank: ${title}\nDay ${state.day} · Net Worth: ${formatUsd(nw, 0)} (Peak: ${formatUsd(state.peakNetWorth, 0)})`
-        : `${career.current.icon} КриптоБомж · Статус: ${title}\nДень ${state.day} · Капитал: ${formatUsd(nw, 0)} (Пик: ${formatUsd(state.peakNetWorth, 0)})`;
+        ? `${career.current.icon} CryptoHobo · Rank: ${title}\nDay ${state.day} · Net Worth: ${formatUsd(nw, 0)} (Peak: ${formatUsd(state.peakNetWorth, 0)})`
+        : `${career.current.icon} CryptoHobo · Статус: ${title}\nДень ${state.day} · Капитал: ${formatUsd(nw, 0)} (Пик: ${formatUsd(state.peakNetWorth, 0)})`;
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
@@ -1615,11 +1615,11 @@ export default function App() {
     const text =
       state.lang === 'en'
         ? isProfit
-          ? `🚀 CryptoBum · Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}!`
-          : `📉 CryptoBum · Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText} — rebounding next trade!`
+          ? `🚀 CryptoHobo · Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}!`
+          : `📉 CryptoHobo · Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText} — rebounding next trade!`
         : isProfit
-          ? `🚀 КриптоБомж · Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
-          : `📉 КриптоБомж · Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
+          ? `🚀 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
+          : `📉 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
@@ -1657,8 +1657,8 @@ export default function App() {
     const link = buildReferralLink(state.referral.myCode);
     const text =
       state.lang === 'en'
-        ? `Join me in CryptoBum! Use code ${state.referral.myCode} to get +$${REFERRAL_CONFIG.inviteeRewardCash} & +${REFERRAL_CONFIG.inviteeRewardFocus} energy after activation:\n${link}`
-        : `Залетай в КриптоБомж! Вводи мой код ${state.referral.myCode} и забирай +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии после активации:\n${link}`;
+        ? `Join me in CryptoHobo! Use code ${state.referral.myCode} to get +$${REFERRAL_CONFIG.inviteeRewardCash} & +${REFERRAL_CONFIG.inviteeRewardFocus} energy after activation:\n${link}`
+        : `Залетай в CryptoHobo! Вводи мой код ${state.referral.myCode} и забирай +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии после активации:\n${link}`;
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };

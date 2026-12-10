@@ -387,7 +387,7 @@ export function useSimulationLoop({
 
       if (shouldPersistNow) {
         const pName =
-          telegram.getUserInfo()?.displayName || (s.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
+          telegram.getUserInfo()?.displayName || 'CryptoHobo';
         const prevSeasonNum = s.activeSeasonNumber;
         s = evaluateAchievements(s, nextCoins, pName, tickNowMs);
         if (s.activeSeasonNumber > prevSeasonNum) {
@@ -1100,7 +1100,7 @@ export function useSimulationLoop({
       }
 
       const pName =
-        telegram.getUserInfo()?.displayName || (s.lang === 'en' ? 'CryptoBum' : 'КриптоБомж');
+        telegram.getUserInfo()?.displayName || 'CryptoHobo';
       const prevSeasonNum = s.activeSeasonNumber;
       s = evaluateAchievements(s, nextCoins, pName, tickNowMs);
       if (s.activeSeasonNumber > prevSeasonNum) {

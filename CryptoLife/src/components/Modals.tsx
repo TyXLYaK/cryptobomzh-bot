@@ -1445,7 +1445,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-extrabold text-white truncate">
-                    {playerName || (en ? 'CryptoHobo' : 'КриптоБомж')}
+                    {playerName || 'CryptoHobo'}
                   </span>
                   <span className="text-[10px] font-bold text-emerald-300 shrink-0">
                     · {providerBadge}

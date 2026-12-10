@@ -557,7 +557,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             />
             <div className="min-w-0">
               <div className="text-sm font-black text-white leading-tight truncate">
-                {en ? 'CryptoHobo' : 'КриптоБомж'}
+                CryptoHobo
               </div>
               <div className="text-[11px] text-slate-400 leading-tight truncate">
                 {mode === 'register'

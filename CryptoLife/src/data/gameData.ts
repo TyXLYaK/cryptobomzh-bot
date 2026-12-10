@@ -3218,7 +3218,7 @@ export function getGlossaryBody(id: string, lang: Lang): string {
 
 export const I18N: Record<Lang, Record<string, string>> = {
   ru: {
-    appTitle: 'КриптоБомж',
+    appTitle: 'CryptoHobo',
     dayLabel: 'День',
     rentShort: 'Аренда',
     statBalance: 'Баланс',
@@ -3441,7 +3441,7 @@ export const I18N: Record<Lang, Record<string, string>> = {
     supportTab: 'Поддержка',
   },
   en: {
-    appTitle: 'CryptoBum',
+    appTitle: 'CryptoHobo',
     dayLabel: 'Day',
     rentShort: 'Rent',
     statBalance: 'Balance',

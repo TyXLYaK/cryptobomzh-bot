@@ -57,7 +57,11 @@ export function starsToUsdCents(stars: number): number {
   if (s <= 240) return 499;
   if (s <= 295) return 599;
   if (s <= 390) return 799;
-  return 999;
+  if (s <= 500) return 999;
+  if (s <= 800) return 1499;
+  if (s <= 1200) return 2299;
+  if (s <= 1900) return 3599;
+  return 4999;
 }
 
 export function formatUsdCents(cents: number): string {
@@ -674,6 +678,17 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
 
   // --- TAB 4: CASH PACKS (Fair-play daily limit) ---
   {
+    id: 'sku_cash_micro',
+    category: 'cash',
+    stars: 25,
+    icon: '🪙',
+    ruTitle: 'Быстрый кэш',
+    enTitle: 'Fast Cash',
+    ruDesc: 'Быстрое пополнение на старт.',
+    enDesc: 'Quick starter top-up.',
+    cashAmount: 90,
+  },
+  {
     id: 'sku_cash_small',
     category: 'cash',
     stars: 40,
@@ -695,7 +710,7 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     enDesc: '+5% bonus value.',
     ruTag: '+5%',
     enTag: '+5%',
-    cashAmount: 280,
+    cashAmount: 300,
     bonusPct: 5,
   },
   {
@@ -733,12 +748,68 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     icon: '🏦',
     ruTitle: 'Чемодан кита',
     enTitle: 'Whale Vault',
-    ruDesc: 'Бонус +20% максимальной выгоды.',
-    enDesc: '+20% best value.',
+    ruDesc: 'Бонус +20% к базовому курсу.',
+    enDesc: '+20% bonus value.',
     ruTag: '+20%',
     enTag: '+20%',
     cashAmount: 2600,
     bonusPct: 20,
+  },
+  {
+    id: 'sku_cash_fund',
+    category: 'cash',
+    stars: 750,
+    icon: '💎',
+    ruTitle: 'Капитал фонда',
+    enTitle: 'Fund Capital',
+    ruDesc: 'Бонус +25% к базовому курсу.',
+    enDesc: '+25% bonus value.',
+    ruTag: '+25%',
+    enTag: '+25%',
+    cashAmount: 4500,
+    bonusPct: 25,
+  },
+  {
+    id: 'sku_cash_syndicate',
+    category: 'cash',
+    stars: 1150,
+    icon: '🏛️',
+    ruTitle: 'Банк синдиката',
+    enTitle: 'Syndicate Bank',
+    ruDesc: 'Бонус +30% к базовому курсу.',
+    enDesc: '+30% bonus value.',
+    ruTag: '+30%',
+    enTag: '+30%',
+    cashAmount: 7500,
+    bonusPct: 30,
+  },
+  {
+    id: 'sku_cash_oligarch',
+    category: 'cash',
+    stars: 1800,
+    icon: '👑',
+    ruTitle: 'Сейф олигарха',
+    enTitle: 'Oligarch Safe',
+    ruDesc: 'Бонус +35% к базовому курсу.',
+    enDesc: '+35% bonus value.',
+    ruTag: '+35%',
+    enTag: '+35%',
+    cashAmount: 12600,
+    bonusPct: 35,
+  },
+  {
+    id: 'sku_cash_emperor',
+    category: 'cash',
+    stars: 2500,
+    icon: '🚀',
+    ruTitle: 'Казна биржи',
+    enTitle: 'Exchange Treasury',
+    ruDesc: 'Бонус +40% максимальной выгоды.',
+    enDesc: '+40% maximum value.',
+    ruTag: '+40%',
+    enTag: '+40%',
+    cashAmount: 18750,
+    bonusPct: 40,
   },
 ];
 

@@ -331,6 +331,14 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
 
   // Cash Packs
   {
+    id: 'sku_cash_micro',
+    category: 'cash',
+    stars: 25,
+    ruTitle: 'Быстрый кэш',
+    ruDesc: 'Быстрое пополнение на старт.',
+    cashAmount: 90,
+  },
+  {
     id: 'sku_cash_small',
     category: 'cash',
     stars: 40,
@@ -344,7 +352,7 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     stars: 75,
     ruTitle: 'Портфель скальпера',
     ruDesc: 'Бонус +5% к базовому курсу.',
-    cashAmount: 280,
+    cashAmount: 300,
   },
   {
     id: 'sku_cash_medium',
@@ -367,8 +375,40 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cash',
     stars: 480,
     ruTitle: 'Чемодан кита',
-    ruDesc: 'Бонус +20% максимальной выгоды.',
+    ruDesc: 'Бонус +20% к базовому курсу.',
     cashAmount: 2600,
+  },
+  {
+    id: 'sku_cash_fund',
+    category: 'cash',
+    stars: 750,
+    ruTitle: 'Капитал фонда',
+    ruDesc: 'Бонус +25% к базовому курсу.',
+    cashAmount: 4500,
+  },
+  {
+    id: 'sku_cash_syndicate',
+    category: 'cash',
+    stars: 1150,
+    ruTitle: 'Банк синдиката',
+    ruDesc: 'Бонус +30% к базовому курсу.',
+    cashAmount: 7500,
+  },
+  {
+    id: 'sku_cash_oligarch',
+    category: 'cash',
+    stars: 1800,
+    ruTitle: 'Сейф олигарха',
+    ruDesc: 'Бонус +35% к базовому курсу.',
+    cashAmount: 12600,
+  },
+  {
+    id: 'sku_cash_emperor',
+    category: 'cash',
+    stars: 2500,
+    ruTitle: 'Казна биржи',
+    ruDesc: 'Бонус +40% максимальной выгоды.',
+    cashAmount: 18750,
   },
 ];
 
@@ -784,7 +824,7 @@ Deno.serve(async (request) => {
           await callTelegramApi('sendMessage', {
             chat_id: chatId,
             text: bridgeOk
-              ? '✅ Вход в «КриптоБомж» (сервер Москва) подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
+              ? '✅ Вход в «CryptoHobo» (сервер Москва) подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
               : '⚠️ Ссылка для входа на сервер Москва устарела или сервер временно недоступен. Запроси новую в приложении.',
           });
           return json({ ok: true });
@@ -809,7 +849,7 @@ Deno.serve(async (request) => {
           await callTelegramApi('sendMessage', {
             chat_id: chatId,
             text:
-              '✅ Вход в «КриптоБомж» подтверждён!\n\n' +
+              '✅ Вход в «CryptoHobo» подтверждён!\n\n' +
               'Вернись в приложение — твой аккаунт подключится автоматически.',
           });
         } else {
@@ -844,11 +884,11 @@ Deno.serve(async (request) => {
       await callTelegramApi('sendMessage', {
         chat_id: chatId,
         text:
-          '📉 Добро пожаловать в «КриптоБомж»!\n\n' +
+          '📉 Добро пожаловать в «CryptoHobo»!\n\n' +
           'Поднимись с $100 на споте, фьючерсах, P2P и городских подработках до собственного крипто-олимпа.\n\n' +
           'Жми кнопку ниже, чтобы запустить игру 👇',
         reply_markup: {
-          inline_keyboard: [[{ text: '🚀 Играть в КриптоБомж', web_app: { url: launchUrl } }]],
+          inline_keyboard: [[{ text: '🚀 Играть в CryptoHobo', web_app: { url: launchUrl } }]],
         },
       });
     }

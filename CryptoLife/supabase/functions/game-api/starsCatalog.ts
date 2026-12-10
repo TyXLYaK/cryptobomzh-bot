@@ -38,7 +38,11 @@ export function starsToUsdCents(stars: number): number {
   if (s <= 240) return 499;
   if (s <= 295) return 599;
   if (s <= 390) return 799;
-  return 999;
+  if (s <= 500) return 999;
+  if (s <= 800) return 1499;
+  if (s <= 1200) return 2299;
+  if (s <= 1900) return 3599;
+  return 4999;
 }
 
 const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
@@ -345,6 +349,14 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
 
   // Cash Packs
   {
+    id: 'sku_cash_micro',
+    category: 'cash',
+    stars: 25,
+    ruTitle: 'Быстрый кэш',
+    ruDesc: 'Быстрое пополнение на старт.',
+    cashAmount: 90,
+  },
+  {
     id: 'sku_cash_small',
     category: 'cash',
     stars: 40,
@@ -358,7 +370,7 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     stars: 75,
     ruTitle: 'Портфель скальпера',
     ruDesc: 'Бонус +5% к базовому курсу.',
-    cashAmount: 280,
+    cashAmount: 300,
   },
   {
     id: 'sku_cash_medium',
@@ -381,8 +393,40 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     category: 'cash',
     stars: 480,
     ruTitle: 'Чемодан кита',
-    ruDesc: 'Бонус +20% максимальной выгоды.',
+    ruDesc: 'Бонус +20% к базовому курсу.',
     cashAmount: 2600,
+  },
+  {
+    id: 'sku_cash_fund',
+    category: 'cash',
+    stars: 750,
+    ruTitle: 'Капитал фонда',
+    ruDesc: 'Бонус +25% к базовому курсу.',
+    cashAmount: 4500,
+  },
+  {
+    id: 'sku_cash_syndicate',
+    category: 'cash',
+    stars: 1150,
+    ruTitle: 'Банк синдиката',
+    ruDesc: 'Бонус +30% к базовому курсу.',
+    cashAmount: 7500,
+  },
+  {
+    id: 'sku_cash_oligarch',
+    category: 'cash',
+    stars: 1800,
+    ruTitle: 'Сейф олигарха',
+    ruDesc: 'Бонус +35% к базовому курсу.',
+    cashAmount: 12600,
+  },
+  {
+    id: 'sku_cash_emperor',
+    category: 'cash',
+    stars: 2500,
+    ruTitle: 'Казна биржи',
+    ruDesc: 'Бонус +40% максимальной выгоды.',
+    cashAmount: 18750,
   },
 ];
 

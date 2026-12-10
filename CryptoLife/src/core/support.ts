@@ -40,8 +40,8 @@ export const SUPPORT_CATEGORIES: SupportCategoryDef[] = [
     plusTag: 'idea',
     ruDesc: 'Новые монеты, режимы, баланс, фичи и дизайн',
     enDesc: 'New coins, modes, balance tweaks, features and UI ideas',
-    ruPlaceholder: 'Поделись идеей, что стоит добавить или улучшить в КриптоБомже...',
-    enPlaceholder: 'Share your idea on what we should add or improve in CryptoBum...',
+    ruPlaceholder: 'Поделись идеей, что стоит добавить или улучшить в CryptoHobo...',
+    enPlaceholder: 'Share your idea on what we should add or improve in CryptoHobo...',
   },
   {
     id: 'partner',

@@ -787,18 +787,18 @@ async function getFcmAccessToken(sa: FcmServiceAccount): Promise<string | null> 
 function inferNotificationMeta(text: string): { category: string; title: string } {
   const lower = text.toLowerCase();
   if (lower.includes('p2p') || lower.includes('сделк') || lower.includes('ордер')) {
-    return { category: 'p2p', title: 'КриптоБомж · P2P сделка' };
+    return { category: 'p2p', title: 'CryptoHobo · P2P сделка' };
   }
   if (lower.includes('клан') || lower.includes('приглаш')) {
-    return { category: 'clan', title: 'КриптоБомж · Клан' };
+    return { category: 'clan', title: 'CryptoHobo · Клан' };
   }
   if (lower.includes('мафи') || lower.includes('морск') || lower.includes('гонк')) {
-    return { category: 'minigame', title: 'КриптоБомж · Мини-игры' };
+    return { category: 'minigame', title: 'CryptoHobo · Мини-игры' };
   }
   if (lower.includes('личн') || lower.includes('сообщен')) {
-    return { category: 'dm', title: 'КриптоБомж · Сообщение' };
+    return { category: 'dm', title: 'CryptoHobo · Сообщение' };
   }
-  return { category: 'general', title: 'КриптоБомж' };
+  return { category: 'general', title: 'CryptoHobo' };
 }
 
 async function sendFcmPushToPlayer(
@@ -999,7 +999,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       items: res.rows.map((r) => ({
         id: Number(r.id),
         category: String(r.category || 'general'),
-        title: String(r.title || 'КриптоБомж'),
+        title: String(r.title || 'CryptoHobo'),
         body: String(r.body || ''),
         createdAt: toIsoStr(r.created_at),
       })),

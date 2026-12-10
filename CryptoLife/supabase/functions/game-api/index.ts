@@ -672,7 +672,11 @@ function starsToUsdCents(stars: number): number {
   if (s <= 240) return 499;
   if (s <= 295) return 599;
   if (s <= 390) return 799;
-  return 999;
+  if (s <= 500) return 999;
+  if (s <= 800) return 1499;
+  if (s <= 1200) return 2299;
+  if (s <= 1900) return 3599;
+  return 4999;
 }
 
 const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
@@ -979,6 +983,14 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
 
   // Cash Packs
   {
+    id: 'sku_cash_micro',
+    category: 'cash',
+    stars: 25,
+    ruTitle: 'Быстрый кэш',
+    ruDesc: 'Быстрое пополнение на старт.',
+    cashAmount: 90,
+  },
+  {
     id: 'sku_cash_small',
     category: 'cash',
     stars: 40,
@@ -992,7 +1004,7 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     stars: 75,
     ruTitle: 'Портфель скальпера',
     ruDesc: 'Бонус +5% к базовому курсу.',
-    cashAmount: 280,
+    cashAmount: 300,
   },
   {
     id: 'sku_cash_medium',
@@ -1015,8 +1027,40 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     category: 'cash',
     stars: 480,
     ruTitle: 'Чемодан кита',
-    ruDesc: 'Бонус +20% максимальной выгоды.',
+    ruDesc: 'Бонус +20% к базовому курсу.',
     cashAmount: 2600,
+  },
+  {
+    id: 'sku_cash_fund',
+    category: 'cash',
+    stars: 750,
+    ruTitle: 'Капитал фонда',
+    ruDesc: 'Бонус +25% к базовому курсу.',
+    cashAmount: 4500,
+  },
+  {
+    id: 'sku_cash_syndicate',
+    category: 'cash',
+    stars: 1150,
+    ruTitle: 'Банк синдиката',
+    ruDesc: 'Бонус +30% к базовому курсу.',
+    cashAmount: 7500,
+  },
+  {
+    id: 'sku_cash_oligarch',
+    category: 'cash',
+    stars: 1800,
+    ruTitle: 'Сейф олигарха',
+    ruDesc: 'Бонус +35% к базовому курсу.',
+    cashAmount: 12600,
+  },
+  {
+    id: 'sku_cash_emperor',
+    category: 'cash',
+    stars: 2500,
+    ruTitle: 'Казна биржи',
+    ruDesc: 'Бонус +40% максимальной выгоды.',
+    cashAmount: 18750,
   },
 ];
 
@@ -4876,12 +4920,12 @@ Deno.serve(async (request) => {
       const langEn = body.lang === 'en';
       const subject = langEn
         ? `CryptoHobo verification code: ${otpCode}`
-        : `Код подтверждения КриптоБомж: ${otpCode}`;
+        : `Код подтверждения CryptoHobo: ${otpCode}`;
       const textBody = langEn
         ? `Your CryptoHobo registration code is: ${otpCode}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`
-        : `Ваш код для регистрации в КриптоБомж: ${otpCode}\n\nКод действует 10 минут. Если вы не запрашивали регистрацию, просто проигнорируйте это письмо.`;
+        : `Ваш код для регистрации в CryptoHobo: ${otpCode}\n\nКод действует 10 минут. Если вы не запрашивали регистрацию, просто проигнорируйте это письмо.`;
       const htmlBody = `<div style="font-family:Arial,sans-serif;max-width:440px;margin:0 auto;padding:24px;background:#0b101b;color:#e2e8f0;border-radius:14px;border:1px solid #1e293b;">
-        <h2 style="margin:0 0 8px;color:#34d399;font-size:20px;">${langEn ? 'CryptoHobo' : 'КриптоБомж'}</h2>
+        <h2 style="margin:0 0 8px;color:#34d399;font-size:20px;">CryptoHobo</h2>
         <p style="margin:0 0 18px;color:#cbd5e1;font-size:14px;">${langEn ? 'Enter this 6-digit code in the app to confirm your email:' : 'Введи этот 6-значный код в приложении, чтобы подтвердить почту:'}</p>
         <div style="font-size:32px;font-weight:900;letter-spacing:8px;text-align:center;padding:14px 18px;background:#0f172a;border:1px solid #334155;border-radius:12px;color:#ffffff;">${otpCode}</div>
         <p style="margin:18px 0 0;color:#64748b;font-size:12px;">${langEn ? 'Valid for 10 minutes. Never share this code with anyone.' : 'Код действует 10 минут. Никому его не сообщай.'}</p>
@@ -6015,7 +6059,7 @@ Deno.serve(async (request) => {
           items: (rows || []).map((r) => ({
             id: Number(r.id),
             category: String(r.category || 'general'),
-            title: String(r.title || 'КриптоБомж'),
+            title: String(r.title || 'CryptoHobo'),
             body: String(r.body || ''),
             createdAt: String(r.created_at || ''),
           })),

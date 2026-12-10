@@ -25,7 +25,7 @@ const REMINDER_DELAY_SECOND_MS = 48 * 3600_000; // 48 hours after leaving
 
 const REMINDER_VARIANTS_RU: Array<{ title: string; body: string }> = [
   {
-    title: '📈 Рынок КриптоБомжа движется',
+    title: '📈 Рынок CryptoHobo движется',
     body: 'Загляни проверить курсы монет, свежие P2P-сделки и ежедневный бонус.',
   },
   {
@@ -195,7 +195,7 @@ async function setupNativeFcmPush(): Promise<void> {
 
       await PushNotifications.addListener('pushNotificationReceived', (notification) => {
         if (!activeConfig.enabled) return;
-        const title = String(notification.title || 'КриптоБомж');
+        const title = String(notification.title || 'CryptoHobo');
         const body = String(notification.body || '');
         if (!body) return;
         const notifId = 20_000 + (Math.floor(Date.now() / 100) % 70_000);
@@ -264,7 +264,7 @@ export async function pollServerNotificationsNow(): Promise<void> {
         notifications: [
           {
             id: localId,
-            title: item.title || 'КриптоБомж',
+            title: item.title || 'CryptoHobo',
             body: item.body,
             channelId: CHANNEL_GAMEPLAY,
             autoCancel: true,

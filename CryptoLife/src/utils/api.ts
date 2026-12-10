@@ -3167,7 +3167,7 @@ export async function fetchPendingNotifications(): Promise<ServerNotificationIte
     .map((r) => ({
       id: Math.trunc(Number(r.id) || 0),
       category: typeof r.category === 'string' ? r.category : 'general',
-      title: typeof r.title === 'string' ? r.title : 'КриптоБомж',
+      title: typeof r.title === 'string' ? r.title : 'CryptoHobo',
       body: typeof r.body === 'string' ? r.body : '',
       createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
     }))

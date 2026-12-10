@@ -967,6 +967,9 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         </span>
                       )}
                     </div>
+                    <div className="text-[11px] font-bold font-mono-num text-amber-300/90">
+                      {formatPriceLabel(sku)}
+                    </div>
                   </div>
 
                   <button
