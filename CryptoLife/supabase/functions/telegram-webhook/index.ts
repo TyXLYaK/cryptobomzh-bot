@@ -876,10 +876,13 @@ Deno.serve(async (request) => {
 
     const refCode = normalizeReferralCode(startArg);
     const targetBase = miniAppUrl || allowedOrigins[0] || '';
+    const isDeepStartArg = /^(?:race|mafia|bs|src|ref)[_-][A-Za-z0-9_-]{2,48}$/i.test(startArg);
     const launchUrl =
       targetBase && REF_CODE_PATTERN.test(refCode)
         ? `${targetBase}/?ref=${encodeURIComponent(refCode)}`
-        : targetBase;
+        : targetBase && isDeepStartArg
+          ? `${targetBase}/?startapp=${encodeURIComponent(startArg)}`
+          : targetBase;
     if (launchUrl) {
       await callTelegramApi('sendMessage', {
         chat_id: chatId,

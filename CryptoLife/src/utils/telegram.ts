@@ -142,9 +142,20 @@ class TelegramMiniAppBridge {
     return getTg()?.initData || '';
   }
 
-  /** Параметр startapp из диплинка Telegram Mini App (например ref_CB-XXXXXX). */
+  /** Параметр startapp из диплинка Telegram Mini App (например ref_CB-XXXXXX, race_ABCD). */
   getStartParam(): string {
-    return getTg()?.initDataUnsafe?.start_param || '';
+    const fromTg = getTg()?.initDataUnsafe?.start_param;
+    if (fromTg && fromTg.trim()) return fromTg.trim();
+    try {
+      if (typeof window !== 'undefined' && window.location?.search) {
+        const qs = new URLSearchParams(window.location.search);
+        const fromUrl = qs.get('tgWebAppStartParam') || qs.get('startapp') || '';
+        if (fromUrl.trim()) return fromUrl.trim();
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+    return '';
   }
 
   getUserInfo(): { id: number; username: string; displayName: string } | null {
@@ -299,17 +310,26 @@ class TelegramMiniAppBridge {
     });
   }
 
-  async shareResult(text: string): Promise<'telegram' | 'copied'> {
+  async shareResult(text: string, customUrl?: string): Promise<'telegram' | 'copied'> {
     const tg = getTg();
-    const botUsername = String(import.meta.env?.VITE_TELEGRAM_BOT_USERNAME || '')
-      .trim()
-      .replace(/^@+/, '');
-    const shareTargetUrl = botUsername
-      ? `https://t.me/${encodeURIComponent(botUsername)}`
-      : window.location.origin;
+    const embeddedUrlMatch = text.match(/https:\/\/(?:t\.me|cryptohobo\.ru)\/[^\s]+/i);
+    const extractedUrl = embeddedUrlMatch ? embeddedUrlMatch[0].replace(/[),.;!?]+$/, '') : '';
+    const shareTargetUrl =
+      (customUrl || '').trim() ||
+      extractedUrl ||
+      buildTelegramMiniAppLink();
+
+    // Remove duplicated URL from caption when passing it separately in `url=` for Telegram share sheet
+    const cleanTextForTg = extractedUrl
+      ? text
+          .replace(extractedUrl, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      : text.trim();
+
     if (this.isActive() && tg?.openTelegramLink) {
       try {
-        const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareTargetUrl)}&text=${encodeURIComponent(text)}`;
+        const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareTargetUrl)}&text=${encodeURIComponent(cleanTextForTg)}`;
         tg.openTelegramLink(shareUrl);
         this.haptic('success');
         return 'telegram';
@@ -317,16 +337,17 @@ class TelegramMiniAppBridge {
         // Fallback below
       }
     }
+    const fullText = extractedUrl || !shareTargetUrl ? text : `${text}\n${shareTargetUrl}`;
     try {
       if (navigator.share) {
-        await navigator.share({ text });
+        await navigator.share({ text: fullText });
         return 'telegram';
       }
     } catch {
       // User cancelled or unsupported — try clipboard
     }
     try {
-      await navigator.clipboard?.writeText(text);
+      await navigator.clipboard?.writeText(fullText);
     } catch {
       // Ignore clipboard failure
     }
@@ -352,6 +373,20 @@ class TelegramMiniAppBridge {
       }
     });
   }
+}
+
+export function buildTelegramMiniAppLink(startParam?: string): string {
+  const botUsername =
+    String(import.meta.env?.VITE_TELEGRAM_BOT_USERNAME || 'CryptoGameLifebot')
+      .trim()
+      .replace(/^@+/, '') || 'CryptoGameLifebot';
+  const shortName =
+    String(import.meta.env?.VITE_TELEGRAM_APP_SHORT_NAME || 'play')
+      .trim()
+      .replace(/^\/+|\/+$/g, '') || 'play';
+  const base = `https://t.me/${encodeURIComponent(botUsername)}/${encodeURIComponent(shortName)}`;
+  const cleanParam = String(startParam || '').trim();
+  return cleanParam ? `${base}?startapp=${encodeURIComponent(cleanParam)}` : base;
 }
 
 export const telegram = new TelegramMiniAppBridge();

@@ -77,6 +77,7 @@ import {
   type RaceEconomySnapshot,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
+import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { VehicleCardIcon } from './VehicleArt';
@@ -1631,9 +1632,18 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() =>
-                    onShareInvite(`🏎️ Залетай в Крипто Гран-При! Комната ${room.code}`)
-                  }
+                  onClick={() => {
+                    const link = buildTelegramMiniAppLink(`race_${room.code}`);
+                    const lockNote = room.hasPassword
+                      ? isEn
+                        ? ' (ask me for the password)'
+                        : ' (пароль спроси у меня)'
+                      : '';
+                    const text = isEn
+                      ? `🏎️ Join my Crypto Grand Prix "${room.title}" (${activeTrack.enName})! Code: ${room.code}${lockNote}\n${link}`
+                      : `🏎️ Залетай в Крипто Гран-При «${room.title}» (${activeTrack.ruName})! Код: ${room.code}${lockNote}\n${link}`;
+                    onShareInvite(text);
+                  }}
                   className="min-h-[36px] px-2.5 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold text-slate-300 flex items-center gap-1"
                 >
                   <Share2 className="w-3.5 h-3.5" />

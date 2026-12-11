@@ -69,6 +69,7 @@ import {
   useBattleshipSkillRemote,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
+import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -991,7 +992,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
   const handleTelegramShare = () => {
     if (!room) return;
-    const link = `https://t.me/CryptoGameLifebot/play?startapp=bs_${room.code}`;
+    const link = buildTelegramMiniAppLink(`bs_${room.code}`);
     const text = isEn
       ? `⚓ Challenge you to Battleship 1v1 in CryptoHobo! Room code: ${room.code}\n${link}`
       : `⚓ Вызываю тебя на Морской бой 1×1 в CryptoHobo! Код комнаты: ${room.code}\n${link}`;

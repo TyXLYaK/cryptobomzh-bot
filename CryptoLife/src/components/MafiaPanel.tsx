@@ -60,6 +60,7 @@ import {
   toggleMafiaReadyRemote,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
+import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -601,7 +602,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
 
   const handleTelegramShare = () => {
     if (!room) return;
-    const link = `https://t.me/CryptoGameLifebot/play?startapp=mafia_${room.code}`;
+    const link = buildTelegramMiniAppLink(`mafia_${room.code}`);
     const lockNote = room.hasPassword
       ? isEn
         ? ' (ask me for the password)'

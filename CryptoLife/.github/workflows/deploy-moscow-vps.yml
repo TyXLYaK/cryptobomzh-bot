@@ -40,6 +40,8 @@ jobs:
           VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
+          VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
+          VITE_ADSGRAM_BLOCK_ID: ${{ vars.VITE_ADSGRAM_BLOCK_ID || secrets.VITE_ADSGRAM_BLOCK_ID }}
           VITE_PADDLE_CLIENT_TOKEN: ${{ vars.VITE_PADDLE_CLIENT_TOKEN || secrets.VITE_PADDLE_CLIENT_TOKEN }}
           VITE_PADDLE_ENV: ${{ vars.VITE_PADDLE_ENV || secrets.VITE_PADDLE_ENV || 'sandbox' }}
           VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL || 'https://cryptohobo.ru' }}
@@ -128,8 +130,11 @@ jobs:
                 "$DL_URL"
               echo "==> Extracting /tmp/moscow-deploy.tar.gz..."
               mkdir -p /opt/cryptohobo
+              chmod 755 /opt/cryptohobo
               rm -rf /opt/cryptohobo/dist /opt/cryptohobo/server
               tar -xzf /tmp/moscow-deploy.tar.gz -C /opt/cryptohobo
+              chmod -R a+rX /opt/cryptohobo/dist
+              [ -f /opt/cryptohobo/.env ] && chmod 600 /opt/cryptohobo/.env || true
               rm -f /tmp/moscow-deploy.tar.gz
               echo "==> Restarting cryptohobo-api..."
               systemctl restart cryptohobo-api

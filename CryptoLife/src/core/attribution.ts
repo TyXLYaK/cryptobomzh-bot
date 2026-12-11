@@ -67,11 +67,15 @@ export function buildTrafficCampaignLink(rawSlug: string): { slug: string; url: 
   const botUsername = String(import.meta.env?.VITE_TELEGRAM_BOT_USERNAME || '')
     .trim()
     .replace(/^@+/, '');
+  const shortName =
+    String(import.meta.env?.VITE_TELEGRAM_APP_SHORT_NAME || 'play')
+      .trim()
+      .replace(/^\/+|\/+$/g, '') || 'play';
 
   if (botUsername) {
     return {
       slug,
-      url: `https://t.me/${encodeURIComponent(botUsername)}?startapp=${encodeURIComponent(param)}`,
+      url: `https://t.me/${encodeURIComponent(botUsername)}/${encodeURIComponent(shortName)}?startapp=${encodeURIComponent(param)}`,
     };
   }
   try {
