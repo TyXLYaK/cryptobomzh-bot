@@ -8,8 +8,8 @@
 
 | Площадка | Сборка | Оплаты | Реклама | Промокоды | Рейтинг |
 |---|---|---|---|---|---|
-| **Google Play** | `CryptoBomzh-GooglePlay.aab` (`VITE_STORE_CHANNEL=google_play`) | **Нет внешних оплат** (100% легально для РФ-аккаунта разработчика). Покупки в магазине — только за накопленные ⭐ звёзды. | До **5/день** (+5 ⭐ и +10 ⚡, кулдаун 60 сек) | Да + кнопка ТГ-канала (новости и промокоды) | Общий |
-| **RuStore / Прямой APK** | `CryptoBomzh.apk` (`VITE_STORE_CHANNEL=rustore`) | Тратить ⭐ **или** оплата в ₽ через **ЮKassa (СБП / МИР / карты РФ)** | До **5/день** (+5 ⭐ и +10 ⚡, кулдаун 60 сек) | Да + кнопка ТГ-канала | Общий |
+| **Google Play** | `CryptoHobo-GooglePlay.aab` (`VITE_STORE_CHANNEL=google_play`) | **Нет внешних оплат** (100% легально для РФ-аккаунта разработчика). Покупки в магазине — только за накопленные ⭐ звёзды. | До **5/день** (+5 ⭐ и +10 ⚡, кулдаун 60 сек) | Да + кнопка ТГ-канала (новости и промокоды) | Общий |
+| **RuStore / Прямой APK** | `CryptoHobo.apk` (`VITE_STORE_CHANNEL=rustore`) | Тратить ⭐ **или** оплата в ₽ через **ЮKassa (СБП / МИР / карты РФ)** | До **5/день** (+5 ⭐ и +10 ⚡, кулдаун 60 сек) | Да + кнопка ТГ-канала | Общий |
 | **Сайт (`cryptohobo.ru`)** | Vercel (хостинг сайта) (`VITE_STORE_CHANNEL=web`) | Тратить ⭐ **или** ЮKassa (СБП / МИР) | До **5/день** | Да + кнопка ТГ-канала | Общий |
 | **Telegram Mini App** | Тот же сайт внутри TG | Тратить ⭐ **или** **Telegram Stars (XTR)** | **Adsgram** (до **5/день**) | Да + кнопка ТГ-канала | Общий |
 
@@ -131,7 +131,7 @@ grant select, insert, update, delete on public.promo_redemptions to service_role
 
 ### Как уже настроено в проекте (`R-M-20630866-1`)
 Нативный **Yandex Mobile Ads SDK (`com.yandex.android:mobileads:7.18.7`)** уже встроен в `.github/workflows/build-android-apk.yml` и подключён к мосту в `src/utils/ads.ts`:
-- По умолчанию в обе Android-сборки (`CryptoBomzh.apk` и `CryptoBomzh-GooglePlay.aab`) вшит твой блок **`R-M-20630866-1`** (при желании его можно переопределить в GitHub Actions переменной `YANDEX_REWARDED_AD_UNIT_ID`).
+- По умолчанию в обе Android-сборки (`CryptoHobo.apk` и `CryptoHobo-GooglePlay.aab`) вшит твой блок **`R-M-20630866-1`** (при желании его можно переопределить в GitHub Actions переменной `YANDEX_REWARDED_AD_UNIT_ID`).
 - `MainActivity.java` автоматически инициализирует SDK при запуске игры, заранее предзагружает ролик и связывает его с игрой через `@JavascriptInterface` (`CryptoBomzhAndroidAds.requestRewardedAd`).
 - Награда `+5 ⭐` и `+10 ⚡` начисляется на сервере только после реального события `onRewarded()` и закрытия ролика (лимит 5/день, защита от накрутки).
 - **Важно для Google Play Console:** в разделе **Контент приложения → Рекламный идентификатор (Advertising ID)** выбери **«Да»** и отметь галочку **«Реклама или маркетинг»** — это требуется для Yandex Mobile Ads SDK.
@@ -140,7 +140,7 @@ grant select, insert, update, delete on public.promo_redemptions to service_role
 
 ## Шаг 5. Рублёвые оплаты в RuStore и на сайте — ЮKassa (СБП / МИР)
 
-ЮKassa нужна **только** для RuStore APK и веб-версии (`cryptohobo.ru`). В сборке для Google Play (`CryptoBomzh-GooglePlay.aab`) ЮKassa полностью отключена на уровне кода (`VITE_STORE_CHANNEL=google_play`).
+ЮKassa нужна **только** для RuStore APK и веб-версии (`cryptohobo.ru`). В сборке для Google Play (`CryptoHobo-GooglePlay.aab`) ЮKassa полностью отключена на уровне кода (`VITE_STORE_CHANNEL=google_play`).
 
 ### Пошаговая настройка ЮKassa
 1. Зарегистрируйся в **[yookassa.ru](https://yookassa.ru/)**:
@@ -190,24 +190,24 @@ grant select, insert, update, delete on public.promo_redemptions to service_role
 
 ### 6.2. Получение обоих файлов одной кнопкой
 После `git push` в ветку `main` (или ручного запуска в GitHub → Actions → **Build Android APK** → **Run workflow**) GitHub Actions автоматически соберёт и прикрепит к релизу **два подписанных файла**:
-1. **`CryptoBomzh.apk`** — сборка для **RuStore** и прямой загрузки с сайта (`VITE_STORE_CHANNEL=rustore`).
-2. **`CryptoBomzh-GooglePlay.aab`** — полностью «чистая» сборка для **Google Play Console** (`VITE_STORE_CHANNEL=google_play`).
+1. **`CryptoHobo.apk`** — сборка для **RuStore** и прямой загрузки с сайта (`VITE_STORE_CHANNEL=rustore`).
+2. **`CryptoHobo-GooglePlay.aab`** — полностью «чистая» сборка для **Google Play Console** (`VITE_STORE_CHANNEL=google_play`).
 
 ### 6.3. Загрузка в Google Play Console (анкета без рисков)
 1. Зайди в **Google Play Console → Создать приложение**.
 2. В разделе **Контент приложения (App Content)** укажи честно:
    - **Цена:** Бесплатное приложение (Free).
    - **Реклама (Ads):** **Да, приложение содержит рекламу** (важно указать «Да», если показываешь рекламу!).
-   - **Покупки в приложении (In-app purchases):** **Нет** (в сборке `CryptoBomzh-GooglePlay.aab` нет биллинга и нет внешних платёжных кнопок).
+   - **Покупки в приложении (In-app purchases):** **Нет** (в сборке `CryptoHobo-GooglePlay.aab` нет биллинга и нет внешних платёжных кнопок).
    - **Удаление аккаунта / Политика конфиденциальности:** укажи ссылку на политику конфиденциальности на твоём домене `https://cryptohobo.ru`.
 3. В разделе **Иконка приложения** загрузи файл `public/downloads/google-play-icon-512.png` (512×512 PNG).
-4. В разделе **Тестирование / Рабочая версия → Создать новый выпуск** загрузи **`CryptoBomzh-GooglePlay.aab`**.
+4. В разделе **Тестирование / Рабочая версия → Создать новый выпуск** загрузи **`CryptoHobo-GooglePlay.aab`**.
 5. При первом запуске для личных аккаунтов Google Play потребует **закрытое тестирование** (12 тестировщиков в течение 14 дней) — это стандартное правило Google Play для новых аккаунтов.
 
 ### 6.4. Загрузка в RuStore Console
 1. Зайди в **[console.rustore.ru](https://console.rustore.ru/)** (вход через VK ID / Госуслуги).
 2. Создай приложение с тем же `applicationId` (`com.cryptobomzh.game`).
-3. Загрузи **`CryptoBomzh.apk`** (подписанный тем же ключом).
+3. Загрузи **`CryptoHobo.apk`** (подписанный тем же ключом).
 4. В RuStore разрешены внешние платежи через ЮKassa/СБП — модерация обычно занимает 1–3 дня.
 
 ---
@@ -220,5 +220,5 @@ grant select, insert, update, delete on public.promo_redemptions to service_role
 - [ ] Проверена кнопка **«Реклама за звёзды»**: начисляет `+5 ⭐` и `+10 ⚡`, счётчик растёт `1/5 → 5/5`, срабатывает кулдаун 60 сек, на 6-й раз сервер возвращает лимит.
 - [ ] Создан тестовый промокод в **Админ-панель → Промо** и проверена его активация в Магазине (второй раз тот же аккаунт активировать не может).
 - [ ] Проверена покупка аватарки/рамки за накопленные ⭐ звёзды.
-- [ ] В сборке `CryptoBomzh-GooglePlay.aab` при нехватке ⭐ НЕ показываются рубли, СБП или ссылки на оплату — только `Нужно X ⭐`.
-- [ ] В сборке `CryptoBomzh.apk` (после добавления ключей ЮKassa на RU-сервер) при нехватке ⭐ показывается кнопка оплаты в `₽` и успешно начисляется предмет после тестового платежа.
+- [ ] В сборке `CryptoHobo-GooglePlay.aab` при нехватке ⭐ НЕ показываются рубли, СБП или ссылки на оплату — только `Нужно X ⭐`.
+- [ ] В сборке `CryptoHobo.apk` (после добавления ключей ЮKassa на RU-сервер) при нехватке ⭐ показывается кнопка оплаты в `₽` и успешно начисляется предмет после тестового платежа.

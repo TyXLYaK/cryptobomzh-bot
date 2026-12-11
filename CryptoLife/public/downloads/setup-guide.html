@@ -178,14 +178,14 @@
           <tbody>
             <tr>
               <td><strong>Google Play</strong></td>
-              <td><code>CryptoBomzh-GooglePlay.aab</code><br />(<code>VITE_STORE_CHANNEL=google_play</code>)</td>
+              <td><code>CryptoHobo-GooglePlay.aab</code><br />(<code>VITE_STORE_CHANNEL=google_play</code>)</td>
               <td>Нет внешних оплат (100% безопасно для РФ-аккаунта). Покупки только за накопленные ⭐ звёзды.</td>
               <td>До <strong>5/день</strong> (+5 ⭐ и +10 ⚡, кд 60с)</td>
               <td>Да + ссылка на ТГ-канал с новостями и промокодами</td>
             </tr>
             <tr>
               <td><strong>RuStore / Прямой APK</strong></td>
-              <td><code>CryptoBomzh.apk</code><br />(<code>VITE_STORE_CHANNEL=rustore</code>)</td>
+              <td><code>CryptoHobo.apk</code><br />(<code>VITE_STORE_CHANNEL=rustore</code>)</td>
               <td>Тратить ⭐ <strong>или</strong> ЮKassa (СБП / МИР / карты РФ в ₽)</td>
               <td>До <strong>5/день</strong> (+5 ⭐ и +10 ⚡, кд 60с)</td>
               <td>Да + ссылка на ТГ-канал</td>
@@ -338,7 +338,7 @@ grant select, insert, update, delete on public.promo_redemptions to service_role
           </li>
           <li>Создай рекламный блок типа <strong>Реклама с вознаграждением (Rewarded)</strong> и скопируй <strong>Ad Unit ID</strong> (вида <code>R-M-1234567-1</code>).</li>
           <li>Для трафика из Европы в этом же кабинете открой вкладку <strong>Медиация</strong> и подключи зарубежные сети (Unity Ads / Mintegral / Bigo).</li>
-          <li><strong>Внедрение в Android-сборку (уже готово!):</strong> нативный <strong>Yandex Mobile Ads SDK 7.18.7</strong> с твоим блоком <code>R-M-20630866-1</code> уже встроен в <code>build-android-apk.yml</code> (<code>MainActivity.java</code> + ProGuard-правила + мост <code>src/utils/ads.ts</code>). После следующего пуша обе сборки (<code>CryptoBomzh.apk</code> и <code>CryptoBomzh-GooglePlay.aab</code>) выйдут уже с настоящей рекламой Яндекса. При желании ID можно переопределить в GitHub Actions переменной <code>YANDEX_REWARDED_AD_UNIT_ID</code>.</li>
+          <li><strong>Внедрение в Android-сборку (уже готово!):</strong> нативный <strong>Yandex Mobile Ads SDK 7.18.7</strong> с твоим блоком <code>R-M-20630866-1</code> уже встроен в <code>build-android-apk.yml</code> (<code>MainActivity.java</code> + ProGuard-правила + мост <code>src/utils/ads.ts</code>). После следующего пуша обе сборки (<code>CryptoHobo.apk</code> и <code>CryptoHobo-GooglePlay.aab</code>) выйдут уже с настоящей рекламой Яндекса. При желании ID можно переопределить в GitHub Actions переменной <code>YANDEX_REWARDED_AD_UNIT_ID</code>.</li>
         </ol>
       </section>
 
@@ -390,8 +390,8 @@ YOOKASSA_SECRET_KEY=live_ваш_секретный_ключ</code></pre>
         <h3>6.2. Два файла из одной сборки</h3>
         <p>После пуша в <code>main</code> GitHub Actions сам соберёт и прикрепит в Release / Artifacts два подписанных файла:</p>
         <ul>
-          <li><code>CryptoBomzh.apk</code> — для <strong>RuStore</strong> и прямой скачки с сайта.</li>
-          <li><code>CryptoBomzh-GooglePlay.aab</code> — чистая сборка для <strong>Google Play Console</strong>.</li>
+          <li><code>CryptoHobo.apk</code> — для <strong>RuStore</strong> и прямой скачки с сайта.</li>
+          <li><code>CryptoHobo-GooglePlay.aab</code> — чистая сборка для <strong>Google Play Console</strong>.</li>
         </ul>
 
         <h3>6.3. Что указывать в Google Play Console</h3>
@@ -401,13 +401,13 @@ YOOKASSA_SECRET_KEY=live_ваш_секретный_ключ</code></pre>
           <li><strong>Рекламный идентификатор (Advertising ID):</strong> Да → «Реклама или маркетинг» (требуется для Yandex Mobile Ads SDK).</li>
           <li><strong>Покупки в приложении:</strong> Нет (в <code>.aab</code> их физически нет).</li>
           <li><strong>Иконка 512×512:</strong> файл <code>public/downloads/google-play-icon-512.png</code>.</li>
-          <li>Загрузи <code>CryptoBomzh-GooglePlay.aab</code> в раздел «Закрытое тестирование» (для новых личных аккаунтов Google требует 12 тестеров на 14 дней перед выходом в продакшн).</li>
+          <li>Загрузи <code>CryptoHobo-GooglePlay.aab</code> в раздел «Закрытое тестирование» (для новых личных аккаунтов Google требует 12 тестеров на 14 дней перед выходом в продакшн).</li>
         </ol>
 
         <h3>6.4. Загрузка в RuStore</h3>
         <ol>
           <li>Открой <a href="https://console.rustore.ru/" target="_blank" rel="noopener noreferrer">console.rustore.ru</a>.</li>
-          <li>Создай приложение (<code>com.cryptobomzh.game</code>) и загрузи подписанный <code>CryptoBomzh.apk</code>.</li>
+          <li>Создай приложение (<code>com.cryptobomzh.game</code>) и загрузи подписанный <code>CryptoHobo.apk</code>.</li>
           <li>В RuStore внешние оплаты ЮKassa/СБП разрешены официально.</li>
         </ol>
       </section>
@@ -422,7 +422,7 @@ YOOKASSA_SECRET_KEY=live_ваш_секретный_ключ</code></pre>
         <label class="check-item"><input type="checkbox" /> <span>Проверена реклама: даёт +5 ⭐ и +10 ⚡, лимит ровно 5/5 в сутки, кд 60 сек</span></label>
         <label class="check-item"><input type="checkbox" /> <span>Создан блок Rewarded Video в Adsgram и прописан <code>VITE_ADSGRAM_BLOCK_ID</code></span></label>
         <label class="check-item"><input type="checkbox" /> <span>Подключена ЮKassa (<code>YOOKASSA_SHOP_ID</code>, <code>YOOKASSA_SECRET_KEY</code> + webhook) на RU VPS</span></label>
-        <label class="check-item"><input type="checkbox" /> <span>Получены <code>CryptoBomzh.apk</code> и <code>CryptoBomzh-GooglePlay.aab</code> из GitHub Actions</span></label>
+        <label class="check-item"><input type="checkbox" /> <span>Получены <code>CryptoHobo.apk</code> и <code>CryptoHobo-GooglePlay.aab</code> из GitHub Actions</span></label>
         <label class="check-item"><input type="checkbox" /> <span>Отправлены сборки на публикацию в RuStore и Google Play Console</span></label>
       </section>
     </div>

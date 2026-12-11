@@ -951,7 +951,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(workflowSrc.includes('VITE_STORE_CHANNEL: rustore')).toBe(true);
     expect(workflowSrc.includes('VITE_STORE_CHANNEL: google_play')).toBe(true);
     expect(workflowSrc.includes('bundleRelease')).toBe(true);
-    expect(workflowSrc.includes('CryptoBomzh-GooglePlay.aab')).toBe(true);
+    expect(workflowSrc.includes('CryptoHobo-GooglePlay.aab')).toBe(true);
   });
 });
 

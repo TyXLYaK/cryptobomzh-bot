@@ -43,7 +43,7 @@ jobs:
           VITE_PADDLE_CLIENT_TOKEN: ${{ vars.VITE_PADDLE_CLIENT_TOKEN || secrets.VITE_PADDLE_CLIENT_TOKEN }}
           VITE_PADDLE_ENV: ${{ vars.VITE_PADDLE_ENV || secrets.VITE_PADDLE_ENV || 'sandbox' }}
           VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL || 'https://cryptohobo.ru' }}
-          VITE_APK_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/CryptoBomzh.apk
+          VITE_APK_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/CryptoHobo.apk
         run: |
           PKG_VER=$(node -e "console.log(require('./package.json').version || '1.0.0')")
           export VITE_APP_VERSION="${PKG_VER}.${GITHUB_RUN_NUMBER}"
