@@ -16,8 +16,10 @@ import {
   RefreshCw,
   Send,
   Share2,
+  Shield,
   Snowflake,
   Sun,
+  Timer,
   Trophy,
   WifiOff,
   Wrench,
@@ -25,6 +27,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  formatLapTimeMs,
   getRaceRankTitle,
   getUnlockedRaceCarIds,
   interpolateTrackPose,
@@ -33,13 +36,18 @@ import {
   RACE_CAR_SPECS,
   RACE_DAILY_REWARD_CAP,
   RACE_ENTRY_FEE_USD,
+  RACE_ERS_BOOST_COST,
+  RACE_ERS_DEFEND_COST,
+  RACE_FASTEST_LAP_MMR_BONUS,
   RACE_PERKS,
   RACE_PRIZES_USD,
   RACE_TICK_MS,
+  RACE_TRACK_ORDER,
   RACE_TRACKS,
   RACE_UPGRADES,
   sanitizeRaceRoomCode,
   type RaceCarClassFilter,
+  type RaceLapRecordEntry,
   type RaceLeaderboardEntry,
   type RaceMode,
   type RacePaceMode,
@@ -55,6 +63,7 @@ import {
   buyRaceUpgradeRemote,
   controlRaceRemote,
   createRaceRoomRemote,
+  fetchRaceLapRecords,
   fetchRaceLeaderboard,
   fetchRaceProfile,
   fetchRaceRoom,
@@ -163,6 +172,21 @@ function computeRacerSvgCoords(
   };
 }
 
+function computeSafetyCarSvgCoords(
+  leaderTotalM: number,
+  track: (typeof RACE_TRACKS)[RaceTrackId]
+): { x: number; y: number; angleDeg: number } {
+  const scTotalM = leaderTotalM + 34;
+  const lapDist = ((scTotalM % track.lapLengthM) + track.lapLengthM) % track.lapLengthM;
+  const pct = Math.max(0, Math.min(0.9995, lapDist / track.lapLengthM));
+  const pose = interpolateTrackPose(track.svgPoints, pct);
+  return {
+    x: pose.x,
+    y: pose.y,
+    angleDeg: pose.angleDeg,
+  };
+}
+
 function mapRaceError(code: string | undefined, isEn: boolean): string {
   switch (code) {
     case 'offline':
@@ -247,8 +271,16 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   const [room, setRoom] = useState<RaceRoomView | null>(null);
   const [economy, setEconomy] = useState<RaceEconomySnapshot | null>(null);
   const [leaderboard, setLeaderboard] = useState<RaceLeaderboardEntry[]>([]);
+  const [lapRecords, setLapRecords] = useState<RaceLapRecordEntry[]>([]);
+  const [lbTab, setLbTab] = useState<'mmr' | 'laps'>('mmr');
+  const [lbTrack, setLbTrack] = useState<RaceTrackId>('avenue');
+  const [lbClass, setLbClass] = useState<RaceCarClassFilter>('all');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Quick solo bot race form
+  const [quickBotTrack, setQuickBotTrack] = useState<RaceTrackId>('avenue');
+  const [quickBotClass, setQuickBotClass] = useState<RaceCarClassFilter>('all');
 
   // Create room form
   const [createOpen, setCreateOpen] = useState(false);
@@ -274,6 +306,8 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   const lastPollRttRef = useRef<number>(80);
   const racerGroupRefs = useRef<Record<number, SVGGElement | null>>({});
   const racerBodyRefs = useRef<Record<number, SVGGElement | null>>({});
+  const scGroupRef = useRef<SVGGElement | null>(null);
+  const scBodyRef = useRef<SVGGElement | null>(null);
   const animAnchorRef = useRef<{
     roomCode: string;
     tick: number;
@@ -282,6 +316,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     racers: RaceRoomView['racers'];
     status: string;
     trackId: RaceTrackId;
+    safetyCarTicks: number;
   } | null>(null);
 
   const mutationEpochRef = useRef(0);
@@ -297,6 +332,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     pace?: RacePaceMode;
     pitCompound?: RaceTireCompound | null;
     activateErs?: boolean;
+    activateDefend?: boolean;
   } | null>(null);
 
   const economyCallbackRef = useRef(onSyncEconomy);
@@ -343,14 +379,33 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     }
   }, [hasOnlineSession, applyEconomy]);
 
+  const loadLapRecords = useCallback(
+    async (trackId: RaceTrackId, carClass: RaceCarClassFilter) => {
+      if (!hasOnlineSession) return;
+      setLoading(true);
+      try {
+        const records = await fetchRaceLapRecords(trackId, carClass);
+        if (records) setLapRecords(records);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [hasOnlineSession]
+  );
+
   useEffect(() => {
     if (!hasOnlineSession) return;
     void loadLobby();
   }, [hasOnlineSession]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (subtab === 'leaderboard') void loadLeaderboard();
-  }, [subtab, loadLeaderboard]);
+    if (subtab !== 'leaderboard') return;
+    if (lbTab === 'mmr') {
+      void loadLeaderboard();
+    } else {
+      void loadLapRecords(lbTrack, lbClass);
+    }
+  }, [subtab, lbTab, lbTrack, lbClass, loadLeaderboard, loadLapRecords]);
 
   // Handle pending invite code from chat/URL
   useEffect(() => {
@@ -365,7 +420,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       if (res.ok && res.room) {
         setRoom(res.room);
         applyEconomy(res.myEconomy);
-        playSfx('click');
+        playSfx('nav');
       } else if (res.error === 'wrong_password') {
         setPwPromptCode(clean);
       } else {
@@ -495,17 +550,30 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       racers: room.racers,
       status: room.status,
       trackId: room.trackId,
+      safetyCarTicks: room.safetyCarTicks || 0,
     };
 
     const track = RACE_TRACKS[room.trackId] || RACE_TRACKS.avenue;
+    let leaderTotalM = 0;
     for (const r of room.racers) {
       const gEl = racerGroupRefs.current[r.slot];
-      if (!gEl) continue;
       const totalM = nextDist[r.slot] ?? r.totalDistanceM;
+      if (totalM > leaderTotalM) leaderTotalM = totalM;
+      if (!gEl) continue;
       const coords = computeRacerSvgCoords(r, totalM, track);
       gEl.setAttribute('transform', `translate(${coords.x.toFixed(2)}, ${coords.y.toFixed(2)})`);
       const bEl = racerBodyRefs.current[r.slot];
       if (bEl) bEl.setAttribute('transform', `rotate(${coords.angleDeg.toFixed(1)})`);
+    }
+    if ((room.safetyCarTicks || 0) > 0 && scGroupRef.current) {
+      const scCoords = computeSafetyCarSvgCoords(leaderTotalM, track);
+      scGroupRef.current.setAttribute(
+        'transform',
+        `translate(${scCoords.x.toFixed(2)}, ${scCoords.y.toFixed(2)})`
+      );
+      if (scBodyRef.current) {
+        scBodyRef.current.setAttribute('transform', `rotate(${scCoords.angleDeg.toFixed(1)})`);
+      }
     }
   }, [room]);
 
@@ -523,6 +591,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         const maxExtrapSec = Math.max(1.8, (anchor.tickMs / 1000) * 1.9);
         const elapsedSec = Math.min(maxExtrapSec, Math.max(0, (now - anchor.snapshotAtMs) / 1000));
         const track = RACE_TRACKS[anchor.trackId] || RACE_TRACKS.avenue;
+        let leaderM = 0;
 
         for (const r of anchor.racers) {
           let nextM: number;
@@ -542,6 +611,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             }
           }
           animDistRef.current[r.slot] = nextM;
+          if (nextM > leaderM) leaderM = nextM;
 
           const gEl = racerGroupRefs.current[r.slot];
           if (gEl) {
@@ -549,6 +619,17 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             gEl.setAttribute('transform', `translate(${coords.x.toFixed(2)}, ${coords.y.toFixed(2)})`);
             const bEl = racerBodyRefs.current[r.slot];
             if (bEl) bEl.setAttribute('transform', `rotate(${coords.angleDeg.toFixed(1)})`);
+          }
+        }
+
+        if (anchor.safetyCarTicks > 0 && scGroupRef.current) {
+          const scCoords = computeSafetyCarSvgCoords(leaderM, track);
+          scGroupRef.current.setAttribute(
+            'transform',
+            `translate(${scCoords.x.toFixed(2)}, ${scCoords.y.toFixed(2)})`
+          );
+          if (scBodyRef.current) {
+            scBodyRef.current.setAttribute('transform', `rotate(${scCoords.angleDeg.toFixed(1)})`);
           }
         }
       } else {
@@ -580,6 +661,32 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     [economy?.highestCarId, state.carId]
   );
 
+  const handleQuickBotRace = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const tr = RACE_TRACKS[quickBotTrack] || RACE_TRACKS.avenue;
+      const res = await createRaceRoomRemote({
+        title: isEn ? `Bots · ${tr.enName}` : `Боты · ${tr.ruName}`,
+        trackId: quickBotTrack,
+        carClass: quickBotClass,
+        mode: 'practice',
+        fillBots: true,
+        isPublic: false,
+        quickStart: true,
+      });
+      if (res.ok && res.room) {
+        setRoom(res.room);
+        applyEconomy(res.myEconomy);
+        playSfx('work');
+      } else {
+        notify(mapRaceError(res.error, isEn));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateRoom = async () => {
     if (busy) return;
     setBusy(true);
@@ -599,7 +706,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         setCreateOpen(false);
         setCreateTitle('');
         setCreatePw('');
-        playSfx('trade');
+        playSfx('work');
       } else {
         notify(mapRaceError(res.error, isEn));
       }
@@ -620,7 +727,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         setPwPromptCode(null);
         setPwPromptInput('');
         setJoinCode('');
-        playSfx('click');
+        playSfx('nav');
       } else if (res.error === 'wrong_password' && !pw) {
         setPwPromptCode(clean);
       } else {
@@ -656,7 +763,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       const res = await startRaceRemote(room.code);
       if (res.ok && res.room) {
         setRoom(res.room);
-        playSfx('trade');
+        playSfx('race');
       } else {
         notify(mapRaceError(res.error, isEn));
       }
@@ -674,7 +781,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     if (!room) return;
     const roomCode = room.code;
     mutationEpochRef.current += 1;
-    playSfx('click');
+    playSfx('toggle');
 
     setRoom((prev) => {
       if (!prev || prev.code !== roomCode || !prev.me) return prev;
@@ -721,22 +828,42 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     pace?: RacePaceMode;
     pitCompound?: RaceTireCompound | null;
     activateErs?: boolean;
+    activateDefend?: boolean;
   }) => {
     if (!room) return;
     const roomCode = room.code;
     mutationEpochRef.current += 1;
-    playSfx(patch.activateErs ? 'trade' : 'click');
+    playSfx(patch.activateErs ? 'race' : 'toggle');
 
     setRoom((prev) => {
       if (!prev || prev.code !== roomCode || !prev.me) return prev;
+      const myDefendTicks = prev.me.ersDefendTicks || 0;
+      const isPunctured = Boolean(prev.me.punctured);
+      const isScActive = (prev.safetyCarTicks || 0) > 0;
       const canBoost =
         patch.activateErs === true &&
+        !isScActive &&
         prev.me.ersBoostTicks === 0 &&
-        prev.me.ers >= 25 &&
-        prev.me.pitRemainingTicks === 0;
-      const nextErs = canBoost ? Number(Math.max(0, prev.me.ers - 25).toFixed(1)) : prev.me.ers;
-      const boostDurationTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
-      const nextBoostTicks = canBoost ? boostDurationTicks : prev.me.ersBoostTicks;
+        myDefendTicks === 0 &&
+        prev.me.ers >= RACE_ERS_BOOST_COST &&
+        prev.me.pitRemainingTicks === 0 &&
+        !isPunctured;
+      const canDefend =
+        !canBoost &&
+        !isScActive &&
+        patch.activateDefend === true &&
+        myDefendTicks === 0 &&
+        prev.me.ersBoostTicks === 0 &&
+        prev.me.ers >= RACE_ERS_DEFEND_COST &&
+        prev.me.pitRemainingTicks === 0 &&
+        !isPunctured;
+
+      const ersCost = canBoost ? RACE_ERS_BOOST_COST : canDefend ? RACE_ERS_DEFEND_COST : 0;
+      const nextErs = ersCost > 0 ? Number(Math.max(0, prev.me.ers - ersCost).toFixed(1)) : prev.me.ers;
+      const durTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
+      const nextBoostTicks = canBoost ? durTicks : prev.me.ersBoostTicks;
+      const nextDefendTicks = canDefend ? durTicks : myDefendTicks;
+
       const nextMe = {
         ...prev.me,
         pace: patch.pace !== undefined ? patch.pace : prev.me.pace,
@@ -744,6 +871,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           patch.pitCompound !== undefined ? patch.pitCompound : prev.me.pitQueuedCompound,
         ers: nextErs,
         ersBoostTicks: nextBoostTicks,
+        ersDefendTicks: nextDefendTicks,
       };
       const nextRacers = prev.racers.map((r) => {
         if (r.isBot || r.slot !== prev.me?.slot) return r;
@@ -753,16 +881,24 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           pitQueuedCompound: nextMe.pitQueuedCompound,
           ers: nextErs,
           ersBoostTicks: nextBoostTicks,
+          ersDefendTicks: nextDefendTicks,
         };
       });
       return { ...prev, me: nextMe, racers: nextRacers };
     });
 
     const prevQ = controlQueuedPatchRef.current || {};
+    const nextActivateErs = patch.activateDefend
+      ? false
+      : Boolean(prevQ.activateErs || patch.activateErs);
+    const nextActivateDefend = patch.activateErs
+      ? false
+      : Boolean(prevQ.activateDefend || patch.activateDefend);
     controlQueuedPatchRef.current = {
       ...prevQ,
       ...patch,
-      activateErs: Boolean(prevQ.activateErs || patch.activateErs),
+      activateErs: nextActivateErs,
+      activateDefend: nextActivateDefend,
     };
     if (controlFlushActiveRef.current) return;
 
@@ -817,7 +953,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             highestCarId: economy?.highestCarId || state.carId,
           });
         }
-        playSfx('trade');
+        playSfx('race');
         notify(isEn ? 'Upgrade installed!' : 'Улучшение установлено!');
       } else {
         notify(mapRaceError(res.error, isEn));
@@ -853,10 +989,12 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   }
 
   const activeTrack = room ? RACE_TRACKS[room.trackId] : RACE_TRACKS[createTrack];
+  const isLiveRacing = subtab === 'race' && room?.status === 'racing';
 
   return (
-    <div data-tour="race-lobby" className="space-y-3">
-      {/* Compact Header & Subtab Switcher */}
+    <div data-tour="race-lobby" className={isLiveRacing ? 'space-y-2' : 'space-y-3'}>
+      {/* Compact Header & Subtab Switcher (hidden during active racing so Track + Controls fit 1 screen) */}
+      {!isLiveRacing && (
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -881,7 +1019,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setRulesOpen(true)}
+            onClick={() => {
+              playSfx('toggle');
+              setRulesOpen(true);
+            }}
             className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center gap-1 text-xs font-bold shrink-0"
             title={isEn ? 'Race Rules' : 'Правила'}
           >
@@ -902,7 +1043,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               key={tab.id}
               type="button"
               onClick={() => {
-                playSfx('click');
+                playSfx('nav');
                 setSubtab(tab.id);
               }}
               className={`min-h-[38px] px-2 rounded-lg text-[11px] font-extrabold whitespace-nowrap truncate transition ${
@@ -916,6 +1057,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           ))}
         </div>
       </div>
+      )}
 
       {/* ========================= SUBTAB: RACE / ROOM ========================= */}
       {subtab === 'race' && !room && (
@@ -961,28 +1103,36 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               </button>
             </div>
 
-            {createOpen && (
+            {createOpen && (() => {
+              const selTrack = RACE_TRACKS[createTrack] || RACE_TRACKS.avenue;
+              return (
               <div
                 onClick={(e) => e.target === e.currentTarget && setCreateOpen(false)}
                 className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
                 role="dialog"
                 aria-modal="true"
               >
-                <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-emerald-500/45 flex flex-col overflow-hidden shadow-2xl unlock-enter">
-                  <div className="sm:hidden pt-2 pb-0.5 bg-[#070a12] flex justify-center">
+                <div className="w-full sm:max-w-md max-h-[90vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-emerald-500/45 flex flex-col overflow-hidden shadow-2xl unlock-enter">
+                  <div className="sm:hidden pt-1.5 pb-0.5 bg-[#070a12] flex justify-center">
                     <span className="w-10 h-1 rounded-full bg-slate-600/70" />
                   </div>
-                  <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-lg shrink-0">
-                        🏎️
-                      </div>
+                  <div className="px-3.5 py-2.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-base leading-none shrink-0">🏎️</span>
                       <div className="min-w-0">
                         <div className="font-extrabold text-sm text-white leading-tight truncate">
                           {isEn ? 'Create Grand Prix' : 'Новый заезд · Гран-При'}
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {isEn ? 'Choose track, car class and format' : 'Выбери трассу, класс авто и формат'}
+                        <div className="text-[10.5px] text-slate-400 font-mono-num truncate">
+                          {isEn ? selTrack.enName : selTrack.ruName} · {selTrack.totalLaps}{' '}
+                          {isEn ? 'laps' : 'кр.'} ·{' '}
+                          {createMode === 'ranked'
+                            ? isEn
+                              ? `Ranked $${RACE_ENTRY_FEE_USD}`
+                              : `Рейтинг $${RACE_ENTRY_FEE_USD}`
+                            : isEn
+                              ? 'Practice $0'
+                              : 'Тренировка $0'}
                         </div>
                       </div>
                     </div>
@@ -990,158 +1140,182 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       type="button"
                       onClick={() => setCreateOpen(false)}
                       aria-label={isEn ? 'Close' : 'Закрыть'}
-                      className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
+                      className="w-8 h-8 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
 
-                  <div className="p-4 space-y-4 overflow-y-auto custom-scroll">
-                    {/* Title */}
-                    <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2">
-                      <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                        {isEn ? 'Race title (optional)' : 'Название заезда'}
-                      </label>
-                      <input
-                        type="text"
-                        value={createTitle}
-                        onChange={(e) => setCreateTitle(e.target.value)}
-                        maxLength={36}
-                        placeholder={isEn ? 'Midnight Sprint' : 'Ночной спринт'}
-                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-emerald-400 outline-none text-xs font-semibold text-white placeholder:text-slate-500 transition"
-                      />
+                  <div className="p-3 space-y-3 overflow-y-auto custom-scroll">
+                    {/* Format Segmented Control */}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSfx('toggle');
+                          setCreateMode('ranked');
+                        }}
+                        className={`min-h-[46px] px-2.5 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
+                          createMode === 'ranked'
+                            ? 'bg-amber-500/18 border-amber-400/60 text-amber-100'
+                            : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold">
+                          {isEn ? `🏆 Ranked $${RACE_ENTRY_FEE_USD}` : `🏆 Рейтинг $${RACE_ENTRY_FEE_USD}`}
+                        </div>
+                        <div className="text-[10px] opacity-80 font-mono-num truncate">
+                          {isEn
+                            ? `$${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]} + MMR`
+                            : `Призы $${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]}`}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSfx('toggle');
+                          setCreateMode('practice');
+                        }}
+                        className={`min-h-[46px] px-2.5 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
+                          createMode === 'practice'
+                            ? 'bg-sky-500/18 border-sky-400/60 text-sky-100'
+                            : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold">
+                          {isEn ? '🤖 Practice $0' : '🤖 Тренировка $0'}
+                        </div>
+                        <div className="text-[10px] opacity-80 truncate">
+                          {isEn ? 'No MMR risk · Lap records' : 'Без риска MMR · рекорды круга'}
+                        </div>
+                      </button>
                     </div>
 
-                    {/* Circuit */}
-                    <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2.5">
-                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                        {isEn ? 'Circuit' : 'Трасса'}
+                    {/* 2-Column Visual Circuit Grid with Mini SVG Outlines */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
+                        <span className="uppercase tracking-wide">
+                          {isEn ? 'Circuit' : 'Трасса'}
+                        </span>
+                        <span className="font-mono-num text-slate-300">
+                          {selTrack.straightWeight >= 0.6
+                            ? isEn
+                              ? 'Speed'
+                              : 'Скорость'
+                            : selTrack.cornerWeight >= 0.55
+                              ? isEn
+                                ? 'Technical'
+                                : 'Виражи'
+                              : isEn
+                                ? 'Balanced'
+                                : 'Баланс'}{' '}
+                          · {isEn ? 'Wear' : 'Износ'} {selTrack.wearMul.toFixed(1)}x · 🌧️
+                          {selTrack.baseRainChance}%
+                        </span>
                       </div>
-                      <div className="grid grid-cols-1 gap-2">
-                        {(Object.values(RACE_TRACKS) as Array<(typeof RACE_TRACKS)[RaceTrackId]>).map((tr) => (
-                          <button
-                            key={tr.id}
-                            type="button"
-                            onClick={() => setCreateTrack(tr.id)}
-                            className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left transition active:scale-[0.98] ${
-                              createTrack === tr.id
-                                ? 'bg-emerald-500/18 border-emerald-400/60 text-white'
-                                : 'bg-[#0c101b] border-slate-800 text-slate-300 hover:border-slate-700'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-extrabold truncate">
-                                {isEn ? tr.enName : tr.ruName}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {RACE_TRACK_ORDER.map((tid) => {
+                          const tr = RACE_TRACKS[tid];
+                          const selected = createTrack === tr.id;
+                          return (
+                            <button
+                              key={tr.id}
+                              type="button"
+                              onClick={() => {
+                                playSfx('toggle');
+                                setCreateTrack(tr.id);
+                              }}
+                              className={`min-h-[54px] px-2.5 py-1.5 rounded-xl border flex items-center gap-2 text-left transition active:scale-[0.98] ${
+                                selected
+                                  ? 'bg-emerald-500/18 border-emerald-400/65 text-white'
+                                  : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
+                              }`}
+                            >
+                              <svg
+                                viewBox="0 0 320 150"
+                                className="w-11 h-7 shrink-0 opacity-90"
+                                aria-hidden="true"
+                              >
+                                <polygon
+                                  points={tr.svgPoints.map((p) => `${p[0]},${p[1]}`).join(' ')}
+                                  fill="none"
+                                  stroke={selected ? '#34d399' : '#64748b'}
+                                  strokeWidth="16"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[11px] font-extrabold leading-tight truncate">
+                                  {isEn ? tr.enName : tr.ruName}
+                                </div>
+                                <div className="text-[10px] text-slate-400 font-mono-num truncate">
+                                  {tr.totalLaps} {isEn ? 'L' : 'кр.'} · 🌧️{tr.baseRainChance}%
+                                </div>
                               </div>
-                              <div className="text-[11px] text-slate-400 font-mono-num">
-                                {tr.totalLaps} {isEn ? 'laps' : 'кругов'} · {isEn ? 'Rain' : 'Дождь'} {tr.baseRainChance}%
-                              </div>
-                            </div>
-                            {createTrack === tr.id && (
-                              <Check className="w-4 h-4 text-emerald-300 shrink-0" />
-                            )}
-                          </button>
-                        ))}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
-                    {/* Format */}
-                    <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2.5">
-                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                        {isEn ? 'Format' : 'Формат'}
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setCreateMode('ranked')}
-                          className={`min-h-[54px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
-                            createMode === 'ranked'
-                              ? 'bg-amber-500/18 border-amber-400/60 text-amber-100'
-                              : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          <div className="text-xs font-extrabold">
-                            {isEn ? `Ranked $${RACE_ENTRY_FEE_USD}` : `Рейтинг $${RACE_ENTRY_FEE_USD}`}
-                          </div>
-                          <div className="text-[10px] opacity-80 font-mono-num">
-                            {isEn
-                              ? `Prizes $${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]}`
-                              : `Призы $${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]}`}
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCreateMode('practice')}
-                          className={`min-h-[54px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
-                            createMode === 'practice'
-                              ? 'bg-sky-500/18 border-sky-400/60 text-sky-100'
-                              : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          <div className="text-xs font-extrabold">
-                            {isEn ? 'Practice $0' : 'Тренировка $0'}
-                          </div>
-                          <div className="text-[10px] opacity-80">
-                            {isEn ? 'Free test & AI bots' : 'Тест тачек без риска'}
-                          </div>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Car Class visual grid */}
-                    <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2.5">
+                    {/* Car Class Single-Row 4-Column Switcher */}
+                    <div className="space-y-1">
                       <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
                         {isEn ? 'Car Class' : 'Класс авто'}
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
                         {(
                           [
-                            { id: 'all', ru: 'Все + BoP', en: 'All + BoP', subRu: 'Автобаланс', subEn: 'Balanced' },
-                            { id: 'D', ru: 'Класс D', en: 'Class D', subRu: 'Улица', subEn: 'Street' },
-                            { id: 'B', ru: 'Класс B', en: 'Class B', subRu: 'Тюнинг', subEn: 'Tuner' },
-                            { id: 'S', ru: 'Класс S', en: 'Class S', subRu: 'Суперкар', subEn: 'Supercar' },
+                            { id: 'all', ru: 'Все BoP', en: 'All BoP' },
+                            { id: 'D', ru: 'Класс D', en: 'Class D' },
+                            { id: 'B', ru: 'Класс B', en: 'Class B' },
+                            { id: 'S', ru: 'Класс S', en: 'Class S' },
                           ] as const
                         ).map((cls) => (
                           <button
                             key={cls.id}
                             type="button"
-                            onClick={() => setCreateClass(cls.id)}
-                            className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
+                            onClick={() => {
+                              playSfx('toggle');
+                              setCreateClass(cls.id);
+                            }}
+                            className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition ${
                               createClass === cls.id
-                                ? 'bg-indigo-500/20 border-indigo-400/60 text-indigo-100'
-                                : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                                ? 'bg-indigo-500/25 border border-indigo-400/55 text-indigo-100'
+                                : 'text-slate-400 hover:text-white border border-transparent'
                             }`}
                           >
-                            <div className="text-xs font-extrabold">{isEn ? cls.en : cls.ru}</div>
-                            <div className="text-[10px] opacity-75">{isEn ? cls.subEn : cls.subRu}</div>
+                            {isEn ? cls.en : cls.ru}
                           </button>
                         ))}
                       </div>
                     </div>
 
-                    {/* Toggles */}
-                    <div className="space-y-2">
+                    {/* Compact 2-Column Switches */}
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         role="switch"
                         aria-checked={createFillBots}
-                        onClick={() => setCreateFillBots((v) => !v)}
-                        className="w-full flex items-center justify-between gap-3 rounded-2xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700 px-3.5 py-3 text-left transition"
+                        onClick={() => {
+                          playSfx('toggle');
+                          setCreateFillBots((v) => !v);
+                        }}
+                        className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                          createFillBots
+                            ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
+                            : 'bg-[#070a12] border-slate-800 text-slate-400'
+                        }`}
                       >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-white">
-                            {isEn ? 'Fill empty slots with AI bots' : 'Добить пустые места ботами'}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {isEn ? 'Auto-fill starting grid up to 4 cars' : 'Автоматически до 4 машин на старте'}
-                          </div>
-                        </div>
+                        <span className="text-[11px] font-bold truncate">
+                          {isEn ? 'AI Bots (to 4)' : 'Боты до 4'}
+                        </span>
                         <span
-                          className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                          className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
                             createFillBots ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
                           }`}
                         >
-                          <span className="w-5 h-5 rounded-full bg-white shadow" />
+                          <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
                         </span>
                       </button>
 
@@ -1149,50 +1323,63 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         type="button"
                         role="switch"
                         aria-checked={createPublic}
-                        onClick={() => setCreatePublic((v) => !v)}
-                        className="w-full flex items-center justify-between gap-3 rounded-2xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700 px-3.5 py-3 text-left transition"
+                        onClick={() => {
+                          playSfx('toggle');
+                          setCreatePublic((v) => !v);
+                        }}
+                        className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                          createPublic
+                            ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
+                            : 'bg-[#070a12] border-slate-800 text-slate-400'
+                        }`}
                       >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-white">
-                            {isEn ? 'Public starting grid' : 'Открытая комната'}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {createPublic
-                              ? isEn
-                                ? 'Anyone in lobby can join'
-                                : 'Видна всем в списке заездов'
-                              : isEn
-                                ? 'Private — join by code only'
-                                : 'Приватная — вход только по коду'}
-                          </div>
-                        </div>
+                        <span className="text-[11px] font-bold truncate">
+                          {createPublic
+                            ? isEn
+                              ? 'Public'
+                              : 'Открытая'
+                            : isEn
+                              ? 'Private'
+                              : 'Приватная'}
+                        </span>
                         <span
-                          className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                          className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
                             createPublic ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
                           }`}
                         >
-                          <span className="w-5 h-5 rounded-full bg-white shadow" />
+                          <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
                         </span>
                       </button>
+                    </div>
 
+                    {/* Slim Optional Title + Private Password */}
+                    <div className={createPublic ? '' : 'grid grid-cols-2 gap-1.5'}>
+                      <input
+                        type="text"
+                        value={createTitle}
+                        onChange={(e) => setCreateTitle(e.target.value)}
+                        maxLength={36}
+                        placeholder={isEn ? 'Title (optional)' : 'Название (необязательно)'}
+                        className="w-full min-h-[38px] px-3 rounded-xl bg-[#070a12] border border-slate-800 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
+                      />
                       {!createPublic && (
                         <input
                           type="text"
                           value={createPw}
                           onChange={(e) => setCreatePw(e.target.value)}
                           maxLength={24}
-                          placeholder={isEn ? 'Password (optional)' : 'Пароль комнаты (необязательно)'}
-                          className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500"
+                          placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
+                          className="w-full min-h-[38px] px-3 rounded-xl bg-[#070a12] border border-slate-800 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
                         />
                       )}
                     </div>
                   </div>
 
-                  <div className="px-4 py-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
+                  <div className="px-3.5 py-2.5 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setCreateOpen(false)}
-                      className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
+                      className="min-h-[42px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
                     >
                       {isEn ? 'Cancel' : 'Отмена'}
                     </button>
@@ -1200,14 +1387,98 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       type="button"
                       onClick={() => void handleCreateRoom()}
                       disabled={busy}
-                      className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
+                      className="flex-1 min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
                     >
                       {isEn ? 'Launch Grid' : 'Создать заезд'}
                     </button>
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
+          </div>
+
+          {/* Solo Bot Time-Trial / Practice Card */}
+          <div className="rounded-2xl bg-[#0c101b] border border-sky-500/35 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <Timer className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span>{isEn ? 'Solo Race vs AI Bots ($0)' : 'Быстрый заезд с ботами ($0)'}</span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {isEn
+                    ? 'Global MMR unchanged · best lap counts toward Track Lap Records'
+                    : 'Без изменения MMR · лучший круг идёт в рейтинг трассы'}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {RACE_TRACK_ORDER.map((tid) => {
+                const tr = RACE_TRACKS[tid];
+                const active = quickBotTrack === tid;
+                return (
+                  <button
+                    key={tid}
+                    type="button"
+                    onClick={() => {
+                      playSfx('toggle');
+                      setQuickBotTrack(tid);
+                    }}
+                    className={`min-h-[44px] px-2.5 py-1.5 rounded-xl border text-left transition ${
+                      active
+                        ? 'bg-sky-500/20 border-sky-400/60 text-white'
+                        : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="text-[11px] font-extrabold truncate">
+                      {isEn ? tr.enName : tr.ruName}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-mono-num">
+                      {tr.totalLaps} {isEn ? 'laps' : 'кр.'} · 🌧️{tr.baseRainChance}%
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+              {(
+                [
+                  { id: 'all', ru: 'Все BoP', en: 'All' },
+                  { id: 'D', ru: 'Класс D', en: 'Class D' },
+                  { id: 'B', ru: 'Класс B', en: 'Class B' },
+                  { id: 'S', ru: 'Класс S', en: 'Class S' },
+                ] as const
+              ).map((cls) => (
+                <button
+                  key={cls.id}
+                  type="button"
+                  onClick={() => {
+                    playSfx('toggle');
+                    setQuickBotClass(cls.id);
+                  }}
+                  className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition ${
+                    quickBotClass === cls.id
+                      ? 'bg-indigo-500/25 border border-indigo-400/50 text-indigo-100'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  {isEn ? cls.en : cls.ru}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleQuickBotRace()}
+              className="w-full min-h-[42px] rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
+            >
+              <Flag className="w-4 h-4" />
+              <span>{isEn ? 'Start Bot Race ($0)' : 'Гонять с ботами ($0)'}</span>
+            </button>
           </div>
 
           {/* Open Races List */}
@@ -1276,8 +1547,9 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
       {/* ========================= INSIDE ACTIVE RACE ROOM ========================= */}
       {subtab === 'race' && room && (
-        <div className="space-y-2.5">
-          {/* Room Header */}
+        <div className={isLiveRacing ? 'space-y-2' : 'space-y-2.5'}>
+          {/* Room Header (hidden while live racing — merged into 1-line cockpit bar) */}
+          {!isLiveRacing && (
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -1363,6 +1635,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* WAITING GRID */}
           {room.status === 'waiting' && (
@@ -1504,7 +1777,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                           {isEn ? spec.enName : spec.ruName}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono-num">
-                          ⚡{spec.topSpeed} · 🛞{spec.tireSave} · 🌧️{spec.wetGrip}
+                          ⚡{spec.topSpeed} · 🛡️{spec.defense} · 🛞{spec.tireSave}
                         </div>
                       </button>
                     );
@@ -1610,59 +1883,156 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               : null;
             const myTireMeta = myRacer ? TIRE_META[myRacer.tireCompound] || TIRE_META.medium : null;
             const myTempMeta = myRacer ? getTempMeta(myRacer.tireTemp, isEn) : null;
+            const scTicks = room.safetyCarTicks || 0;
+            const isSc = scTicks > 0 && room.status === 'racing';
+            const scSec = Math.max(1, Math.ceil((scTicks * (room.tickMs || RACE_TICK_MS)) / 1000));
+            const scReasonText =
+              room.safetyCarReason === 'storm'
+                ? isEn
+                  ? 'Heavy rain aquaplaning'
+                  : 'Сильный ливень'
+                : isEn
+                  ? 'Track debris'
+                  : 'Обломки на трассе';
+            const leaderTotalM = Math.max(
+              0,
+              ...room.racers.map((r) =>
+                room.status === 'racing'
+                  ? (animDistRef.current[r.slot] ?? r.totalDistanceM)
+                  : r.totalDistanceM
+              )
+            );
+            const scInitialCoords = isSc
+              ? computeSafetyCarSvgCoords(leaderTotalM, activeTrack)
+              : null;
+            const ersPct = myRacer ? Math.max(0, Math.min(100, Math.round(myRacer.ers))) : 0;
 
             return (
-            <div className="space-y-2.5">
-              {/* Unified Cockpit: Track Header + Live 2D Circuit + Pit-Wall Controls */}
-              <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-white font-mono-num">
+            <div className="space-y-2">
+              {/* Unified 1-Screen Cockpit: Slim Header + Telemetry + Live 2D Circuit + Non-Bulky Pit-Wall Controls */}
+              <div
+                className={`rounded-2xl bg-[#0c101b] border p-2.5 space-y-1.5 ${
+                  isSc ? 'border-amber-400/60' : 'border-slate-800/90'
+                }`}
+              >
+                {/* Row 0: Slim 1-Line Race Bar */}
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-extrabold text-white font-mono-num shrink-0">
                       {room.status === 'finished'
                         ? isEn
                           ? 'CHECKERED FLAG'
-                          : 'ФИНИШ ГРАН-ПРИ'
+                          : 'ФИНИШ'
                         : `${isEn ? 'LAP' : 'КРУГ'} ${Math.min(
                             activeTrack.totalLaps,
                             Math.max(1, ...room.racers.map((r) => r.lap + 1))
                           )}/${activeTrack.totalLaps}`}
                     </span>
-                    {myRacer && myTireMeta && myTempMeta && (
-                      <span className="px-2 py-0.5 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-mono-num flex items-center gap-1.5">
-                        <span className="font-extrabold text-emerald-300">
-                          {isEn ? `P${myRacer.position}` : `${myRacer.position} место`}
-                        </span>
-                        <span className={`font-bold ${myTireMeta.color}`}>
-                          {isEn ? myTireMeta.enShort : myTireMeta.ruShort} {Math.round(myRacer.tireWear)}%
-                        </span>
-                        <span className={myTempMeta.cls}>{Math.round(myRacer.tireTemp)}°</span>
-                      </span>
-                    )}
+                    <span className="text-slate-600 shrink-0" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-300 truncate">
+                      {isEn ? activeTrack.enName : activeTrack.ruName}
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                    {room.weather === 'rain' ? (
-                      <span className="text-sky-300 flex items-center gap-1">
-                        <CloudRain className="w-3.5 h-3.5" />
-                        {isEn ? 'Wet Track' : 'Дождь'}
-                      </span>
-                    ) : room.weather === 'cloudy' ? (
-                      <span className="text-slate-300 flex items-center gap-1">
-                        <Snowflake className="w-3.5 h-3.5" />
-                        {isEn ? 'Overcast' : 'Пасмурно'}
-                      </span>
-                    ) : (
-                      <span className="text-amber-300 flex items-center gap-1">
-                        <Sun className="w-3.5 h-3.5" />
-                        {isEn ? 'Dry Track' : 'Сухо'}
-                      </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[11px] font-bold flex items-center gap-1">
+                      {room.weather === 'rain' ? (
+                        <span className="text-sky-300 flex items-center gap-0.5">
+                          <CloudRain className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Wet' : 'Дождь'}</span>
+                        </span>
+                      ) : room.weather === 'cloudy' ? (
+                        <span className="text-slate-300 flex items-center gap-0.5">
+                          <Snowflake className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Cloud' : 'Обл.'}</span>
+                        </span>
+                      ) : (
+                        <span className="text-amber-300 flex items-center gap-0.5">
+                          <Sun className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Dry' : 'Сухо'}</span>
+                        </span>
+                      )}
+                    </span>
+                    {room.status === 'racing' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx('toggle');
+                            setRulesOpen(true);
+                          }}
+                          aria-label={isEn ? 'Rules' : 'Правила'}
+                          className="w-7 h-7 rounded-lg bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center"
+                        >
+                          <HelpCircle className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLeaveConfirmOpen(true)}
+                          aria-label={isEn ? 'Leave race' : 'Выйти'}
+                          className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 flex items-center justify-center"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
 
+                {/* Slim Safety Car Yellow-Flag Strip */}
+                {isSc && (
+                  <div className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/50 flex items-center justify-between gap-2 text-[11px] font-bold text-amber-200">
+                    <span className="truncate">
+                      🟡 SC · {scReasonText} ·{' '}
+                      {isEn ? 'Cheap pit window!' : 'Выгодный пит-стоп!'}
+                    </span>
+                    <span className="font-mono-num text-amber-300 shrink-0">{scSec}s</span>
+                  </div>
+                )}
+
+                {/* Unboxed 1-Line Telemetry Strip */}
+                {myRacer && myTireMeta && myTempMeta && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-slate-300">
+                    <span className="font-extrabold text-emerald-300">
+                      {isEn ? `P${myRacer.position}` : `${myRacer.position} место`}
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className={`font-bold ${myTireMeta.color}`}>
+                      {isEn ? myTireMeta.enShort : myTireMeta.ruShort} {Math.round(myRacer.tireWear)}%
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className={myTempMeta.cls}>{Math.round(myRacer.tireTemp)}°</span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="text-amber-300 font-bold">⚡{ersPct}%</span>
+                    {myRacer.bestLapMs != null && (
+                      <>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-200">⏱️{formatLapTimeMs(myRacer.bestLapMs)}</span>
+                      </>
+                    )}
+                    {myRacer.punctured && (
+                      <span className="text-rose-400 font-extrabold">
+                        💥{isEn ? 'PUNCTURE' : 'ПРОКОЛ'}
+                      </span>
+                    )}
+                    {(myRacer.ersDefendTicks || 0) > 0 && !myRacer.punctured && (
+                      <span className="text-sky-300 font-extrabold">
+                        🛡️{isEn ? 'DEFEND' : 'ЗАЩИТА'}
+                      </span>
+                    )}
+                    {myRacer.inSlipstream && !myRacer.punctured && !isSc && (
+                      <span className="text-emerald-300 font-bold">
+                        💨{isEn ? 'DRAFT' : 'СЛИПСТРИМ'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {/* Live 2D SVG Track Map (60 FPS requestAnimationFrame direct DOM interpolation) */}
                 <div className="relative rounded-xl bg-[#070a12] border border-slate-800/80 overflow-hidden">
-                  <svg viewBox="0 0 320 150" className="w-full h-[126px] sm:h-[154px]">
+                  <svg viewBox="0 0 320 150" className="w-full h-[116px] sm:h-[144px]">
                     {/* Track Outer Curb / Shoulder */}
                     <polygon
                       points={activeTrack.svgPoints.map((p) => `${p[0]},${p[1]}`).join(' ')}
@@ -1679,12 +2049,12 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       strokeWidth="11"
                       strokeLinejoin="round"
                     />
-                    {/* Racing Centerline */}
+                    {/* Racing Centerline (amber dashed during Safety Car) */}
                     <polygon
                       points={activeTrack.svgPoints.map((p) => `${p[0]},${p[1]}`).join(' ')}
                       fill="none"
-                      stroke="rgba(255,255,255,0.16)"
-                      strokeWidth="1"
+                      stroke={isSc ? 'rgba(251,191,36,0.55)' : 'rgba(255,255,255,0.16)'}
+                      strokeWidth={isSc ? '1.6' : '1'}
                       strokeDasharray="4 4"
                       strokeLinejoin="round"
                     />
@@ -1697,6 +2067,49 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       stroke="#f8fafc"
                       strokeWidth="2.5"
                     />
+                    {/* Safety Car Pace Vehicle (when active) */}
+                    {isSc && scInitialCoords && (
+                      <g
+                        ref={scGroupRef}
+                        transform={`translate(${scInitialCoords.x.toFixed(2)}, ${scInitialCoords.y.toFixed(2)})`}
+                      >
+                        <circle
+                          r="12"
+                          fill="none"
+                          stroke="#fbbf24"
+                          strokeWidth="1.4"
+                          strokeDasharray="3 2"
+                          opacity="0.9"
+                        />
+                        <g
+                          ref={scBodyRef}
+                          transform={`rotate(${scInitialCoords.angleDeg.toFixed(1)})`}
+                        >
+                          <rect
+                            x="-9"
+                            y="-5"
+                            width="18"
+                            height="10"
+                            rx="3.5"
+                            fill="#f59e0b"
+                            stroke="#fef3c7"
+                            strokeWidth="1.5"
+                          />
+                          {/* Amber lightbar */}
+                          <rect x="-1.5" y="-4" width="3" height="8" rx="1" fill="#fef08a" />
+                        </g>
+                        <text
+                          x="0"
+                          y="2.2"
+                          textAnchor="middle"
+                          fontSize="5.8"
+                          fontWeight="900"
+                          fill="#070a12"
+                        >
+                          SC
+                        </text>
+                      </g>
+                    )}
                     {/* Racer Cars (sorted so player's car draws on top) */}
                     {[...room.racers]
                       .sort(
@@ -1712,6 +2125,8 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         const isMe = Boolean(room.me && r.slot === room.me.slot);
                         const col = SLOT_COLORS[r.slot % SLOT_COLORS.length];
                         const isBoosting = r.ersBoostTicks > 0;
+                        const isDefending = (r.ersDefendTicks || 0) > 0;
+                        const isPunctured = Boolean(r.punctured);
                         const isPitting = r.pitRemainingTicks > 0;
                         return (
                           <g
@@ -1723,11 +2138,30 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                           >
                             {isMe && (
                               <circle
-                                r="11"
+                                r="11.5"
                                 fill="none"
                                 stroke="#ffffff"
                                 strokeWidth="1.4"
                                 opacity="0.82"
+                              />
+                            )}
+                            {isDefending && !isPitting && (
+                              <circle
+                                r="9.8"
+                                fill="none"
+                                stroke="#38bdf8"
+                                strokeWidth="1.7"
+                                opacity="0.92"
+                              />
+                            )}
+                            {isPunctured && !isPitting && (
+                              <circle
+                                r="10.2"
+                                fill="none"
+                                stroke="#f43f5e"
+                                strokeWidth="1.6"
+                                strokeDasharray="3 2"
+                                opacity="0.95"
                               />
                             )}
                             {isPitting && (
@@ -1760,7 +2194,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                                 height="9.6"
                                 rx="4.2"
                                 fill={col}
-                                stroke={isBoosting ? '#fde68a' : '#070a12'}
+                                stroke={isBoosting ? '#fde68a' : isDefending ? '#7dd3fc' : '#070a12'}
                                 strokeWidth="1.5"
                               />
                               {/* Front windshield / nose direction indicator */}
@@ -1785,14 +2219,23 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   </svg>
                 </div>
 
-                {/* Pit-Wall Controls RIGHT BELOW Track Map so map & controls fit 1 screen! */}
+                {/* Compact Non-Bulky Pit-Wall Controls RIGHT BELOW Track Map */}
                 {room.status === 'racing' && room.me && (
-                  <div className="space-y-2 pt-0.5">
+                  <div className="space-y-1.5 pt-0.5">
+                    {room.me.punctured && (
+                      <div className="px-2 py-1 rounded-lg bg-rose-500/20 border border-rose-400/60 text-rose-100 text-[11px] font-bold">
+                        {isEn
+                          ? '💥 Tyre puncture! Pick fresh tyres below to pit now.'
+                          : '💥 Прокол шины! Выберите новую резину ниже на пит-стоп.'}
+                      </div>
+                    )}
+
+                    {/* Row 1: Pace Mode (3 compact buttons) */}
                     <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
-                          { id: 'conserve', ru: 'Беречь', en: 'Conserve', icon: Snowflake },
-                          { id: 'balanced', ru: 'Баланс', en: 'Balanced', icon: Gauge },
+                          { id: 'conserve', ru: 'Беречь', en: 'Save', icon: Snowflake },
+                          { id: 'balanced', ru: 'Баланс', en: 'Norm', icon: Gauge },
                           { id: 'push', ru: 'Атака', en: 'Push', icon: Flame },
                         ] as const
                       ).map((pm) => {
@@ -1803,13 +2246,13 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                             key={pm.id}
                             type="button"
                             onClick={() => void handleRaceControl({ pace: pm.id })}
-                            className={`min-h-[42px] px-2 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1 transition ${
+                            className={`min-h-[38px] px-2 rounded-xl border text-[11.5px] font-extrabold flex items-center justify-center gap-1 transition active:scale-[0.98] ${
                               active
                                 ? pm.id === 'push'
-                                  ? 'bg-rose-500/20 border-rose-400 text-rose-100'
+                                  ? 'bg-rose-500/22 border-rose-400 text-rose-100'
                                   : pm.id === 'conserve'
-                                    ? 'bg-sky-500/20 border-sky-400 text-sky-100'
-                                    : 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
+                                    ? 'bg-sky-500/22 border-sky-400 text-sky-100'
+                                    : 'bg-emerald-500/22 border-emerald-400 text-emerald-100'
                                 : 'bg-[#070a12] border-slate-800 text-slate-300'
                             }`}
                           >
@@ -1820,83 +2263,141 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       })}
                     </div>
 
-                    {/* ERS Boost + Pit-Stop Tires */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {/* Row 2: ERS Attack (-25%) + Defense (-20%) with subtle charge bar */}
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         disabled={
+                          isSc ||
                           room.me.ersBoostTicks > 0 ||
-                          room.me.ers < 25 ||
-                          room.me.pitRemainingTicks > 0
+                          (room.me.ersDefendTicks || 0) > 0 ||
+                          room.me.ers < RACE_ERS_BOOST_COST ||
+                          room.me.pitRemainingTicks > 0 ||
+                          Boolean(room.me.punctured)
                         }
                         onClick={() => void handleRaceControl({ activateErs: true })}
-                        className={`min-h-[42px] px-3 rounded-xl border text-xs font-extrabold flex items-center justify-between transition ${
+                        className={`relative overflow-hidden min-h-[38px] px-2.5 rounded-xl border text-[11.5px] font-extrabold flex items-center justify-between gap-1 transition active:scale-[0.98] ${
                           room.me.ersBoostTicks > 0
                             ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                            : room.me.ers >= 25
+                            : !isSc &&
+                                (room.me.ersDefendTicks || 0) === 0 &&
+                                !room.me.punctured &&
+                                room.me.ers >= RACE_ERS_BOOST_COST
                               ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950'
                               : 'bg-[#070a12] border-slate-800 text-slate-500'
                         }`}
                       >
-                        <span className="flex items-center gap-1.5">
-                          <Zap className="w-4 h-4" />
-                          <span>
-                            {room.me.ersBoostTicks > 0
+                        <span className="flex items-center gap-1 min-w-0 truncate relative z-10">
+                          <Zap className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {isSc
                               ? isEn
-                                ? 'ERS BOOSTING'
-                                : 'УСКОРЕНИЕ АКТИВНО'
-                              : isEn
-                                ? 'Deploy ERS (-25%)'
-                                : 'Ускорение (-25%)'}
+                                ? 'SC · Locked'
+                                : 'SC · Закрыт'
+                              : room.me.ersBoostTicks > 0
+                                ? isEn
+                                  ? 'BOOSTING'
+                                  : 'УСКОРЕНИЕ'
+                                : isEn
+                                  ? `Boost -${RACE_ERS_BOOST_COST}%`
+                                  : `Ускорение -${RACE_ERS_BOOST_COST}%`}
                           </span>
                         </span>
-                        <span className="font-mono-num">{Math.round(room.me.ers)}%</span>
+                        <span className="font-mono-num shrink-0 relative z-10">{ersPct}%</span>
                       </button>
 
-                      <div className="flex items-center gap-1">
-                        <span className="text-[11px] font-bold text-slate-400 shrink-0 mr-0.5 flex items-center gap-1">
-                          <Wrench className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Pit:' : 'Пит-стоп:'}</span>
+                      <button
+                        type="button"
+                        disabled={
+                          isSc ||
+                          (room.me.ersDefendTicks || 0) > 0 ||
+                          room.me.ersBoostTicks > 0 ||
+                          room.me.ers < RACE_ERS_DEFEND_COST ||
+                          room.me.pitRemainingTicks > 0 ||
+                          Boolean(room.me.punctured)
+                        }
+                        onClick={() => void handleRaceControl({ activateDefend: true })}
+                        className={`relative overflow-hidden min-h-[38px] px-2.5 rounded-xl border text-[11.5px] font-extrabold flex items-center justify-between gap-1 transition active:scale-[0.98] ${
+                          (room.me.ersDefendTicks || 0) > 0
+                            ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                            : !isSc &&
+                                room.me.ersBoostTicks === 0 &&
+                                !room.me.punctured &&
+                                room.me.ers >= RACE_ERS_DEFEND_COST
+                              ? 'bg-sky-500 hover:bg-sky-400 border-sky-400 text-slate-950'
+                              : 'bg-[#070a12] border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1 min-w-0 truncate relative z-10">
+                          <Shield className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {isSc
+                              ? isEn
+                                ? 'SC · Locked'
+                                : 'SC · Закрыт'
+                              : (room.me.ersDefendTicks || 0) > 0
+                                ? isEn
+                                  ? 'DEFENDING'
+                                  : 'ОБОРОНА'
+                                : isEn
+                                  ? `Defend -${RACE_ERS_DEFEND_COST}%`
+                                  : `Защита -${RACE_ERS_DEFEND_COST}%`}
+                          </span>
                         </span>
-                        {(['soft', 'medium', 'hard', 'wet'] as RaceTireCompound[]).map((c) => {
-                          const queued = room.me?.pitQueuedCompound === c;
-                          const tm = TIRE_META[c];
-                          return (
-                            <button
-                              key={c}
-                              type="button"
-                              onClick={() =>
-                                void handleRaceControl({ pitCompound: queued ? null : c })
-                              }
-                              className={`flex-1 min-h-[42px] px-1 rounded-xl border text-[10.5px] sm:text-[11px] font-extrabold whitespace-nowrap transition ${
-                                queued
-                                  ? `${tm.bg} ${tm.color} ring-1 ring-white/40`
+                        <span className="font-mono-num shrink-0 relative z-10">{ersPct}%</span>
+                      </button>
+                    </div>
+
+                    {/* Row 3: Pit-Stop Tires */}
+                    <div className="flex items-center gap-1">
+                      <span
+                        className={`text-[10.5px] font-extrabold shrink-0 mr-0.5 flex items-center gap-1 ${
+                          isSc ? 'text-amber-300' : 'text-slate-400'
+                        }`}
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                        <span>{isSc ? (isEn ? 'SC Pit' : 'SC Пит') : isEn ? 'Pit' : 'Пит'}</span>
+                      </span>
+                      {(['soft', 'medium', 'hard', 'wet'] as RaceTireCompound[]).map((c) => {
+                        const queued = room.me?.pitQueuedCompound === c;
+                        const tm = TIRE_META[c];
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() =>
+                              void handleRaceControl({ pitCompound: queued ? null : c })
+                            }
+                            className={`flex-1 min-h-[36px] px-1 rounded-xl border text-[10.5px] sm:text-[11px] font-extrabold whitespace-nowrap transition active:scale-[0.98] ${
+                              queued
+                                ? `${tm.bg} ${tm.color} ring-1 ring-white/40`
+                                : isSc
+                                  ? 'bg-[#070a12] border-amber-500/35 text-slate-200 hover:border-amber-400'
                                   : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-600'
-                              }`}
-                            >
-                              {isEn ? tm.enShort : tm.ruShort}
-                            </button>
-                          );
-                        })}
-                      </div>
+                            }`}
+                          >
+                            {isEn ? tm.enShort : tm.ruShort}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
-                {/* Next Weather Window Hint */}
+                {/* Slim 1-Line Forecast + Queued Pit Footer */}
                 {room.status === 'racing' && (
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400 pt-0.5">
-                    <span>
-                      {isEn ? 'Forecast (laps)' : 'Прогноз (по кругам)'}:{' '}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] text-slate-400 font-mono-num">
+                    <span className="truncate">
+                      {isEn ? 'Rain' : 'Прогноз'}:{' '}
                       {room.forecast
-                        .map((w) => `${w.fromLap}–${w.toLap}: ${w.rainChancePct}%🌧️`)
+                        .map((w) => `${w.fromLap}–${w.toLap}:${w.rainChancePct}%🌧️`)
                         .join(' · ')}
                     </span>
                     {room.me?.pitQueuedCompound && (
-                      <span className="text-amber-300 font-bold">
+                      <span className="text-amber-300 font-bold shrink-0">
                         {isEn
-                          ? `Pit queued: ${TIRE_META[room.me.pitQueuedCompound].en}`
-                          : `Пит-стоп в конце круга: ${TIRE_META[room.me.pitQueuedCompound].ru}`}
+                          ? `Pit → ${TIRE_META[room.me.pitQueuedCompound].enShort}`
+                          : `Пит → ${TIRE_META[room.me.pitQueuedCompound].ruShort}`}
                       </span>
                     )}
                   </div>
@@ -1904,16 +2405,32 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               </div>
 
               {/* Finished Podium & Rematch Actions */}
-              {room.status === 'finished' && (
+              {room.status === 'finished' && (() => {
+                const flRacer =
+                  room.fastestLapSlot !== null && room.fastestLapSlot !== undefined
+                    ? room.racers.find((x) => x.slot === room.fastestLapSlot)
+                    : null;
+                return (
                 <div className="rounded-2xl bg-[#0c101b] border border-emerald-400/40 p-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-slate-200">
-                    {room.mode === 'ranked'
-                      ? isEn
-                        ? 'Ranked rewards & driver rating updated on the server.'
-                        : 'Призы и рейтинг гонщика начислены сервером.'
-                      : isEn
-                        ? 'Practice session complete.'
-                        : 'Тренировочный заезд завершён.'}
+                  <div className="text-xs text-slate-200 space-y-0.5">
+                    <div>
+                      {room.mode === 'ranked'
+                        ? isEn
+                          ? 'Ranked rewards & driver rating updated on the server.'
+                          : 'Призы и рейтинг гонщика начислены сервером.'
+                        : isEn
+                          ? 'Bot practice complete (MMR unchanged; best lap saved to Track Records).'
+                          : 'Тренировка завершена (общий MMR не изменён, лучший круг записан в рейтинг трассы).'}
+                    </div>
+                    {flRacer && room.fastestLapMs && (
+                      <div className="text-[11px] font-mono-num text-amber-300 font-bold">
+                        ⚡ {isEn ? 'Fastest lap' : 'Лучший круг'}: {flRacer.nick} ·{' '}
+                        {formatLapTimeMs(room.fastestLapMs)}
+                        {room.mode === 'ranked' && !flRacer.isBot
+                          ? ` (+${RACE_FASTEST_LAP_MMR_BONUS} MMR)`
+                          : ''}
+                      </div>
+                    )}
                   </div>
                   <div className="flex gap-2 w-full sm:w-auto">
                     <button
@@ -1939,7 +2456,8 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     </button>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* 4-Driver Live Telemetry & Standings (below controls) */}
               <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-1.5">
@@ -1950,6 +2468,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     const tMeta = TIRE_META[r.tireCompound] || TIRE_META.medium;
                     const tempMeta = getTempMeta(r.tireTemp, isEn);
                     const carSpec = RACE_CAR_SPECS[r.carId];
+                    const hasFastestLap =
+                      room.fastestLapSlot !== null &&
+                      room.fastestLapSlot !== undefined &&
+                      room.fastestLapSlot === r.slot;
                     const prizeUsd =
                       room.status === 'finished' && room.mode === 'ranked'
                         ? RACE_PRIZES_USD[Math.max(0, Math.min(3, r.position - 1))] || 0
@@ -1974,11 +2496,21 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                             <div className="text-xs font-extrabold text-white truncate">
                               {r.nick}
                               {r.ersBoostTicks > 0 && ' ⚡'}
+                              {(r.ersDefendTicks || 0) > 0 && ' 🛡️'}
+                              {r.inSlipstream && ' 💨'}
+                              {r.punctured && ' 💥'}
                               {r.pitRemainingTicks > 0 && (isEn ? ' (PIT)' : ' (БОКСЫ)')}
                             </div>
-                            <div className="text-[10px] text-slate-400 truncate">
+                            <div className="text-[10px] text-slate-400 truncate font-mono-num">
                               {carSpec ? (isEn ? carSpec.enName : carSpec.ruName) : r.carId} ·{' '}
                               <span className={tempMeta.cls}>{tempMeta.text}</span>
+                              {r.bestLapMs != null && (
+                                <span className={hasFastestLap ? ' text-amber-300 font-bold' : ''}>
+                                  {' · '}
+                                  {hasFastestLap ? '⚡' : '⏱️'}
+                                  {formatLapTimeMs(r.bestLapMs)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -2175,7 +2707,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         {isEn ? spec.enTrait : spec.ruTrait}
                       </div>
                       <div className="text-[10px] font-mono-num text-slate-300 mt-1">
-                        ⚡{spec.topSpeed} · 🎯{spec.cornering} · 🛞{spec.tireSave} · 🌧️{spec.wetGrip}
+                        ⚡{spec.topSpeed} · 🎯{spec.cornering} · 🛡️{spec.defense} · 🛞{spec.tireSave} · 🌧️{spec.wetGrip}
                       </div>
                     </div>
                   </div>
@@ -2189,66 +2721,222 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       {/* ========================= SUBTAB: LEADERBOARD ========================= */}
       {subtab === 'leaderboard' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <Trophy className="w-4 h-4 text-amber-300" />
+              {lbTab === 'mmr' ? (
+                <Trophy className="w-4 h-4 text-amber-300" />
+              ) : (
+                <Timer className="w-4 h-4 text-sky-300" />
+              )}
               <h3 className="text-xs font-extrabold text-white">
-                {isEn ? 'Global Driver Standings' : 'Общий рейтинг гонщиков'}
+                {lbTab === 'mmr'
+                  ? isEn
+                    ? 'Global Driver Standings'
+                    : 'Общий рейтинг гонщиков'
+                  : isEn
+                    ? 'Track Best Lap Records'
+                    : 'Рекорды лучшего круга'}
               </h3>
             </div>
             <button
               type="button"
-              onClick={() => void loadLeaderboard()}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+              onClick={() =>
+                lbTab === 'mmr'
+                  ? void loadLeaderboard()
+                  : void loadLapRecords(lbTrack, lbClass)
+              }
+              className="min-h-[34px] min-w-[34px] text-xs text-slate-400 hover:text-white flex items-center justify-center"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
 
-          {leaderboard.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">
-              {isEn
-                ? 'No ranked races finished yet. Be the first on the podium!'
-                : 'Рейтинговых заездов пока не было — станьте первым в таблице!'}
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {leaderboard.map((row) => {
-                const fav = RACE_CAR_SPECS[row.favoriteCarId] || RACE_CAR_SPECS.car_none;
-                return (
-                  <div
-                    key={row.userId}
-                    className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-between gap-2"
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('toggle');
+                setLbTab('mmr');
+              }}
+              className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition ${
+                lbTab === 'mmr'
+                  ? 'bg-amber-500/20 border border-amber-400/50 text-amber-100'
+                  : 'text-slate-400 hover:text-white border border-transparent'
+              }`}
+            >
+              {isEn ? '🏆 Global MMR' : '🏆 Общий MMR'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('toggle');
+                setLbTab('laps');
+              }}
+              className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition ${
+                lbTab === 'laps'
+                  ? 'bg-sky-500/20 border border-sky-400/50 text-sky-100'
+                  : 'text-slate-400 hover:text-white border border-transparent'
+              }`}
+            >
+              {isEn ? '⏱️ Best Laps' : '⏱️ Лучшие круги'}
+            </button>
+          </div>
+
+          {lbTab === 'mmr' &&
+            (leaderboard.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-400">
+                {isEn
+                  ? 'No ranked races finished yet. Be the first on the podium!'
+                  : 'Рейтинговых заездов пока не было — станьте первым в таблице!'}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {leaderboard.map((row) => {
+                  const fav = RACE_CAR_SPECS[row.favoriteCarId] || RACE_CAR_SPECS.car_none;
+                  return (
+                    <div
+                      key={row.userId}
+                      className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 text-center text-xs font-extrabold font-mono-num text-amber-300 shrink-0">
+                          #{row.rank}
+                        </span>
+                        <AvatarDisplay avatar={row.avatar} sizeClass="w-8 h-8 rounded-full shrink-0" emojiClassName="text-base" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-white truncate">
+                            {row.displayName}{' '}
+                            {row.syndicateTag && (
+                              <span className="text-slate-400 font-normal">[{row.syndicateTag}]</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {isEn ? row.rankTitleEn : row.rankTitleRu} ·{' '}
+                            {isEn ? fav.enName : fav.ruName}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono-num shrink-0">
+                        <div className="text-xs font-extrabold text-emerald-300">
+                          {isEn ? `${row.mmr} MMR` : `${row.mmr} очков`}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          🏆{row.wins} · 🥇🥉{row.podiums} · {row.winRatePct}%
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+
+          {lbTab === 'laps' && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {RACE_TRACK_ORDER.map((tid) => {
+                  const tr = RACE_TRACKS[tid];
+                  const active = lbTrack === tid;
+                  return (
+                    <button
+                      key={tid}
+                      type="button"
+                      onClick={() => {
+                        playSfx('toggle');
+                        setLbTrack(tid);
+                      }}
+                      className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-left transition ${
+                        active
+                          ? 'bg-sky-500/20 border-sky-400/60 text-white'
+                          : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold truncate">
+                        {isEn ? tr.enName : tr.ruName}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono-num">
+                        {tr.totalLaps} {isEn ? 'laps' : 'кр.'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+                {(
+                  [
+                    { id: 'all', ru: 'Все', en: 'All' },
+                    { id: 'D', ru: 'Класс D', en: 'Class D' },
+                    { id: 'B', ru: 'Класс B', en: 'Class B' },
+                    { id: 'S', ru: 'Класс S', en: 'Class S' },
+                  ] as const
+                ).map((cls) => (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    onClick={() => {
+                      playSfx('toggle');
+                      setLbClass(cls.id);
+                    }}
+                    className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition ${
+                      lbClass === cls.id
+                        ? 'bg-indigo-500/25 border border-indigo-400/50 text-indigo-100'
+                        : 'text-slate-400 hover:text-white border border-transparent'
+                    }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-6 text-center text-xs font-extrabold font-mono-num text-amber-300 shrink-0">
-                        #{row.rank}
-                      </span>
-                      <AvatarDisplay avatar={row.avatar} sizeClass="w-8 h-8 rounded-full shrink-0" emojiClassName="text-base" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold text-white truncate">
-                          {row.displayName}{' '}
-                          {row.syndicateTag && (
-                            <span className="text-slate-400 font-normal">[{row.syndicateTag}]</span>
-                          )}
+                    {isEn ? cls.en : cls.ru}
+                  </button>
+                ))}
+              </div>
+
+              {lapRecords.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  {isEn
+                    ? 'No lap records set on this track and class yet.'
+                    : 'Рекордов круга для этой трассы и класса пока нет — установите первый!'}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {lapRecords.map((row) => {
+                    const car = RACE_CAR_SPECS[row.carId] || RACE_CAR_SPECS.car_none;
+                    return (
+                      <div
+                        key={`${row.userId}-${row.carClass}`}
+                        className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 text-center text-xs font-extrabold font-mono-num text-sky-300 shrink-0">
+                            #{row.rank}
+                          </span>
+                          <AvatarDisplay avatar={row.avatar} sizeClass="w-8 h-8 rounded-full shrink-0" emojiClassName="text-base" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {row.displayName}{' '}
+                              {row.syndicateTag && (
+                                <span className="text-slate-400 font-normal">[{row.syndicateTag}]</span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {isEn ? car.enName : car.ruName} · {row.carClass} ·{' '}
+                              {row.mode === 'ranked'
+                                ? isEn
+                                  ? 'Ranked'
+                                  : 'Рейтинг'
+                                : isEn
+                                  ? 'Bots'
+                                  : 'Боты'}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate">
-                          {isEn ? row.rankTitleEn : row.rankTitleRu} ·{' '}
-                          {isEn ? fav.enName : fav.ruName}
+                        <div className="text-right font-mono-num shrink-0">
+                          <div className="text-xs font-extrabold text-amber-300">
+                            ⚡ {formatLapTimeMs(row.bestLapMs)}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="text-right font-mono-num shrink-0">
-                      <div className="text-xs font-extrabold text-emerald-300">
-                        {isEn ? `${row.mmr} MMR` : `${row.mmr} очков`}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        🏆{row.wins} · 🥇🥉{row.podiums} · {row.winRatePct}%
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2270,23 +2958,28 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             <div className="text-xs text-slate-300 space-y-2 leading-relaxed">
               <p>
                 {isEn
-                  ? '1. Watch tyre wear & temperature: overheating (>92°C) or dropping below 25% ("the cliff") kills lap times.'
-                  : '1. Следите за износом и температурой шин: при перегреве (>92°C) или остатке <25% темп резко падает.'}
+                  ? '1. Watch tyre wear & temperature: overheating (>92°C) or dropping below 25% hurts pace, and below 15% risks a sudden tyre puncture.'
+                  : '1. Следите за износом и температурой шин: перегрев (>92°C) или остаток <25% замедляют болид, а <15% грозит проколом шины.'}
               </p>
               <p>
                 {isEn
-                  ? '2. Pit-stop timing: queue a new compound anytime — you pit automatically at the finish line. Switch to Wet before heavy rain!'
-                  : '2. Пит-стопы: выберите новую резину в боксах заранее — машина заедет на смену при пересечении линии. В дождь ставьте «Дождь»!'}
+                  ? '2. Pit-stop timing: queue fresh tyres anytime — you pit at the finish line. Switch to Wet in heavy rain!'
+                  : '2. Пит-стопы: выберите новую резину заранее — машина заедет в боксы на линии круга. При дожде ставьте «Дождь»!'}
               </p>
               <p>
                 {isEn
-                  ? '3. Use Conserve to cool tyres and charge ERS, then hit Push + ERS on the straight to overtake!'
-                  : '3. Копите заряд на режиме «Беречь» и включайте «Атака + Ускорение» для обгонов.'}
+                  ? `3. ERS Attack (-${RACE_ERS_BOOST_COST}%) boosts speed & uses slipstream, while Defense (-${RACE_ERS_DEFEND_COST}%) holds the inside line and blocks rival drafting based on your car's Defense stat.`
+                  : `3. ERS: «Ускорение» (-${RACE_ERS_BOOST_COST}%) и слипстрим дают обгон, а «Защита» (-${RACE_ERS_DEFEND_COST}%) перекрывает воздушный мешок сопернику с опорой на защиту авто.`}
               </p>
               <p>
                 {isEn
-                  ? `4. Ranked Entry: $${RACE_ENTRY_FEE_USD}. Rewards ($${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]}) apply up to ${RACE_DAILY_REWARD_CAP} times per day (2–4 human players required).`
-                  : `4. Рейтинговые заезды: взнос $${RACE_ENTRY_FEE_USD}, призы $${RACE_PRIZES_USD[0]} / $${RACE_PRIZES_USD[1]} / $${RACE_PRIZES_USD[2]} (лимит ${RACE_DAILY_REWARD_CAP} наград в день, нужно 2–4 живых игрока).`}
+                  ? `4. Ranked Entry: $${RACE_ENTRY_FEE_USD}, prizes $${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]} + ${RACE_FASTEST_LAP_MMR_BONUS} MMR for Fastest Lap. Solo Bot races ($0) do not change MMR, and best laps count toward Track Records.`
+                  : `4. Рейтинг: взнос $${RACE_ENTRY_FEE_USD}, призы $${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]} и +${RACE_FASTEST_LAP_MMR_BONUS} MMR за лучший круг. Заезды с ботами ($0) не меняют общий MMR, но записывают лучший круг в рекорды трасс.`}
+              </p>
+              <p>
+                {isEn
+                  ? '5. Safety Car (rare): triggered by track debris after a tyre puncture or a sudden heavy downpour while cars are on slicks. It bunches the pack, locks ERS & overtaking, cools tyres, and opens a cheap pit-stop window.'
+                  : '5. Машина безопасности (редко): выезжает из-за обломков после прокола шины или сильного ливня на сликах. Собирает пелотон, временно отключает ERS и обгоны и даёт выгодное окно для пит-стопа.'}
               </p>
             </div>
           </div>

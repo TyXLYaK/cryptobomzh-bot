@@ -16,6 +16,7 @@ import {
   Languages,
   Volume2,
   VolumeX,
+  Music,
   Flame,
   Target,
   Compass,
@@ -1275,6 +1276,7 @@ interface SettingsModalProps {
   isAdmin?: boolean;
   onClose: () => void;
   onToggleSound: () => void;
+  onToggleMusic?: () => void;
   onToggleHaptics?: () => void;
   onToggleLang: () => void;
   onToggleTgNotifications?: () => void;
@@ -1305,6 +1307,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isAdmin,
   onClose,
   onToggleSound,
+  onToggleMusic,
   onToggleHaptics,
   onToggleLang,
   onToggleTgNotifications,
@@ -1621,62 +1624,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {/* Compact Quick Toggles Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleSound}
-              className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
-                state.soundEnabled
-                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
-                  : 'bg-[#080b14] border-slate-800 text-slate-400'
-              }`}
-            >
-              {state.soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              <span>{en ? 'Sound' : 'Звук'}</span>
-            </button>
-
-            {onToggleHaptics && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={onToggleHaptics}
-                className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
-                  state.hapticsEnabled !== false
+                onClick={onToggleSound}
+                className={`flex-1 min-w-0 h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
+                  state.soundEnabled
                     ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
                     : 'bg-[#080b14] border-slate-800 text-slate-400'
                 }`}
               >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>{en ? 'Haptic' : 'Вибро'}</span>
+                {state.soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                <span className="truncate">{en ? 'Sound' : 'Звук'}</span>
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={onToggleLang}
-              className="h-11 px-2 rounded-xl bg-[#080b14] border border-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-slate-200 transition active:scale-95"
-            >
-              <Languages className="w-3.5 h-3.5 text-sky-400" />
-              <span>{state.lang.toUpperCase()}</span>
-            </button>
+              {onToggleMusic && (
+                <button
+                  type="button"
+                  onClick={onToggleMusic}
+                  className={`flex-1 min-w-0 h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
+                    state.musicEnabled !== false
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                      : 'bg-[#080b14] border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span className="truncate">{en ? 'Music' : 'Музыка'}</span>
+                </button>
+              )}
 
-            {onToggleTgNotifications && (
+              {onToggleHaptics && (
+                <button
+                  type="button"
+                  onClick={onToggleHaptics}
+                  className={`flex-1 min-w-0 h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
+                    state.hapticsEnabled !== false
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                      : 'bg-[#080b14] border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span className="truncate">{en ? 'Haptic' : 'Вибро'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={onToggleTgNotifications}
-                className={`h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
-                  state.tgNotificationsEnabled !== false
-                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
-                    : 'bg-[#080b14] border-slate-800 text-slate-400'
-                }`}
+                onClick={onToggleLang}
+                className="flex-1 min-w-0 h-11 px-2 rounded-xl bg-[#080b14] border border-slate-800 hover:border-slate-600 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-slate-200 transition active:scale-95"
               >
-                {state.tgNotificationsEnabled !== false ? (
-                  <Bell className="w-3.5 h-3.5" />
-                ) : (
-                  <BellOff className="w-3.5 h-3.5" />
-                )}
-                <span>{en ? 'Alerts' : isNativeApp() ? 'Уведомл.' : 'TG-бот'}</span>
+                <Languages className="w-3.5 h-3.5 text-sky-400" />
+                <span>{state.lang.toUpperCase()}</span>
               </button>
-            )}
+
+              {onToggleTgNotifications && (
+                <button
+                  type="button"
+                  onClick={onToggleTgNotifications}
+                  className={`flex-1 min-w-0 h-11 px-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition active:scale-95 ${
+                    state.tgNotificationsEnabled !== false
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                      : 'bg-[#080b14] border-slate-800 text-slate-400'
+                  }`}
+                >
+                  {state.tgNotificationsEnabled !== false ? (
+                    <Bell className="w-3.5 h-3.5" />
+                  ) : (
+                    <BellOff className="w-3.5 h-3.5" />
+                  )}
+                  <span className="truncate">{en ? 'Alerts' : isNativeApp() ? 'Уведомл.' : 'TG-бот'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Utility Actions */}

@@ -270,6 +270,10 @@ export function hydrateState(
     spotLimitOrders: Array.isArray(parsed.state.spotLimitOrders) ? parsed.state.spotLimitOrders : [],
     tradeHistory: Array.isArray(parsed.state.tradeHistory) ? parsed.state.tradeHistory : [],
     upgrades: { ...baseState.upgrades, ...(parsed.state.upgrades || {}) },
+    musicEnabled:
+      typeof parsed.state.musicEnabled === 'boolean'
+        ? parsed.state.musicEnabled
+        : parsed.state.soundEnabled !== false,
     tgNotificationsEnabled: parsed.state.tgNotificationsEnabled !== false,
     stats: {
       ...baseState.stats,

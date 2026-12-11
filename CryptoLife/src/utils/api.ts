@@ -8,9 +8,11 @@ import type {
   BattleshipRoomSummary,
   BattleshipRoomView,
   BattleshipShip,
+  BattleshipSkillId,
 } from '../core/battleship';
 import type {
   RaceCarClassFilter,
+  RaceLapRecordEntry,
   RaceLeaderboardEntry,
   RaceMode,
   RacePaceMode,
@@ -2844,6 +2846,7 @@ export interface BattleshipMutationResponse {
   ok: boolean;
   room?: BattleshipRoomView;
   outcome?: 'miss' | 'hit' | 'sunk';
+  sonarCount?: number;
   error?: string;
 }
 
@@ -2935,6 +2938,15 @@ export async function fireBattleshipShotRemote(
   y: number
 ): Promise<BattleshipMutationResponse> {
   return battleshipPost('/battleship/rooms/fire', { code, x, y });
+}
+
+export async function useBattleshipSkillRemote(
+  code: string,
+  skill: BattleshipSkillId,
+  x: number,
+  y: number
+): Promise<BattleshipMutationResponse> {
+  return battleshipPost('/battleship/rooms/skill', { code, skill, x, y });
 }
 
 export async function rematchBattleshipRemote(code: string): Promise<BattleshipMutationResponse> {
@@ -3034,6 +3046,18 @@ export async function fetchRaceLeaderboard(): Promise<RaceLeaderboardResponse | 
   };
 }
 
+export async function fetchRaceLapRecords(
+  trackId: RaceTrackId,
+  carClass: RaceCarClassFilter
+): Promise<RaceLapRecordEntry[] | null> {
+  if (!token) return null;
+  const qs = `?trackId=${encodeURIComponent(trackId)}&carClass=${encodeURIComponent(carClass)}`;
+  const res = await request(`/race/lap-records${qs}`);
+  const rows = Array.isArray(res?.entries) ? res.entries : Array.isArray(res?.records) ? res.records : null;
+  if (!res || !res.ok || !rows) return null;
+  return rows as RaceLapRecordEntry[];
+}
+
 export async function fetchRaceRooms(): Promise<RaceRoomsListResponse | null> {
   if (!token) return null;
   const res = await request('/race/rooms');
@@ -3074,6 +3098,7 @@ export async function createRaceRoomRemote(params: {
   fillBots: boolean;
   isPublic: boolean;
   password?: string;
+  quickStart?: boolean;
 }): Promise<RaceMutationResponse> {
   return racePost('/race/rooms/create', params);
 }
@@ -3108,6 +3133,7 @@ export async function controlRaceRemote(params: {
   pace?: RacePaceMode;
   pitCompound?: RaceTireCompound | null;
   activateErs?: boolean;
+  activateDefend?: boolean;
 }): Promise<RaceMutationResponse> {
   return racePost('/race/rooms/control', params);
 }

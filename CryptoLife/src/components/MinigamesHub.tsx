@@ -60,7 +60,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (activeGame !== 'mafia') playSfx('click');
+            if (activeGame !== 'mafia') playSfx('nav');
             onSelectGame('mafia');
           }}
           className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
@@ -83,7 +83,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (activeGame !== 'battleship') playSfx('click');
+            if (activeGame !== 'battleship') playSfx('nav');
             onSelectGame('battleship');
           }}
           className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
@@ -106,7 +106,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (activeGame !== 'race') playSfx('click');
+            if (activeGame !== 'race') playSfx('nav');
             onSelectGame('race');
           }}
           className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${

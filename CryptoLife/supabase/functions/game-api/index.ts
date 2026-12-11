@@ -12286,11 +12286,18 @@ Deno.serve(async (request) => {
 
       type EfBsShip = { x: number; y: number; len: number; dir: 'H' | 'V' };
       type EfBsShot = { x: number; y: number; kind: 'miss' | 'hit' | 'sunk' | 'auto_miss' };
+      type EfBsSkillId = 'sonar' | 'torpedo_h' | 'torpedo_v' | 'cross';
+      type EfBsSkills = { sonar: number; torpedo: number; cross: number };
+      type EfBsSonarScan = { x: number; y: number; count: number };
       type EfBsState = {
         hostShips: EfBsShip[];
         guestShips: EfBsShip[];
         hostShots: EfBsShot[];
         guestShots: EfBsShot[];
+        hostSkills: EfBsSkills;
+        guestSkills: EfBsSkills;
+        hostSonarScans: EfBsSonarScan[];
+        guestSonarScans: EfBsSonarScan[];
         rematchVotes: number[];
         lastEventRu: string;
         lastEventEn: string;
@@ -12407,8 +12414,11 @@ Deno.serve(async (request) => {
           { x: 8, y: 4, len: 1, dir: 'H' }, { x: 0, y: 6, len: 1, dir: 'H' },
         ];
       };
+      const efBsDefSkills = (): EfBsSkills => ({ sonar: 1, torpedo: 1, cross: 1 });
       const efBsEmptyState = (): EfBsState => ({
         hostShips: [], guestShips: [], hostShots: [], guestShots: [],
+        hostSkills: efBsDefSkills(), guestSkills: efBsDefSkills(),
+        hostSonarScans: [], guestSonarScans: [],
         rematchVotes: [], lastEventRu: '', lastEventEn: '',
       });
       const efBsNormState = (raw: unknown): EfBsState => {
@@ -12431,11 +12441,34 @@ Deno.serve(async (request) => {
                 return { x: Number(o.x), y: Number(o.y), kind };
               })
             : [];
+        const pSkills = (obj: unknown): EfBsSkills => {
+          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return efBsDefSkills();
+          const s = obj as Record<string, unknown>;
+          const clamp = (v: unknown) => Number.isInteger(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : 1;
+          return { sonar: clamp(s.sonar), torpedo: clamp(s.torpedo), cross: clamp(s.cross) };
+        };
+        const pScans = (a: unknown): EfBsSonarScan[] => {
+          if (!Array.isArray(a)) return [];
+          const out: EfBsSonarScan[] = [];
+          for (const it of a) {
+            if (!it || typeof it !== 'object') continue;
+            const o = it as Record<string, unknown>;
+            const x = Number(o.x), y = Number(o.y), count = Number(o.count);
+            if (Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(count) && x >= 0 && x < BS_GRID && y >= 0 && y < BS_GRID && count >= 0 && count <= 9) {
+              out.push({ x, y, count });
+            }
+          }
+          return out;
+        };
         return {
           hostShips: pShips(r.hostShips),
           guestShips: pShips(r.guestShips),
           hostShots: pShots(r.hostShots),
           guestShots: pShots(r.guestShots),
+          hostSkills: pSkills(r.hostSkills),
+          guestSkills: pSkills(r.guestSkills),
+          hostSonarScans: pScans(r.hostSonarScans),
+          guestSonarScans: pScans(r.guestSonarScans),
           rematchVotes: Array.isArray(r.rematchVotes) ? r.rematchVotes.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [],
           lastEventRu: typeof r.lastEventRu === 'string' ? r.lastEventRu.slice(0, 220) : '',
           lastEventEn: typeof r.lastEventEn === 'string' ? r.lastEventEn.slice(0, 220) : '',
@@ -12490,6 +12523,68 @@ Deno.serve(async (request) => {
           nextShots,
           allSunk: efBsRemaining(targetShips, nextShots) === 0,
         };
+      };
+      const efBsSkillCells = (skill: EfBsSkillId, x: number, y: number): Array<{ x: number; y: number }> => {
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= BS_GRID || y < 0 || y >= BS_GRID) return [];
+        const offsets: Array<[number, number]> =
+          skill === 'sonar'
+            ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
+            : skill === 'torpedo_h'
+              ? [[-1, 0], [0, 0], [1, 0]]
+              : skill === 'torpedo_v'
+                ? [[0, -1], [0, 0], [0, 1]]
+                : [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]];
+        const out: Array<{ x: number; y: number }> = [];
+        for (const [dx, dy] of offsets) {
+          const nx = x + dx, ny = y + dy;
+          if (nx >= 0 && nx < BS_GRID && ny >= 0 && ny < BS_GRID) out.push({ x: nx, y: ny });
+        }
+        return out;
+      };
+      const efBsApplySonar = (targetShips: EfBsShip[], existingShots: EfBsShot[], existingScans: EfBsSonarScan[], x: number, y: number) => {
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= BS_GRID || y < 0 || y >= BS_GRID) {
+          return { ok: false as const, error: 'invalid_coord' };
+        }
+        if (existingScans.some((sc) => sc.x === x && sc.y === y)) {
+          return { ok: false as const, error: 'already_scanned' };
+        }
+        const hitKeys = new Set(existingShots.filter((s) => s.kind === 'hit' || s.kind === 'sunk').map((s) => `${s.x},${s.y}`));
+        const intact = new Set<string>();
+        for (const sh of targetShips) {
+          for (const c of efBsShipCells(sh)) {
+            const k = `${c.x},${c.y}`;
+            if (!hitKeys.has(k)) intact.add(k);
+          }
+        }
+        let count = 0;
+        for (const c of efBsSkillCells('sonar', x, y)) if (intact.has(`${c.x},${c.y}`)) count += 1;
+        return { ok: true as const, count, nextScans: [...existingScans, { x, y, count }] };
+      };
+      const efBsApplySalvo = (targetShips: EfBsShip[], existing: EfBsShot[], skill: 'torpedo_h' | 'torpedo_v' | 'cross', x: number, y: number) => {
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= BS_GRID || y < 0 || y >= BS_GRID) {
+          return { ok: false as const, error: 'invalid_coord' };
+        }
+        const taken = new Set(existing.map((s) => `${s.x},${s.y}`));
+        const pattern = efBsSkillCells(skill, x, y).filter((c) => !taken.has(`${c.x},${c.y}`));
+        if (pattern.length === 0) return { ok: false as const, error: 'already_shot' };
+        let running = existing.map((s) => ({ ...s }));
+        let hitCount = 0;
+        const sunkShips: EfBsShip[] = [];
+        let allSunk = false;
+        for (const c of pattern) {
+          const res = efBsApplyShot(targetShips, running, c.x, c.y);
+          if (!res.ok) continue;
+          running = res.nextShots;
+          if (res.outcome === 'hit') hitCount += 1;
+          else if (res.outcome === 'sunk') {
+            hitCount += 1;
+            if (res.sunkShip) sunkShips.push(res.sunkShip);
+            if (res.allSunk) { allSunk = true; break; }
+          }
+        }
+        const outcome: 'miss' | 'hit' | 'sunk' = sunkShips.length > 0 ? 'sunk' : hitCount > 0 ? 'hit' : 'miss';
+        const keepTurn = !allSunk && skill !== 'cross' && hitCount > 0;
+        return { ok: true as const, outcome, hitCount, sunkShips, nextShots: running, allSunk, keepTurn };
       };
       const efBsPickRandomCell = (shots: EfBsShot[]) => {
         const taken = new Set(shots.map((s) => `${s.x},${s.y}`));
@@ -12677,6 +12772,9 @@ Deno.serve(async (request) => {
             revealedEnemyShips,
             myShipsRemaining: efBsRemaining(myShips, incomingShots),
             enemyShipsRemaining: efBsRemaining(enemyShips, myShots),
+            mySkills: isHost ? gs.hostSkills : gs.guestSkills,
+            enemySkills: isHost ? gs.guestSkills : gs.hostSkills,
+            mySonarScans: isHost ? gs.hostSonarScans : gs.guestSonarScans,
             rematchVoted: gs.rematchVotes.includes(viewerUid),
             opponentRematchVoted: Boolean(oppUid && gs.rematchVotes.includes(oppUid)),
           },
@@ -13053,6 +13151,119 @@ Deno.serve(async (request) => {
         return json({ ok: true, outcome: shotRes.outcome, room: view }, 200, origin);
       }
 
+      if (action === 'battleship/rooms/skill' && request.method === 'POST') {
+        const body = await readBody(request, 1_500);
+        const code = efBsSanitizeCode(body?.code);
+        const sRaw = body?.skill;
+        const skill: EfBsSkillId | null =
+          sRaw === 'sonar' || sRaw === 'torpedo_h' || sRaw === 'torpedo_v' || sRaw === 'cross' ? sRaw : null;
+        if (!skill) return json({ ok: false, error: 'invalid_skill' }, 400, origin);
+        const x = Number(body?.x);
+        const y = Number(body?.y);
+
+        const { data: rRaw } = await db
+          .from('battleship_rooms')
+          .select('*')
+          .eq('code', code)
+          .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+          .maybeSingle();
+        if (!rRaw) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        const room = await efBsAdvanceIfDue(rRaw as Record<string, unknown>);
+        if (String(room.status) !== 'playing') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+        if (Number(room.turn_user_id) !== userId) return json({ ok: false, error: 'not_your_turn' }, 400, origin);
+
+        const roomId = Number(room.id);
+        const isHost = Number(room.host_user_id) === userId;
+        const oppUid = isHost ? Number(room.guest_user_id) : Number(room.host_user_id);
+        const shooterNick = isHost ? String(room.host_nick) : String(room.guest_nick);
+        const gs = efBsNormState(room.game_state);
+        const targetShips = isHost ? gs.guestShips : gs.hostShips;
+        const myShots = isHost ? gs.hostShots : gs.guestShots;
+        const mySkills = { ...(isHost ? gs.hostSkills : gs.guestSkills) };
+        const myScans = isHost ? gs.hostSonarScans : gs.guestSonarScans;
+        const chargeKey = skill === 'sonar' ? 'sonar' : skill === 'cross' ? 'cross' : 'torpedo';
+        if ((mySkills[chargeKey] || 0) <= 0) return json({ ok: false, error: 'no_skill_charges' }, 400, origin);
+
+        const cRu = `${BS_COLS_RU[x] || '?'}${y + 1}`;
+        const cEn = `${BS_COLS_EN[x] || '?'}${y + 1}`;
+
+        if (skill === 'sonar') {
+          const sonarRes = efBsApplySonar(targetShips, myShots, myScans, x, y);
+          if (!sonarRes.ok) return json({ ok: false, error: sonarRes.error }, 400, origin);
+          mySkills.sonar = 0;
+          const nextGs: EfBsState = {
+            ...gs,
+            hostSkills: isHost ? mySkills : gs.hostSkills,
+            guestSkills: isHost ? gs.guestSkills : mySkills,
+            hostSonarScans: isHost ? sonarRes.nextScans : gs.hostSonarScans,
+            guestSonarScans: isHost ? gs.guestSonarScans : sonarRes.nextScans,
+            lastEventRu: `📡 ${shooterNick} просканировал сектор 3×3 (${cRu}).`,
+            lastEventEn: `📡 ${shooterNick} scanned a 3×3 sector (${cEn}).`,
+          };
+          await db
+            .from('battleship_rooms')
+            .update({ game_state: nextGs, updated_at: new Date().toISOString() })
+            .eq('id', roomId)
+            .eq('status', 'playing')
+            .eq('turn_user_id', userId);
+          const view = await efBsBuildView(roomId, userId);
+          return json({ ok: true, sonarCount: sonarRes.count, room: view }, 200, origin);
+        }
+
+        const salvoRes = efBsApplySalvo(targetShips, myShots, skill, x, y);
+        if (!salvoRes.ok) return json({ ok: false, error: salvoRes.error }, 400, origin);
+        mySkills[chargeKey] = 0;
+
+        const skillLabelRu = skill === 'cross' ? 'Залп «Крест»' : 'Торпедный залп';
+        const skillLabelEn = skill === 'cross' ? 'Cross Salvo' : 'Torpedo Salvo';
+        const nextGs: EfBsState = {
+          ...gs,
+          hostShots: isHost ? salvoRes.nextShots : gs.hostShots,
+          guestShots: isHost ? gs.guestShots : salvoRes.nextShots,
+          hostSkills: isHost ? mySkills : gs.hostSkills,
+          guestSkills: isHost ? gs.guestSkills : mySkills,
+          lastEventRu: salvoRes.allSunk
+            ? `🏆 ${shooterNick} применил ${skillLabelRu} (${cRu}) и потопил последний корабль!`
+            : salvoRes.sunkShips.length > 0
+              ? `💥 ${shooterNick} · ${skillLabelRu} (${cRu}): потоплено ${salvoRes.sunkShips.length}, попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Стреляет ещё!' : ' Ход переходит.'}`
+              : salvoRes.hitCount > 0
+                ? `🔥 ${shooterNick} · ${skillLabelRu} (${cRu}): попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Стреляет ещё!' : ' Ход переходит.'}`
+                : `💧 ${shooterNick} · ${skillLabelRu} (${cRu}) — мимо! Ход переходит.`,
+          lastEventEn: salvoRes.allSunk
+            ? `🏆 ${shooterNick} used ${skillLabelEn} (${cEn}) and sank the final ship!`
+            : salvoRes.sunkShips.length > 0
+              ? `💥 ${shooterNick} · ${skillLabelEn} (${cEn}): ${salvoRes.sunkShips.length} sunk, ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Shoots again!' : ' Turn passes.'}`
+              : salvoRes.hitCount > 0
+                ? `🔥 ${shooterNick} · ${skillLabelEn} (${cEn}): ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Shoots again!' : ' Turn passes.'}`
+                : `💧 ${shooterNick} · ${skillLabelEn} (${cEn}) — all miss! Turn passes.`,
+        };
+        const nextStatus = salvoRes.allSunk ? 'finished' : 'playing';
+        const nextTurn = salvoRes.allSunk ? null : salvoRes.keepTurn ? userId : oppUid;
+        const nextWinner = salvoRes.allSunk ? userId : null;
+        const nextEnds = salvoRes.allSunk ? null : new Date(Date.now() + (Number(room.turn_sec) || 40) * 1000).toISOString();
+
+        await db
+          .from('battleship_rooms')
+          .update({
+            status: nextStatus, turn_user_id: nextTurn, winner_user_id: nextWinner,
+            phase_ends_at: nextEnds, game_state: nextGs, updated_at: new Date().toISOString(),
+          })
+          .eq('id', roomId)
+          .eq('status', 'playing')
+          .eq('turn_user_id', userId);
+        if (salvoRes.allSunk) {
+          await efBsAddSysMsg(roomId, `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          await Promise.all([
+            efIncrementPlayerMinigameStat(userId, 'battleship', true),
+            efIncrementPlayerMinigameStat(oppUid, 'battleship', false),
+          ]);
+        } else if (salvoRes.sunkShips.length > 0) {
+          await efBsAddSysMsg(roomId, nextGs.lastEventRu);
+        }
+        const view = await efBsBuildView(roomId, userId);
+        return json({ ok: true, outcome: salvoRes.outcome, room: view }, 200, origin);
+      }
+
       if (action === 'battleship/rooms/rematch' && request.method === 'POST') {
         const body = await readBody(request, 1_000);
         const code = efBsSanitizeCode(body?.code);
@@ -13141,26 +13352,33 @@ Deno.serve(async (request) => {
       const RACE_ENTRY_FEE_USD = 25;
       const RACE_DAILY_REWARD_CAP = 5;
       const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
+      const RACE_ERS_BOOST_COST = 25;
+      const RACE_ERS_DEFEND_COST = 20;
+      const RACE_FASTEST_LAP_MMR_BONUS = 5;
+      const RACE_SAFETY_CAR_TICKS = 11;
       const RACE_FINISH_GRACE_TICKS = 27;
-      const RACE_MAX_TICKS = 315;
+      const RACE_MAX_TICKS = 380;
       const RACE_CAR_ORDER = [
         'car_none', 'car_moped', 'car_beater', 'car_sedan_old',
         'car_sedan', 'car_crossover', 'car_coupe', 'car_hyper',
       ] as const;
-      const RACE_CAR_SPECS: Record<string, { carClass: 'D' | 'B' | 'S'; ruName: string; topSpeed: number; cornering: number; tireSave: number; wetGrip: number }> = {
-        car_none: { carClass: 'D', ruName: 'Прокатный карт', topSpeed: 81, cornering: 90, tireSave: 96, wetGrip: 86 },
-        car_moped: { carClass: 'D', ruName: 'Старый мопед', topSpeed: 83, cornering: 92, tireSave: 94, wetGrip: 83 },
-        car_beater: { carClass: 'D', ruName: 'Ржавый хэтчбек', topSpeed: 87, cornering: 86, tireSave: 92, wetGrip: 95 },
-        car_sedan_old: { carClass: 'B', ruName: 'Праворульный японец', topSpeed: 91, cornering: 95, tireSave: 88, wetGrip: 87 },
-        car_sedan: { carClass: 'B', ruName: 'Надёжный седан', topSpeed: 93, cornering: 89, tireSave: 90, wetGrip: 90 },
-        car_crossover: { carClass: 'B', ruName: 'Городской кроссовер', topSpeed: 95, cornering: 86, tireSave: 87, wetGrip: 97 },
-        car_coupe: { carClass: 'S', ruName: 'Заряженное купе', topSpeed: 98, cornering: 93, tireSave: 82, wetGrip: 84 },
-        car_hyper: { carClass: 'S', ruName: 'Суперкар «Apex»', topSpeed: 102, cornering: 96, tireSave: 79, wetGrip: 82 },
+      const RACE_CAR_SPECS: Record<string, { carClass: 'D' | 'B' | 'S'; ruName: string; topSpeed: number; cornering: number; tireSave: number; wetGrip: number; defense: number }> = {
+        car_none: { carClass: 'D', ruName: 'Прокатный карт', topSpeed: 81, cornering: 90, tireSave: 96, wetGrip: 86, defense: 82 },
+        car_moped: { carClass: 'D', ruName: 'Старый мопед', topSpeed: 83, cornering: 92, tireSave: 94, wetGrip: 83, defense: 84 },
+        car_beater: { carClass: 'D', ruName: 'Ржавый хэтчбек', topSpeed: 87, cornering: 86, tireSave: 92, wetGrip: 95, defense: 90 },
+        car_sedan_old: { carClass: 'B', ruName: 'Праворульный японец', topSpeed: 91, cornering: 95, tireSave: 88, wetGrip: 87, defense: 88 },
+        car_sedan: { carClass: 'B', ruName: 'Надёжный седан', topSpeed: 93, cornering: 89, tireSave: 90, wetGrip: 90, defense: 92 },
+        car_crossover: { carClass: 'B', ruName: 'Городской кроссовер', topSpeed: 95, cornering: 86, tireSave: 87, wetGrip: 97, defense: 96 },
+        car_coupe: { carClass: 'S', ruName: 'Заряженное купе', topSpeed: 98, cornering: 93, tireSave: 82, wetGrip: 84, defense: 83 },
+        car_hyper: { carClass: 'S', ruName: 'Суперкар «Apex»', topSpeed: 102, cornering: 96, tireSave: 79, wetGrip: 82, defense: 80 },
       };
       const RACE_TRACKS: Record<string, { totalLaps: number; lapLengthM: number; straightWeight: number; cornerWeight: number; wearMul: number; baseRainChance: number }> = {
         industrial: { totalLaps: 15, lapLengthM: 1000, straightWeight: 0.65, cornerWeight: 0.35, wearMul: 0.85, baseRainChance: 20 },
         avenue: { totalLaps: 16, lapLengthM: 1000, straightWeight: 0.5, cornerWeight: 0.5, wearMul: 1.0, baseRainChance: 35 },
         mountain: { totalLaps: 17, lapLengthM: 1000, straightWeight: 0.32, cornerWeight: 0.68, wearMul: 1.25, baseRainChance: 60 },
+        port: { totalLaps: 14, lapLengthM: 1050, straightWeight: 0.42, cornerWeight: 0.58, wearMul: 0.9, baseRainChance: 80 },
+        highway: { totalLaps: 18, lapLengthM: 1100, straightWeight: 0.8, cornerWeight: 0.2, wearMul: 1.12, baseRainChance: 10 },
+        canyon: { totalLaps: 20, lapLengthM: 1050, straightWeight: 0.44, cornerWeight: 0.56, wearMul: 1.32, baseRainChance: 15 },
       };
       const RACE_UPGRADES_CATALOG: Array<{ id: 'aero' | 'cooling' | 'ers' | 'pitcrew'; maxLevel: number; prices: number[] }> = [
         { id: 'aero', maxLevel: 5, prices: [120, 280, 580, 1100, 2000] },
@@ -13176,6 +13394,13 @@ Deno.serve(async (request) => {
         typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 36) : '';
       const efRaceSanText = (raw: unknown): string =>
         typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220) : '';
+      const efRaceFmtLap = (ms: number | null | undefined): string => {
+        if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '—';
+        const totalSec = ms / 1000;
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec - mins * 60;
+        return mins > 0 ? `${mins}:${secs.toFixed(2).padStart(5, '0')}` : `${secs.toFixed(2)}s`;
+      };
       const efRaceGenCode = (): string => {
         const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         const buf = new Uint8Array(6);
@@ -13212,7 +13437,10 @@ Deno.serve(async (request) => {
         }
         return out;
       };
-      const efNormTrack = (raw: unknown) => (raw === 'industrial' || raw === 'avenue' || raw === 'mountain' ? raw : 'avenue');
+      const efNormTrack = (raw: unknown) =>
+        raw === 'industrial' || raw === 'avenue' || raw === 'mountain' || raw === 'port' || raw === 'highway' || raw === 'canyon'
+          ? raw
+          : 'avenue';
       const efNormClass = (raw: unknown) => (raw === 'D' || raw === 'B' || raw === 'S' || raw === 'all' ? raw : 'all');
       const efNormMode = (raw: unknown) => (raw === 'practice' ? 'practice' : 'ranked');
       const efNormTire = (raw: unknown) => (raw === 'soft' || raw === 'medium' || raw === 'hard' || raw === 'wet' ? raw : 'medium');
@@ -13241,16 +13469,25 @@ Deno.serve(async (request) => {
         const track = RACE_TRACKS[trackId] || RACE_TRACKS.avenue;
         const h = (n: number) => Math.abs((Math.imul(seed + n * 2654435761, 1597334677) >>> 0) % 100);
         const w1 = h(1); const w2 = h(2); const w3 = h(3);
-        const midRain = Math.min(90, Math.max(10, Math.round(track.baseRainChance + (w2 % 35) - 12)));
-        const lateRain = Math.min(85, Math.max(10, Math.round(track.baseRainChance + (w3 % 30) - 10)));
-        const sw = w1 < Math.round(track.baseRainChance * 0.35) ? 'cloudy' : 'dry';
+        const midRain = Math.min(92, Math.max(8, Math.round(track.baseRainChance + (w2 % 35) - 12)));
+        const lateRain = Math.min(90, Math.max(8, Math.round(track.baseRainChance + (w3 % 30) - 10)));
+        const sw = track.baseRainChance >= 72
+          ? (w1 < 50 ? 'rain' : 'cloudy')
+          : (w1 < Math.round(track.baseRainChance * 0.4) ? 'cloudy' : 'dry');
         const mw = midRain >= 52 ? 'rain' : midRain >= 32 ? 'cloudy' : 'dry';
-        const lw = lateRain >= 58 ? 'rain' : lateRain >= 35 ? 'cloudy' : 'dry';
+        const lw = lateRain >= 56 ? 'rain' : lateRain >= 35 ? 'cloudy' : 'dry';
+        const w1End = Math.max(4, Math.floor(track.totalLaps / 3));
+        const w2End = Math.max(w1End + 3, Math.floor((track.totalLaps * 2) / 3));
         return [
-          { fromLap: 1, toLap: 5, weather: sw, rainChancePct: sw === 'cloudy' ? 25 : 10 },
-          { fromLap: 6, toLap: 11, weather: mw, rainChancePct: midRain },
-          { fromLap: 12, toLap: track.totalLaps, weather: lw, rainChancePct: lateRain },
+          { fromLap: 1, toLap: w1End, weather: sw, rainChancePct: sw === 'rain' ? Math.max(60, track.baseRainChance - 10) : sw === 'cloudy' ? 28 : 10 },
+          { fromLap: w1End + 1, toLap: w2End, weather: mw, rainChancePct: midRain },
+          { fromLap: w2End + 1, toLap: track.totalLaps, weather: lw, rainChancePct: lateRain },
         ];
+      };
+      const efDefenseStrength = (car: any, carClass: string) => {
+        const raw = typeof car?.defense === 'number' ? car.defense : 88;
+        const eff = carClass === 'all' ? 88 + (raw - 88) * 0.6 : raw;
+        return Math.max(0.25, Math.min(0.95, (eff - 72) / 28));
       };
       const efStepTick = (state: any, tickAtMs: number) => {
         const next = JSON.parse(JSON.stringify(state));
@@ -13274,31 +13511,66 @@ Deno.serve(async (request) => {
         };
         if (prevW !== 'rain' && next.weather === 'rain') pushFeed(leaderLap, '🌧️ Пошёл дождь! Слики теряют сцепление!', '🌧️ Rain arrived! Slicks lose grip!');
         else if (prevW === 'rain' && next.weather !== 'rain') pushFeed(leaderLap, '☀️ Трасса подсыхает — пора на слики!', '☀️ Track drying — switch to slicks!');
-        const sortedPrev = [...next.racers].sort((a: any, b: any) => b.totalDistanceM - a.totalDistanceM);
-        for (const racer of next.racers) {
-          if (racer.finished) continue;
+        if (typeof next.safetyCarTicks !== 'number') next.safetyCarTicks = 0;
+        if (typeof next.safetyCarCount !== 'number') next.safetyCarCount = 0;
+        if (next.safetyCarReason === undefined) next.safetyCarReason = null;
+        const canDeploySc = next.safetyCarTicks === 0 && next.safetyCarCount < 1 && leaderLap >= 3 && leaderLap <= track.totalLaps - 2;
+        if (canDeploySc && next.rainLevel >= 0.62) {
+          const slicksInStorm = next.racers.filter((r: any) => !r.finished && r.pitRemainingTicks === 0 && r.tireCompound !== 'wet').length;
+          if (slicksInStorm >= 2) {
+            const raceSeed = Math.trunc((next.lastTickAtMs || 0) / 1000) >>> 0;
+            const stormHash = Math.imul(((next.tick + 71) ^ raceSeed) * 1103515245, 2654435761) >>> 0;
+            if ((stormHash % 100) < 6) {
+              next.safetyCarTicks = RACE_SAFETY_CAR_TICKS; next.safetyCarReason = 'storm'; next.safetyCarCount += 1;
+              pushFeed(leaderLap, '🟡 Машина безопасности! Ливень и аквапланирование — обгоны запрещены, выгодный пит-стоп!', '🟡 Safety Car deployed! Aquaplaning hazard — no overtaking, cheap pit window!');
+            }
+          }
+        }
+        const scActive = next.safetyCarTicks > 0;
+        const sortedPrev = [...next.racers].sort((a: any, b: any) => b.totalDistanceM - a.totalDistanceM).map((r: any) => ({ ...r }));
+        const slotToNewTotal = new Map<number, number>();
+        const racersInOrder = [...next.racers].sort((a: any, b: any) => b.totalDistanceM - a.totalDistanceM);
+        for (const racer of racersInOrder) {
+          if (typeof racer.ersDefendTicks !== 'number') racer.ersDefendTicks = 0;
+          if (typeof racer.punctured !== 'boolean') racer.punctured = false;
+          if (racer.bestLapMs === undefined) racer.bestLapMs = null;
+          if (typeof racer.lapStartMs !== 'number') racer.lapStartMs = 0;
+          if (racer.finished) { racer.inSlipstream = false; slotToNewTotal.set(racer.slot, racer.totalDistanceM); continue; }
           if (racer.isBot && racer.pitRemainingTicks === 0) {
             const lapsLeft = track.totalLaps - racer.lap;
             const isRain = next.rainLevel >= 0.38;
             if (!racer.pitQueuedCompound) {
-              if (isRain && racer.tireCompound !== 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = 'wet';
+              if (racer.punctured && lapsLeft >= 1) racer.pitQueuedCompound = isRain ? 'wet' : lapsLeft <= 6 ? 'soft' : 'medium';
+              else if (scActive && next.safetyCarTicks >= 4 && lapsLeft >= 3 && (racer.tireWear <= 56 || (isRain && racer.tireCompound !== 'wet') || (!isRain && racer.tireCompound === 'wet'))) racer.pitQueuedCompound = isRain ? 'wet' : lapsLeft <= 6 ? 'soft' : 'medium';
+              else if (isRain && racer.tireCompound !== 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = 'wet';
               else if (!isRain && racer.tireCompound === 'wet' && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
-              else if (racer.tireWear <= 26 && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
+              else if (racer.tireWear <= 24 && lapsLeft >= 2) racer.pitQueuedCompound = lapsLeft <= 6 ? 'soft' : 'medium';
             }
-            if (racer.tireTemp >= 90 || (racer.tireWear < 34 && lapsLeft <= 2)) racer.pace = 'conserve';
-            else if (racer.tireTemp <= 76 && racer.tireWear >= 42 && (racer.botStyle === 'aggressive' || racer.position > 1)) racer.pace = 'push';
+            if (scActive || racer.tireTemp >= 90 || (racer.tireWear < 16 && lapsLeft > 1) || (racer.tireWear < 34 && lapsLeft <= 2)) racer.pace = 'conserve';
+            else if (!racer.punctured && racer.tireTemp <= 76 && racer.tireWear >= 38 && (racer.botStyle === 'aggressive' || racer.position > 1)) racer.pace = 'push';
             else racer.pace = 'balanced';
-            if (racer.ersBoostTicks === 0 && racer.ers >= 45 && !racer.pitQueuedCompound && (racer.position > 1 || lapsLeft <= 2)) {
-              racer.ers -= 28; racer.ersBoostTicks = Math.max(3, Math.round(4.5 / dtSec));
+            if (!scActive && racer.ersBoostTicks === 0 && racer.ersDefendTicks === 0 && !racer.pitQueuedCompound && !racer.punctured) {
+              const bIdx = sortedPrev.findIndex((x: any) => x.slot === racer.slot);
+              const carBehind = bIdx >= 0 && bIdx + 1 < sortedPrev.length ? sortedPrev[bIdx + 1] : null;
+              const gapBehind = carBehind ? racer.totalDistanceM - carBehind.totalDistanceM : 999;
+              const wantDef = carBehind && !carBehind.finished && gapBehind >= 4 && gapBehind <= 34 && racer.ers >= RACE_ERS_DEFEND_COST + 12 && ((carBehind.ersBoostTicks || 0) > 0 || (next.tick + racer.slot) % 5 === 0);
+              if (wantDef) {
+                racer.ers = Number(Math.max(0, racer.ers - RACE_ERS_DEFEND_COST).toFixed(1));
+                racer.ersDefendTicks = Math.max(3, Math.round(4.5 / dtSec));
+              } else if (racer.ers >= 45 && (racer.position > 1 || lapsLeft <= 2)) {
+                racer.ers = Number(Math.max(0, racer.ers - RACE_ERS_BOOST_COST).toFixed(1));
+                racer.ersBoostTicks = Math.max(3, Math.round(4.5 / dtSec));
+              }
             }
           }
           racer.currentLapTicks += 1;
           if (racer.pitRemainingTicks > 0) {
-            racer.pitRemainingTicks -= 1; racer.lastSpeedMs = 0;
+            racer.pitRemainingTicks -= 1; racer.lastSpeedMs = 0; racer.inSlipstream = false; racer.ersDefendTicks = 0;
             if (racer.pitRemainingTicks === 0 && racer.pitQueuedCompound) {
               racer.tireCompound = racer.pitQueuedCompound; racer.pitQueuedCompound = null;
-              racer.tireWear = 100; racer.tireTemp = 58; racer.pitStopsCount += 1;
+              racer.tireWear = 100; racer.tireTemp = 58; racer.punctured = false; racer.pitStopsCount += 1;
             }
+            slotToNewTotal.set(racer.slot, racer.totalDistanceM);
             continue;
           }
           const car = RACE_CAR_SPECS[racer.carId] || RACE_CAR_SPECS.car_none;
@@ -13319,9 +13591,11 @@ Deno.serve(async (request) => {
             compoundMul += Math.max(0, (car.wetGrip - 85) * 0.0018);
           }
           let paceMul = 1.0; let wearPace = 1.0; let tempDelta = 0;
-          if (racer.pace === 'push') { paceMul = 1.042; wearPace = 1.42; tempDelta = 3.3; }
+          if (scActive) { wearPace = 0.42; tempDelta = -1.4; }
+          else if (racer.pace === 'push') { paceMul = 1.042; wearPace = 1.42; tempDelta = 3.3; }
           else if (racer.pace === 'conserve') { paceMul = 0.96; wearPace = 0.62; tempDelta = -3.1; }
           else tempDelta = racer.tireTemp > 72 ? -0.9 : racer.tireTemp < 62 ? 0.9 : 0;
+          if (!scActive && racer.ersDefendTicks > 0) tempDelta += 0.45;
           if (next.rainLevel >= 0.32) tempDelta -= 1.2;
           const coolF = Math.max(0.55, 1 - upg.cooling * 0.045 - (racer.perk === 'cold_rubber' ? 0.2 : 0));
           if (tempDelta > 0) tempDelta *= coolF;
@@ -13331,41 +13605,111 @@ Deno.serve(async (request) => {
           else if (racer.tireTemp < 42) { tempMul = Math.max(0.93, 1 - (42 - racer.tireTemp) * 0.003); }
           const carTireF = 100 / Math.max(70, car.tireSave);
           racer.tireWear = Math.max(0, Number((racer.tireWear - baseWear * track.wearMul * wearPace * overWear * coolF * carTireF * tickScale).toFixed(1)));
+          if (!scActive && racer.tireWear < 15 && !racer.punctured) {
+            let riskPct = 0;
+            if (racer.tireWear < 6) riskPct = 28;
+            else if (racer.pace === 'push' || racer.tireTemp > 92) riskPct = 18;
+            else if (racer.ersDefendTicks > 0) riskPct = 12;
+            else if (racer.tireWear < 11) riskPct = 7;
+            if (riskPct > 0) {
+              const pHash = Math.imul((next.tick + 13) * 48271 ^ (racer.slot + 31) * 16807, 2654435761) >>> 0;
+              if ((pHash % 100) < riskPct) {
+                racer.punctured = true; racer.ersBoostTicks = 0; racer.ersDefendTicks = 0;
+                pushFeed(Math.min(track.totalLaps, racer.lap + 1), `💥 Прокол шины у ${racer.nick}! Темп резко упал — срочно в боксы!`, `💥 Tyre puncture for ${racer.nick}! Pace dropped — box immediately!`);
+                if (next.safetyCarTicks === 0 && next.safetyCarCount < 1 && leaderLap >= 3 && leaderLap <= track.totalLaps - 2) {
+                  const raceSeed = Math.trunc((next.lastTickAtMs || 0) / 1000) >>> 0;
+                  const scHash = Math.imul(((next.tick + 97) ^ raceSeed) * 2246822519 ^ (racer.slot + 7), 3266489917) >>> 0;
+                  if ((scHash % 100) < 35) {
+                    next.safetyCarTicks = RACE_SAFETY_CAR_TICKS; next.safetyCarReason = 'debris'; next.safetyCarCount += 1;
+                    pushFeed(Math.min(track.totalLaps, racer.lap + 1), '🟡 Машина безопасности! Обломки покрышки на трассе — обгоны запрещены, выгодный пит-стоп!', '🟡 Safety Car deployed! Tyre debris on track — no overtaking, cheap pit window!');
+                  }
+                }
+              }
+            }
+          }
           const cliffMul = racer.tireWear <= 25 ? Math.max(0.76, 1 - ((25 - racer.tireWear) / 25) * 0.22) : 1.0;
+          const puncMul = racer.punctured ? 0.66 : 1.0;
           const ersUpg = 1 + upg.ers * 0.06; const regenPerk = racer.perk === 'regen_pro' ? 1.3 : 1.0;
           let ersMul = 1.0;
-          if (racer.ersBoostTicks > 0) { ersMul = 1.085 + upg.ers * 0.007; racer.ersBoostTicks -= 1; }
+          if (scActive) {
+            racer.ersBoostTicks = 0; racer.ersDefendTicks = 0;
+            racer.ers = Math.min(100, Number((racer.ers + 2.2 * ersUpg * regenPerk * tickScale).toFixed(1)));
+          } else if (racer.ersBoostTicks > 0) { ersMul = 1.085 + upg.ers * 0.007; racer.ersBoostTicks -= 1; racer.ersDefendTicks = 0; }
+          else if (racer.ersDefendTicks > 0) { ersMul = 0.992; racer.ersDefendTicks -= 1; }
           else {
             const baseCh = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
             racer.ers = Math.min(100, Number((racer.ers + baseCh * ersUpg * regenPerk * tickScale).toFixed(1)));
           }
           const myIdx = sortedPrev.findIndex((x: any) => x.slot === racer.slot);
-          let slipMul = 1.0;
-          if (myIdx > 0) {
+          let slipMul = 1.0; let draftDampen = 1.0; racer.inSlipstream = false;
+          if (!scActive && myIdx > 0 && !racer.punctured) {
             const ahead = sortedPrev[myIdx - 1];
             const gapM = ahead.totalDistanceM - racer.totalDistanceM;
-            if (gapM >= 6 && gapM <= 65 && !ahead.finished) {
-              slipMul = 1.022;
-              if (racer.ersBoostTicks === 0) racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerk * tickScale).toFixed(1)));
+            if (gapM >= 6 && gapM <= 82 && !ahead.finished && ahead.pitRemainingTicks === 0) {
+              const aheadSpec = RACE_CAR_SPECS[ahead.carId] || RACE_CAR_SPECS.car_none;
+              const defStr = efDefenseStrength(aheadSpec, next.carClass);
+              const prox = Math.max(0.15, 1 - Math.max(0, gapM - 10) / 76);
+              const rawSlip = 0.036 * (0.65 + track.straightWeight * 0.55) * prox;
+              const aheadDef = (ahead.ersDefendTicks || 0) > 0;
+              const blockF = aheadDef ? Math.min(0.88, 0.58 + defStr * 0.3) : defStr * 0.16;
+              const effSlip = rawSlip * (1 - blockF);
+              slipMul = 1 + effSlip;
+              racer.inSlipstream = effSlip >= 0.006;
+              if (aheadDef && gapM <= 26 && racer.ersBoostTicks > 0) {
+                draftDampen = Math.max(0.945, 1 - (0.025 + defStr * 0.028));
+              }
+              if (racer.ersBoostTicks === 0 && racer.ersDefendTicks === 0) {
+                racer.ers = Math.min(100, Number((racer.ers + (aheadDef ? 0.55 : 1.35) * regenPerk * tickScale).toFixed(1)));
+              }
             }
           }
-          const launchMul = racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
+          const launchMul = !scActive && racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
           const hNoise = (Math.imul(next.tick * 73856093 ^ (racer.slot + 17) * 19349663, 83492791) >>> 0);
           const noise = ((hNoise % 1000) / 1000 - 0.5) * 0.018;
-          const speedMs = 108 * carMul * aeroMul * compoundMul * paceMul * tempMul * cliffMul * ersMul * slipMul * launchMul * (1 + noise);
-          const advM = speedMs * dtSec;
+          let speedMs = 108 * carMul * aeroMul * compoundMul * paceMul * tempMul * cliffMul * puncMul * ersMul * slipMul * draftDampen * launchMul * (1 + noise);
+          const prevTot = racer.totalDistanceM;
+          let advM = speedMs * dtSec;
+          if (scActive) {
+            const scBase = racer.punctured ? 58 : 70;
+            const aheadOnTrack = sortedPrev.slice(0, Math.max(0, myIdx)).reverse().find((x: any) => !x.finished && x.pitRemainingTicks === 0);
+            if (!aheadOnTrack) {
+              speedMs = scBase; advM = speedMs * dtSec;
+            } else {
+              const aheadNew = slotToNewTotal.get(aheadOnTrack.slot) ?? (aheadOnTrack.totalDistanceM + 70 * dtSec);
+              const gapPrev = aheadOnTrack.totalDistanceM - prevTot;
+              const catchSpd = racer.punctured ? 58 : gapPrev > 24 ? Math.min(90, 70 + (gapPrev - 24) * 0.28) : 70;
+              const maxTot = Math.max(prevTot + 20 * dtSec, aheadNew - 12);
+              advM = Math.min(catchSpd * dtSec, Math.max(20 * dtSec, maxTot - prevTot));
+              speedMs = advM / dtSec;
+            }
+          }
           racer.lastSpeedMs = Number(speedMs.toFixed(1));
           racer.lapDistanceM += advM;
-          racer.totalDistanceM += advM;
+          racer.totalDistanceM = prevTot + advM;
+          slotToNewTotal.set(racer.slot, racer.totalDistanceM);
           if (racer.lapDistanceM >= track.lapLengthM) {
             const over = racer.lapDistanceM - track.lapLengthM;
+            const frac = Math.max(0.02, Math.min(1, 1 - over / Math.max(1, advM)));
+            const crossMs = Math.round(((next.tick - 1) + frac) * RACE_TICK_MS);
+            const lapDurMs = Math.max(3500, crossMs - (racer.lapStartMs || 0));
+            racer.lapStartMs = crossMs;
             racer.lap += 1;
-            if (racer.bestLapTicks === null || racer.currentLapTicks < racer.bestLapTicks) racer.bestLapTicks = racer.currentLapTicks;
+            if (!scActive) {
+              if (racer.bestLapMs === null || lapDurMs < racer.bestLapMs) racer.bestLapMs = lapDurMs;
+              if (racer.bestLapTicks === null || racer.currentLapTicks < racer.bestLapTicks) racer.bestLapTicks = racer.currentLapTicks;
+              if (next.fastestLapMs == null || lapDurMs < next.fastestLapMs) {
+                const prevFast = next.fastestLapMs;
+                next.fastestLapMs = lapDurMs; next.fastestLapSlot = racer.slot;
+                if (racer.lap >= 3 && (prevFast == null || prevFast - lapDurMs >= 120)) {
+                  const lt = efRaceFmtLap(lapDurMs);
+                  pushFeed(Math.min(track.totalLaps, racer.lap), `⚡ Лучший круг: ${racer.nick} (${lt})!`, `⚡ Fastest lap: ${racer.nick} (${lt})!`);
+                }
+              }
+            }
             racer.currentLapTicks = 0;
             if (racer.lap >= track.totalLaps) {
               racer.finished = true; racer.lap = track.totalLaps; racer.lapDistanceM = track.lapLengthM;
-              const frac = Math.max(0, Math.min(1, 1 - over / Math.max(1, advM)));
-              racer.finishTimeMs = Math.round(((next.tick - 1) + frac) * RACE_TICK_MS);
+              racer.finishTimeMs = crossMs; racer.ersBoostTicks = 0; racer.ersDefendTicks = 0; racer.inSlipstream = false;
               if (next.racers.filter((x: any) => x.finished).length === 1) {
                 pushFeed(track.totalLaps, `🏁 ${racer.nick} пересекает финиш первым!`, `🏁 ${racer.nick} takes the flag!`);
               }
@@ -13373,12 +13717,19 @@ Deno.serve(async (request) => {
               racer.lapDistanceM = 0;
               const basePitSec = 4.5 - (upg.pitcrew || 0) * 0.3 - (racer.perk === 'fast_pit' ? 1.2 : 0);
               racer.pitRemainingTicks = Math.max(1, Math.round(Math.max(1.5, basePitSec) / dtSec));
-              racer.ersBoostTicks = 0;
+              racer.ersBoostTicks = 0; racer.ersDefendTicks = 0; racer.inSlipstream = false;
               const ruTire = racer.pitQueuedCompound === 'soft' ? 'Софт' : racer.pitQueuedCompound === 'hard' ? 'Хард' : racer.pitQueuedCompound === 'wet' ? 'Дождь' : 'Медиум';
               pushFeed(racer.lap + 1, `🔧 ${racer.nick} в боксах (${ruTire})`, `🔧 ${racer.nick} pits`);
             } else {
               racer.lapDistanceM = over;
             }
+          }
+        }
+        if (scActive && next.safetyCarTicks > 0) {
+          next.safetyCarTicks -= 1;
+          if (next.safetyCarTicks <= 0) {
+            next.safetyCarTicks = 0; next.safetyCarReason = null;
+            pushFeed(leaderLap, '🟢 Машина безопасности уходит в боксы — зелёный флаг, рестарт!', '🟢 Safety Car in — green flag racing resumes!');
           }
         }
         const ordered = [...next.racers].sort((a: any, b: any) => {
@@ -13433,8 +13784,9 @@ Deno.serve(async (request) => {
               perk: bp.perk, startTire: stTire, ready: true, joinedAtMs: nowMs, lastSeenMs: nowMs,
               position: s + 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0, lastSpeedMs: 0,
               tireCompound: stTire, tireWear: 100, tireTemp: 62, pace: bp.style === 'aggressive' ? 'push' : 'balanced',
-              ers: bp.perk === 'launch_control' ? 55 : 30, ersBoostTicks: 0, pitQueuedCompound: null, pitRemainingTicks: 0, pitStopsCount: 0,
-              finished: false, finishTimeMs: null, gapToLeaderSec: 0, bestLapTicks: null, currentLapTicks: 0, botStyle: bp.style,
+              ers: bp.perk === 'launch_control' ? 55 : 30, ersBoostTicks: 0, ersDefendTicks: 0, punctured: false, inSlipstream: false,
+              pitQueuedCompound: null, pitRemainingTicks: 0, pitStopsCount: 0,
+              finished: false, finishTimeMs: null, gapToLeaderSec: 0, bestLapTicks: null, bestLapMs: null, lapStartMs: 0, currentLapTicks: 0, botStyle: bp.style,
             });
           }
         }
@@ -13443,11 +13795,13 @@ Deno.serve(async (request) => {
           r.position = idx + 1; r.lap = 0; r.lapDistanceM = Math.max(0, 18 - idx * 6); r.totalDistanceM = r.lapDistanceM;
           r.tireCompound = r.startTire; r.tireWear = 100; r.tireTemp = 62;
           r.pace = r.isBot && r.botStyle === 'aggressive' ? 'push' : 'balanced';
-          r.ers = r.perk === 'launch_control' ? 55 : 30; r.ersBoostTicks = 0;
+          r.ers = r.perk === 'launch_control' ? 55 : 30; r.ersBoostTicks = 0; r.ersDefendTicks = 0; r.punctured = false; r.inSlipstream = false;
           r.pitQueuedCompound = null; r.pitRemainingTicks = 0; r.pitStopsCount = 0;
           r.finished = false; r.finishTimeMs = null; r.gapToLeaderSec = idx * 0.15;
+          r.bestLapTicks = null; r.bestLapMs = null; r.lapStartMs = 0; r.currentLapTicks = 0;
         });
-        next.tick = 0; next.lastTickAtMs = nowMs;
+        next.tick = 0; next.lastTickAtMs = nowMs; next.fastestLapSlot = null; next.fastestLapMs = null;
+        next.safetyCarTicks = 0; next.safetyCarReason = null; next.safetyCarCount = 0;
         next.feed = [{ id: 1, lap: 1, ru: '🚦 Огни погасли! Гонка началась!', en: '🚦 Lights out!' }];
         return next;
       };
@@ -13543,6 +13897,19 @@ Deno.serve(async (request) => {
             mmrDeltas[p.userId] = nextM - p.mmr;
           }
         }
+        const fastestRacer = [...nextGs.racers]
+          .filter((r: any) => typeof r.bestLapMs === 'number' && Number.isFinite(r.bestLapMs) && r.bestLapMs >= 3500)
+          .sort((a: any, b: any) => (a.bestLapMs || 999999) - (b.bestLapMs || 999999))[0] || null;
+        if (fastestRacer) {
+          nextGs.fastestLapSlot = fastestRacer.slot;
+          nextGs.fastestLapMs = fastestRacer.bestLapMs;
+          if (rankedOk && !fastestRacer.isBot && fastestRacer.userId) {
+            const fUid = Number(fastestRacer.userId);
+            mmrDeltas[fUid] = (mmrDeltas[fUid] || 0) + RACE_FASTEST_LAP_MMR_BONUS;
+          }
+        }
+        const trackId = efNormTrack(room.track_id || nextGs.trackId);
+        const raceMode = efNormMode(room.mode || nextGs.mode);
         for (const hr of humans) {
           const uid = Number(hr.userId);
           const { data: pr } = await db.from('players').select('race_mmr, race_wins, race_podiums, race_games, race_rewards_today, race_reward_day').eq('user_id', uid).maybeSingle();
@@ -13566,12 +13933,26 @@ Deno.serve(async (request) => {
             race_reward_day: today,
             updated_at: new Date().toISOString(),
           }).eq('user_id', uid);
+          if (typeof hr.bestLapMs === 'number' && Number.isFinite(hr.bestLapMs) && hr.bestLapMs >= 3500) {
+            const lapMs = Math.round(hr.bestLapMs);
+            const carClass = RACE_CAR_SPECS[hr.carId]?.carClass || 'D';
+            const { data: exLap } = await db.from('race_lap_records').select('best_lap_ms').eq('user_id', uid).eq('track_id', trackId).eq('car_class', carClass).maybeSingle();
+            if (!exLap || lapMs < Number(exLap.best_lap_ms)) {
+              await db.from('race_lap_records').upsert({
+                user_id: uid, track_id: trackId, car_class: carClass, car_id: hr.carId,
+                best_lap_ms: lapMs, mode: raceMode, updated_at: new Date().toISOString(),
+              }, { onConflict: 'user_id,track_id,car_class' });
+            }
+          }
         }
         const winner = [...nextGs.racers].sort((a: any, b: any) => a.position - b.position)[0];
         if (winner) {
+          const flNote = fastestRacer?.bestLapMs
+            ? ` ⚡ Лучший круг: ${fastestRacer.nick} (${efRaceFmtLap(fastestRacer.bestLapMs)}${rankedOk && !fastestRacer.isBot ? `, +${RACE_FASTEST_LAP_MMR_BONUS} MMR` : ''}).`
+            : '';
           await db.from('race_messages').insert({
             room_id: Number(room.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁',
-            text: `🏆 Финиш! 1-е место: ${winner.nick} (${RACE_CAR_SPECS[winner.carId]?.ruName || winner.carId})!`,
+            text: `🏆 Финиш! 1-е место: ${winner.nick} (${RACE_CAR_SPECS[winner.carId]?.ruName || winner.carId})!${flNote}`,
           });
         }
         return nextGs;
@@ -13622,10 +14003,13 @@ Deno.serve(async (request) => {
           weather: gs.weather || 'dry', rainLevel: Number(gs.rainLevel) || 0,
           forecast: Array.isArray(gs.forecast) ? gs.forecast : [],
           racers, feed: Array.isArray(gs.feed) ? gs.feed : [],
+          fastestLapSlot: gs.fastestLapSlot ?? null, fastestLapMs: gs.fastestLapMs ?? null,
+          safetyCarTicks: Number(gs.safetyCarTicks) || 0, safetyCarReason: gs.safetyCarReason || null,
           me: me ? {
             userId: viewerUid, slot: me.slot, isHost: Number(room.host_user_id) === viewerUid,
             ready: Boolean(me.ready), carId: me.carId, startTire: me.startTire, perk: me.perk,
             pace: me.pace, ers: me.ers, ersBoostTicks: me.ersBoostTicks,
+            ersDefendTicks: me.ersDefendTicks || 0, punctured: Boolean(me.punctured), bestLapMs: me.bestLapMs ?? null,
             pitQueuedCompound: me.pitQueuedCompound, pitRemainingTicks: me.pitRemainingTicks,
             rematchVoted: Array.isArray(gs.rematchVotes) && gs.rematchVotes.includes(viewerUid),
           } : null,
@@ -13690,6 +14074,52 @@ Deno.serve(async (request) => {
         return json({ ok: true, entries, myEconomy }, 200, origin);
       }
 
+      if (action === 'race/lap-records' && request.method === 'GET') {
+        const trackId = efNormTrack(url.searchParams.get('trackId'));
+        const rawClass = url.searchParams.get('carClass') || 'all';
+        const carClass = rawClass === 'D' || rawClass === 'B' || rawClass === 'S' ? rawClass : 'all';
+        let q = db
+          .from('race_lap_records')
+          .select('user_id, track_id, car_class, car_id, best_lap_ms, mode, updated_at')
+          .eq('track_id', trackId)
+          .order('best_lap_ms', { ascending: true })
+          .order('updated_at', { ascending: true })
+          .limit(80);
+        if (carClass !== 'all') q = q.eq('car_class', carClass);
+        const { data: lapRows } = await q;
+        const uids = Array.from(new Set((lapRows || []).map((r: any) => Number(r.user_id)).filter((n) => n > 0)));
+        const playerMap = new Map<number, any>();
+        if (uids.length > 0) {
+          const { data: pRows } = await db
+            .from('players')
+            .select('user_id, display_name, avatar, syndicate_tag, is_banned')
+            .in('user_id', uids);
+          for (const pr of pRows || []) {
+            if (!pr.is_banned) playerMap.set(Number(pr.user_id), pr);
+          }
+        }
+        const entries: any[] = [];
+        for (const r of lapRows || []) {
+          const pl = playerMap.get(Number(r.user_id));
+          if (!pl) continue;
+          entries.push({
+            rank: entries.length + 1,
+            userId: Number(r.user_id),
+            displayName: pl.display_name || 'Гонщик',
+            avatar: pl.avatar || '🏎️',
+            syndicateTag: pl.syndicate_tag || '',
+            trackId: efNormTrack(r.track_id),
+            carId: r.car_id || 'car_none',
+            carClass: r.car_class === 'B' || r.car_class === 'S' ? r.car_class : 'D',
+            bestLapMs: Math.max(3500, Number(r.best_lap_ms) || 10000),
+            mode: efNormMode(r.mode),
+            updatedAt: r.updated_at,
+          });
+          if (entries.length >= 50) break;
+        }
+        return json({ ok: true, trackId, carClass, entries }, 200, origin);
+      }
+
       if (action === 'race/rooms' && request.method === 'GET') {
         const [{ data: myRooms }, { data: pubRooms }] = await Promise.all([
           db.from('race_rooms').select('code').contains('participant_ids', [userId]).order('updated_at', { ascending: false }).limit(1),
@@ -13733,8 +14163,9 @@ Deno.serve(async (request) => {
         const trackId = efNormTrack(body?.trackId);
         const carClass = efNormClass(body?.carClass);
         const mode = efNormMode(body?.mode);
-        const fillBots = body?.fillBots !== false;
-        const isPublic = body?.isPublic !== false;
+        const quickStart = mode === 'practice' && body?.quickStart === true;
+        const fillBots = quickStart ? true : body?.fillBots !== false;
+        const isPublic = quickStart ? false : body?.isPublic !== false;
         const pwHash = typeof body?.password === 'string' && body.password.trim() ? await efRaceHashPw(body.password) : '';
         const entryFee = mode === 'ranked' ? RACE_ENTRY_FEE_USD : 0;
         if (entryFee > 0) {
@@ -13747,24 +14178,28 @@ Deno.serve(async (request) => {
         const now = Date.now();
         const gs = {
           trackId, carClass, mode, fillBots, entryFeeUsd: entryFee, tick: 0, lastTickAtMs: now,
-          weather: stW, rainLevel: stW === 'cloudy' ? 0.15 : 0, forecast,
+          weather: stW, rainLevel: stW === 'rain' ? 0.55 : stW === 'cloudy' ? 0.16 : 0, forecast,
           racers: [{
             slot: 0, userId, isBot: false, nick: eco.displayName, avatar: eco.avatar,
             carId: startCar, carClass: RACE_CAR_SPECS[startCar]?.carClass || 'D',
             upgrades: eco.upgrades, perk: 'fast_pit', startTire: stW === 'rain' ? 'wet' : 'medium',
             ready: false, joinedAtMs: now, lastSeenMs: now, position: 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0,
             lastSpeedMs: 0, tireCompound: stW === 'rain' ? 'wet' : 'medium', tireWear: 100, tireTemp: 62,
-            pace: 'balanced', ers: 30, ersBoostTicks: 0, pitQueuedCompound: null, pitRemainingTicks: 0,
-            pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0, bestLapTicks: null, currentLapTicks: 0,
+            pace: 'balanced', ers: 30, ersBoostTicks: 0, ersDefendTicks: 0, punctured: false, inSlipstream: false,
+            pitQueuedCompound: null, pitRemainingTicks: 0,
+            pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0,
+            bestLapTicks: null, bestLapMs: null, lapStartMs: 0, currentLapTicks: 0,
           }],
-          feed: [], rewardsDistributed: false, rematchVotes: [],
+          feed: [], fastestLapSlot: null, fastestLapMs: null, safetyCarTicks: 0, safetyCarReason: null, safetyCarCount: 0, rewardsDistributed: false, rematchVotes: [],
         };
-        const title = efRaceSanTitle(body?.title) || `Гран-При: ${eco.displayName.slice(0, 18)}`;
+        const title = efRaceSanTitle(body?.title) || (quickStart ? `Боты: ${eco.displayName.slice(0, 18)}` : `Гран-При: ${eco.displayName.slice(0, 18)}`);
         const code = efRaceGenCode();
+        const initialStatus = quickStart ? 'setup' : 'waiting';
+        const initialEnds = quickStart ? new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString() : null;
         const { data: ins, error: insErr } = await db.from('race_rooms').insert({
           code, title, host_user_id: userId, host_nick: eco.displayName, host_avatar: eco.avatar,
-          is_public: isPublic, password_hash: pwHash, status: 'waiting', track_id: trackId, car_class: carClass,
-          mode, fill_bots: fillBots, entry_fee_usd: entryFee, max_players: 4, participant_ids: [userId], game_state: gs,
+          is_public: isPublic, password_hash: pwHash, status: initialStatus, track_id: trackId, car_class: carClass,
+          mode, fill_bots: fillBots, entry_fee_usd: entryFee, max_players: 4, participant_ids: [userId], phase_ends_at: initialEnds, game_state: gs,
         }).select('id').single();
         if (insErr || !ins?.id) {
           if (entryFee > 0) await efApplyRaceCashMutation(userId, entryFee, false);
@@ -13772,7 +14207,9 @@ Deno.serve(async (request) => {
         }
         await db.from('race_messages').insert({
           room_id: Number(ins.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁',
-          text: entryFee > 0 ? `🏎️ Заезд создан (взнос $${entryFee}). Ждём соперников!` : '🏁 Тренировочный заезд создан ($0).',
+          text: quickStart
+            ? '🤖 Соло-заезд с ботами ($0, без MMR · лучший круг идёт в рейтинг трассы). Выберите машину и шины!'
+            : entryFee > 0 ? `🏎️ Заезд создан (взнос $${entryFee}). Ждём соперников!` : '🏁 Тренировочный заезд создан ($0, лучший круг идёт в рейтинг трассы).',
         });
         const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(ins.id), userId), efLoadRaceEconomy(userId)]);
         return json({ ok: true, room: view, myEconomy }, 200, origin);
@@ -13810,8 +14247,10 @@ Deno.serve(async (request) => {
           upgrades: eco.upgrades, perk: 'fast_pit', startTire: gs.weather === 'rain' ? 'wet' : 'medium',
           ready: false, joinedAtMs: now, lastSeenMs: now, position: gs.racers.length + 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0,
           lastSpeedMs: 0, tireCompound: gs.weather === 'rain' ? 'wet' : 'medium', tireWear: 100, tireTemp: 62,
-          pace: 'balanced', ers: 30, ersBoostTicks: 0, pitQueuedCompound: null, pitRemainingTicks: 0,
-          pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0, bestLapTicks: null, currentLapTicks: 0,
+          pace: 'balanced', ers: 30, ersBoostTicks: 0, ersDefendTicks: 0, punctured: false, inSlipstream: false,
+          pitQueuedCompound: null, pitRemainingTicks: 0,
+          pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0,
+          bestLapTicks: null, bestLapMs: null, lapStartMs: 0, currentLapTicks: 0,
         });
         await db.from('race_rooms').update({ participant_ids: [...pIds, userId], game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
         await db.from('race_messages').insert({ room_id: Number(room.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁', text: `👋 ${eco.displayName} выходит на стартовую решётку.` });
@@ -13913,9 +14352,14 @@ Deno.serve(async (request) => {
         if (me && !me.finished && !ended) {
           if (body?.pace !== undefined) me.pace = efNormPace(body.pace);
           if (body?.pitCompound !== undefined) me.pitQueuedCompound = body.pitCompound === null ? null : efNormTire(body.pitCompound);
-          if (body?.activateErs === true && me.ersBoostTicks === 0 && me.ers >= 25 && me.pitRemainingTicks === 0) {
-            me.ers = Number(Math.max(0, me.ers - 25).toFixed(1));
-            me.ersBoostTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
+          const durTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
+          const scActive = (Number(gs.safetyCarTicks) || 0) > 0;
+          if (!scActive && body?.activateErs === true && me.ersBoostTicks === 0 && (me.ersDefendTicks || 0) === 0 && me.ers >= RACE_ERS_BOOST_COST && me.pitRemainingTicks === 0 && !me.punctured) {
+            me.ers = Number(Math.max(0, me.ers - RACE_ERS_BOOST_COST).toFixed(1));
+            me.ersBoostTicks = durTicks;
+          } else if (!scActive && body?.activateDefend === true && (me.ersDefendTicks || 0) === 0 && me.ersBoostTicks === 0 && me.ers >= RACE_ERS_DEFEND_COST && me.pitRemainingTicks === 0 && !me.punctured) {
+            me.ers = Number(Math.max(0, me.ers - RACE_ERS_DEFEND_COST).toFixed(1));
+            me.ersDefendTicks = durTicks;
           }
         }
         if (ended) gs = await efFinalizeRace(room, gs);
@@ -13947,13 +14391,16 @@ Deno.serve(async (request) => {
             }
           }
           const forecast = efBuildForecast(efNormTrack(room.track_id), Math.floor(Math.random() * 1_000_000) + Date.now());
+          const stW = forecast[0]?.weather || 'dry';
           const fresh = {
-            ...gs, tick: 0, lastTickAtMs: Date.now(), weather: forecast[0]?.weather || 'dry',
-            rainLevel: 0, forecast, rewardsDistributed: false, rematchVotes: [], feed: [],
+            ...gs, tick: 0, lastTickAtMs: Date.now(), weather: stW,
+            rainLevel: stW === 'rain' ? 0.55 : stW === 'cloudy' ? 0.16 : 0, forecast,
+            fastestLapSlot: null, fastestLapMs: null, safetyCarTicks: 0, safetyCarReason: null, safetyCarCount: 0, rewardsDistributed: false, rematchVotes: [], feed: [],
             racers: humans.map((h: any, i: number) => ({
               ...h, slot: i, ready: false, position: i + 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0,
-              tireWear: 100, tireTemp: 62, ers: 30, ersBoostTicks: 0, pitQueuedCompound: null,
-              pitRemainingTicks: 0, pitStopsCount: 0, finished: false, finishTimeMs: null, gapToLeaderSec: 0,
+              tireWear: 100, tireTemp: 62, ers: 30, ersBoostTicks: 0, ersDefendTicks: 0, punctured: false, inSlipstream: false,
+              pitQueuedCompound: null, pitRemainingTicks: 0, pitStopsCount: 0, finished: false, finishTimeMs: null,
+              gapToLeaderSec: 0, bestLapTicks: null, bestLapMs: null, lapStartMs: 0, currentLapTicks: 0,
             })),
           };
           await db.from('race_rooms').update({

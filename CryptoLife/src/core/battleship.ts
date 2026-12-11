@@ -4,6 +4,19 @@
 export type BattleshipPhase = 'waiting' | 'placing' | 'playing' | 'finished';
 export type BattleshipDir = 'H' | 'V';
 export type BattleshipShotKind = 'miss' | 'hit' | 'sunk' | 'auto_miss';
+export type BattleshipSkillId = 'sonar' | 'torpedo_h' | 'torpedo_v' | 'cross';
+
+export interface BattleshipSkillCharges {
+  sonar: number;
+  torpedo: number;
+  cross: number;
+}
+
+export interface BattleshipSonarScan {
+  x: number;
+  y: number;
+  count: number; // intact enemy ship cells inside 3x3 around (x, y)
+}
 
 export interface BattleshipShip {
   x: number; // 0..9 (column)
@@ -23,6 +36,10 @@ export interface BattleshipServerState {
   guestShips: BattleshipShip[];
   hostShots: BattleshipShot[]; // shots fired BY host AT guest's board
   guestShots: BattleshipShot[]; // shots fired BY guest AT host's board
+  hostSkills: BattleshipSkillCharges;
+  guestSkills: BattleshipSkillCharges;
+  hostSonarScans: BattleshipSonarScan[];
+  guestSonarScans: BattleshipSonarScan[];
   rematchVotes: number[];
   lastEventRu: string;
   lastEventEn: string;
@@ -97,6 +114,9 @@ export interface BattleshipRoomView {
     revealedEnemyShips: BattleshipShip[];
     myShipsRemaining: number;
     enemyShipsRemaining: number;
+    mySkills: BattleshipSkillCharges;
+    enemySkills: BattleshipSkillCharges;
+    mySonarScans: BattleshipSonarScan[];
     rematchVoted: boolean;
     opponentRematchVoted: boolean;
   };
@@ -119,6 +139,10 @@ export const BS_PLACE_SEC = 90;
 export const BS_ALLOWED_TURN_SEC = [25, 40, 60] as const;
 export const BS_COL_LABELS_RU = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'З', 'И', 'К'] as const;
 export const BS_COL_LABELS_EN = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const;
+
+export function createDefaultBattleshipSkills(): BattleshipSkillCharges {
+  return { sonar: 1, torpedo: 1, cross: 1 };
+}
 
 export function formatBattleshipCoord(x: number, y: number, lang: 'ru' | 'en'): string {
   const col = lang === 'en' ? BS_COL_LABELS_EN[x] || '?' : BS_COL_LABELS_RU[x] || '?';
@@ -206,6 +230,10 @@ export function createEmptyBattleshipState(): BattleshipServerState {
     guestShips: [],
     hostShots: [],
     guestShots: [],
+    hostSkills: createDefaultBattleshipSkills(),
+    guestSkills: createDefaultBattleshipSkills(),
+    hostSonarScans: [],
+    guestSonarScans: [],
     rematchVotes: [],
     lastEventRu: '',
     lastEventEn: '',
@@ -255,11 +283,53 @@ export function normalizeBattleshipState(raw: unknown): BattleshipServerState {
     }
     return out;
   };
+  const parseSkills = (obj: unknown): BattleshipSkillCharges => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      return createDefaultBattleshipSkills();
+    }
+    const r = obj as Record<string, unknown>;
+    const clampCharge = (v: unknown) =>
+      Number.isInteger(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : 1;
+    return {
+      sonar: clampCharge(r.sonar),
+      torpedo: clampCharge(r.torpedo),
+      cross: clampCharge(r.cross),
+    };
+  };
+  const parseScans = (arr: unknown): BattleshipSonarScan[] => {
+    if (!Array.isArray(arr)) return [];
+    const out: BattleshipSonarScan[] = [];
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      const x = Number(r.x);
+      const y = Number(r.y);
+      const count = Number(r.count);
+      if (
+        Number.isInteger(x) &&
+        Number.isInteger(y) &&
+        Number.isInteger(count) &&
+        x >= 0 &&
+        x < BS_GRID_SIZE &&
+        y >= 0 &&
+        y < BS_GRID_SIZE &&
+        count >= 0 &&
+        count <= 9
+      ) {
+        out.push({ x, y, count });
+      }
+    }
+    return out;
+  };
   return {
     hostShips: parseShips(rec.hostShips),
     guestShips: parseShips(rec.guestShips),
     hostShots: parseShots(rec.hostShots),
     guestShots: parseShots(rec.guestShots),
+    hostSkills: parseSkills(rec.hostSkills),
+    guestSkills: parseSkills(rec.guestSkills),
+    hostSonarScans: parseScans(rec.hostSonarScans),
+    guestSonarScans: parseScans(rec.guestSonarScans),
     rematchVotes: Array.isArray(rec.rematchVotes)
       ? rec.rematchVotes.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0)
       : [],
@@ -484,6 +554,141 @@ export function applyBattleshipShot(
   return { ok: true, outcome: 'sunk', sunkShip: hitShip, nextShots, allSunk };
 }
 
+export function getBattleshipSkillCells(
+  skill: BattleshipSkillId,
+  x: number,
+  y: number
+): Array<{ x: number; y: number }> {
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= BS_GRID_SIZE || y < 0 || y >= BS_GRID_SIZE) {
+    return [];
+  }
+  const offsets: Array<[number, number]> =
+    skill === 'sonar'
+      ? [
+          [-1, -1], [0, -1], [1, -1],
+          [-1, 0], [0, 0], [1, 0],
+          [-1, 1], [0, 1], [1, 1],
+        ]
+      : skill === 'torpedo_h'
+        ? [[-1, 0], [0, 0], [1, 0]]
+        : skill === 'torpedo_v'
+          ? [[0, -1], [0, 0], [0, 1]]
+          : [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]];
+
+  const cells: Array<{ x: number; y: number }> = [];
+  for (const [dx, dy] of offsets) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx >= 0 && nx < BS_GRID_SIZE && ny >= 0 && ny < BS_GRID_SIZE) {
+      cells.push({ x: nx, y: ny });
+    }
+  }
+  return cells;
+}
+
+export function applyBattleshipSonar(
+  targetShips: BattleshipShip[],
+  existingShots: BattleshipShot[],
+  existingScans: BattleshipSonarScan[],
+  x: number,
+  y: number
+):
+  | { ok: true; count: number; scan: BattleshipSonarScan; nextScans: BattleshipSonarScan[] }
+  | { ok: false; error: string } {
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= BS_GRID_SIZE || y < 0 || y >= BS_GRID_SIZE) {
+    return { ok: false, error: 'invalid_coord' };
+  }
+  if (existingScans.some((sc) => sc.x === x && sc.y === y)) {
+    return { ok: false, error: 'already_scanned' };
+  }
+
+  const hitKeys = new Set(
+    existingShots.filter((s) => s.kind === 'hit' || s.kind === 'sunk').map((s) => `${s.x},${s.y}`)
+  );
+  const intactEnemyCells = new Set<string>();
+  for (const ship of targetShips) {
+    for (const c of getShipCells(ship)) {
+      const k = `${c.x},${c.y}`;
+      if (!hitKeys.has(k)) intactEnemyCells.add(k);
+    }
+  }
+
+  let count = 0;
+  for (const cell of getBattleshipSkillCells('sonar', x, y)) {
+    if (intactEnemyCells.has(`${cell.x},${cell.y}`)) count += 1;
+  }
+
+  const scan: BattleshipSonarScan = { x, y, count };
+  return { ok: true, count, scan, nextScans: [...existingScans, scan] };
+}
+
+export interface BattleshipSalvoResult {
+  ok: true;
+  outcome: 'miss' | 'hit' | 'sunk';
+  hitCount: number;
+  missCount: number;
+  sunkShips: BattleshipShip[];
+  nextShots: BattleshipShot[];
+  allSunk: boolean;
+  keepTurn: boolean;
+}
+
+export function applyBattleshipSalvo(
+  targetShips: BattleshipShip[],
+  existingShots: BattleshipShot[],
+  skill: 'torpedo_h' | 'torpedo_v' | 'cross',
+  x: number,
+  y: number
+): BattleshipSalvoResult | { ok: false; error: string } {
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= BS_GRID_SIZE || y < 0 || y >= BS_GRID_SIZE) {
+    return { ok: false, error: 'invalid_coord' };
+  }
+  const taken = new Set(existingShots.map((s) => `${s.x},${s.y}`));
+  const pattern = getBattleshipSkillCells(skill, x, y).filter((c) => !taken.has(`${c.x},${c.y}`));
+  if (pattern.length === 0) {
+    return { ok: false, error: 'already_shot' };
+  }
+
+  let runningShots = existingShots.map((s) => ({ ...s }));
+  let hitCount = 0;
+  let missCount = 0;
+  const sunkShips: BattleshipShip[] = [];
+  let allSunk = false;
+
+  for (const c of pattern) {
+    const res = applyBattleshipShot(targetShips, runningShots, c.x, c.y);
+    if (!res.ok) continue;
+    runningShots = res.nextShots;
+    if (res.outcome === 'miss') {
+      missCount += 1;
+    } else if (res.outcome === 'hit') {
+      hitCount += 1;
+    } else if (res.outcome === 'sunk') {
+      hitCount += 1;
+      if (res.sunkShip) sunkShips.push(res.sunkShip);
+      if (res.allSunk) {
+        allSunk = true;
+        break;
+      }
+    }
+  }
+
+  const outcome: 'miss' | 'hit' | 'sunk' =
+    sunkShips.length > 0 ? 'sunk' : hitCount > 0 ? 'hit' : 'miss';
+  const keepTurn = !allSunk && skill !== 'cross' && hitCount > 0;
+
+  return {
+    ok: true,
+    outcome,
+    hitCount,
+    missCount,
+    sunkShips,
+    nextShots: runningShots,
+    allSunk,
+    keepTurn,
+  };
+}
+
 export function pickRandomUnshotCell(existingShots: BattleshipShot[]): { x: number; y: number } | null {
   const taken = new Set(existingShots.map((s) => `${s.x},${s.y}`));
   const avail: Array<{ x: number; y: number }> = [];
@@ -496,13 +701,29 @@ export function pickRandomUnshotCell(existingShots: BattleshipShot[]): { x: numb
   return avail[Math.floor(Math.random() * avail.length)] ?? avail[0];
 }
 
+function buildBotEmptySonarSet(sonarScans: BattleshipSonarScan[]): Set<string> {
+  const cleared = new Set<string>();
+  for (const sc of sonarScans) {
+    if (sc.count === 0) {
+      for (const c of getBattleshipSkillCells('sonar', sc.x, sc.y)) {
+        cleared.add(`${c.x},${c.y}`);
+      }
+    }
+  }
+  return cleared;
+}
+
 /**
  * Smart hunt-and-target AI for solo 1v1 Battleship against the bot.
  * 1. If any unsunk 'hit' cells exist: extends aligned hit lines first, then orthogonal neighbors.
  * 2. Otherwise hunts with checkerboard parity ((x + y) % 2 === 0) before remaining single cells.
  */
-export function pickBotBattleshipShot(existingShots: BattleshipShot[]): { x: number; y: number } | null {
+export function pickBotBattleshipShot(
+  existingShots: BattleshipShot[],
+  sonarScans: BattleshipSonarScan[] = []
+): { x: number; y: number } | null {
   const taken = new Set(existingShots.map((s) => `${s.x},${s.y}`));
+  const clearedBySonar = buildBotEmptySonarSet(sonarScans);
   const inBoundsFree = (x: number, y: number): boolean =>
     x >= 0 && x < BS_GRID_SIZE && y >= 0 && y < BS_GRID_SIZE && !taken.has(`${x},${y}`);
 
@@ -532,7 +753,9 @@ export function pickBotBattleshipShot(existingShots: BattleshipShot[]): { x: num
       }
     }
     if (lineTargets.length > 0) {
-      return lineTargets[Math.floor(Math.random() * lineTargets.length)] ?? lineTargets[0];
+      const nonEmptyLine = lineTargets.filter((c) => !clearedBySonar.has(`${c.x},${c.y}`));
+      const pickPool = nonEmptyLine.length > 0 ? nonEmptyLine : lineTargets;
+      return pickPool[Math.floor(Math.random() * pickPool.length)] ?? pickPool[0];
     }
 
     const adjTargets: Array<{ x: number; y: number }> = [];
@@ -555,22 +778,122 @@ export function pickBotBattleshipShot(existingShots: BattleshipShot[]): { x: num
       }
     }
     if (adjTargets.length > 0) {
-      return adjTargets[Math.floor(Math.random() * adjTargets.length)] ?? adjTargets[0];
+      const nonEmptyAdj = adjTargets.filter((c) => !clearedBySonar.has(`${c.x},${c.y}`));
+      const pickPool = nonEmptyAdj.length > 0 ? nonEmptyAdj : adjTargets;
+      return pickPool[Math.floor(Math.random() * pickPool.length)] ?? pickPool[0];
     }
+  }
+
+  // Prioritize unshot cells inside positive (>0) sonar scan zones when hunting
+  const hotCells: Array<{ x: number; y: number }> = [];
+  for (const sc of sonarScans) {
+    if (sc.count <= 0) continue;
+    for (const c of getBattleshipSkillCells('sonar', sc.x, sc.y)) {
+      const k = `${c.x},${c.y}`;
+      if (!taken.has(k) && !clearedBySonar.has(k)) {
+        hotCells.push(c);
+      }
+    }
+  }
+  if (hotCells.length > 0) {
+    const hotParity = hotCells.filter((c) => (c.x + c.y) % 2 === 0);
+    const pool = hotParity.length > 0 ? hotParity : hotCells;
+    return pool[Math.floor(Math.random() * pool.length)] ?? pool[0];
   }
 
   const parityCells: Array<{ x: number; y: number }> = [];
   const otherCells: Array<{ x: number; y: number }> = [];
   for (let y = 0; y < BS_GRID_SIZE; y++) {
     for (let x = 0; x < BS_GRID_SIZE; x++) {
-      if (taken.has(`${x},${y}`)) continue;
+      const k = `${x},${y}`;
+      if (taken.has(k) || clearedBySonar.has(k)) continue;
       if ((x + y) % 2 === 0) parityCells.push({ x, y });
       else otherCells.push({ x, y });
     }
   }
   const pool = parityCells.length > 0 ? parityCells : otherCells;
-  if (pool.length === 0) return null;
-  return pool[Math.floor(Math.random() * pool.length)] ?? pool[0];
+  if (pool.length > 0) {
+    return pool[Math.floor(Math.random() * pool.length)] ?? pool[0];
+  }
+  return pickRandomUnshotCell(existingShots);
+}
+
+export type BotBattleshipAction =
+  | { type: 'shot'; x: number; y: number }
+  | { type: 'skill'; skill: BattleshipSkillId; x: number; y: number };
+
+/**
+ * Picks either a balanced tactical skill or a smart hunt-and-target shot for the solo Bot.
+ * Strictly obeys fog of war (never reads playerShips).
+ */
+export function pickBotBattleshipAction(
+  existingShots: BattleshipShot[],
+  botSkills: BattleshipSkillCharges,
+  sonarScans: BattleshipSonarScan[]
+): BotBattleshipAction | null {
+  const taken = new Set(existingShots.map((s) => `${s.x},${s.y}`));
+  const clearedBySonar = buildBotEmptySonarSet(sonarScans);
+  const unshotCount = 100 - taken.size;
+  const activeHits = existingShots.filter((s) => s.kind === 'hit');
+
+  // 1. Tactical Sonar when hunting and plenty of board remains
+  if (botSkills.sonar > 0 && activeHits.length === 0 && unshotCount >= 40 && Math.random() < 0.25) {
+    const candidates: Array<{ x: number; y: number }> = [];
+    for (let y = 1; y <= 8; y++) {
+      for (let x = 1; x <= 8; x++) {
+        if (sonarScans.some((s) => s.x === x && s.y === y)) continue;
+        const zone = getBattleshipSkillCells('sonar', x, y);
+        const free = zone.filter((c) => !taken.has(`${c.x},${c.y}`) && !clearedBySonar.has(`${c.x},${c.y}`));
+        if (free.length >= 7) candidates.push({ x, y });
+      }
+    }
+    if (candidates.length > 0) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)]!;
+      return { type: 'skill', skill: 'sonar', x: pick.x, y: pick.y };
+    }
+  }
+
+  // 2. Torpedo along an active hit line (or across a hot sonar zone)
+  if (botSkills.torpedo > 0 && activeHits.length >= 1 && Math.random() < 0.45) {
+    const hitSet = new Set(activeHits.map((h) => `${h.x},${h.y}`));
+    const hAnchor = activeHits.find((h) => hitSet.has(`${h.x + 1},${h.y}`) || hitSet.has(`${h.x - 1},${h.y}`));
+    if (hAnchor) {
+      for (const cx of [hAnchor.x - 1, hAnchor.x, hAnchor.x + 1]) {
+        if (cx < 0 || cx >= BS_GRID_SIZE) continue;
+        const cells = getBattleshipSkillCells('torpedo_h', cx, hAnchor.y).filter((c) => !taken.has(`${c.x},${c.y}`));
+        if (cells.length >= 2) return { type: 'skill', skill: 'torpedo_h', x: cx, y: hAnchor.y };
+      }
+    }
+    const vAnchor = activeHits.find((h) => hitSet.has(`${h.x},${h.y + 1}`) || hitSet.has(`${h.x},${h.y - 1}`));
+    if (vAnchor) {
+      for (const cy of [vAnchor.y - 1, vAnchor.y, vAnchor.y + 1]) {
+        if (cy < 0 || cy >= BS_GRID_SIZE) continue;
+        const cells = getBattleshipSkillCells('torpedo_v', vAnchor.x, cy).filter((c) => !taken.has(`${c.x},${c.y}`));
+        if (cells.length >= 2) return { type: 'skill', skill: 'torpedo_v', x: vAnchor.x, y: cy };
+      }
+    }
+  }
+
+  // 3. Cross Salvo to break open unexplored sea (ends turn, balanced!)
+  if (botSkills.cross > 0 && activeHits.length === 0 && unshotCount >= 26 && Math.random() < 0.2) {
+    const candidates: Array<{ x: number; y: number }> = [];
+    for (let y = 1; y <= 8; y++) {
+      for (let x = 1; x <= 8; x++) {
+        const free = getBattleshipSkillCells('cross', x, y).filter(
+          (c) => !taken.has(`${c.x},${c.y}`) && !clearedBySonar.has(`${c.x},${c.y}`)
+        );
+        if (free.length >= 4) candidates.push({ x, y });
+      }
+    }
+    if (candidates.length > 0) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)]!;
+      return { type: 'skill', skill: 'cross', x: pick.x, y: pick.y };
+    }
+  }
+
+  const shot = pickBotBattleshipShot(existingShots, sonarScans);
+  if (!shot) return null;
+  return { type: 'shot', x: shot.x, y: shot.y };
 }
 
 /**
@@ -671,6 +994,9 @@ export function buildSanitizedBattleshipView(params: {
       revealedEnemyShips,
       myShipsRemaining: countRemainingShips(myShips, incomingShots),
       enemyShipsRemaining: countRemainingShips(enemyShips, myShots),
+      mySkills: isHost ? gs.hostSkills : gs.guestSkills,
+      enemySkills: isHost ? gs.guestSkills : gs.hostSkills,
+      mySonarScans: isHost ? gs.hostSonarScans : gs.guestSonarScans,
       rematchVoted: gs.rematchVotes.includes(viewerUserId),
       opponentRematchVoted: Boolean(opponentId && gs.rematchVotes.includes(opponentId)),
     },

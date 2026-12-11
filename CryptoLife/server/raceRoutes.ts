@@ -4,6 +4,7 @@ import {
   catchUpRaceState,
   computeMultiplayerMmrDeltas,
   createInitialRaceState,
+  formatLapTimeMs,
   generateRaceRoomCode,
   getRaceRankTitle,
   normalizePaceMode,
@@ -18,6 +19,9 @@ import {
   RACE_CAR_SPECS,
   RACE_DAILY_REWARD_CAP,
   RACE_ENTRY_FEE_USD,
+  RACE_ERS_BOOST_COST,
+  RACE_ERS_DEFEND_COST,
+  RACE_FASTEST_LAP_MMR_BONUS,
   RACE_PRIZES_USD,
   RACE_SETUP_SEC,
   RACE_TICK_MS,
@@ -25,6 +29,7 @@ import {
   sanitizeRaceChatText,
   sanitizeRaceRoomCode,
   sanitizeRaceTitle,
+  type RaceLapRecordEntry,
   type RaceLeaderboardEntry,
   type RacePhase,
   type RaceRoomSummary,
@@ -238,6 +243,22 @@ async function finalizeFinishedRaceTx(
 
   const mmrDeltas = isRankedEligible ? computeMultiplayerMmrDeltas(mmrParticipants) : {};
 
+  // Overall fastest lap (both Ranked and Bot/Practice track records!)
+  const fastestLapRacer = [...nextGs.racers]
+    .filter((r) => typeof r.bestLapMs === 'number' && Number.isFinite(r.bestLapMs) && (r.bestLapMs || 0) >= 3500)
+    .sort((a, b) => (a.bestLapMs || 999999) - (b.bestLapMs || 999999))[0] || null;
+  if (fastestLapRacer) {
+    nextGs.fastestLapSlot = fastestLapRacer.slot;
+    nextGs.fastestLapMs = fastestLapRacer.bestLapMs;
+    if (isRankedEligible && !fastestLapRacer.isBot && fastestLapRacer.userId) {
+      const fUid = Number(fastestLapRacer.userId);
+      mmrDeltas[fUid] = (mmrDeltas[fUid] || 0) + RACE_FASTEST_LAP_MMR_BONUS;
+    }
+  }
+
+  const trackId = normalizeRaceTrackId(room.track_id || nextGs.trackId);
+  const raceMode = normalizeRaceMode(room.mode || nextGs.mode);
+
   for (const hr of humanRacers) {
     const uid = Number(hr.userId);
     const pRes = await tx.query<{ race_mmr: number; race_rewards_today: number; race_reward_day: string }>(
@@ -268,7 +289,7 @@ async function finalizeFinishedRaceTx(
       }
     }
 
-    const mmrDelta = mmrDeltas[uid] || 0;
+    const mmrDelta = isRankedEligible ? (mmrDeltas[uid] || 0) : 0;
     const nextMmr = Math.max(600, (Number(prow.race_mmr) || 1000) + mmrDelta);
 
     await tx.query(
@@ -294,12 +315,38 @@ async function finalizeFinishedRaceTx(
       ]
     );
 
+    // Record best lap in track leaderboard for BOTH Ranked and Bot/Practice races!
+    if (typeof hr.bestLapMs === 'number' && Number.isFinite(hr.bestLapMs) && hr.bestLapMs >= 3500) {
+      const lapMs = Math.round(hr.bestLapMs);
+      const carClass = RACE_CAR_SPECS[hr.carId]?.carClass || 'D';
+      await tx.query(
+        `insert into race_lap_records (user_id, track_id, car_class, car_id, best_lap_ms, mode, updated_at)
+         values ($1, $2, $3, $4, $5, $6, now())
+         on conflict (user_id, track_id, car_class) do update
+         set car_id = excluded.car_id,
+             best_lap_ms = excluded.best_lap_ms,
+             mode = excluded.mode,
+             updated_at = now()
+         where excluded.best_lap_ms < race_lap_records.best_lap_ms`,
+        [uid, trackId, carClass, hr.carId, lapMs, raceMode]
+      );
+    }
+
     rewardsByUser[uid] = { prizeUsd, mmrDelta, capped };
   }
 
   const winner = [...nextGs.racers].sort((a, b) => a.position - b.position)[0];
   if (winner) {
-    await addRaceSysMsg(room.id as number, `🏆 Финиш! 1-е место: ${winner.nick} (${RACE_CAR_SPECS[winner.carId]?.ruName || winner.carId})!`, tx);
+    const flNote = fastestLapRacer?.bestLapMs
+      ? ` ⚡ Лучший круг: ${fastestLapRacer.nick} (${formatLapTimeMs(fastestLapRacer.bestLapMs)}${
+          isRankedEligible && !fastestLapRacer.isBot ? `, +${RACE_FASTEST_LAP_MMR_BONUS} MMR` : ''
+        }).`
+      : '';
+    await addRaceSysMsg(
+      room.id as number,
+      `🏆 Финиш! 1-е место: ${winner.nick} (${RACE_CAR_SPECS[winner.carId]?.ruName || winner.carId})!${flNote}`,
+      tx
+    );
   }
 
   return { gs: nextGs, rewardsByUser };
@@ -399,6 +446,10 @@ async function buildRaceRoomView(roomId: number, viewerUserId: number): Promise<
     forecast: gs.forecast,
     racers: gs.racers,
     feed: gs.feed,
+    fastestLapSlot: gs.fastestLapSlot ?? null,
+    fastestLapMs: gs.fastestLapMs ?? null,
+    safetyCarTicks: gs.safetyCarTicks || 0,
+    safetyCarReason: gs.safetyCarReason || null,
     me: meRacer
       ? {
           userId: viewerUserId,
@@ -411,6 +462,9 @@ async function buildRaceRoomView(roomId: number, viewerUserId: number): Promise<
           pace: meRacer.pace,
           ers: meRacer.ers,
           ersBoostTicks: meRacer.ersBoostTicks,
+          ersDefendTicks: meRacer.ersDefendTicks || 0,
+          punctured: Boolean(meRacer.punctured),
+          bestLapMs: meRacer.bestLapMs ?? null,
           pitQueuedCompound: meRacer.pitQueuedCompound,
           pitRemainingTicks: meRacer.pitRemainingTicks,
           rematchVoted: gs.rematchVotes.includes(viewerUserId),
@@ -583,6 +637,57 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
     return sendJson({ ok: true, entries, myEconomy });
   }
 
+  if (path === '/api/race/lap-records' && req.method === 'GET') {
+    const trackId = normalizeRaceTrackId(ctx.url.searchParams.get('trackId'));
+    const rawClass = ctx.url.searchParams.get('carClass') || 'all';
+    const carClass = rawClass === 'D' || rawClass === 'B' || rawClass === 'S' ? rawClass : 'all';
+
+    const params: unknown[] = [trackId];
+    let classWhere = '';
+    if (carClass !== 'all') {
+      params.push(carClass);
+      classWhere = `and r.car_class = $2`;
+    }
+
+    const lapRes = await db.query<{
+      user_id: string;
+      display_name: string;
+      avatar: string;
+      syndicate_tag: string;
+      track_id: string;
+      car_class: string;
+      car_id: string;
+      best_lap_ms: number;
+      mode: string;
+      updated_at: string;
+    }>(
+      `select r.user_id::text, p.display_name, p.avatar, p.syndicate_tag,
+              r.track_id, r.car_class, r.car_id, r.best_lap_ms, r.mode, r.updated_at::text
+       from race_lap_records r
+       join players p on p.user_id = r.user_id
+       where p.is_banned = false and r.track_id = $1 ${classWhere}
+       order by r.best_lap_ms asc, r.updated_at asc
+       limit 50`,
+      params
+    );
+
+    const entries: RaceLapRecordEntry[] = lapRes.rows.map((r, i) => ({
+      rank: i + 1,
+      userId: Number(r.user_id),
+      displayName: r.display_name || 'Гонщик',
+      avatar: r.avatar || '🏎️',
+      syndicateTag: r.syndicate_tag || '',
+      trackId: normalizeRaceTrackId(r.track_id),
+      carId: r.car_id || 'car_none',
+      carClass: r.car_class === 'B' || r.car_class === 'S' ? r.car_class : 'D',
+      bestLapMs: Math.max(3500, Number(r.best_lap_ms) || 10000),
+      mode: normalizeRaceMode(r.mode),
+      updatedAt: r.updated_at,
+    }));
+
+    return sendJson({ ok: true, trackId, carClass, entries });
+  }
+
   if (path === '/api/race/rooms' && req.method === 'GET') {
     await cleanupStaleWaitingRooms();
     const myRes = await db.query<{ code: string }>(
@@ -651,8 +756,9 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
     const trackId = normalizeRaceTrackId(body.trackId);
     const carClass = normalizeRaceCarClass(body.carClass);
     const mode = normalizeRaceMode(body.mode);
-    const fillBots = body.fillBots !== false;
-    const isPublic = body.isPublic !== false;
+    const fillBots = mode === 'practice' && body.quickStart === true ? true : body.fillBots !== false;
+    const isPublic = mode === 'practice' && body.quickStart === true ? false : body.isPublic !== false;
+    const quickStart = mode === 'practice' && body.quickStart === true;
     const rawPw = typeof body.password === 'string' ? body.password.trim() : '';
     const passwordHash = rawPw ? await hashBattleshipPassword(rawPw) : '';
     const entryFee = mode === 'ranked' ? RACE_ENTRY_FEE_USD : 0;
@@ -681,7 +787,9 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
       const nick = p.display_name || 'Гонщик';
       const avatar = p.avatar || '🏎️';
-      const title = sanitizeRaceTitle(body.title) || `Гран-При: ${nick.slice(0, 18)}`;
+      const title =
+        sanitizeRaceTitle(body.title) ||
+        (quickStart ? `Боты: ${nick.slice(0, 18)}` : `Гран-При: ${nick.slice(0, 18)}`);
       const gs = createInitialRaceState({
         trackId,
         carClass,
@@ -694,16 +802,21 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         hostUpgrades: normalizeRaceUpgrades(p.race_upgrades),
       });
 
+      const initialStatus: RacePhase = quickStart ? 'setup' : 'waiting';
+      const initialPhaseEndsAt = quickStart
+        ? new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString()
+        : null;
+
       const code = generateRaceRoomCode();
       const ins = await tx.query<{ id: number }>(
         `insert into race_rooms (
            code, title, host_user_id, host_nick, host_avatar,
            is_public, password_hash, status, track_id, car_class,
-           mode, fill_bots, entry_fee_usd, max_players, participant_ids, game_state
+           mode, fill_bots, entry_fee_usd, max_players, participant_ids, phase_ends_at, game_state
          ) values (
            $1, $2, $3, $4, $5,
-           $6, $7, 'waiting', $8, $9,
-           $10, $11, $12, 4, array[$3]::bigint[], $13::jsonb
+           $6, $7, $8, $9, $10,
+           $11, $12, $13, 4, array[$3]::bigint[], $14, $15::jsonb
          ) returning id`,
         [
           code,
@@ -713,20 +826,24 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
           avatar,
           isPublic,
           passwordHash,
+          initialStatus,
           trackId,
           carClass,
           mode,
           fillBots,
           entryFee,
+          initialPhaseEndsAt,
           JSON.stringify(gs),
         ]
       );
       const roomId = Number(ins.rows[0].id);
       await addRaceSysMsg(
         roomId,
-        mode === 'ranked'
-          ? `🏎️ Заезд создан (взнос $${entryFee}, 2–4 игрока). Ждём соперников!`
-          : `🏁 Тренировочный заезд создан ($0 вход).`,
+        quickStart
+          ? `🤖 Соло-заезд с ботами ($0 вход, без MMR · лучший круг идёт в рейтинг трассы). Выберите машину и шины!`
+          : mode === 'ranked'
+            ? `🏎️ Заезд создан (взнос $${entryFee}, 2–4 игрока). Ждём соперников!`
+            : `🏁 Тренировочный заезд создан ($0 вход, лучший круг идёт в рейтинг трассы).`,
         tx
       );
       return { ok: true as const, roomId, balance, adminRevision };
@@ -812,6 +929,9 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         pace: 'balanced',
         ers: 30,
         ersBoostTicks: 0,
+        ersDefendTicks: 0,
+        punctured: false,
+        inSlipstream: false,
         pitQueuedCompound: null,
         pitRemainingTicks: 0,
         pitStopsCount: 0,
@@ -819,6 +939,8 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         finishTimeMs: null,
         gapToLeaderSec: 0,
         bestLapTicks: null,
+        bestLapMs: null,
+        lapStartMs: 0,
         currentLapTicks: 0,
       });
 
@@ -1056,9 +1178,30 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         if (body?.pitCompound !== undefined) {
           me.pitQueuedCompound = body.pitCompound === null ? null : normalizeTireCompound(body.pitCompound);
         }
-        if (body?.activateErs === true && me.ersBoostTicks === 0 && me.ers >= 25 && me.pitRemainingTicks === 0) {
-          me.ers = Number(Math.max(0, me.ers - 25).toFixed(1));
-          me.ersBoostTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
+        const actionDurTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
+        const scActive = (gs.safetyCarTicks || 0) > 0;
+        if (
+          !scActive &&
+          body?.activateErs === true &&
+          me.ersBoostTicks === 0 &&
+          (me.ersDefendTicks || 0) === 0 &&
+          me.ers >= RACE_ERS_BOOST_COST &&
+          me.pitRemainingTicks === 0 &&
+          !me.punctured
+        ) {
+          me.ers = Number(Math.max(0, me.ers - RACE_ERS_BOOST_COST).toFixed(1));
+          me.ersBoostTicks = actionDurTicks;
+        } else if (
+          !scActive &&
+          body?.activateDefend === true &&
+          (me.ersDefendTicks || 0) === 0 &&
+          me.ersBoostTicks === 0 &&
+          me.ers >= RACE_ERS_DEFEND_COST &&
+          me.pitRemainingTicks === 0 &&
+          !me.punctured
+        ) {
+          me.ers = Number(Math.max(0, me.ers - RACE_ERS_DEFEND_COST).toFixed(1));
+          me.ersDefendTicks = actionDurTicks;
         }
       }
 
@@ -1143,6 +1286,9 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
           tireTemp: 62,
           ers: 30,
           ersBoostTicks: 0,
+          ersDefendTicks: 0,
+          punctured: false,
+          inSlipstream: false,
           pitQueuedCompound: null,
           pitRemainingTicks: 0,
           pitStopsCount: 0,
@@ -1150,6 +1296,8 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
           finishTimeMs: null,
           gapToLeaderSec: 0,
           bestLapTicks: null,
+          bestLapMs: null,
+          lapStartMs: 0,
           currentLapTicks: 0,
         }));
         const setupEnds = new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString();

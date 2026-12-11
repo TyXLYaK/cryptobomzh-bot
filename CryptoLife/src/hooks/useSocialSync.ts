@@ -1110,7 +1110,7 @@ export function useSocialSync({
 
   const handleInspectPlayer = useCallback(
     (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => {
-      playSfx('click');
+      playSfx('toggle');
       if (player.isPlayer) {
         setProfileOpen(true);
         return;
@@ -1122,7 +1122,7 @@ export function useSocialSync({
 
   const handleOpenDmWithPeer = useCallback(
     (peer: DmPeer) => {
-      playSfx('click');
+      playSfx('toggle');
       setActionSheetTarget(null);
       setInspectedTarget(null);
       setProfileOpen(false);
@@ -1150,7 +1150,7 @@ export function useSocialSync({
 
   const handleActionOpenProfile = useCallback(() => {
     if (!actionSheetTarget) return;
-    playSfx('click');
+    playSfx('toggle');
     const target = actionSheetTarget;
     setActionSheetTarget(null);
     setInspectedProfile(null);
@@ -1170,7 +1170,7 @@ export function useSocialSync({
 
   const handleOpenDmPeerProfile = useCallback(
     (peer: DmPeer) => {
-      playSfx('click');
+      playSfx('toggle');
       setInspectedProfile(null);
       setInspectedError(false);
       setInspectedTarget({ id: peer.id, nick: peer.nick, avatar: peer.avatar });
@@ -1497,7 +1497,7 @@ export function useSocialSync({
       unreadClanChat: false,
       clanCooldownUntilMs: Date.now() + 24 * 60 * 60 * 1000,
     }));
-    playSfx('click');
+    playSfx('toggle');
     notify(
       cur.lang === 'en'
         ? `Clan [${clanTag}] has been disbanded.`
@@ -1631,7 +1631,7 @@ export function useSocialSync({
       );
       return;
     }
-    playSfx('click');
+    playSfx('toggle');
     updateAndSave((prev) => {
       if (!prev.customSyndicate) return prev;
       return {
@@ -1827,7 +1827,7 @@ export function useSocialSync({
       );
       return false;
     }
-    playSfx('click');
+    playSfx('toggle');
     notify(
       cur.lang === 'en'
         ? `${nick} was removed from the clan.`
@@ -2057,7 +2057,7 @@ export function useSocialSync({
         void syncClanRoster(nextClan.tag);
       }
     } else {
-      playSfx('click');
+      playSfx('toggle');
       notify(cur.lang === 'en' ? 'Invitation declined.' : 'Приглашение отклонено.');
     }
   };
@@ -2108,7 +2108,7 @@ export function useSocialSync({
   };
 
   const handleOpenClanChat = () => {
-    playSfx('click');
+    playSfx('toggle');
     setChatChannel('clan');
     setChatOpen(true);
     updateAndSave((s) => ({ ...s, unreadClanChat: false }));

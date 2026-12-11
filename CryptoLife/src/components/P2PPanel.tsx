@@ -306,7 +306,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
           const claimed = await claimP2PSettlementsRemote();
           if (claimed.ok && (claimed.claimedCount || 0) > 0) {
             onApplyServerDelta(claimed, claimed.reasons?.[0]);
-            playSfx('win');
+            playSfx('cash');
             notify(
               en
                 ? `P2P settlement received (${claimed.claimedCount})`
@@ -382,7 +382,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
-      playSfx('click');
+      playSfx('toggle');
       notify(
         nextManualOffline
           ? en
@@ -530,7 +530,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         return;
       }
       onApplyServerDelta(res, en ? `Cancelled P2P order #${orderId}` : `Отменён P2P-ордер #${orderId}`);
-      playSfx('click');
+      playSfx('toggle');
       notify(en ? 'Order cancelled, escrow returned' : 'Ордер отменён, эскроу возвращён');
       await refreshBoard(true);
     } finally {
@@ -582,7 +582,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
       if (!attemptScam) {
         onApplyServerDelta(res, en ? `Escrow frozen for deal #${deal.id}` : `Эскроу заморожен по сделке #${deal.id}`);
       }
-      playSfx(attemptScam ? 'click' : 'trade');
+      playSfx(attemptScam ? 'toggle' : 'trade');
       notify(
         attemptScam
           ? en
@@ -619,7 +619,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         );
       } else {
         onApplyServerDelta(res, en ? `Completed P2P deal #${deal.id}` : `Завершена P2P-сделка #${deal.id}`);
-        playSfx('win');
+        playSfx('cash');
         notify(en ? 'Deal completed! Seasonal rating updated' : 'Сделка завершена! Сезонный рейтинг обновлён');
       }
       await refreshBoard(true);
@@ -654,7 +654,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
             ? `Scammer caught on deal #${deal.id} (+$${res.rewardUsd ?? 0})`
             : `Кидала пойман по сделке #${deal.id} (+$${res.rewardUsd ?? 0})`
         );
-        playSfx('win');
+        playSfx('cash');
         notify(
           en
             ? `🛡️ Scammer caught! Escrow returned + $${res.rewardUsd ?? 0} reward`

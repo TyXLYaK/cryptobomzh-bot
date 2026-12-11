@@ -4,6 +4,7 @@ import {
   catchUpRaceState,
   computeMultiplayerMmrDeltas,
   createInitialRaceState,
+  formatLapTimeMs,
   getRaceRankTitle,
   getUnlockedRaceCarIds,
   interpolateTrackPoint,
@@ -14,6 +15,7 @@ import {
   RACE_CAR_SPECS,
   RACE_MAX_TICKS,
   RACE_TICK_MS,
+  RACE_TRACK_ORDER,
   RACE_TRACKS,
   stepRaceOneTick,
 } from '../src/core/race';
@@ -44,7 +46,7 @@ describe('Crypto Grand Prix racing engine', () => {
     ).toEqual({ aero: 5, cooling: 0, ers: 3, pitcrew: 2 });
   });
 
-  test('full race simulation completes cleanly with pit stops, tyre wear, and finish order', () => {
+  test('full race simulation completes cleanly with pit stops, tyre wear, and fastest lap', () => {
     const base = createInitialRaceState({
       trackId: 'industrial',
       carClass: 'all',
@@ -81,8 +83,117 @@ describe('Crypto Grand Prix racing engine', () => {
     expect(cur.tick).toBeLessThan(RACE_MAX_TICKS);
     expect(cur.racers.every((r) => r.finished)).toBe(true);
     expect(cur.racers[0].pitStopsCount).toBeGreaterThanOrEqual(1);
+    expect(typeof cur.fastestLapMs).toBe('number');
+    expect(cur.fastestLapMs!).toBeGreaterThan(4000);
+    expect(typeof cur.fastestLapSlot).toBe('number');
+    expect(cur.racers.every((r) => typeof r.bestLapMs === 'number' && r.bestLapMs > 4000)).toBe(true);
     const positions = cur.racers.map((r) => r.position).sort((a, b) => a - b);
     expect(positions).toEqual([1, 2, 3, 4]);
+  });
+
+  test('20-lap canyon endurance race completes well within max ticks', () => {
+    const base = createInitialRaceState({
+      trackId: 'canyon',
+      carClass: 'S',
+      mode: 'practice',
+      fillBots: true,
+      hostUserId: 7,
+      hostNick: 'Эндурансер',
+      hostAvatar: '🏁',
+      hostHighestCarId: 'car_hyper',
+      hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+    });
+    const started = populateBotsAndStartRace(base, 2_000_000);
+    let cur = started;
+    let ended = false;
+    for (let i = 1; i <= RACE_MAX_TICKS; i++) {
+      const step = stepRaceOneTick(cur, 2_000_000 + i * RACE_TICK_MS);
+      cur = step.state;
+      if (step.raceEnded) {
+        ended = true;
+        break;
+      }
+    }
+    expect(ended).toBe(true);
+    expect(cur.tick).toBeLessThan(RACE_MAX_TICKS);
+    expect(formatLapTimeMs(cur.fastestLapMs)).not.toBe('—');
+  });
+
+  test('defense mode blocks trailing slipstream and mitigates close ERS lunge', () => {
+    const base = createInitialRaceState({
+      trackId: 'highway',
+      carClass: 'B',
+      mode: 'ranked',
+      fillBots: true,
+      hostUserId: 11,
+      hostNick: 'Танк',
+      hostAvatar: '🛡️',
+      hostHighestCarId: 'car_crossover',
+      hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+    });
+    const started = populateBotsAndStartRace(base, 50_000);
+    started.weather = 'dry';
+    started.rainLevel = 0;
+    started.forecast = [{ fromLap: 1, toLap: 18, weather: 'dry', rainChancePct: 5 }];
+    // Place slot 0 ahead by 18m with slot 1 drafting right behind on ERS boost
+    started.racers[0].carId = 'car_crossover'; // defense: 96
+    started.racers[0].totalDistanceM = 300;
+    started.racers[0].lapDistanceM = 300;
+    started.racers[1].isBot = false;
+    started.racers[1].totalDistanceM = 282;
+    started.racers[1].lapDistanceM = 282;
+    started.racers[1].ersBoostTicks = 2;
+
+    const openStep = stepRaceOneTick(started, 51_000);
+    const chaserOpenSpeed = openStep.state.racers[1].lastSpeedMs;
+
+    const defended = JSON.parse(JSON.stringify(started));
+    defended.racers[0].ersDefendTicks = 3;
+    const defStep = stepRaceOneTick(defended, 51_000);
+    const chaserDefSpeed = defStep.state.racers[1].lastSpeedMs;
+
+    expect(chaserDefSpeed).toBeLessThan(chaserOpenSpeed);
+    expect(defStep.state.racers[1].inSlipstream).toBe(false);
+  });
+
+  test('tyre puncture triggers below 15% wear and clears after pit stop', () => {
+    const base = createInitialRaceState({
+      trackId: 'canyon',
+      carClass: 'all',
+      mode: 'practice',
+      fillBots: true,
+      hostUserId: 22,
+      hostNick: 'Гонщик',
+      hostAvatar: '🏎️',
+      hostHighestCarId: 'car_sedan',
+      hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+    });
+    const started = populateBotsAndStartRace(base, 100_000);
+    started.racers[0].tireWear = 4;
+    started.racers[0].pace = 'push';
+    started.racers[0].tireTemp = 96;
+
+    let cur = started;
+    let puncturedAtTick = -1;
+    for (let i = 1; i <= 20; i++) {
+      cur = stepRaceOneTick(cur, 100_000 + i * RACE_TICK_MS).state;
+      if (cur.racers[0].punctured) {
+        puncturedAtTick = i;
+        break;
+      }
+    }
+    expect(puncturedAtTick).toBeGreaterThan(0);
+    expect(cur.racers[0].punctured).toBe(true);
+
+    // Move racer to lap end with queued fresh tyres and complete pit stop
+    cur.racers[0].pitQueuedCompound = 'hard';
+    cur.racers[0].lapDistanceM = RACE_TRACKS.canyon.lapLengthM - 5;
+    for (let j = 1; j <= 10; j++) {
+      cur = stepRaceOneTick(cur, 100_000 + (puncturedAtTick + j) * RACE_TICK_MS).state;
+    }
+    expect(cur.racers[0].punctured).toBe(false);
+    expect(cur.racers[0].tireCompound).toBe('hard');
+    expect(cur.racers[0].tireWear).toBeGreaterThan(85);
   });
 
   test('catchUpRaceState advances multiple ticks deterministically', () => {
@@ -118,22 +229,110 @@ describe('Crypto Grand Prix racing engine', () => {
     expect(getRaceRankTitle(1700).en).toBe('Grand Prix Legend');
   });
 
-  test('SVG track point interpolation wraps cleanly across loop', () => {
-    const tr = RACE_TRACKS.mountain;
-    const p0 = interpolateTrackPoint(tr.svgPoints, 0);
-    const pMid = interpolateTrackPoint(tr.svgPoints, 0.5);
-    const pose0 = interpolateTrackPose(tr.svgPoints, 0);
-    const poseMid = interpolateTrackPose(tr.svgPoints, 0.37);
-    expect(p0.x).toBe(tr.svgPoints[0][0]);
-    expect(p0.y).toBe(tr.svgPoints[0][1]);
-    expect(Number.isFinite(pMid.x)).toBe(true);
-    expect(Math.hypot(pose0.nx, pose0.ny)).toBeCloseTo(1, 5);
-    expect(Math.hypot(poseMid.nx, poseMid.ny)).toBeCloseTo(1, 5);
-    expect(Number.isFinite(poseMid.angleDeg)).toBe(true);
-    expect(tr.totalLaps).toBeGreaterThanOrEqual(15);
-    const forecast = buildTrackForecast('mountain', 42);
-    expect(forecast.length).toBe(3);
-    expect(forecast[2]?.toLap).toBe(tr.totalLaps);
+  test('all 6 tracks and 8 cars with defense stats are valid', () => {
+    expect(RACE_TRACK_ORDER.length).toBe(6);
+    for (const tid of RACE_TRACK_ORDER) {
+      const tr = RACE_TRACKS[tid];
+      expect(tr.totalLaps).toBeGreaterThanOrEqual(14);
+      const p0 = interpolateTrackPoint(tr.svgPoints, 0);
+      const poseMid = interpolateTrackPose(tr.svgPoints, 0.37);
+      expect(p0.x).toBe(tr.svgPoints[0][0]);
+      expect(Math.hypot(poseMid.nx, poseMid.ny)).toBeCloseTo(1, 5);
+      expect(Number.isFinite(poseMid.angleDeg)).toBe(true);
+      const forecast = buildTrackForecast(tid, 42);
+      expect(forecast.length).toBe(3);
+      expect(forecast[2]?.toLap).toBe(tr.totalLaps);
+    }
+
     expect(Object.keys(RACE_CAR_SPECS).length).toBe(8);
+    for (const spec of Object.values(RACE_CAR_SPECS)) {
+      expect(spec.defense).toBeGreaterThanOrEqual(78);
+      expect(spec.defense).toBeLessThanOrEqual(96);
+    }
+  });
+
+  test('safety car bunches pack without overtaking, pauses ERS/slipstream, and restarts cleanly', () => {
+    const base = createInitialRaceState({
+      trackId: 'avenue',
+      carClass: 'all',
+      mode: 'practice',
+      fillBots: true,
+      hostUserId: 77,
+      hostNick: 'Лидер',
+      hostAvatar: '🏎️',
+      hostHighestCarId: 'car_coupe',
+      hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+    });
+    const started = populateBotsAndStartRace(base, 500_000);
+    // Mid-race state under Safety Car with a spread-out pack
+    started.safetyCarTicks = 4;
+    started.safetyCarReason = 'debris';
+    started.safetyCarCount = 1;
+    started.racers[0].lap = 5;
+    started.racers[0].totalDistanceM = 5500;
+    started.racers[0].lapDistanceM = 500;
+    started.racers[0].tireWear = 75;
+    started.racers[1].isBot = false;
+    started.racers[1].lap = 5;
+    started.racers[1].totalDistanceM = 5320;
+    started.racers[1].lapDistanceM = 320;
+    started.racers[1].tireWear = 75;
+    started.racers[1].ersBoostTicks = 2; // should be cleared under SC
+    started.racers[2].lap = 5;
+    started.racers[2].totalDistanceM = 5200;
+    started.racers[2].lapDistanceM = 200;
+    started.racers[2].tireWear = 48; // bot with worn tyres should queue SC pit
+
+    const initialGap = started.racers[0].totalDistanceM - started.racers[1].totalDistanceM;
+    let cur = started;
+    for (let i = 1; i <= 4; i++) {
+      cur = stepRaceOneTick(cur, 500_000 + i * RACE_TICK_MS).state;
+      // Leader stays ahead of slot 1 (no overtaking under SC)
+      expect(cur.racers[0].totalDistanceM).toBeGreaterThan(cur.racers[1].totalDistanceM);
+      expect(cur.racers[1].ersBoostTicks).toBe(0);
+      expect(cur.racers[1].inSlipstream).toBe(false);
+    }
+
+    const bunchedGap = cur.racers[0].totalDistanceM - cur.racers[1].totalDistanceM;
+    expect(bunchedGap).toBeLessThan(initialGap);
+    expect(cur.safetyCarTicks).toBe(0);
+    expect(cur.safetyCarReason).toBeNull();
+    // Bot with 48% wear queued an opportunistic pit stop under SC
+    expect(cur.racers[2].pitQueuedCompound !== null || cur.racers[2].pitStopsCount > 0).toBe(true);
+  });
+
+  test('safety car can logically trigger during heavy downpour on slicks and at most once per race', () => {
+    let triggeredStorm = false;
+    for (let seedOffset = 0; seedOffset < 60 && !triggeredStorm; seedOffset++) {
+      const base = createInitialRaceState({
+        trackId: 'monsoon',
+        carClass: 'all',
+        mode: 'practice',
+        fillBots: true,
+        hostUserId: 900 + seedOffset,
+        hostNick: 'Шторм',
+        hostAvatar: '🌧️',
+        hostHighestCarId: 'car_sedan',
+        hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+      });
+      const started = populateBotsAndStartRace(base, 700_000 + seedOffset * 1000);
+      started.weather = 'rain';
+      started.rainLevel = 0.85;
+      started.forecast = [{ fromLap: 1, toLap: 18, weather: 'rain', rainChancePct: 95 }];
+      for (let i = 0; i < started.racers.length; i++) {
+        started.racers[i].lap = 5;
+        started.racers[i].totalDistanceM = 4750 - i * 25;
+        started.racers[i].lapDistanceM = 450 - i * 25;
+        started.racers[i].tireCompound = 'soft'; // caught on dry slicks in heavy rain
+        started.racers[i].tireWear = 80;
+        started.racers[i].isBot = false;
+      }
+      const res = stepRaceOneTick(started, 701_000 + seedOffset * 1000);
+      if ((res.state.safetyCarTicks || 0) > 0 && res.state.safetyCarReason === 'storm') {
+        triggeredStorm = true;
+        expect(res.state.safetyCarCount).toBe(1);
+      }
+    }
+    expect(triggeredStorm).toBe(true);
   });
 });

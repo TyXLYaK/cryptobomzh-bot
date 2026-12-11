@@ -118,6 +118,7 @@ export function createInitialState(): GameState {
   return {
     lang: 'ru',
     soundEnabled: true,
+    musicEnabled: true,
     tgNotificationsEnabled: true,
     avatar: '🥷',
     activeTab: 'home',

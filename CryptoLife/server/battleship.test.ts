@@ -1,14 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  applyBattleshipSalvo,
   applyBattleshipShot,
+  applyBattleshipSonar,
   BS_FLEET_LENGTHS,
   buildSanitizedBattleshipView,
   canPlaceShipOnDraft,
   countRemainingShips,
+  createDefaultBattleshipSkills,
   generateRandomFleet,
+  getBattleshipSkillCells,
   getShipCells,
   hashBattleshipPassword,
   parseBattleshipInviteChatText,
+  pickBotBattleshipAction,
   pickBotBattleshipShot,
   pickRandomUnshotCell,
   validateFleet,
@@ -153,6 +158,10 @@ describe('Battleship 1v1 engine (fleet rules, combat, fog of war, security)', ()
       guestShips: guestFleet,
       hostShots: shot.nextShots,
       guestShots: [],
+      hostSkills: createDefaultBattleshipSkills(),
+      guestSkills: createDefaultBattleshipSkills(),
+      hostSonarScans: [],
+      guestSonarScans: [],
       rematchVotes: [],
       lastEventRu: 'Потоплен корабль',
       lastEventEn: 'Ship sunk',
@@ -261,5 +270,71 @@ describe('Battleship 1v1 engine (fleet rules, combat, fog of war, security)', ()
     }
     expect(allSunk).toBe(true);
     expect(countRemainingShips(fleet, shots)).toBe(0);
+  });
+
+  test('tactical skills (Sonar 3x3, Torpedo 1x3, Cross Salvo) enforce balance rules and Fog of War', () => {
+    const targetFleet: BattleshipShip[] = [
+      { x: 1, y: 1, len: 3, dir: 'H' }, // (1,1), (2,1), (3,1)
+      { x: 6, y: 5, len: 2, dir: 'V' }, // (6,5), (6,6)
+      { x: 9, y: 9, len: 1, dir: 'H' }, // (9,9)
+    ];
+
+    // 1. Sonar 3x3 at (2,1) counts all 3 intact cells, rejects duplicate center scan
+    const sonar1 = applyBattleshipSonar(targetFleet, [], [], 2, 1);
+    expect(sonar1.ok).toBe(true);
+    if (!sonar1.ok) return;
+    expect(sonar1.count).toBe(3);
+
+    const sonarDup = applyBattleshipSonar(targetFleet, [], sonar1.nextScans, 2, 1);
+    expect(sonarDup.ok).toBe(false);
+
+    // Corner sonar at (9,9) clamps cleanly to 4 cells and counts (9,9)=1
+    const sonarCorner = applyBattleshipSonar(targetFleet, [], sonar1.nextScans, 9, 9);
+    expect(sonarCorner.ok).toBe(true);
+    if (!sonarCorner.ok) return;
+    expect(sonarCorner.count).toBe(1);
+    expect(getBattleshipSkillCells('sonar', 9, 9).length).toBe(4);
+
+    // 2. Torpedo 1x3 horizontal at (2,1) hits & sinks the 3-deck ship and keeps turn
+    const torpHit = applyBattleshipSalvo(targetFleet, [], 'torpedo_h', 2, 1);
+    expect(torpHit.ok).toBe(true);
+    if (!torpHit.ok) return;
+    expect(torpHit.outcome).toBe('sunk');
+    expect(torpHit.hitCount).toBe(3);
+    expect(torpHit.sunkShips.length).toBe(1);
+    expect(torpHit.keepTurn).toBe(true);
+    expect(torpHit.allSunk).toBe(false);
+
+    // Torpedo miss passes turn
+    const torpMiss = applyBattleshipSalvo(targetFleet, torpHit.nextShots, 'torpedo_v', 0, 7);
+    expect(torpMiss.ok).toBe(true);
+    if (!torpMiss.ok) return;
+    expect(torpMiss.outcome).toBe('miss');
+    expect(torpMiss.keepTurn).toBe(false);
+
+    // 3. Cross salvo at (6,5) hits both (6,5) and (6,6) -> sinks 2-deck ship,
+    //    yet keepTurn MUST stay false (always passes turn when match continues!)
+    const crossSalvo = applyBattleshipSalvo(targetFleet, torpMiss.nextShots, 'cross', 6, 5);
+    expect(crossSalvo.ok).toBe(true);
+    if (!crossSalvo.ok) return;
+    expect(crossSalvo.outcome).toBe('sunk');
+    expect(crossSalvo.sunkShips.length).toBe(1);
+    expect(crossSalvo.allSunk).toBe(false);
+    expect(crossSalvo.keepTurn).toBe(false);
+
+    // Pattern already fully shot is rejected so skill charge cannot be wasted
+    const crossDup = applyBattleshipSalvo(targetFleet, crossSalvo.nextShots, 'cross', 2, 1);
+    expect(crossDup.ok).toBe(false);
+
+    // Bot skill picker always returns valid in-bounds action and avoids cleared 0-count sonar cells
+    const emptyScan = [{ x: 1, y: 1, count: 0 }];
+    const botAct = pickBotBattleshipAction([], createDefaultBattleshipSkills(), emptyScan);
+    expect(botAct).not.toBeNull();
+    if (botAct) {
+      expect(botAct.x).toBeGreaterThanOrEqual(0);
+      expect(botAct.x).toBeLessThan(10);
+      expect(botAct.y).toBeGreaterThanOrEqual(0);
+      expect(botAct.y).toBeLessThan(10);
+    }
   });
 });

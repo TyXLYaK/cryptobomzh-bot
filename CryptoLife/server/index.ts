@@ -74,7 +74,9 @@ import {
   type MafiaTeam,
 } from '../src/core/mafia';
 import {
+  applyBattleshipSalvo,
   applyBattleshipShot,
+  applyBattleshipSonar,
   BS_PLACE_SEC,
   buildSanitizedBattleshipView,
   createEmptyBattleshipState,
@@ -93,6 +95,7 @@ import {
   type BattleshipMessageRow,
   type BattleshipPhase,
   type BattleshipRoomView,
+  type BattleshipSkillId,
 } from '../src/core/battleship';
 import type { ClanRoleId, ClanRoleLabels } from '../src/types/game';
 import {
@@ -5881,6 +5884,129 @@ const server = Bun.serve({
 
         const view = await buildDevBattleshipView(Number(room.id), uid);
         return sendJson({ ok: true, outcome: shotRes.outcome, room: view });
+      }
+
+      if (path === '/api/battleship/rooms/skill' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_500);
+        const code = sanitizeBattleshipRoomCode(body?.code);
+        const skillRaw = body?.skill;
+        const skill: BattleshipSkillId | null =
+          skillRaw === 'sonar' || skillRaw === 'torpedo_h' || skillRaw === 'torpedo_v' || skillRaw === 'cross'
+            ? skillRaw
+            : null;
+        if (!skill) return sendJson({ ok: false, error: 'invalid_skill' }, 400);
+        const x = Number(body?.x);
+        const y = Number(body?.y);
+
+        const rRes = await db.query<DbBsRoom>(
+          `select * from battleship_rooms where code = $1 and (host_user_id = $2 or guest_user_id = $2)`,
+          [code, uid]
+        );
+        let room = rRes.rows[0];
+        if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+        room = await advanceDevBattleshipIfDue(room);
+        if (room.status !== 'playing') return sendJson({ ok: false, error: 'wrong_phase' }, 400);
+        if (Number(room.turn_user_id) !== uid) return sendJson({ ok: false, error: 'not_your_turn' }, 400);
+
+        const isHost = Number(room.host_user_id) === uid;
+        const oppUid = isHost ? Number(room.guest_user_id) : Number(room.host_user_id);
+        const shooterNick = isHost ? room.host_nick : room.guest_nick;
+        const gs = normalizeBattleshipState(room.game_state);
+        const targetShips = isHost ? gs.guestShips : gs.hostShips;
+        const myShots = isHost ? gs.hostShots : gs.guestShots;
+        const mySkills = { ...(isHost ? gs.hostSkills : gs.guestSkills) };
+        const myScans = isHost ? gs.hostSonarScans : gs.guestSonarScans;
+        const chargeKey = skill === 'sonar' ? 'sonar' : skill === 'cross' ? 'cross' : 'torpedo';
+        if ((mySkills[chargeKey] || 0) <= 0) {
+          return sendJson({ ok: false, error: 'no_skill_charges' }, 400);
+        }
+
+        const coordRu = formatBattleshipCoord(x, y, 'ru');
+        const coordEn = formatBattleshipCoord(x, y, 'en');
+
+        if (skill === 'sonar') {
+          const sonarRes = applyBattleshipSonar(targetShips, myShots, myScans, x, y);
+          if (!sonarRes.ok) return sendJson({ ok: false, error: sonarRes.error }, 400);
+          mySkills.sonar = 0;
+          const nextGs = {
+            ...gs,
+            hostSkills: isHost ? mySkills : gs.hostSkills,
+            guestSkills: isHost ? gs.guestSkills : mySkills,
+            hostSonarScans: isHost ? sonarRes.nextScans : gs.hostSonarScans,
+            guestSonarScans: isHost ? gs.guestSonarScans : sonarRes.nextScans,
+            lastEventRu: `📡 ${shooterNick} просканировал сектор 3×3 (${coordRu}).`,
+            lastEventEn: `📡 ${shooterNick} scanned a 3×3 sector (${coordEn}).`,
+          };
+          await db.query(
+            `update battleship_rooms
+             set game_state = $2::jsonb, updated_at = now()
+             where id = $1 and status = 'playing' and turn_user_id = $3`,
+            [Number(room.id), JSON.stringify(nextGs), uid]
+          );
+          const view = await buildDevBattleshipView(Number(room.id), uid);
+          return sendJson({ ok: true, sonarCount: sonarRes.count, room: view });
+        }
+
+        const salvoRes = applyBattleshipSalvo(targetShips, myShots, skill, x, y);
+        if (!salvoRes.ok) return sendJson({ ok: false, error: salvoRes.error }, 400);
+        mySkills[chargeKey] = 0;
+
+        const skillLabelRu = skill === 'cross' ? 'Залп «Крест»' : 'Торпедный залп';
+        const skillLabelEn = skill === 'cross' ? 'Cross Salvo' : 'Torpedo Salvo';
+        const nextGs = {
+          ...gs,
+          hostShots: isHost ? salvoRes.nextShots : gs.hostShots,
+          guestShots: isHost ? gs.guestShots : salvoRes.nextShots,
+          hostSkills: isHost ? mySkills : gs.hostSkills,
+          guestSkills: isHost ? gs.guestSkills : mySkills,
+          lastEventRu: salvoRes.allSunk
+            ? `🏆 ${shooterNick} применил ${skillLabelRu} (${coordRu}) и потопил последний корабль!`
+            : salvoRes.sunkShips.length > 0
+              ? `💥 ${shooterNick} · ${skillLabelRu} (${coordRu}): потоплено ${salvoRes.sunkShips.length}, попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Стреляет ещё!' : ' Ход переходит.'}`
+              : salvoRes.hitCount > 0
+                ? `🔥 ${shooterNick} · ${skillLabelRu} (${coordRu}): попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Стреляет ещё!' : ' Ход переходит.'}`
+                : `💧 ${shooterNick} · ${skillLabelRu} (${coordRu}) — мимо! Ход переходит.`,
+          lastEventEn: salvoRes.allSunk
+            ? `🏆 ${shooterNick} used ${skillLabelEn} (${coordEn}) and sank the final ship!`
+            : salvoRes.sunkShips.length > 0
+              ? `💥 ${shooterNick} · ${skillLabelEn} (${coordEn}): ${salvoRes.sunkShips.length} sunk, ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Shoots again!' : ' Turn passes.'}`
+              : salvoRes.hitCount > 0
+                ? `🔥 ${shooterNick} · ${skillLabelEn} (${coordEn}): ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Shoots again!' : ' Turn passes.'}`
+                : `💧 ${shooterNick} · ${skillLabelEn} (${coordEn}) — all miss! Turn passes.`,
+        };
+
+        const nextStatus: BattleshipPhase = salvoRes.allSunk ? 'finished' : 'playing';
+        const nextTurn = salvoRes.allSunk ? null : salvoRes.keepTurn ? uid : oppUid;
+        const nextWinner = salvoRes.allSunk ? uid : null;
+        const nextEnds = salvoRes.allSunk
+          ? null
+          : new Date(Date.now() + Number(room.turn_sec) * 1000).toISOString();
+
+        await db.query(
+          `update battleship_rooms
+           set status = $2, turn_user_id = $3, winner_user_id = $4, phase_ends_at = $5,
+               game_state = $6::jsonb, updated_at = now()
+           where id = $1 and status = 'playing' and turn_user_id = $7`,
+          [Number(room.id), nextStatus, nextTurn, nextWinner, nextEnds, JSON.stringify(nextGs), uid]
+        );
+        if (salvoRes.allSunk) {
+          await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          await db.query(
+            `update players set battleship_games = battleship_games + 1, battleship_wins = battleship_wins + 1 where user_id = $1`,
+            [uid]
+          );
+          await db.query(
+            `update players set battleship_games = battleship_games + 1 where user_id = $1`,
+            [oppUid]
+          );
+        } else if (salvoRes.sunkShips.length > 0) {
+          await addBsSystemMsg(Number(room.id), nextGs.lastEventRu);
+        }
+
+        const view = await buildDevBattleshipView(Number(room.id), uid);
+        return sendJson({ ok: true, outcome: salvoRes.outcome, room: view });
       }
 
       if (path === '/api/battleship/rooms/rematch' && req.method === 'POST') {

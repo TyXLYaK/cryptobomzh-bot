@@ -23,6 +23,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { BALANCE } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS } from '../core/world';
 import { getOptionHardCap, getOptionMaxStake, getOptionPayoutMult } from '../core/options';
+import type { SoundKind } from '../utils/soundFx';
 import type {
   ChartStyle,
   Coin,
@@ -83,6 +84,7 @@ interface MarketPanelProps {
   requestedTpSl?: { open: boolean; seq: number } | null;
   tourSandboxActive?: boolean;
   onSpotOrderModeChange?: (mode: SpotOrderMode) => void;
+  playSfx?: (kind: SoundKind) => void;
 }
 
 export const MarketPanel: React.FC<MarketPanelProps> = ({
@@ -112,6 +114,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   requestedTpSl,
   tourSandboxActive = false,
   onSpotOrderModeChange,
+  playSfx,
 }) => {
   const t = I18N[state.lang];
   const whale = getWhaleWaveState(nowMs);
@@ -551,7 +554,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
-            onClick={() => setIsNewsExpanded((v) => !v)}
+            onClick={() => {
+              playSfx?.('toggle');
+              setIsNewsExpanded((v) => !v);
+            }}
             className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
           >
             <Newspaper className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -614,7 +620,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setShowArchive((v) => !v)}
+                  onClick={() => {
+                    playSfx?.('toggle');
+                    setShowArchive((v) => !v);
+                  }}
                   className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 shrink-0 transition ${
                     showArchive
                       ? 'bg-slate-800 border-slate-600 text-white'
@@ -668,6 +677,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     return;
                   }
                   setCoinSearch('');
+                  playSfx?.('toggle');
                   setCoinPickerOpen(true);
                 }}
                 aria-label={t.selectCoinTitle}
@@ -754,6 +764,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <button
               type="button"
               onClick={() => {
+                playSfx?.('toggle');
                 const next = !chartCompact;
                 setChartCompact(next);
                 try {
@@ -969,7 +980,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowTpSl((v) => !v)}
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setShowTpSl((v) => !v);
+                }}
                 className={`h-9 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
                   showTpSl || tpInput || slInput
                     ? 'bg-indigo-600/20 border-indigo-400/45 text-indigo-200'
@@ -1431,7 +1445,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               >
                 <button
                   type="button"
-                  onClick={() => setSpotSide('buy')}
+                  onClick={() => {
+                    playSfx?.('toggle');
+                    setSpotSide('buy');
+                  }}
                   className={`h-9 px-2 rounded-lg text-xs font-bold transition whitespace-nowrap active:scale-[0.98] ${
                     spotSide === 'buy'
                       ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-100'
@@ -1442,7 +1459,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSpotSide('sell')}
+                  onClick={() => {
+                    playSfx?.('toggle');
+                    setSpotSide('sell');
+                  }}
                   className={`h-9 px-2 rounded-lg text-xs font-bold transition whitespace-nowrap active:scale-[0.98] ${
                     spotSide === 'sell'
                       ? 'bg-rose-600/30 border border-rose-400/50 text-rose-100'
@@ -1458,6 +1478,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      playSfx?.('toggle');
                       setSpotOrderMode('market');
                       onSpotOrderModeChange?.('market');
                     }}
@@ -1473,6 +1494,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     type="button"
                     data-tour="market-mode"
                     onClick={() => {
+                      playSfx?.('toggle');
                       setSpotOrderMode('limit');
                       onSpotOrderModeChange?.('limit');
                     }}

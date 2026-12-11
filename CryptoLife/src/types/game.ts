@@ -655,6 +655,7 @@ export interface AchievementDef {
 export interface GameState {
   lang: Lang;
   soundEnabled: boolean;
+  musicEnabled?: boolean;
   hapticsEnabled?: boolean;
   tgNotificationsEnabled?: boolean;
   avatar: string;

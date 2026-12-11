@@ -161,7 +161,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
-          playSfx('click');
+          playSfx('toggle');
           setMoreMenuOpen(false);
           onOpenPortfolio();
         }}
@@ -174,7 +174,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
-          playSfx('click');
+          playSfx('toggle');
           setMoreMenuOpen(false);
           onOpenDaily();
         }}
@@ -192,7 +192,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
-          playSfx('click');
+          playSfx('toggle');
           setMoreMenuOpen(false);
           onOpenRoadmap();
         }}
@@ -238,7 +238,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
-          playSfx('click');
+          playSfx('toggle');
           setMoreMenuOpen(false);
           onOpenSettings();
         }}
@@ -254,7 +254,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         type="button"
         data-tour="nav-support"
         onClick={() => {
-          playSfx('click');
+          playSfx('toggle');
           setMoreMenuOpen(false);
           onOpenSupport();
         }}
@@ -342,7 +342,7 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
       <button
         type="button"
         onClick={() => {
-          playSfx('click');
+          playSfx('toggle');
           setOpenNavMenu(null);
           setMoreMenuOpen((v) => !v);
         }}
@@ -447,7 +447,6 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                   type="button"
                   data-tour={`nav-${item.id}`}
                   onClick={() => {
-                    playSfx('click');
                     if (item.id === 'clans' && !unlockedFeatures.clans) {
                       onLockedFeature('clans');
                       return;
@@ -479,7 +478,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
           <button
             type="button"
             onClick={() => {
-              playSfx('click');
+              playSfx('toggle');
               setOpenNavMenu(null);
               setMoreMenuOpen((v) => !v);
             }}

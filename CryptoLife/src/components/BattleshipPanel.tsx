@@ -12,6 +12,7 @@ import {
   Megaphone,
   MessageSquare,
   Plus,
+  Radar,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -19,13 +20,17 @@ import {
   Share2,
   Shield,
   Shuffle,
+  Target,
   Trash2,
   Trophy,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import {
+  applyBattleshipSalvo,
   applyBattleshipShot,
+  applyBattleshipSonar,
   BS_ALLOWED_TURN_SEC,
   BS_COL_LABELS_EN,
   BS_COL_LABELS_RU,
@@ -33,10 +38,12 @@ import {
   BS_GRID_SIZE,
   canPlaceShipOnDraft,
   countRemainingShips,
+  createDefaultBattleshipSkills,
   formatBattleshipCoord,
   generateRandomFleet,
+  getBattleshipSkillCells,
   getShipCells,
-  pickBotBattleshipShot,
+  pickBotBattleshipAction,
   sanitizeBattleshipRoomCode,
   type BattleshipDir,
   type BattleshipPhase,
@@ -44,6 +51,9 @@ import {
   type BattleshipRoomView,
   type BattleshipShip,
   type BattleshipShot,
+  type BattleshipSkillCharges,
+  type BattleshipSkillId,
+  type BattleshipSonarScan,
 } from '../core/battleship';
 import type { GameState } from '../types/game';
 import {
@@ -56,6 +66,7 @@ import {
   placeBattleshipFleetRemote,
   rematchBattleshipRemote,
   sendBattleshipChatRemote,
+  useBattleshipSkillRemote,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
 import { AvatarDisplay } from './AvatarDisplay';
@@ -82,10 +93,16 @@ interface BotMatchState {
   botShips: BattleshipShip[];
   playerShots: BattleshipShot[];
   botShots: BattleshipShot[];
+  playerSkills: BattleshipSkillCharges;
+  botSkills: BattleshipSkillCharges;
+  playerSonarScans: BattleshipSonarScan[];
+  botSonarScans: BattleshipSonarScan[];
   winner: 'player' | 'bot' | null;
   lastEventRu: string;
   lastEventEn: string;
 }
+
+type ActiveCombatTool = 'shot' | 'sonar' | 'torpedo' | 'cross';
 
 function formatTimer(sec: number): string {
   const safe = Math.max(0, Math.floor(sec));
@@ -117,6 +134,12 @@ function mapBsError(code: string | undefined, isEn: boolean): string {
       return isEn ? 'Wait for your turn!' : 'Сейчас ход соперника!';
     case 'already_shot':
       return isEn ? 'Already fired here.' : 'Сюда уже стреляли.';
+    case 'already_scanned':
+      return isEn ? 'Sector already scanned.' : 'Этот центр уже просканирован.';
+    case 'no_skill_charges':
+      return isEn ? 'Skill already used in this duel.' : 'Навык уже использован в этом бою.';
+    case 'invalid_skill':
+      return isEn ? 'Unknown tactical skill.' : 'Неизвестный навык.';
     case 'invalid_fleet_count':
     case 'invalid_fleet_composition':
     case 'invalid_ship_placement':
@@ -223,6 +246,11 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
   const [placeDir, setPlaceDir] = useState<BattleshipDir>('H');
   const [selectedLen, setSelectedLen] = useState<number>(4);
 
+  // Tactical combat tool selection & hover preview
+  const [activeTool, setActiveTool] = useState<ActiveCombatTool>('shot');
+  const [torpedoDir, setTorpedoDir] = useState<BattleshipDir>('H');
+  const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
+
   // Room chat state
   const [chatInput, setChatInput] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
@@ -311,7 +339,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     if (prevStatusKeyRef.current && prevStatusKeyRef.current !== key) {
       if (room.status === 'finished') {
         const iWon = room.winnerUserId === room.me.userId;
-        playSfx(iWon ? 'win' : 'click');
+        playSfx(iWon ? 'win' : 'loss');
         const matchKey = `pvp:${room.code}:${room.winnerUserId ?? 0}:${room.me.myShots.length}:${room.me.incomingShots.length}`;
         if (!recordedMatchesRef.current.has(matchKey)) {
           recordedMatchesRef.current.add(matchKey);
@@ -320,7 +348,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       } else if (room.status === 'placing' && !room.me.myReady && room.me.myShips.length === 0) {
         setDraftShips(generateRandomFleet());
       } else if (room.status === 'playing' && room.me.isMyTurn) {
-        playSfx('click');
+        playSfx('nav');
       }
     }
     prevStatusKeyRef.current = key;
@@ -345,13 +373,90 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const timer = window.setTimeout(() => {
       setBotMatch((prev) => {
         if (!prev || prev.phase !== 'playing' || prev.turn !== 'bot') return prev;
-        const pick = pickBotBattleshipShot(prev.botShots);
-        if (!pick) return prev;
-        const res = applyBattleshipShot(prev.playerShips, prev.botShots, pick.x, pick.y);
-        if (!res.ok) return prev;
+        const action = pickBotBattleshipAction(prev.botShots, prev.botSkills, prev.botSonarScans);
+        if (!action) return prev;
 
-        const coordRu = formatBattleshipCoord(pick.x, pick.y, 'ru');
-        const coordEn = formatBattleshipCoord(pick.x, pick.y, 'en');
+        const coordRu = formatBattleshipCoord(action.x, action.y, 'ru');
+        const coordEn = formatBattleshipCoord(action.x, action.y, 'en');
+
+        if (action.type === 'skill') {
+          if (action.skill === 'sonar') {
+            const sonarRes = applyBattleshipSonar(
+              prev.playerShips,
+              prev.botShots,
+              prev.botSonarScans,
+              action.x,
+              action.y
+            );
+            if (!sonarRes.ok) return prev;
+            playSfx('sonar');
+            return {
+              ...prev,
+              turn: 'bot',
+              botSkills: { ...prev.botSkills, sonar: 0 },
+              botSonarScans: sonarRes.nextScans,
+              lastEventRu: `📡 Бот просканировал сектор 3×3 (${coordRu})...`,
+              lastEventEn: `📡 Bot scanned a 3×3 sector (${coordEn})...`,
+            };
+          }
+
+          const salvoRes = applyBattleshipSalvo(
+            prev.playerShips,
+            prev.botShots,
+            action.skill,
+            action.x,
+            action.y
+          );
+          if (!salvoRes.ok) return prev;
+          const nextBotSkills = {
+            ...prev.botSkills,
+            ...(action.skill === 'cross' ? { cross: 0 } : { torpedo: 0 }),
+          };
+          const labelRu = action.skill === 'cross' ? 'Залп «Крест»' : 'Торпедный залп';
+          const labelEn = action.skill === 'cross' ? 'Cross Salvo' : 'Torpedo Salvo';
+
+          if (salvoRes.allSunk) {
+            playSfx('loss');
+            const mKey = `bot:${prev.matchId}`;
+            if (!recordedMatchesRef.current.has(mKey)) {
+              recordedMatchesRef.current.add(mKey);
+              onMatchFinished?.('bot', false);
+            }
+            return {
+              ...prev,
+              phase: 'finished',
+              turn: 'player',
+              botShots: salvoRes.nextShots,
+              botSkills: nextBotSkills,
+              winner: 'bot',
+              lastEventRu: `🤖 Бот применил ${labelRu} (${coordRu}) и потопил последний корабль!`,
+              lastEventEn: `🤖 Bot used ${labelEn} (${coordEn}) and sank your final ship!`,
+            };
+          }
+
+          playSfx(salvoRes.hitCount > 0 ? 'explosion' : 'splash');
+          return {
+            ...prev,
+            turn: salvoRes.keepTurn ? 'bot' : 'player',
+            botShots: salvoRes.nextShots,
+            botSkills: nextBotSkills,
+            lastEventRu:
+              salvoRes.sunkShips.length > 0
+                ? `💥 Бот · ${labelRu} (${coordRu}): потоплено ${salvoRes.sunkShips.length}!${salvoRes.keepTurn ? ' Бьёт ещё...' : ' Ваш ход!'}`
+                : salvoRes.hitCount > 0
+                  ? `🔥 Бот · ${labelRu} (${coordRu}): попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Бьёт ещё...' : ' Ваш ход!'}`
+                  : `🌊 Бот · ${labelRu} (${coordRu}) — мимо! Ваш ход!`,
+            lastEventEn:
+              salvoRes.sunkShips.length > 0
+                ? `💥 Bot · ${labelEn} (${coordEn}): ${salvoRes.sunkShips.length} sunk!${salvoRes.keepTurn ? ' Firing again...' : ' Your turn!'}`
+                : salvoRes.hitCount > 0
+                  ? `🔥 Bot · ${labelEn} (${coordEn}): ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Firing again...' : ' Your turn!'}`
+                  : `🌊 Bot · ${labelEn} (${coordEn}) — missed! Your turn!`,
+          };
+        }
+
+        const res = applyBattleshipShot(prev.playerShips, prev.botShots, action.x, action.y);
+        if (!res.ok) return prev;
 
         if (res.allSunk) {
           playSfx('loss');
@@ -372,7 +477,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         }
 
         if (res.outcome === 'sunk') {
-          playSfx('click');
+          playSfx('explosion');
           return {
             ...prev,
             turn: 'bot',
@@ -382,7 +487,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           };
         }
         if (res.outcome === 'hit') {
-          playSfx('click');
+          playSfx('explosion');
           return {
             ...prev,
             turn: 'bot',
@@ -392,6 +497,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           };
         }
 
+        playSfx('splash');
         return {
           ...prev,
           turn: 'player',
@@ -400,9 +506,17 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           lastEventEn: `🌊 Bot missed (${coordEn}) — your turn!`,
         };
       });
-    }, 520);
+    }, 560);
     return () => window.clearTimeout(timer);
-  }, [botMatch?.matchId, botMatch?.phase, botMatch?.turn, botMatch?.botShots.length, playSfx, onMatchFinished]);
+  }, [
+    botMatch?.matchId,
+    botMatch?.phase,
+    botMatch?.turn,
+    botMatch?.botShots.length,
+    botMatch?.botSonarScans.length,
+    playSfx,
+    onMatchFinished,
+  ]);
 
   // Handle pending deep-link or chat-invite code
   useEffect(() => {
@@ -420,7 +534,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       if (cancelled) return;
       setJoiningCode(null);
       if (res.ok && res.room) {
-        playSfx('win');
+        playSfx('nav');
         setRoom(res.room);
         setDisplaySecLeft(res.room.secLeft);
         setMyRoomCode(res.room.code);
@@ -468,10 +582,12 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
   // Solo Bot handlers
   const handleStartBotMatch = () => {
-    playSfx('click');
+    playSfx('work');
     setCreateOpen(false);
     setDraftShips(generateRandomFleet());
     setSelectedLen(4);
+    setActiveTool('shot');
+    setHoverCell(null);
     const id = botMatchSeqRef.current++;
     setBotMatch({
       matchId: id,
@@ -481,6 +597,10 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       botShips: generateRandomFleet(),
       playerShots: [],
       botShots: [],
+      playerSkills: createDefaultBattleshipSkills(),
+      botSkills: createDefaultBattleshipSkills(),
+      playerSonarScans: [],
+      botSonarScans: [],
       winner: null,
       lastEventRu: '',
       lastEventEn: '',
@@ -489,7 +609,8 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
   const handleLockBotFleet = () => {
     if (!botMatch || draftShips.length !== BS_FLEET_LENGTHS.length) return;
-    playSfx('win');
+    playSfx('work');
+    setActiveTool('shot');
     setBotMatch((prev) =>
       prev
         ? {
@@ -504,14 +625,113 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     );
   };
 
+  const resolveSelectedSkillId = (): BattleshipSkillId | null => {
+    if (activeTool === 'sonar') return 'sonar';
+    if (activeTool === 'cross') return 'cross';
+    if (activeTool === 'torpedo') return torpedoDir === 'H' ? 'torpedo_h' : 'torpedo_v';
+    return null;
+  };
+
   const handleFireAtBot = (x: number, y: number) => {
     if (!botMatch || botMatch.phase !== 'playing' || botMatch.turn !== 'player') return;
+    const skillId = resolveSelectedSkillId();
+    const coordRu = formatBattleshipCoord(x, y, 'ru');
+    const coordEn = formatBattleshipCoord(x, y, 'en');
+
+    if (skillId) {
+      const chargeKey = skillId === 'sonar' ? 'sonar' : skillId === 'cross' ? 'cross' : 'torpedo';
+      if (botMatch.playerSkills[chargeKey] <= 0) {
+        notify(mapBsError('no_skill_charges', isEn));
+        setActiveTool('shot');
+        return;
+      }
+
+      if (skillId === 'sonar') {
+        const sRes = applyBattleshipSonar(
+          botMatch.botShips,
+          botMatch.playerShots,
+          botMatch.playerSonarScans,
+          x,
+          y
+        );
+        if (!sRes.ok) {
+          notify(mapBsError(sRes.error, isEn));
+          return;
+        }
+        playSfx('sonar');
+        setActiveTool('shot');
+        setHoverCell(null);
+        setBotMatch({
+          ...botMatch,
+          playerSkills: { ...botMatch.playerSkills, sonar: 0 },
+          playerSonarScans: sRes.nextScans,
+          lastEventRu:
+            sRes.count > 0
+              ? `📡 Сонар (${coordRu}): обнаружено целых палуб в 3×3 — ${sRes.count}! Ход ваш.`
+              : `📡 Сонар (${coordRu}): в квадрате 3×3 чисто (0 палуб). Ход ваш.`,
+          lastEventEn:
+            sRes.count > 0
+              ? `📡 Sonar (${coordEn}): ${sRes.count} intact ship cells detected in 3×3! Still your turn.`
+              : `📡 Sonar (${coordEn}): 3×3 sector is clear (0 cells). Still your turn.`,
+        });
+        return;
+      }
+
+      const salvoRes = applyBattleshipSalvo(botMatch.botShips, botMatch.playerShots, skillId, x, y);
+      if (!salvoRes.ok) {
+        notify(mapBsError(salvoRes.error, isEn));
+        return;
+      }
+      const nextSkills = { ...botMatch.playerSkills, [chargeKey]: 0 };
+      const labelRu = skillId === 'cross' ? 'Залп «Крест»' : 'Торпеда 1×3';
+      const labelEn = skillId === 'cross' ? 'Cross Salvo' : 'Torpedo 1×3';
+      setActiveTool('shot');
+      setHoverCell(null);
+
+      if (salvoRes.allSunk) {
+        playSfx('win');
+        const mKey = `bot:${botMatch.matchId}`;
+        if (!recordedMatchesRef.current.has(mKey)) {
+          recordedMatchesRef.current.add(mKey);
+          onMatchFinished?.('bot', true);
+        }
+        setBotMatch({
+          ...botMatch,
+          phase: 'finished',
+          playerShots: salvoRes.nextShots,
+          playerSkills: nextSkills,
+          winner: 'player',
+          lastEventRu: `🏆 Победа! ${labelRu} (${coordRu}) потопил последний корабль бота!`,
+          lastEventEn: `🏆 Victory! ${labelEn} (${coordEn}) sank the bot's final ship!`,
+        });
+        return;
+      }
+
+      playSfx(salvoRes.outcome === 'miss' ? 'splash' : 'explosion');
+      setBotMatch({
+        ...botMatch,
+        turn: salvoRes.keepTurn ? 'player' : 'bot',
+        playerShots: salvoRes.nextShots,
+        playerSkills: nextSkills,
+        lastEventRu:
+          salvoRes.sunkShips.length > 0
+            ? `💥 ${labelRu} (${coordRu}): потоплено ${salvoRes.sunkShips.length}, попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Стреляйте ещё!' : ' Ход бота...'}`
+            : salvoRes.hitCount > 0
+              ? `🔥 ${labelRu} (${coordRu}): попаданий ${salvoRes.hitCount}!${salvoRes.keepTurn ? ' Стреляйте ещё!' : ' Ход бота...'}`
+              : `🌊 ${labelRu} (${coordRu}) — мимо! Ход бота...`,
+        lastEventEn:
+          salvoRes.sunkShips.length > 0
+            ? `💥 ${labelEn} (${coordEn}): ${salvoRes.sunkShips.length} sunk, ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Shoot again!' : " Bot's turn..."}`
+            : salvoRes.hitCount > 0
+              ? `🔥 ${labelEn} (${coordEn}): ${salvoRes.hitCount} hits!${salvoRes.keepTurn ? ' Shoot again!' : " Bot's turn..."}`
+              : `🌊 ${labelEn} (${coordEn}) — all miss! Bot's turn...`,
+      });
+      return;
+    }
+
     if (botMatch.playerShots.some((s) => s.x === x && s.y === y)) return;
     const res = applyBattleshipShot(botMatch.botShips, botMatch.playerShots, x, y);
     if (!res.ok) return;
-
-    const coordRu = formatBattleshipCoord(x, y, 'ru');
-    const coordEn = formatBattleshipCoord(x, y, 'en');
 
     if (res.allSunk) {
       playSfx('win');
@@ -531,7 +751,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       return;
     }
 
-    playSfx(res.outcome === 'miss' ? 'click' : 'win');
+    playSfx(res.outcome === 'miss' ? 'splash' : 'explosion');
     setBotMatch({
       ...botMatch,
       turn: res.outcome === 'miss' ? 'bot' : 'player',
@@ -564,7 +784,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     });
     setSubmittingCreate(false);
     if (res.ok && res.room) {
-      playSfx('win');
+      playSfx('work');
       setBotMatch(null);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
@@ -588,7 +808,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const res = await joinBattleshipRoomRemote(code, passRaw.trim());
     setJoiningCode(null);
     if (res.ok && res.room) {
-      playSfx('win');
+      playSfx('nav');
       setBotMatch(null);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
@@ -611,7 +831,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     setActionBusy(true);
     await leaveBattleshipRoomRemote(room.code);
     setActionBusy(false);
-    playSfx('click');
+    playSfx('toggle');
     setRoom(null);
     setMyRoomCode(null);
     void loadRoomsList(false);
@@ -624,7 +844,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     );
     if (existingIdx >= 0) {
       const removed = draftShips[existingIdx];
-      playSfx('click');
+      playSfx('toggle');
       setDraftShips((prev) => prev.filter((_, i) => i !== existingIdx));
       setSelectedLen(removed.len);
       return;
@@ -633,7 +853,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
     const candidate: BattleshipShip = { x, y, len: selectedLen, dir: placeDir };
     if (canPlaceShipOnDraft(draftShips, candidate)) {
-      playSfx('click');
+      playSfx('toggle');
       setDraftShips((prev) => [...prev, candidate]);
     } else {
       notify(
@@ -650,7 +870,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const res = await placeBattleshipFleetRemote(room.code, draftShips);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('win');
+      playSfx('work');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -660,12 +880,39 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
   const handleFire = async (x: number, y: number) => {
     if (!room || actionBusy || !room.me.isMyTurn) return;
+    const skillId = resolveSelectedSkillId();
+    if (skillId) {
+      setActionBusy(true);
+      const res = await useBattleshipSkillRemote(room.code, skillId, x, y);
+      setActionBusy(false);
+      if (res.ok && res.room) {
+        setActiveTool('shot');
+        setHoverCell(null);
+        if (skillId === 'sonar' && typeof res.sonarCount === 'number') {
+          playSfx('sonar');
+          const coord = formatBattleshipCoord(x, y, isEn ? 'en' : 'ru');
+          notify(
+            isEn
+              ? `📡 Sonar (${coord}): ${res.sonarCount} intact cells in 3×3`
+              : `📡 Сонар (${coord}): в зоне 3×3 найдено палуб — ${res.sonarCount}`
+          );
+        } else {
+          playSfx(res.outcome === 'miss' ? 'splash' : 'explosion');
+        }
+        setRoom(res.room);
+        setDisplaySecLeft(res.room.secLeft);
+      } else {
+        notify(mapBsError(res.error, isEn));
+      }
+      return;
+    }
+
     if (room.me.myShots.some((s) => s.x === x && s.y === y)) return;
     setActionBusy(true);
     const res = await fireBattleshipShotRemote(room.code, x, y);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx(res.outcome === 'miss' ? 'click' : 'win');
+      playSfx(res.outcome === 'miss' ? 'splash' : 'explosion');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -679,7 +926,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const res = await rematchBattleshipRemote(room.code);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('click');
+      playSfx('toggle');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       if (res.room.status === 'placing') {
@@ -710,7 +957,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      playSfx('click');
+      playSfx('toggle');
       notify(isEn ? `Code ${code} copied!` : `Код ${code} скопирован!`);
     } catch {
       notify(isEn ? `Code: ${code}` : `Код: ${code}`);
@@ -730,7 +977,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       : `[BS_INVITE:${room.code}] ⚓ Зову в Морской бой 1×1 «${room.title}»${lockTag} — кто на дуэль?`;
     onPostChatInvite(channel, msg);
     setInviteCooldownUntil(Date.now() + 20_000);
-    playSfx('win');
+    playSfx('chat');
     notify(
       channel === 'clan'
         ? isEn
@@ -799,6 +1046,29 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                 : 'Попал — стреляешь ещё раз! Вокруг потопленного корабля вода отмечается сама. Вражеский флот скрыт на сервере до конца боя.'}
             </p>
           </div>
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
+            <div className="font-bold text-cyan-300">{isEn ? 'Balanced Tactical Skills (1× per duel)' : 'Тактические навыки (по 1 разу за бой)'}</div>
+            <ul className="text-[11px] leading-relaxed space-y-1 text-slate-300">
+              <li>
+                <span className="font-bold text-cyan-200">📡 {isEn ? 'Sonar 3×3' : 'Сонар 3×3'}:</span>{' '}
+                {isEn
+                  ? 'Free action — reveals exact count of intact enemy cells inside 3×3 without spending your turn.'
+                  : 'Бесплатное действие — показывает точное число целых вражеских палуб в квадрате 3×3, не тратя ход.'}
+              </li>
+              <li>
+                <span className="font-bold text-amber-200">🔱 {isEn ? 'Torpedo 1×3' : 'Торпеда 1×3'}:</span>{' '}
+                {isEn
+                  ? 'Strikes 3 cells in a line (H or V). You keep your turn if at least 1 cell hits.'
+                  : 'Бьёт по 3 клеткам в ряд (гор./верт.). При хотя бы одном попадании ход остаётся за вами.'}
+              </li>
+              <li>
+                <span className="font-bold text-rose-200">💥 {isEn ? 'Cross Salvo (+)' : 'Залп «Крест» (+)'}:</span>{' '}
+                {isEn
+                  ? 'Covers up to 5 cells in a cross, but always passes turn afterwards.'
+                  : 'Накрывает до 5 клеток крестом, но всегда завершает ваш ход после залпа.'}
+              </li>
+            </ul>
+          </div>
           <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
             <div className="font-bold text-indigo-300">{isEn ? 'PvP & Solo Bot · No Bets' : 'Онлайн, Бот и статистика'}</div>
             <p className="text-[11px] leading-relaxed">
@@ -835,7 +1105,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('click');
+                  playSfx('toggle');
                   setDraftShips(generateRandomFleet());
                 }}
                 className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 text-[11px] font-bold flex items-center gap-1"
@@ -846,7 +1116,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('click');
+                  playSfx('toggle');
                   setPlaceDir((d) => (d === 'H' ? 'V' : 'H'));
                 }}
                 className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
@@ -857,7 +1127,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('click');
+                  playSfx('toggle');
                   setDraftShips([]);
                   setSelectedLen(4);
                 }}
@@ -954,7 +1224,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     );
   };
 
-  // Reusable Dual Combat Boards (Enemy Radar + Own Fleet)
+  // Reusable Dual Combat Boards (Enemy Radar + Own Fleet + Tactical Arsenal)
   const renderCombatBoards = (params: {
     isMyTurn: boolean;
     isFinished: boolean;
@@ -964,6 +1234,9 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     revealedEnemyShips: BattleshipShip[];
     myShipsRemaining: number;
     enemyShipsRemaining: number;
+    mySkills: BattleshipSkillCharges;
+    enemySkills: BattleshipSkillCharges;
+    mySonarScans: BattleshipSonarScan[];
     busy: boolean;
     onFireCell: (x: number, y: number) => void;
   }) => {
@@ -972,84 +1245,305 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const myShotMap = buildShotMap(params.myShots);
     const revealedEnemyShipSet = buildShipCellSet(params.revealedEnemyShips);
 
+    const activeSkillId = resolveSelectedSkillId();
+    const previewCellSet = new Set<string>();
+    if (!params.isFinished && params.isMyTurn && hoverCell && activeSkillId) {
+      for (const c of getBattleshipSkillCells(activeSkillId, hoverCell.x, hoverCell.y)) {
+        previewCellSet.add(`${c.x},${c.y}`);
+      }
+    }
+
+    const sonarCenterMap = new Map<string, number>();
+    const sonarClearedSet = new Set<string>();
+    const sonarHotSet = new Set<string>();
+    for (const sc of params.mySonarScans) {
+      sonarCenterMap.set(`${sc.x},${sc.y}`, sc.count);
+      for (const c of getBattleshipSkillCells('sonar', sc.x, sc.y)) {
+        if (sc.count === 0) sonarClearedSet.add(`${c.x},${c.y}`);
+        else sonarHotSet.add(`${c.x},${c.y}`);
+      }
+    }
+
+    const enemySkillsLeft =
+      (params.enemySkills.sonar > 0 ? 1 : 0) +
+      (params.enemySkills.torpedo > 0 ? 1 : 0) +
+      (params.enemySkills.cross > 0 ? 1 : 0);
+
+    const skillHintText =
+      activeTool === 'sonar'
+        ? isEn
+          ? 'Sonar 3×3: tap any sector — reveals intact ship count without spending your turn.'
+          : 'Сонар 3×3: нажмите на клетку — покажет число целых палуб, ход останется за вами.'
+        : activeTool === 'torpedo'
+          ? isEn
+            ? `Torpedo 1×3 (${torpedoDir === 'H' ? 'Horiz.' : 'Vert.'}): hits 3 cells; keeps turn on any hit.`
+            : `Торпеда 1×3 (${torpedoDir === 'H' ? 'Гориз.' : 'Верт.'}): бьёт 3 клетки; при попадании ход ваш.`
+          : activeTool === 'cross'
+            ? isEn
+              ? 'Cross Salvo (+): strikes up to 5 cells at once, then passes turn.'
+              : 'Залп «Крест» (+): бьёт по 5 клеткам сразу, но завершает ваш ход.'
+            : null;
+
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        {/* ENEMY RADAR */}
-        <div
-          className={`rounded-2xl bg-[#0c101b] border p-3 space-y-2 ${
-            params.isMyTurn && !params.isFinished
-              ? 'border-emerald-400/60 shadow-[0_0_18px_rgba(16,185,129,0.12)]'
-              : 'border-slate-800/90'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
-              <Crosshair
-                className={`w-3.5 h-3.5 ${params.isMyTurn && !params.isFinished ? 'text-emerald-400' : 'text-slate-400'}`}
-              />
-              <span>{isEn ? 'Enemy Radar' : 'Поле врага'}</span>
-            </span>
-            <span className="text-[11px] font-mono-num text-rose-300 font-bold">
-              🚢 {params.enemyShipsRemaining}/10
-            </span>
-          </div>
-
-          <div className="max-w-[320px] mx-auto select-none">
-            <div className="grid grid-cols-11 gap-0.5 text-[9px] font-mono-num text-slate-500 text-center mb-0.5">
-              <span />
-              {colLabels.map((c) => (
-                <span key={c}>{c}</span>
-              ))}
+      <div className="space-y-2.5">
+        {/* TACTICAL ARSENAL BAR */}
+        {!params.isFinished && (
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-400 px-0.5">
+              <span>{isEn ? 'Tactical Arsenal' : 'Тактические навыки'}</span>
+              <span className="font-mono-num text-slate-500">
+                {isEn ? `Enemy charges: ${enemySkillsLeft}/3` : `Навыки врага: ${enemySkillsLeft}/3`}
+              </span>
             </div>
-            <div className="space-y-0.5">
-              {Array.from({ length: BS_GRID_SIZE }).map((_, y) => (
-                <div key={y} className="grid grid-cols-11 gap-0.5 items-center">
-                  <span className="text-[9px] font-mono-num text-slate-500 text-center">{y + 1}</span>
-                  {Array.from({ length: BS_GRID_SIZE }).map((__, x) => {
-                    const k = `${x},${y}`;
-                    const shot = myShotMap.get(k);
-                    const revealedShip = revealedEnemyShipSet.has(k);
-                    const clickable = !params.isFinished && params.isMyTurn && !shot && !params.busy;
 
-                    let cellClass = 'bg-[#081224] border-slate-800/90';
-                    let content: React.ReactNode = null;
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                disabled={!params.isMyTurn || params.busy}
+                onClick={() => {
+                  playSfx('toggle');
+                  setActiveTool('shot');
+                }}
+                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
+                  activeTool === 'shot'
+                    ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-100'
+                    : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700 disabled:opacity-45'
+                }`}
+              >
+                <span className="flex items-center gap-1 leading-none">
+                  <Target className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{isEn ? 'Shot' : 'Выстрел'}</span>
+                </span>
+                <span className="text-[9px] font-mono-num opacity-75 leading-none">∞</span>
+              </button>
 
-                    if (shot === 'sunk') {
-                      cellClass = 'bg-rose-600/55 border-rose-400/80';
-                      content = <span className="text-[10px] leading-none">💥</span>;
-                    } else if (shot === 'hit') {
-                      cellClass = 'bg-amber-500/45 border-amber-300/80';
-                      content = <span className="text-[10px] leading-none">🔥</span>;
-                    } else if (shot === 'miss') {
-                      cellClass = 'bg-slate-900/90 border-slate-700/70';
-                      content = <span className="w-1.5 h-1.5 rounded-full bg-sky-300/75" />;
-                    } else if (shot === 'auto_miss') {
-                      cellClass = 'bg-slate-950/80 border-slate-800/60';
-                      content = <span className="w-1 h-1 rounded-full bg-slate-600" />;
-                    } else if (revealedShip && params.isFinished) {
-                      cellClass = 'bg-purple-500/35 border-purple-400/70';
-                    } else if (clickable) {
-                      cellClass =
-                        'bg-[#0a1830] hover:bg-emerald-500/30 hover:border-emerald-400/70 border-sky-900/70 cursor-crosshair active:scale-90';
-                    }
+              <button
+                type="button"
+                disabled={!params.isMyTurn || params.busy || params.mySkills.sonar <= 0}
+                onClick={() => {
+                  playSfx('toggle');
+                  setActiveTool((t) => (t === 'sonar' ? 'shot' : 'sonar'));
+                }}
+                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
+                  params.mySkills.sonar <= 0
+                    ? 'bg-[#070a12]/60 border-slate-800/70 text-slate-600 line-through'
+                    : activeTool === 'sonar'
+                      ? 'bg-cyan-500/25 border-cyan-400/75 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.18)]'
+                      : 'bg-[#070a12] border-slate-800 text-cyan-200/90 hover:border-cyan-500/45 disabled:opacity-45'
+                }`}
+              >
+                <span className="flex items-center gap-1 leading-none">
+                  <Radar className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{isEn ? 'Sonar' : 'Сонар'}</span>
+                </span>
+                <span className="text-[9px] font-mono-num opacity-80 leading-none">
+                  3×3 · {params.mySkills.sonar}
+                </span>
+              </button>
 
-                    return (
-                      <button
-                        key={x}
-                        type="button"
-                        disabled={!clickable}
-                        onClick={() => params.onFireCell(x, y)}
-                        className={`aspect-square rounded-[4px] border flex items-center justify-center transition ${cellClass}`}
-                      >
-                        {content}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
+              <button
+                type="button"
+                disabled={!params.isMyTurn || params.busy || params.mySkills.torpedo <= 0}
+                onClick={() => {
+                  playSfx('toggle');
+                  if (activeTool === 'torpedo') {
+                    setTorpedoDir((d) => (d === 'H' ? 'V' : 'H'));
+                  } else {
+                    setActiveTool('torpedo');
+                  }
+                }}
+                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
+                  params.mySkills.torpedo <= 0
+                    ? 'bg-[#070a12]/60 border-slate-800/70 text-slate-600 line-through'
+                    : activeTool === 'torpedo'
+                      ? 'bg-amber-500/25 border-amber-400/75 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.18)]'
+                      : 'bg-[#070a12] border-slate-800 text-amber-200/90 hover:border-amber-500/45 disabled:opacity-45'
+                }`}
+              >
+                <span className="flex items-center gap-1 leading-none">
+                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{isEn ? 'Torpedo' : 'Торпеда'}</span>
+                </span>
+                <span className="text-[9px] font-mono-num opacity-80 leading-none">
+                  1×3 {torpedoDir === 'H' ? '↔' : '↕'} · {params.mySkills.torpedo}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!params.isMyTurn || params.busy || params.mySkills.cross <= 0}
+                onClick={() => {
+                  playSfx('toggle');
+                  setActiveTool((t) => (t === 'cross' ? 'shot' : 'cross'));
+                }}
+                className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
+                  params.mySkills.cross <= 0
+                    ? 'bg-[#070a12]/60 border-slate-800/70 text-slate-600 line-through'
+                    : activeTool === 'cross'
+                      ? 'bg-rose-500/25 border-rose-400/75 text-rose-100 shadow-[0_0_12px_rgba(244,63,94,0.18)]'
+                      : 'bg-[#070a12] border-slate-800 text-rose-200/90 hover:border-rose-500/45 disabled:opacity-45'
+                }`}
+              >
+                <span className="flex items-center gap-1 leading-none">
+                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{isEn ? 'Cross' : 'Крест'}</span>
+                </span>
+                <span className="text-[9px] font-mono-num opacity-80 leading-none">
+                  +5 · {params.mySkills.cross}
+                </span>
+              </button>
+            </div>
+
+            {skillHintText && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 text-[11px] text-slate-200">
+                <span className="leading-snug">{skillHintText}</span>
+                {activeTool === 'torpedo' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('toggle');
+                      setTorpedoDir((d) => (d === 'H' ? 'V' : 'H'));
+                    }}
+                    className="h-7 px-2 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-100 text-[10px] font-bold flex items-center gap-1 shrink-0"
+                  >
+                    <RotateCw className="w-3 h-3" />
+                    <span>{torpedoDir === 'H' ? '↔' : '↕'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* ENEMY RADAR */}
+          <div
+            className={`rounded-2xl bg-[#0c101b] border p-3 space-y-2 ${
+              params.isMyTurn && !params.isFinished
+                ? 'border-emerald-400/60 shadow-[0_0_18px_rgba(16,185,129,0.12)]'
+                : 'border-slate-800/90'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                <Crosshair
+                  className={`w-3.5 h-3.5 ${params.isMyTurn && !params.isFinished ? 'text-emerald-400' : 'text-slate-400'}`}
+                />
+                <span>{isEn ? 'Enemy Radar' : 'Поле врага'}</span>
+              </span>
+              <span className="text-[11px] font-mono-num text-rose-300 font-bold">
+                🚢 {params.enemyShipsRemaining}/10
+              </span>
+            </div>
+
+            <div
+              className="max-w-[320px] mx-auto select-none"
+              onMouseLeave={() => setHoverCell(null)}
+            >
+              <div className="grid grid-cols-11 gap-0.5 text-[9px] font-mono-num text-slate-500 text-center mb-0.5">
+                <span />
+                {colLabels.map((c) => (
+                  <span key={c}>{c}</span>
+                ))}
+              </div>
+              <div className="space-y-0.5">
+                {Array.from({ length: BS_GRID_SIZE }).map((_, y) => (
+                  <div key={y} className="grid grid-cols-11 gap-0.5 items-center">
+                    <span className="text-[9px] font-mono-num text-slate-500 text-center">{y + 1}</span>
+                    {Array.from({ length: BS_GRID_SIZE }).map((__, x) => {
+                      const k = `${x},${y}`;
+                      const shot = myShotMap.get(k);
+                      const revealedShip = revealedEnemyShipSet.has(k);
+                      const scanCenterCount = sonarCenterMap.get(k);
+                      const inClearedSonar = sonarClearedSet.has(k);
+                      const inHotSonar = sonarHotSet.has(k);
+                      const inPreview = previewCellSet.has(k);
+
+                      const canUseSkillHere = activeSkillId
+                        ? activeSkillId === 'sonar'
+                          ? !sonarCenterMap.has(k)
+                          : getBattleshipSkillCells(activeSkillId, x, y).some(
+                              (c) => !myShotMap.has(`${c.x},${c.y}`)
+                            )
+                        : !shot;
+
+                      const clickable =
+                        !params.isFinished && params.isMyTurn && !params.busy && canUseSkillHere;
+
+                      let cellClass = 'bg-[#081224] border-slate-800/90';
+                      let content: React.ReactNode = null;
+
+                      if (shot === 'sunk') {
+                        cellClass = 'bg-rose-600/55 border-rose-400/80';
+                        content = <span className="text-[10px] leading-none">💥</span>;
+                      } else if (shot === 'hit') {
+                        cellClass = 'bg-amber-500/45 border-amber-300/80';
+                        content = <span className="text-[10px] leading-none">🔥</span>;
+                      } else if (shot === 'miss') {
+                        cellClass = 'bg-slate-900/90 border-slate-700/70';
+                        content = <span className="w-1.5 h-1.5 rounded-full bg-sky-300/75" />;
+                      } else if (shot === 'auto_miss') {
+                        cellClass = 'bg-slate-950/80 border-slate-800/60';
+                        content = <span className="w-1 h-1 rounded-full bg-slate-600" />;
+                      } else if (revealedShip && params.isFinished) {
+                        cellClass = 'bg-purple-500/35 border-purple-400/70';
+                      } else if (inClearedSonar) {
+                        cellClass = 'bg-cyan-950/35 border-cyan-800/60';
+                        content =
+                          scanCenterCount !== undefined ? (
+                            <span className="text-[9px] font-mono-num font-extrabold text-cyan-300">
+                              0
+                            </span>
+                          ) : (
+                            <span className="w-1 h-1 rounded-full bg-cyan-500/45" />
+                          );
+                      } else if (scanCenterCount !== undefined) {
+                        cellClass = 'bg-cyan-500/20 border-cyan-400/75';
+                        content = (
+                          <span className="text-[9px] font-mono-num font-extrabold text-cyan-100">
+                            {scanCenterCount}
+                          </span>
+                        );
+                      } else if (inHotSonar) {
+                        cellClass =
+                          'bg-cyan-950/30 hover:bg-emerald-500/30 border-cyan-500/45 cursor-crosshair';
+                      } else if (clickable) {
+                        cellClass =
+                          'bg-[#0a1830] hover:bg-emerald-500/30 hover:border-emerald-400/70 border-sky-900/70 cursor-crosshair active:scale-90';
+                      }
+
+                      if (inPreview) {
+                        cellClass +=
+                          activeSkillId === 'sonar'
+                            ? ' ring-1 ring-inset ring-cyan-300 bg-cyan-500/20'
+                            : activeSkillId === 'cross'
+                              ? ' ring-1 ring-inset ring-rose-300 bg-rose-500/25'
+                              : ' ring-1 ring-inset ring-amber-300 bg-amber-500/25';
+                      }
+
+                      return (
+                        <button
+                          key={x}
+                          type="button"
+                          disabled={!clickable}
+                          onMouseEnter={() => setHoverCell({ x, y })}
+                          onClick={() => params.onFireCell(x, y)}
+                          className={`relative aspect-square rounded-[4px] border flex items-center justify-center transition ${cellClass}`}
+                        >
+                          {content}
+                          {shot && scanCenterCount !== undefined && (
+                            <span className="absolute -top-0.5 -right-0.5 px-0.5 rounded bg-cyan-950/90 text-[7px] font-mono-num font-extrabold text-cyan-300 leading-tight">
+                              {scanCenterCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
 
         {/* OWN FLEET */}
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
@@ -1112,6 +1606,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             </div>
           </div>
         </div>
+        </div>
       </div>
     );
   };
@@ -1151,7 +1646,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('click');
+                  playSfx('toggle');
                   setHelpOpen(true);
                 }}
                 aria-label={isEn ? 'Rules' : 'Правила'}
@@ -1162,7 +1657,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('click');
+                  playSfx('toggle');
                   setBotMatch(null);
                 }}
                 className="h-8 px-2.5 rounded-xl bg-slate-900 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/45 text-slate-300 hover:text-rose-200 text-[11px] font-bold flex items-center gap-1"
@@ -1224,6 +1719,9 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             revealedEnemyShips: botMatch.phase === 'finished' ? botMatch.botShips : [],
             myShipsRemaining: myShipsRem,
             enemyShipsRemaining: botShipsRem,
+            mySkills: botMatch.playerSkills,
+            enemySkills: botMatch.botSkills,
+            mySonarScans: botMatch.playerSonarScans,
             busy: false,
             onFireCell: handleFireAtBot,
           })}
@@ -1290,7 +1788,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('click');
+                  playSfx('toggle');
                   setHelpOpen(true);
                 }}
                 aria-label={isEn ? 'Rules' : 'Правила'}
@@ -1487,6 +1985,9 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             revealedEnemyShips: room.me.revealedEnemyShips,
             myShipsRemaining: room.me.myShipsRemaining,
             enemyShipsRemaining: room.me.enemyShipsRemaining,
+            mySkills: room.me.mySkills,
+            enemySkills: room.me.enemySkills,
+            mySonarScans: room.me.mySonarScans,
             busy: actionBusy,
             onFireCell: (x, y) => void handleFire(x, y),
           })}
@@ -1768,7 +2269,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx('click');
+                playSfx('toggle');
                 setHelpOpen(true);
               }}
               aria-label={isEn ? 'Rules' : 'Правила'}
@@ -1793,7 +2294,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             type="button"
             disabled={!hasOnlineSession}
             onClick={() => {
-              playSfx('click');
+              playSfx('toggle');
               setCreateOpen(true);
             }}
             className="h-10 px-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"

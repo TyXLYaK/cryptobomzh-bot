@@ -8,8 +8,9 @@ export type RaceTireCompound = 'soft' | 'medium' | 'hard' | 'wet';
 export type RacePaceMode = 'conserve' | 'balanced' | 'push';
 export type RacePerkId = 'fast_pit' | 'cold_rubber' | 'launch_control' | 'regen_pro';
 export type RaceUpgradeId = 'aero' | 'cooling' | 'ers' | 'pitcrew';
-export type RaceTrackId = 'industrial' | 'avenue' | 'mountain';
+export type RaceTrackId = 'industrial' | 'avenue' | 'mountain' | 'port' | 'highway' | 'canyon';
 export type RaceWeatherKind = 'dry' | 'cloudy' | 'rain';
+export type RaceSafetyCarReason = 'debris' | 'storm' | null;
 
 export interface RaceCarSpec {
   carId: string;
@@ -21,6 +22,7 @@ export interface RaceCarSpec {
   cornering: number; // 82..98
   tireSave: number; // 76..98
   wetGrip: number; // 80..98
+  defense: number; // 78..96 — blocks slipstream & holds inside line
   ruTrait: string;
   enTrait: string;
 }
@@ -96,7 +98,10 @@ export interface RaceRacerState {
   tireTemp: number; // 20..115 C (optimal 52..88)
   pace: RacePaceMode;
   ers: number; // 0..100
-  ersBoostTicks: number; // >0 = currently deploying boost
+  ersBoostTicks: number; // >0 = currently deploying ERS attack boost
+  ersDefendTicks: number; // >0 = currently holding defensive line against slipstream/ERS
+  punctured: boolean; // true = tyre puncture (<15% wear), severe pace loss until pit
+  inSlipstream?: boolean; // true = currently drafting a car ahead
   pitQueuedCompound: RaceTireCompound | null;
   pitRemainingTicks: number; // >0 = currently in pit box
   pitStopsCount: number;
@@ -104,6 +109,8 @@ export interface RaceRacerState {
   finishTimeMs: number | null;
   gapToLeaderSec: number;
   bestLapTicks: number | null;
+  bestLapMs: number | null;
+  lapStartMs?: number;
   currentLapTicks: number;
   /** Bot internal strategy tag */
   botStyle?: 'aggressive' | 'balanced' | 'saver';
@@ -127,6 +134,11 @@ export interface RaceServerState {
     ru: string;
     en: string;
   }>;
+  fastestLapSlot?: number | null;
+  fastestLapMs?: number | null;
+  safetyCarTicks?: number;
+  safetyCarReason?: RaceSafetyCarReason;
+  safetyCarCount?: number;
   rewardsDistributed: boolean;
   rematchVotes: number[];
 }
@@ -176,6 +188,10 @@ export interface RaceRoomView {
   forecast: RaceWeatherWindow[];
   racers: RaceRacerState[];
   feed: Array<{ id: number; lap: number; ru: string; en: string }>;
+  fastestLapSlot?: number | null;
+  fastestLapMs?: number | null;
+  safetyCarTicks?: number;
+  safetyCarReason?: RaceSafetyCarReason;
   me: {
     userId: number;
     slot: number;
@@ -187,6 +203,9 @@ export interface RaceRoomView {
     pace: RacePaceMode;
     ers: number;
     ersBoostTicks: number;
+    ersDefendTicks: number;
+    punctured: boolean;
+    bestLapMs: number | null;
     pitQueuedCompound: RaceTireCompound | null;
     pitRemainingTicks: number;
     rematchVoted: boolean;
@@ -219,13 +238,31 @@ export interface RaceLeaderboardEntry {
   rankTitleEn: string;
 }
 
+export interface RaceLapRecordEntry {
+  rank: number;
+  userId: number;
+  displayName: string;
+  avatar: string;
+  syndicateTag: string;
+  trackId: RaceTrackId;
+  carId: string;
+  carClass: 'D' | 'B' | 'S';
+  bestLapMs: number;
+  mode: RaceMode;
+  updatedAt: string;
+}
+
 export const RACE_TICK_MS = 1000;
 export const RACE_SETUP_SEC = 22;
 export const RACE_ENTRY_FEE_USD = 25;
 export const RACE_DAILY_REWARD_CAP = 5;
 export const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
+export const RACE_ERS_BOOST_COST = 25;
+export const RACE_ERS_DEFEND_COST = 20;
+export const RACE_FASTEST_LAP_MMR_BONUS = 5;
+export const RACE_SAFETY_CAR_TICKS = 11; // ~11s yellow-flag period (~1.1 laps)
 export const RACE_FINISH_GRACE_TICKS = 27; // max wait after 1st finisher
-export const RACE_MAX_TICKS = 315;
+export const RACE_MAX_TICKS = 380;
 
 // Matches CARS order in src/data/gameData.ts
 export const RACE_CAR_ORDER = [
@@ -239,6 +276,15 @@ export const RACE_CAR_ORDER = [
   'car_hyper',
 ] as const;
 
+export const RACE_TRACK_ORDER: readonly RaceTrackId[] = [
+  'industrial',
+  'avenue',
+  'mountain',
+  'port',
+  'highway',
+  'canyon',
+] as const;
+
 export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
   car_none: {
     carId: 'car_none',
@@ -250,6 +296,7 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 90,
     tireSave: 96,
     wetGrip: 86,
+    defense: 82,
     ruTrait: 'Лёгкий и бережёт резину в поворотах',
     enTrait: 'Nimble chassis, ultra-gentle on tyres',
   },
@@ -263,6 +310,7 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 92,
     tireSave: 94,
     wetGrip: 83,
+    defense: 84,
     ruTrait: 'Шустрый в узких связках, низкий расход',
     enTrait: 'Sharp cornering & low tyre wear',
   },
@@ -276,8 +324,9 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 86,
     tireSave: 92,
     wetGrip: 95,
-    ruTrait: 'Король дождя и длинных отрезков без пита',
-    enTrait: 'Wet-weather specialist & durable tyres',
+    defense: 90,
+    ruTrait: 'Король дождя, прочный корпус в обороне',
+    enTrait: 'Wet-weather specialist & sturdy defense',
   },
   car_sedan_old: {
     carId: 'car_sedan_old',
@@ -289,6 +338,7 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 95,
     tireSave: 88,
     wetGrip: 87,
+    defense: 88,
     ruTrait: 'Держак в поворотах и быстрый слипстрим',
     enTrait: 'Precision cornering & strong slipstream',
   },
@@ -302,8 +352,9 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 89,
     tireSave: 90,
     wetGrip: 90,
-    ruTrait: 'Сбалансированный болид без слабых мест',
-    enTrait: 'Balanced pace across all compounds',
+    defense: 92,
+    ruTrait: 'Сбалансированный болид с уверенной защитой',
+    enTrait: 'Balanced pace & reliable defensive blocking',
   },
   car_crossover: {
     carId: 'car_crossover',
@@ -315,8 +366,9 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 86,
     tireSave: 87,
     wetGrip: 97,
-    ruTrait: 'Непробиваемый ход по лужам и трафику',
-    enTrait: 'Dominant wet grip & heavy traffic stability',
+    defense: 96,
+    ruTrait: 'Широкий танк в обороне и король луж',
+    enTrait: 'Dominant wet grip & wide defensive silhouette',
   },
   car_coupe: {
     carId: 'car_coupe',
@@ -328,6 +380,7 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 93,
     tireSave: 82,
     wetGrip: 84,
+    defense: 83,
     ruTrait: 'Взрывные обгоны на прямых, греет софт',
     enTrait: 'Fierce straight speed, hotter soft tyres',
   },
@@ -341,7 +394,8 @@ export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
     cornering: 96,
     tireSave: 79,
     wetGrip: 82,
-    ruTrait: 'Максималка топ, но требует чёткой тактики шин',
+    defense: 80,
+    ruTrait: 'Максималка топ, но уязвим в слипстриме',
     enTrait: 'Highest raw pace, demanding tyre strategy',
   },
 };
@@ -422,6 +476,81 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackSpec> = {
       [112, 124],
       [44, 112],
       [28, 66],
+    ],
+  },
+  port: {
+    id: 'port',
+    ruName: 'Дождевой Порт',
+    enName: 'Rainy Harbor',
+    ruDesc: 'Постоянные шквалы и мокрый асфальт. Решают Wet-шины и зацеп.',
+    enDesc: 'Frequent harbor rainstorms & slick tarmac. Wet grip shines.',
+    totalLaps: 14,
+    lapLengthM: 1050,
+    straightWeight: 0.42,
+    cornerWeight: 0.58,
+    wearMul: 0.9,
+    baseRainChance: 80,
+    svgPoints: [
+      [44, 34],
+      [148, 28],
+      [218, 42],
+      [284, 34],
+      [292, 82],
+      [244, 122],
+      [178, 108],
+      [134, 124],
+      [62, 118],
+      [28, 82],
+    ],
+  },
+  highway: {
+    id: 'highway',
+    ruName: 'Неоновый Автобан',
+    enName: 'Neon Speedway',
+    ruDesc: 'Длинные скоростные прямые — жесткие дуэли слипстрима и обороны.',
+    enDesc: 'Long high-speed straights — intense slipstream & defense duels.',
+    totalLaps: 18,
+    lapLengthM: 1100,
+    straightWeight: 0.8,
+    cornerWeight: 0.2,
+    wearMul: 1.12,
+    baseRainChance: 10,
+    svgPoints: [
+      [52, 30],
+      [268, 30],
+      [294, 54],
+      [294, 96],
+      [268, 120],
+      [52, 120],
+      [26, 96],
+      [26, 54],
+    ],
+  },
+  canyon: {
+    id: 'canyon',
+    ruName: 'Каньон Эндуранс',
+    enName: 'Red Canyon Endurance',
+    ruDesc: 'Длинная гонка на выносливость с абразивным асфальтом и риском прокола.',
+    enDesc: 'Long endurance circuit with abrasive tarmac & puncture risk.',
+    totalLaps: 20,
+    lapLengthM: 1050,
+    straightWeight: 0.44,
+    cornerWeight: 0.56,
+    wearMul: 1.32,
+    baseRainChance: 15,
+    svgPoints: [
+      [48, 30],
+      [164, 26],
+      [228, 56],
+      [286, 40],
+      [292, 88],
+      [248, 124],
+      [186, 94],
+      [138, 124],
+      [66, 118],
+      [30, 86],
+      [58, 62],
+      [32, 42],
     ],
   },
 };
@@ -589,7 +718,16 @@ export function sanitizeRaceChatText(raw: unknown): string {
 }
 
 export function normalizeRaceTrackId(raw: unknown): RaceTrackId {
-  if (raw === 'industrial' || raw === 'avenue' || raw === 'mountain') return raw;
+  if (
+    raw === 'industrial' ||
+    raw === 'avenue' ||
+    raw === 'mountain' ||
+    raw === 'port' ||
+    raw === 'highway' ||
+    raw === 'canyon'
+  ) {
+    return raw;
+  }
   return 'avenue';
 }
 
@@ -627,24 +765,50 @@ export function getRaceRankTitle(mmr: number): { ru: string; en: string; icon: s
   return { ru: 'Картингист', en: 'Kart Rookie', icon: '🛞' };
 }
 
+export function formatLapTimeMs(ms: number | null | undefined): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '—';
+  const totalSec = ms / 1000;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec - mins * 60;
+  if (mins > 0) {
+    return `${mins}:${secs.toFixed(2).padStart(5, '0')}`;
+  }
+  return `${secs.toFixed(2)}s`;
+}
+
 export function buildTrackForecast(trackId: RaceTrackId, seed: number): RaceWeatherWindow[] {
-  const track = RACE_TRACKS[trackId];
+  const track = RACE_TRACKS[trackId] || RACE_TRACKS.avenue;
   const h = (n: number) => Math.abs((Math.imul(seed + n * 2654435761, 1597334677) >>> 0) % 100);
   const w1 = h(1);
   const w2 = h(2);
   const w3 = h(3);
 
-  const midRainChance = Math.min(90, Math.max(10, Math.round(track.baseRainChance + (w2 % 35) - 12)));
-  const lateRainChance = Math.min(85, Math.max(10, Math.round(track.baseRainChance + (w3 % 30) - 10)));
+  const midRainChance = Math.min(92, Math.max(8, Math.round(track.baseRainChance + (w2 % 35) - 12)));
+  const lateRainChance = Math.min(90, Math.max(8, Math.round(track.baseRainChance + (w3 % 30) - 10)));
 
-  const startWeather: RaceWeatherKind = w1 < Math.round(track.baseRainChance * 0.35) ? 'cloudy' : 'dry';
+  const startWeather: RaceWeatherKind =
+    track.baseRainChance >= 72
+      ? w1 < 50
+        ? 'rain'
+        : 'cloudy'
+      : w1 < Math.round(track.baseRainChance * 0.4)
+        ? 'cloudy'
+        : 'dry';
   const midWeather: RaceWeatherKind = midRainChance >= 52 ? 'rain' : midRainChance >= 32 ? 'cloudy' : 'dry';
-  const lateWeather: RaceWeatherKind = lateRainChance >= 58 ? 'rain' : lateRainChance >= 35 ? 'cloudy' : 'dry';
+  const lateWeather: RaceWeatherKind = lateRainChance >= 56 ? 'rain' : lateRainChance >= 35 ? 'cloudy' : 'dry';
+
+  const w1End = Math.max(4, Math.floor(track.totalLaps / 3));
+  const w2End = Math.max(w1End + 3, Math.floor((track.totalLaps * 2) / 3));
 
   return [
-    { fromLap: 1, toLap: 5, weather: startWeather, rainChancePct: startWeather === 'cloudy' ? 25 : 10 },
-    { fromLap: 6, toLap: 11, weather: midWeather, rainChancePct: midRainChance },
-    { fromLap: 12, toLap: track.totalLaps, weather: lateWeather, rainChancePct: lateRainChance },
+    {
+      fromLap: 1,
+      toLap: w1End,
+      weather: startWeather,
+      rainChancePct: startWeather === 'rain' ? Math.max(60, track.baseRainChance - 10) : startWeather === 'cloudy' ? 28 : 10,
+    },
+    { fromLap: w1End + 1, toLap: w2End, weather: midWeather, rainChancePct: midRainChance },
+    { fromLap: w2End + 1, toLap: track.totalLaps, weather: lateWeather, rainChancePct: lateRainChance },
   ];
 }
 
@@ -677,7 +841,7 @@ export function createInitialRaceState(opts: {
     tick: 0,
     lastTickAtMs: now,
     weather: startWeather,
-    rainLevel: startWeather === 'cloudy' ? 0.15 : 0,
+    rainLevel: startWeather === 'rain' ? 0.55 : startWeather === 'cloudy' ? 0.16 : 0,
     forecast,
     racers: [
       {
@@ -699,12 +863,15 @@ export function createInitialRaceState(opts: {
         lapDistanceM: 0,
         totalDistanceM: 0,
         lastSpeedMs: 0,
-        tireCompound: 'medium',
+        tireCompound: startWeather === 'rain' ? 'wet' : 'medium',
         tireWear: 100,
         tireTemp: 62,
         pace: 'balanced',
         ers: 30,
         ersBoostTicks: 0,
+        ersDefendTicks: 0,
+        punctured: false,
+        inSlipstream: false,
         pitQueuedCompound: null,
         pitRemainingTicks: 0,
         pitStopsCount: 0,
@@ -712,10 +879,17 @@ export function createInitialRaceState(opts: {
         finishTimeMs: null,
         gapToLeaderSec: 0,
         bestLapTicks: null,
+        bestLapMs: null,
+        lapStartMs: 0,
         currentLapTicks: 0,
       },
     ],
     feed: [],
+    fastestLapSlot: null,
+    fastestLapMs: null,
+    safetyCarTicks: 0,
+    safetyCarReason: null,
+    safetyCarCount: 0,
     rewardsDistributed: false,
     rematchVotes: [],
   };
@@ -776,6 +950,9 @@ export function populateBotsAndStartRace(state: RaceServerState, nowMs = Date.no
         pace: bp.style === 'aggressive' ? 'push' : 'balanced',
         ers: bp.perk === 'launch_control' ? 55 : 30,
         ersBoostTicks: 0,
+        ersDefendTicks: 0,
+        punctured: false,
+        inSlipstream: false,
         pitQueuedCompound: null,
         pitRemainingTicks: 0,
         pitStopsCount: 0,
@@ -783,6 +960,8 @@ export function populateBotsAndStartRace(state: RaceServerState, nowMs = Date.no
         finishTimeMs: null,
         gapToLeaderSec: 0,
         bestLapTicks: null,
+        bestLapMs: null,
+        lapStartMs: 0,
         currentLapTicks: 0,
         botStyle: bp.style,
       });
@@ -802,6 +981,9 @@ export function populateBotsAndStartRace(state: RaceServerState, nowMs = Date.no
     r.pace = r.isBot && r.botStyle === 'aggressive' ? 'push' : 'balanced';
     r.ers = r.perk === 'launch_control' ? 55 : 30;
     r.ersBoostTicks = 0;
+    r.ersDefendTicks = 0;
+    r.punctured = false;
+    r.inSlipstream = false;
     r.pitQueuedCompound = null;
     r.pitRemainingTicks = 0;
     r.pitStopsCount = 0;
@@ -809,11 +991,18 @@ export function populateBotsAndStartRace(state: RaceServerState, nowMs = Date.no
     r.finishTimeMs = null;
     r.gapToLeaderSec = idx * 0.15;
     r.bestLapTicks = null;
+    r.bestLapMs = null;
+    r.lapStartMs = 0;
     r.currentLapTicks = 0;
   });
 
   next.tick = 0;
   next.lastTickAtMs = nowMs;
+  next.fastestLapSlot = null;
+  next.fastestLapMs = null;
+  next.safetyCarTicks = 0;
+  next.safetyCarReason = null;
+  next.safetyCarCount = 0;
   next.feed = [
     {
       id: 1,
@@ -836,36 +1025,74 @@ function computePitTicks(racer: RaceRacerState): number {
   return Math.max(1, Math.round(Math.max(1.5, baseSec) / (RACE_TICK_MS / 1000)));
 }
 
-function runBotDecision(racer: RaceRacerState, state: RaceServerState, track: RaceTrackSpec): void {
+function computeDefenseStrength(car: RaceCarSpec, carClass: RaceCarClassFilter): number {
+  const raw = typeof car.defense === 'number' ? car.defense : 88;
+  const eff = carClass === 'all' ? 88 + (raw - 88) * 0.6 : raw;
+  return Math.max(0.25, Math.min(0.95, (eff - 72) / 28));
+}
+
+function runBotDecision(
+  racer: RaceRacerState,
+  state: RaceServerState,
+  track: RaceTrackSpec,
+  sortedPrev: RaceRacerState[]
+): void {
   if (!racer.isBot || racer.finished || racer.pitRemainingTicks > 0) return;
 
   const lapsLeft = track.totalLaps - racer.lap;
   const isRaining = state.rainLevel >= 0.38;
+  const scActive = (state.safetyCarTicks || 0) > 0;
 
-  // Weather pit call
+  // Immediate puncture, Safety Car "cheap pit" opportunity, or weather/wear pit call
   if (!racer.pitQueuedCompound) {
-    if (isRaining && racer.tireCompound !== 'wet' && lapsLeft >= 2) {
+    if (racer.punctured && lapsLeft >= 1) {
+      racer.pitQueuedCompound = isRaining ? 'wet' : lapsLeft <= 6 ? 'soft' : 'medium';
+    } else if (scActive && (state.safetyCarTicks || 0) >= 4 && lapsLeft >= 3 && (racer.tireWear <= 56 || (isRaining && racer.tireCompound !== 'wet') || (!isRaining && racer.tireCompound === 'wet'))) {
+      racer.pitQueuedCompound = isRaining ? 'wet' : lapsLeft <= 6 ? 'soft' : 'medium';
+    } else if (isRaining && racer.tireCompound !== 'wet' && lapsLeft >= 2) {
       racer.pitQueuedCompound = 'wet';
     } else if (!isRaining && racer.tireCompound === 'wet' && lapsLeft >= 2) {
       racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
-    } else if (racer.tireWear <= 26 && lapsLeft >= 2) {
-      racer.pitQueuedCompound = lapsLeft <= 5 ? 'soft' : 'medium';
+    } else if (racer.tireWear <= 24 && lapsLeft >= 2) {
+      racer.pitQueuedCompound = lapsLeft <= 6 ? 'soft' : 'medium';
     }
   }
 
-  // Pace management
-  if (racer.tireTemp >= 90 || (racer.tireWear < 34 && lapsLeft <= 2)) {
+  // Pace management (avoid punctures < 16% unless on last lap)
+  if (scActive || racer.tireTemp >= 90 || (racer.tireWear < 16 && lapsLeft > 1) || (racer.tireWear < 34 && lapsLeft <= 2)) {
     racer.pace = 'conserve';
-  } else if (racer.tireTemp <= 76 && racer.tireWear >= 42 && (racer.botStyle === 'aggressive' || racer.position > 1)) {
+  } else if (
+    !racer.punctured &&
+    racer.tireTemp <= 76 &&
+    racer.tireWear >= 38 &&
+    (racer.botStyle === 'aggressive' || racer.position > 1)
+  ) {
     racer.pace = 'push';
   } else {
     racer.pace = 'balanced';
   }
 
-  // ERS usage
-  if (racer.ersBoostTicks === 0 && racer.ers >= 45 && !racer.pitQueuedCompound) {
-    if (racer.position > 1 || lapsLeft <= 2) {
-      racer.ers -= 28;
+  // Smart ERS Attack vs Defense decision (disabled under Safety Car)
+  const activeBoost = (racer.ersBoostTicks || 0) > 0;
+  const activeDefend = (racer.ersDefendTicks || 0) > 0;
+  if (!scActive && !activeBoost && !activeDefend && !racer.pitQueuedCompound && !racer.punctured) {
+    const myRankIdx = sortedPrev.findIndex((x) => x.slot === racer.slot);
+    const carBehind = myRankIdx >= 0 && myRankIdx + 1 < sortedPrev.length ? sortedPrev[myRankIdx + 1] : null;
+    const gapBehindM = carBehind ? racer.totalDistanceM - carBehind.totalDistanceM : 999;
+
+    const shouldDefend =
+      carBehind &&
+      !carBehind.finished &&
+      gapBehindM >= 4 &&
+      gapBehindM <= 34 &&
+      racer.ers >= RACE_ERS_DEFEND_COST + 12 &&
+      ((carBehind.ersBoostTicks || 0) > 0 || (state.tick + racer.slot) % 5 === 0);
+
+    if (shouldDefend) {
+      racer.ers = Number(Math.max(0, racer.ers - RACE_ERS_DEFEND_COST).toFixed(1));
+      racer.ersDefendTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
+    } else if (racer.ers >= 45 && (racer.position > 1 || lapsLeft <= 2)) {
+      racer.ers = Number(Math.max(0, racer.ers - RACE_ERS_BOOST_COST).toFixed(1));
       racer.ersBoostTicks = Math.max(3, Math.round(4.5 / (RACE_TICK_MS / 1000)));
     }
   }
@@ -910,26 +1137,79 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     return ((h % 1000) / 1000 - 0.5) * 0.018; // ±0.9% micro variance
   };
 
-  // Pre-compute slipstream gaps
-  const sortedPrev = [...next.racers].sort((a, b) => b.totalDistanceM - a.totalDistanceM);
+  if (typeof next.safetyCarTicks !== 'number') next.safetyCarTicks = 0;
+  if (typeof next.safetyCarCount !== 'number') next.safetyCarCount = 0;
+  if (next.safetyCarReason === undefined) next.safetyCarReason = null;
 
-  for (const racer of next.racers) {
-    if (racer.finished) continue;
+  const canDeploySafetyCar =
+    next.safetyCarTicks === 0 &&
+    next.safetyCarCount < 1 &&
+    leaderLap >= 3 &&
+    leaderLap <= track.totalLaps - 2;
 
-    runBotDecision(racer, next, track);
+  // Rare Storm Safety Car: heavy downpour while >=2 active cars are still caught on dry slicks (aquaplaning hazard)
+  if (canDeploySafetyCar && next.rainLevel >= 0.62) {
+    const slicksInStorm = next.racers.filter(
+      (r) => !r.finished && r.pitRemainingTicks === 0 && r.tireCompound !== 'wet'
+    ).length;
+    if (slicksInStorm >= 2) {
+      const raceSeed = Math.trunc((next.lastTickAtMs || 0) / 1000) >>> 0;
+      const stormHash = Math.imul(((next.tick + 71) ^ raceSeed) * 1103515245, 2654435761) >>> 0;
+      if ((stormHash % 100) < 6) {
+        next.safetyCarTicks = RACE_SAFETY_CAR_TICKS;
+        next.safetyCarReason = 'storm';
+        next.safetyCarCount += 1;
+        appendFeed(
+          next,
+          leaderLap,
+          '🟡 Машина безопасности! Ливень и аквапланирование — обгоны запрещены, выгодный пит-стоп!',
+          '🟡 Safety Car deployed! Aquaplaning hazard — no overtaking, cheap pit window!'
+        );
+      }
+    }
+  }
+
+  const scActiveThisTick = next.safetyCarTicks > 0;
+
+  // Pre-compute pack order snapshot before stepping so gap/defense/SC checks are slot-order independent
+  const sortedPrev: RaceRacerState[] = [...next.racers]
+    .sort((a, b) => b.totalDistanceM - a.totalDistanceM)
+    .map((r) => ({ ...r }));
+
+  // Step racers in race-order (leader first) so SC no-overtaking clamp uses updated ahead position cleanly
+  const slotToNewTotal = new Map<number, number>();
+  const racersInOrder = [...next.racers].sort((a, b) => b.totalDistanceM - a.totalDistanceM);
+
+  for (const racer of racersInOrder) {
+    if (typeof racer.ersDefendTicks !== 'number') racer.ersDefendTicks = 0;
+    if (typeof racer.punctured !== 'boolean') racer.punctured = false;
+    if (racer.bestLapMs === undefined) racer.bestLapMs = null;
+    if (typeof racer.lapStartMs !== 'number') racer.lapStartMs = 0;
+
+    if (racer.finished) {
+      racer.inSlipstream = false;
+      slotToNewTotal.set(racer.slot, racer.totalDistanceM);
+      continue;
+    }
+
+    runBotDecision(racer, next, track, sortedPrev);
     racer.currentLapTicks += 1;
 
     // Pit box wait
     if (racer.pitRemainingTicks > 0) {
       racer.pitRemainingTicks -= 1;
       racer.lastSpeedMs = 0;
+      racer.inSlipstream = false;
+      racer.ersDefendTicks = 0;
       if (racer.pitRemainingTicks === 0 && racer.pitQueuedCompound) {
         racer.tireCompound = racer.pitQueuedCompound;
         racer.pitQueuedCompound = null;
         racer.tireWear = 100;
         racer.tireTemp = 58;
+        racer.punctured = false;
         racer.pitStopsCount += 1;
       }
+      slotToNewTotal.set(racer.slot, racer.totalDistanceM);
       continue;
     }
 
@@ -943,7 +1223,7 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     const carMul = carTrackScore / 92;
     const aeroMul = 1 + upg.aero * 0.011;
 
-    // Compound & weather multiplier (recalibrated for ~16-lap races)
+    // Compound & weather multiplier
     let compoundMul = 1.0;
     let baseWearPerTick = 1.32;
     if (racer.tireCompound === 'soft') {
@@ -973,7 +1253,10 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     let paceMul = 1.0;
     let wearPaceMul = 1.0;
     let tempDelta = 0;
-    if (racer.pace === 'push') {
+    if (scActiveThisTick) {
+      wearPaceMul = 0.42;
+      tempDelta = -1.4;
+    } else if (racer.pace === 'push') {
       paceMul = 1.042;
       wearPaceMul = 1.42;
       tempDelta = 3.3;
@@ -983,6 +1266,9 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       tempDelta = -3.1;
     } else {
       tempDelta = racer.tireTemp > 72 ? -0.9 : racer.tireTemp < 62 ? 0.9 : 0;
+    }
+    if (!scActiveThisTick && racer.ersDefendTicks > 0) {
+      tempDelta += 0.45;
     }
 
     if (next.rainLevel >= 0.32) {
@@ -1010,41 +1296,115 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       baseWearPerTick * track.wearMul * wearPaceMul * overheatWearMul * coolingFactor * carTireFactor * tickScale;
     racer.tireWear = Math.max(0, Number((racer.tireWear - wearDelta).toFixed(1)));
 
+    // Puncture check below 15% wear (not under slow SC pace)
+    if (!scActiveThisTick && racer.tireWear < 15 && !racer.punctured) {
+      let riskPct = 0;
+      if (racer.tireWear < 6) riskPct = 28;
+      else if (racer.pace === 'push' || racer.tireTemp > 92) riskPct = 18;
+      else if (racer.ersDefendTicks > 0) riskPct = 12;
+      else if (racer.tireWear < 11) riskPct = 7;
+
+      if (riskPct > 0) {
+        const pHash = Math.imul((next.tick + 13) * 48271 ^ (racer.slot + 31) * 16807, 2654435761) >>> 0;
+        if ((pHash % 100) < riskPct) {
+          racer.punctured = true;
+          racer.ersBoostTicks = 0;
+          racer.ersDefendTicks = 0;
+          appendFeed(
+            next,
+            Math.min(track.totalLaps, racer.lap + 1),
+            `💥 Прокол шины у ${racer.nick}! Темп резко упал — срочно в боксы!`,
+            `💥 Tyre puncture for ${racer.nick}! Pace dropped — box immediately!`
+          );
+          // Rare logical Safety Car (~35% chance on puncture) due to rubber debris on track (max 1 per race)
+          if (
+            next.safetyCarTicks === 0 &&
+            next.safetyCarCount < 1 &&
+            leaderLap >= 3 &&
+            leaderLap <= track.totalLaps - 2
+          ) {
+            const raceSeed = Math.trunc((next.lastTickAtMs || 0) / 1000) >>> 0;
+            const scHash = Math.imul(((next.tick + 97) ^ raceSeed) * 2246822519 ^ (racer.slot + 7), 3266489917) >>> 0;
+            if ((scHash % 100) < 35) {
+              next.safetyCarTicks = RACE_SAFETY_CAR_TICKS;
+              next.safetyCarReason = 'debris';
+              next.safetyCarCount += 1;
+              appendFeed(
+                next,
+                Math.min(track.totalLaps, racer.lap + 1),
+                '🟡 Машина безопасности! Обломки покрышки на трассе — обгоны запрещены, выгодный пит-стоп!',
+                '🟡 Safety Car deployed! Tyre debris on track — no overtaking, cheap pit window!'
+              );
+            }
+          }
+        }
+      }
+    }
+
     let cliffMul = 1.0;
     if (racer.tireWear <= 25) {
       cliffMul = Math.max(0.76, 1 - ((25 - racer.tireWear) / 25) * 0.22);
     }
+    const punctureMul = racer.punctured ? 0.66 : 1.0;
 
-    // ERS recharge & deployment
+    // ERS Attack vs Defense & recharge (ERS actions locked under Safety Car)
     const ersUpgradeMul = 1 + upg.ers * 0.06;
     const regenPerkMul = racer.perk === 'regen_pro' ? 1.3 : 1.0;
     let ersMul = 1.0;
-    if (racer.ersBoostTicks > 0) {
+    if (scActiveThisTick) {
+      racer.ersBoostTicks = 0;
+      racer.ersDefendTicks = 0;
+      racer.ers = Math.min(100, Number((racer.ers + 2.2 * ersUpgradeMul * regenPerkMul * tickScale).toFixed(1)));
+    } else if (racer.ersBoostTicks > 0) {
       ersMul = 1.085 + upg.ers * 0.007;
       racer.ersBoostTicks -= 1;
+      racer.ersDefendTicks = 0;
+    } else if (racer.ersDefendTicks > 0) {
+      // Holding defensive inside line costs slight pace (-0.8%) to shut down slipstream & draft overtakes
+      ersMul = 0.992;
+      racer.ersDefendTicks -= 1;
     } else {
       const baseCharge = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
       racer.ers = Math.min(100, Number((racer.ers + baseCharge * ersUpgradeMul * regenPerkMul * tickScale).toFixed(1)));
     }
 
-    // Slipstream check
+    // Slipstream & Defender Blocking (disabled under Safety Car)
     const myRankIdx = sortedPrev.findIndex((x) => x.slot === racer.slot);
     let slipstreamMul = 1.0;
-    if (myRankIdx > 0) {
+    let draftAttackDampenMul = 1.0;
+    racer.inSlipstream = false;
+    if (!scActiveThisTick && myRankIdx > 0 && !racer.punctured) {
       const carAhead = sortedPrev[myRankIdx - 1];
       const gapM = carAhead.totalDistanceM - racer.totalDistanceM;
-      if (gapM >= 6 && gapM <= 65 && !carAhead.finished) {
-        slipstreamMul = 1.022;
-        if (racer.ersBoostTicks === 0) {
-          racer.ers = Math.min(100, Number((racer.ers + 1.2 * regenPerkMul * tickScale).toFixed(1)));
+      if (gapM >= 6 && gapM <= 82 && !carAhead.finished && carAhead.pitRemainingTicks === 0) {
+        const aheadSpec = RACE_CAR_SPECS[carAhead.carId] || RACE_CAR_SPECS.car_none;
+        const defStrength = computeDefenseStrength(aheadSpec, next.carClass);
+        const proximity = Math.max(0.15, 1 - Math.max(0, gapM - 10) / 76);
+        const rawSlipBonus = 0.036 * (0.65 + track.straightWeight * 0.55) * proximity;
+        const isAheadDefending = (carAhead.ersDefendTicks || 0) > 0;
+        const slipBlockFrac = isAheadDefending
+          ? Math.min(0.88, 0.58 + defStrength * 0.3)
+          : defStrength * 0.16;
+        const effectiveSlipBonus = rawSlipBonus * (1 - slipBlockFrac);
+        slipstreamMul = 1 + effectiveSlipBonus;
+        racer.inSlipstream = effectiveSlipBonus >= 0.006;
+
+        // Active defense close behind also blunts part of an ERS lunge
+        if (isAheadDefending && gapM <= 26 && racer.ersBoostTicks > 0) {
+          draftAttackDampenMul = Math.max(0.945, 1 - (0.025 + defStrength * 0.028));
+        }
+
+        if (racer.ersBoostTicks === 0 && racer.ersDefendTicks === 0) {
+          const regenDraft = isAheadDefending ? 0.55 : 1.35;
+          racer.ers = Math.min(100, Number((racer.ers + regenDraft * regenPerkMul * tickScale).toFixed(1)));
         }
       }
     }
 
     // Launch control on lap 1
-    const launchMul = racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
+    const launchMul = !scActiveThisTick && racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
 
-    const speedMs =
+    let speedMs =
       108 *
       carMul *
       aeroMul *
@@ -1052,23 +1412,75 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       paceMul *
       tempMul *
       cliffMul *
+      punctureMul *
       ersMul *
       slipstreamMul *
+      draftAttackDampenMul *
       launchMul *
       (1 + tickNoise(racer.slot));
 
     const prevTotal = racer.totalDistanceM;
-    const advanceM = speedMs * dtSec;
+    let advanceM = speedMs * dtSec;
+
+    if (scActiveThisTick) {
+      // Under Safety Car: leader holds ~70 m/s, trailing cars catch up smoothly to bunch the pack without overtaking
+      const scBaseSpeed = racer.punctured ? 58 : 70;
+      const aheadOnTrack = sortedPrev
+        .slice(0, Math.max(0, myRankIdx))
+        .reverse()
+        .find((x) => !x.finished && x.pitRemainingTicks === 0);
+      if (!aheadOnTrack) {
+        speedMs = scBaseSpeed;
+        advanceM = speedMs * dtSec;
+      } else {
+        const aheadNewTotal = slotToNewTotal.get(aheadOnTrack.slot) ?? (aheadOnTrack.totalDistanceM + 70 * dtSec);
+        const gapPrev = aheadOnTrack.totalDistanceM - prevTotal;
+        const catchupSpeed = racer.punctured
+          ? 58
+          : gapPrev > 24
+            ? Math.min(90, 70 + (gapPrev - 24) * 0.28)
+            : 70;
+        const maxAllowedTotal = Math.max(prevTotal + 20 * dtSec, aheadNewTotal - 12);
+        advanceM = Math.min(catchupSpeed * dtSec, Math.max(20 * dtSec, maxAllowedTotal - prevTotal));
+        speedMs = advanceM / dtSec;
+      }
+    }
+
     racer.lastSpeedMs = Number(speedMs.toFixed(1));
     racer.lapDistanceM += advanceM;
     racer.totalDistanceM = prevTotal + advanceM;
+    slotToNewTotal.set(racer.slot, racer.totalDistanceM);
 
     // Lap completion / Finish / Pit entry
     if (racer.lapDistanceM >= track.lapLengthM) {
       const overshootM = racer.lapDistanceM - track.lapLengthM;
+      const fracTick = Math.max(0.02, Math.min(1, 1 - overshootM / Math.max(1, advanceM)));
+      const crossMs = Math.round(((next.tick - 1) + fracTick) * RACE_TICK_MS);
+      const lapDurationMs = Math.max(3500, crossMs - (racer.lapStartMs || 0));
+      racer.lapStartMs = crossMs;
+
       racer.lap += 1;
-      if (racer.bestLapTicks === null || racer.currentLapTicks < racer.bestLapTicks) {
-        racer.bestLapTicks = racer.currentLapTicks;
+      if (!scActiveThisTick) {
+        if (racer.bestLapMs === null || lapDurationMs < racer.bestLapMs) {
+          racer.bestLapMs = lapDurationMs;
+        }
+        if (racer.bestLapTicks === null || racer.currentLapTicks < racer.bestLapTicks) {
+          racer.bestLapTicks = racer.currentLapTicks;
+        }
+        if (next.fastestLapMs == null || lapDurationMs < next.fastestLapMs) {
+          const prevFastest = next.fastestLapMs;
+          next.fastestLapMs = lapDurationMs;
+          next.fastestLapSlot = racer.slot;
+          if (racer.lap >= 3 && (prevFastest == null || prevFastest - lapDurationMs >= 120)) {
+            const lapText = formatLapTimeMs(lapDurationMs);
+            appendFeed(
+              next,
+              Math.min(track.totalLaps, racer.lap),
+              `⚡ Лучший круг: ${racer.nick} (${lapText})!`,
+              `⚡ Fastest lap: ${racer.nick} (${lapText})!`
+            );
+          }
+        }
       }
       racer.currentLapTicks = 0;
 
@@ -1076,8 +1488,10 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
         racer.finished = true;
         racer.lap = track.totalLaps;
         racer.lapDistanceM = track.lapLengthM;
-        const fracTick = Math.max(0, Math.min(1, 1 - overshootM / Math.max(1, advanceM)));
-        racer.finishTimeMs = Math.round(((next.tick - 1) + fracTick) * RACE_TICK_MS);
+        racer.finishTimeMs = crossMs;
+        racer.ersBoostTicks = 0;
+        racer.ersDefendTicks = 0;
+        racer.inSlipstream = false;
         const finishedSoFar = next.racers.filter((x) => x.finished).length;
         if (finishedSoFar === 1) {
           appendFeed(next, track.totalLaps, `🏁 ${racer.nick} пересекает финиш первым!`, `🏁 ${racer.nick} takes the checkered flag!`);
@@ -1086,6 +1500,8 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
         racer.lapDistanceM = 0;
         racer.pitRemainingTicks = computePitTicks(racer);
         racer.ersBoostTicks = 0;
+        racer.ersDefendTicks = 0;
+        racer.inSlipstream = false;
         const ruTire =
           racer.pitQueuedCompound === 'soft'
             ? 'Софт'
@@ -1103,6 +1519,21 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       } else {
         racer.lapDistanceM = overshootM;
       }
+    }
+  }
+
+  // Advance Safety Car countdown if it was active on this tick
+  if (scActiveThisTick && next.safetyCarTicks && next.safetyCarTicks > 0) {
+    next.safetyCarTicks -= 1;
+    if (next.safetyCarTicks <= 0) {
+      next.safetyCarTicks = 0;
+      next.safetyCarReason = null;
+      appendFeed(
+        next,
+        leaderLap,
+        '🟢 Машина безопасности уходит в боксы — зелёный флаг, рестарт!',
+        '🟢 Safety Car in this lap — green flag racing resumes!'
+      );
     }
   }
 

@@ -132,6 +132,7 @@ import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './compone
 import { HomePanel } from './components/HomePanel';
 import { WebAuthModal } from './components/WebAuthModal';
 import { TelegramServerSelectScreen } from './components/TelegramServerSelectScreen';
+import { LoadingScreen } from './components/LoadingScreen';
 import { NicknameChangeModal, WelcomePlaqueModal } from './components/AccountDialogs';
 import { getNextUnseenStoryChapter, STORY_CHAPTERS, type StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
@@ -379,6 +380,11 @@ export default function App() {
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [apkUpdateDismissed, setApkUpdateDismissed] = useState(false);
   const [tourContext, setTourContext] = useState<TourContextId | null>(null);
+  const [bootSplashPhase, setBootSplashPhase] = useState<'visible' | 'exiting' | 'done'>('visible');
+  const [bootProgressPct, setBootProgressPct] = useState<number>(36);
+  const [bootMinElapsed, setBootMinElapsed] = useState<boolean>(false);
+  const [bootAllowSkip, setBootAllowSkip] = useState<boolean>(false);
+  const [bootSkipped, setBootSkipped] = useState<boolean>(false);
   const [floaters, setFloaters] = useState<
     Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
   >([]);
@@ -416,6 +422,10 @@ export default function App() {
   const playSfx = useCallback((kind: SoundKind, extra?: { mult?: number }) => {
     soundFx.play(kind, stateRef.current.soundEnabled, extra, stateRef.current.hapticsEnabled !== false);
   }, []);
+
+  useEffect(() => {
+    soundFx.syncMusic(state.musicEnabled !== false);
+  }, [state.musicEnabled]);
 
   const authGateBlockedRef = useRef(false);
 
@@ -573,9 +583,6 @@ export default function App() {
       });
       if (res.sfx) {
         playSfx(res.sfx);
-        if (res.sfx === 'win') telegram.haptic('success');
-        else if (res.sfx === 'loss') telegram.haptic('error');
-        else if (res.sfx === 'trade') telegram.haptic('light');
       }
       if (res.ok && Math.abs(balanceDelta) >= 0.5) {
         spawnFloater(
@@ -725,7 +732,7 @@ export default function App() {
 
   const handleSelectTelegramInitialServer = useCallback(
     async (nextRegion: ServerRegion) => {
-      playSfx('click');
+      playSfx('nav');
       social.resetSessionState(false);
       const applied = setSelectedServerRegion(nextRegion);
       setServerRegionState(applied);
@@ -959,6 +966,69 @@ export default function App() {
     clanRank: myClanRankIdx >= 0 ? myClanRankIdx + 1 : undefined,
   };
 
+  useEffect(() => {
+    const t1 = window.setTimeout(() => setBootProgressPct((p) => Math.max(p, 66)), 180);
+    const t2 = window.setTimeout(() => setBootProgressPct((p) => Math.max(p, 84)), 460);
+    const tMin = window.setTimeout(() => setBootMinElapsed(true), 780);
+    const tSkip = window.setTimeout(() => setBootAllowSkip(true), 2200);
+    const tMax = window.setTimeout(() => setBootSkipped(true), 4200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(tMin);
+      window.clearTimeout(tSkip);
+      window.clearTimeout(tMax);
+    };
+  }, []);
+
+  const startupSyncStillBusy =
+    tgServerPromptState === 'checking' || googleAuthBusy || social.hydratingAuth;
+
+  useEffect(() => {
+    if (bootSplashPhase !== 'visible') return;
+    if (!bootMinElapsed) return;
+    if (startupSyncStillBusy && !bootSkipped) return;
+    setBootProgressPct(100);
+    setBootSplashPhase('exiting');
+    const doneTimer = window.setTimeout(() => {
+      setBootSplashPhase('done');
+    }, 280);
+    return () => window.clearTimeout(doneTimer);
+  }, [bootSplashPhase, bootMinElapsed, startupSyncStillBusy, bootSkipped]);
+
+  const bootStatusText =
+    tgServerPromptState === 'checking'
+      ? state.lang === 'en'
+        ? 'Connecting to Telegram...'
+        : 'Подключаем Telegram...'
+      : googleAuthBusy
+        ? state.lang === 'en'
+          ? 'Completing Google sign-in...'
+          : 'Завершаем вход через Google...'
+        : social.hydratingAuth
+          ? state.lang === 'en'
+            ? 'Syncing cloud profile...'
+            : 'Синхронизируем профиль...'
+          : bootProgressPct >= 98
+            ? state.lang === 'en'
+              ? 'Market ready'
+              : 'Готово к торгам'
+            : state.lang === 'en'
+              ? 'Loading market & portfolio...'
+              : 'Загружаем рынок и портфель...';
+
+  const loadingSplashNode =
+    bootSplashPhase !== 'done' ? (
+      <LoadingScreen
+        lang={state.lang}
+        progressPct={bootProgressPct}
+        statusText={bootStatusText}
+        exiting={bootSplashPhase === 'exiting'}
+        allowSkip={bootAllowSkip}
+        onSkip={() => setBootSkipped(true)}
+      />
+    ) : null;
+
   const {
     priceTickSeq,
     focusRegenSecLeft,
@@ -976,7 +1046,11 @@ export default function App() {
     notify,
     playSfx,
     spawnFloater,
-    paused: showStartupAuthGate || tgServerGateActive || social.hydratingAuth,
+    paused:
+      showStartupAuthGate ||
+      tgServerGateActive ||
+      social.hydratingAuth ||
+      bootSplashPhase === 'visible',
   });
 
   useEffect(() => {
@@ -1164,7 +1238,7 @@ export default function App() {
   }, []);
 
   const handleLockedFeature = (id: FeatureUnlockId) => {
-    playSfx('click');
+    playSfx('toggle');
     notify(getFeatureUnlockHint(id, stateRef.current, coinsRef.current));
   };
 
@@ -1250,7 +1324,7 @@ export default function App() {
   const handleDismissFeatureUnlock = (mode: 'skip' | 'open' | 'tour') => {
     if (!pendingUnlockId) return;
     const def = FEATURE_UNLOCKS[pendingUnlockId];
-    playSfx('click');
+    playSfx(mode === 'skip' ? 'toggle' : 'nav');
     setMoreMenuOpen(false);
     const shouldNavigate = mode === 'open' || mode === 'tour';
     updateAndSave((s) => ({
@@ -1277,7 +1351,7 @@ export default function App() {
         handleLockedFeature('p2p');
         return;
       }
-      if (state.activeTab !== 'market' || state.marketTradeTab !== 'p2p') playSfx('click');
+      if (state.activeTab !== 'market' || state.marketTradeTab !== 'p2p') playSfx('nav');
       setMoreMenuOpen(false);
       setOpenNavMenu(null);
       updateAndSave((s) => ({
@@ -1299,7 +1373,9 @@ export default function App() {
       handleLockedFeature('bank');
       return;
     }
-    if (state.activeTab !== tab) playSfx('click');
+    if (state.activeTab !== tab || (citySubtab && state.citySubtab !== citySubtab)) {
+      playSfx('nav');
+    }
     setMoreMenuOpen(false);
     setOpenNavMenu(null);
     updateAndSave((s) => ({
@@ -1342,7 +1418,7 @@ export default function App() {
   const handleSetCopyStake = (amount: number) =>
     updateAndSave((s) => ({ ...s, copyStakeAmount: Math.max(0, amount) }));
   const handleSetCopyStopLoss = (slPct: number) => {
-    playSfx('click');
+    playSfx('toggle');
     updateAndSave((s) => ({ ...s, copyStopLossPct: slPct }));
   };
   const handleStartCopyTrade = (trader: CopyTraderProfile, stake: number, stopLossPct: number) => {
@@ -1468,7 +1544,7 @@ export default function App() {
   const handleSetOptionStake = (amount: number) =>
     updateAndSave((s) => ({ ...s, optionStakeAmount: Math.max(0, amount) }));
   const handleSetOptionDuration = (dur: OptionDurationSec) => {
-    playSfx('click');
+    playSfx('toggle');
     updateAndSave((s) => ({ ...s, optionDurationSec: dur }));
   };
 
@@ -1642,7 +1718,7 @@ export default function App() {
     const link = buildReferralLink(state.referral.myCode);
     try {
       await navigator.clipboard?.writeText(link);
-      playSfx('click');
+      playSfx('toggle');
       notify(
         state.lang === 'en'
           ? `Referral link copied (${state.referral.myCode})`
@@ -1742,7 +1818,7 @@ export default function App() {
 
   const handleWatchRewardedAd = useCallback(async () => {
     if (adBusy || adCooldownSec > 0) return;
-    playSfx('click');
+    playSfx('toggle');
     if (!social.sessionReady) {
       setWebAuthMode('register');
       setWebAuthOpen(true);
@@ -1811,7 +1887,7 @@ export default function App() {
       if (typeof claim.dailyAdsUsed === 'number') setDailyAdsUsed(claim.dailyAdsUsed);
       if (typeof claim.dailyAdsLimit === 'number') setDailyAdsLimit(claim.dailyAdsLimit);
       setAdCooldownSec(claim.cooldownRemainingSec ?? AD_REWARD_CONFIG.cooldownSec);
-      playSfx('win');
+      playSfx('cash');
       notify(
         stateRef.current.lang === 'en'
           ? `Reward claimed: +${claim.starsGranted ?? AD_REWARD_CONFIG.rewardStars} ⭐ & +${claim.focusGranted ?? AD_REWARD_CONFIG.rewardFocus} ⚡!`
@@ -1826,7 +1902,7 @@ export default function App() {
   const handleRedeemPromoCode = useCallback(
     async (rawCode: string): Promise<boolean> => {
       if (promoBusy) return false;
-      playSfx('click');
+      playSfx('toggle');
       if (!social.sessionReady) {
         setWebAuthMode('register');
         setWebAuthOpen(true);
@@ -1857,7 +1933,7 @@ export default function App() {
         }
 
         applyServerMutatedState(res.state, res.starsBalance);
-        playSfx('win');
+        playSfx('cash');
         const parts: string[] = [];
         if ((res.rewardStars || 0) > 0) parts.push(`+${res.rewardStars} ⭐`);
         if ((res.rewardCash || 0) > 0) parts.push(`+$${res.rewardCash}`);
@@ -1876,7 +1952,7 @@ export default function App() {
 
   const handleBuyDonateSku = async (sku: DonateSkuDef) => {
     if (busyDonateSkuId) return;
-    playSfx('click');
+    playSfx('toggle');
 
     if (!social.sessionReady) {
       setWebAuthMode('register');
@@ -2025,7 +2101,7 @@ export default function App() {
   };
 
   const handleJumpToWhale = (coinId: CoinId) => {
-    playSfx('click');
+    playSfx('nav');
     updateAndSave((s) => ({
       ...s,
       activeTab: 'market',
@@ -2041,6 +2117,9 @@ export default function App() {
       tutorialStep: 0,
       seenFeatureTutorials: state.seenFeatureTutorials,
       lang: state.lang,
+      soundEnabled: state.soundEnabled,
+      musicEnabled: state.musicEnabled,
+      hapticsEnabled: state.hapticsEnabled,
       avatar: state.avatar,
       unlockedAvatars: state.unlockedAvatars,
       seasonMedals: state.seasonMedals,
@@ -2068,7 +2147,7 @@ export default function App() {
   };
 
   const openChatRouting = () => {
-    playSfx('click');
+    playSfx('toggle');
     setMoreMenuOpen(false);
     setOpenNavMenu(null);
     if (social.dmUnreadCount > 0 && !state.unreadChat && !(hasClan(state) && state.unreadClanChat)) {
@@ -2116,18 +2195,16 @@ export default function App() {
   if (tgServerGateActive) {
     if (tgServerPromptState === 'checking') {
       return (
-        <div className="min-h-screen w-full bg-[#070910] text-slate-200 flex items-center justify-center p-6">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <div className="w-8 h-8 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
-            <div className="text-xs font-bold text-slate-400">
-              {state.lang === 'en' ? 'Connecting to Telegram...' : 'Подключаем Telegram...'}
-            </div>
-          </div>
-        </div>
+        <LoadingScreen
+          lang={state.lang}
+          progressPct={bootProgressPct}
+          statusText={state.lang === 'en' ? 'Connecting to Telegram...' : 'Подключаем Telegram...'}
+        />
       );
     }
     return (
       <>
+        {loadingSplashNode}
         {toast && (
           <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] pointer-events-none max-w-[92vw]">
             <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
@@ -2139,7 +2216,7 @@ export default function App() {
           lang={state.lang}
           initData={telegram.getInitData()}
           onToggleLang={() => {
-            playSfx('click');
+            playSfx('toggle');
             updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
           }}
           onSelectRegion={handleSelectTelegramInitialServer}
@@ -2151,6 +2228,7 @@ export default function App() {
   if (showStartupAuthGate) {
     return (
       <>
+        {loadingSplashNode}
         {toast && (
           <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] pointer-events-none max-w-[92vw]">
             <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
@@ -2182,7 +2260,7 @@ export default function App() {
             undefined
           }
           onToggleLang={() => {
-            playSfx('click');
+            playSfx('toggle');
             updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
           }}
           onSuccess={async (mode) => {
@@ -2220,6 +2298,7 @@ export default function App() {
 
   return (
     <div className={`min-h-screen bg-[#070910] text-slate-100 safe-pt ${stressShaking ? 'screen-shake' : ''}`}>
+      {loadingSplashNode}
       {toast && (
         <div
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)' }}
@@ -2286,11 +2365,11 @@ export default function App() {
           stressReliefSecLeft={stressReliefSecLeft}
           futuresDrainSecLeft={futuresDrainSecLeft}
           onOpenProfile={() => {
-            playSfx('click');
+            playSfx('toggle');
             setProfileOpen(true);
           }}
           onOpenTour={() => {
-            playSfx('click');
+            playSfx('toggle');
             setMoreMenuOpen(false);
             setOpenNavMenu(null);
             launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
@@ -2299,11 +2378,11 @@ export default function App() {
           onOpenDonate={() => handleSwitchTab('donate')}
           onSleep={handleSleep}
           onOpenRoadmap={() => {
-            playSfx('click');
+            playSfx('toggle');
             setRoadmapOpen(true);
           }}
           onOpenHousingShop={() => {
-            playSfx('click');
+            playSfx('nav');
             setShopJumpRequest((prev) => ({
               category: 'housing',
               seq: (prev?.seq ?? 0) + 1,
@@ -2354,7 +2433,7 @@ export default function App() {
             <StreetEventBadge
               state={state}
               onOpen={() => {
-                playSfx('click');
+                playSfx('toggle');
                 setStreetEventOpen(true);
               }}
             />
@@ -2370,7 +2449,7 @@ export default function App() {
                   coins={coins}
                   onGoToExchange={() => handleSwitchTab('market')}
                   onOpenShopCategory={(category: ShopCategory) => {
-                    playSfx('click');
+                    playSfx('nav');
                     setShopJumpRequest((prev) => ({
                       category,
                       seq: (prev?.seq ?? 0) + 1,
@@ -2378,16 +2457,16 @@ export default function App() {
                     handleSwitchTab('city', 'shop');
                   }}
                   onOpenStoryDiary={() => {
-                    playSfx('click');
+                    playSfx('toggle');
                     setManualStoryChapter(getNextUnseenStoryChapter(state));
                     setStoryModalOpen(true);
                   }}
                   onOpenDaily={() => {
-                    playSfx('click');
+                    playSfx('toggle');
                     setDailyOpen(true);
                   }}
                   onOpenRoadmap={() => {
-                    playSfx('click');
+                    playSfx('toggle');
                     setRoadmapOpen(true);
                   }}
                 />
@@ -2406,7 +2485,7 @@ export default function App() {
                         label: state.lang === 'en' ? 'Trading' : 'Торги',
                         onClick: () => {
                           if (['p2p', 'listing', 'copy'].includes(state.marketTradeTab)) {
-                            playSfx('click');
+                            playSfx('nav');
                             updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
                           }
                         },
@@ -2422,7 +2501,7 @@ export default function App() {
                             handleLockedFeature('p2p');
                             return;
                           }
-                          if (state.marketTradeTab !== 'p2p') playSfx('click');
+                          if (state.marketTradeTab !== 'p2p') playSfx('nav');
                           updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
                         },
                       },
@@ -2437,7 +2516,7 @@ export default function App() {
                             handleLockedFeature('listing');
                             return;
                           }
-                          if (state.marketTradeTab !== 'listing') playSfx('click');
+                          if (state.marketTradeTab !== 'listing') playSfx('nav');
                           updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
                         },
                       },
@@ -2452,7 +2531,7 @@ export default function App() {
                             handleLockedFeature('copy');
                             return;
                           }
-                          if (state.marketTradeTab !== 'copy') playSfx('click');
+                          if (state.marketTradeTab !== 'copy') playSfx('nav');
                           updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
                         },
                       },
@@ -2488,7 +2567,7 @@ export default function App() {
                       sessionReady={social.sessionReady}
                       subtab={p2pSubtab}
                       onSetSubtab={(sub) => {
-                        playSfx('click');
+                        playSfx('nav');
                         setP2PSubtab(sub);
                       }}
                       onApplyServerDelta={handleApplyP2PServerDelta}
@@ -2530,7 +2609,7 @@ export default function App() {
                       optionsUnlocked={unlockedFeatures.options}
                       onLockedFeature={handleLockedFeature}
                       onSelectCoin={(id) => {
-                        playSfx('click');
+                        playSfx('toggle');
                         updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
                       }}
                       onSetMarketTab={(tab: MarketTradeTab) => {
@@ -2554,11 +2633,11 @@ export default function App() {
                           handleLockedFeature('p2p');
                           return;
                         }
-                        playSfx('click');
+                        playSfx('nav');
                         updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
                       }}
                       onSetChartStyle={(style: ChartStyle) => {
-                        playSfx('click');
+                        playSfx('toggle');
                         updateAndSave((s) => ({ ...s, chartStyle: style }));
                       }}
                       onAnalyzeNews={handleAnalyzeNews}
@@ -2575,6 +2654,7 @@ export default function App() {
                       requestedSpotMode={requestedSpotMode}
                       requestedTpSl={requestedTpSl}
                       tourSandboxActive={isTourSandbox}
+                      playSfx={playSfx}
                       onSpotOrderModeChange={(mode) => {
                         if (
                           mode === 'limit' &&
@@ -2653,6 +2733,7 @@ export default function App() {
                       onBuyCar={handleBuyCar}
                       onBuyClothing={handleBuyClothing}
                       onEquipClothing={handleEquipClothing}
+                      playSfx={playSfx}
                     />
                   ) : state.citySubtab === 'jobs' ? (
                     <JobsPanel
@@ -2735,7 +2816,7 @@ export default function App() {
                   liveAllTimeTopMeta={social.liveAllTimeTopMeta}
                   liveClans={social.liveClans}
                   onSetSubtab={(sub: SocialSubtab) => {
-                    playSfx('click');
+                    playSfx('nav');
                     updateAndSave((s) => ({ ...s, socialSubtab: sub }));
                   }}
                   onShare={handleShareProfile}
@@ -2752,7 +2833,10 @@ export default function App() {
                   playerName={playerName}
                   nowMs={nowMs}
                   clanView={state.clanSubtab || (hasClan(state) ? 'hq' : 'browse')}
-                  onSetClanView={(view) => updateAndSave((s) => ({ ...s, clanSubtab: view }))}
+                  onSetClanView={(view) => {
+                    playSfx('nav');
+                    updateAndSave((s) => ({ ...s, clanSubtab: view }));
+                  }}
                   liveClans={social.liveClans}
                   liveRoster={social.liveClanRoster}
                   clanCapacityInfo={social.clanCapacityInfo}
@@ -2858,7 +2942,7 @@ export default function App() {
               coins={coins}
               unreadDmCount={social.dmUnreadCount}
               onOpenChat={() => {
-                playSfx('click');
+                playSfx('toggle');
                 if (social.dmUnreadCount > 0 && !state.unreadChat) {
                   social.setActiveDmPeer(null);
                   social.setChatChannel('dm');
@@ -2899,7 +2983,7 @@ export default function App() {
             chromeHiddenKey={tourChromeKey}
             onQuickFirstBuy={handleQuickFirstBuy}
             onAdvanceTutorial={() => {
-              playSfx('click');
+              playSfx('toggle');
               if (state.tutorialStep >= TUTORIAL_STEPS - 1) {
                 updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
               } else {
@@ -2919,7 +3003,7 @@ export default function App() {
               }
             }}
             onBackTutorial={() => {
-              playSfx('click');
+              playSfx('toggle');
               const prevStep = Math.max(0, state.tutorialStep - 1);
               const prevCfg = TUTORIAL_CONTENT[prevStep];
               updateAndSave((s) => ({
@@ -2935,7 +3019,7 @@ export default function App() {
               }));
             }}
             onSkipTutorial={() => {
-              playSfx('click');
+              playSfx('toggle');
               updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
             }}
           />
@@ -2948,7 +3032,7 @@ export default function App() {
             initialChapter={manualStoryChapter}
             onMarkSeen={handleMarkStorySeen}
             onSkipAllStory={() => {
-              playSfx('click');
+              playSfx('toggle');
               const allIds = STORY_CHAPTERS.map((ch) => ch.id);
               setStoryModalOpen(false);
               setManualStoryChapter(null);
@@ -2966,7 +3050,7 @@ export default function App() {
             }}
             onFinishToMarket={(storyId) => {
               handleMarkStorySeen(storyId);
-              playSfx('click');
+              playSfx('nav');
               setStoryModalOpen(false);
               setManualStoryChapter(null);
               updateAndSave((s) => ({
@@ -3001,12 +3085,12 @@ export default function App() {
             sandboxMode={isTourSandbox}
             chromeHiddenKey={tourChromeKey}
             onOpenFullHelp={() => {
-              playSfx('click');
+              playSfx('toggle');
               setTourContext(null);
               setHelpOpen(true);
             }}
             onCloseTour={() => {
-              playSfx('click');
+              playSfx('toggle');
               setTourContext(null);
             }}
           />
@@ -3023,7 +3107,7 @@ export default function App() {
             hasOnlineSession={social.sessionReady}
             nicknameChangesLeft={nicknameChangesLeft}
             onOpenChangeNickname={() => {
-              playSfx('click');
+              playSfx('toggle');
               setNicknameModalOpen(true);
             }}
             onClose={() => setProfileOpen(false)}
@@ -3032,7 +3116,7 @@ export default function App() {
             onEquipMessageFrame={handleEquipMessageFrame}
             onToggleProfileHidden={() => {
               const next = !state.profileHidden;
-              playSfx('click');
+              playSfx('toggle');
               updateAndSave((s) => ({ ...s, profileHidden: next }));
               queueSync(buildSyncPayload({ ...stateRef.current, profileHidden: next }, coinsRef.current), true);
               notify(
@@ -3069,20 +3153,30 @@ export default function App() {
             isAdmin={social.sessionReady && getIsAdmin()}
             onClose={() => setSettingsOpen(false)}
             onOpenChangeNickname={() => {
-              playSfx('click');
+              playSfx('toggle');
               setSettingsOpen(false);
               setNicknameModalOpen(true);
             }}
             onToggleSound={() => {
               const next = !state.soundEnabled;
               updateAndSave((s) => ({ ...s, soundEnabled: next }));
-              if (next) soundFx.play('win', true);
+              if (next) soundFx.play('toggle', true, {}, state.hapticsEnabled !== false);
               notify(next ? t.soundOnMsg : t.soundOffMsg);
+            }}
+            onToggleMusic={() => {
+              const next = state.musicEnabled === false;
+              if (next) playSfx('toggle');
+              updateAndSave((s) => ({ ...s, musicEnabled: next }));
+              soundFx.syncMusic(next);
+              notify(next ? t.musicOnMsg : t.musicOffMsg);
             }}
             onToggleHaptics={() => {
               const next = state.hapticsEnabled === false;
               updateAndSave((s) => ({ ...s, hapticsEnabled: next }));
               if (next) telegram.haptic('success');
+              if (state.soundEnabled) {
+                soundFx.play('toggle', true, {}, false);
+              }
               notify(
                 next
                   ? state.lang === 'en'
@@ -3094,12 +3188,12 @@ export default function App() {
               );
             }}
             onToggleLang={() => {
-              playSfx('click');
+              playSfx('toggle');
               updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
             }}
             onToggleTgNotifications={() => {
               const next = state.tgNotificationsEnabled === false;
-              playSfx('click');
+              playSfx('toggle');
               updateAndSave((s) => ({ ...s, tgNotificationsEnabled: next }));
               if (hasSession()) {
                 void updateTgNotificationsRemote(next);
@@ -3124,7 +3218,7 @@ export default function App() {
               );
             }}
             onOpenWebAuth={() => {
-              playSfx('click');
+              playSfx('toggle');
               setSettingsOpen(false);
               setWebAuthMode('login');
               setWebAuthOpen(true);
@@ -3132,7 +3226,7 @@ export default function App() {
             onSwitchServerRegion={handleSwitchServerRegion}
             onTransferFromPeerServer={handleTransferFromPeerServer}
             onSignOutWeb={() => {
-              playSfx('click');
+              playSfx('toggle');
               if (hasSession()) {
                 void unregisterApkPushOnSignOut();
                 queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
@@ -3163,12 +3257,12 @@ export default function App() {
               );
             }}
             onOpenHelp={() => {
-              playSfx('click');
+              playSfx('toggle');
               setSettingsOpen(false);
               setHelpOpen(true);
             }}
             onReplayTutorial={() => {
-              playSfx('click');
+              playSfx('toggle');
               setSettingsOpen(false);
               updateAndSave((s) => ({
                 ...s,
@@ -3179,12 +3273,18 @@ export default function App() {
               }));
             }}
             onOpenAdmin={() => {
-              playSfx('click');
+              playSfx('toggle');
               setSettingsOpen(false);
               setAdminOpen(true);
             }}
             onResetLocalTest={() => {
-              const fresh = { ...createInitialState(), lang: state.lang };
+              const fresh = {
+                ...createInitialState(),
+                lang: state.lang,
+                soundEnabled: state.soundEnabled,
+                musicEnabled: state.musicEnabled,
+                hapticsEnabled: state.hapticsEnabled,
+              };
               const freshCoins = createInitialCoins();
               stateRef.current = fresh;
               coinsRef.current = freshCoins;
@@ -3257,11 +3357,11 @@ export default function App() {
           nickname={playerName}
           canChangeNickname={social.sessionReady && nicknameChangesLeft > 0}
           onContinue={() => {
-            playSfx('click');
+            playSfx('toggle');
             dismissWelcomePlaque();
           }}
           onOpenNicknameChange={() => {
-            playSfx('click');
+            playSfx('toggle');
             dismissWelcomePlaque();
             setNicknameModalOpen(true);
           }}
@@ -3327,7 +3427,7 @@ export default function App() {
             lang={state.lang}
             onClose={() => setHelpOpen(false)}
             onReplayTutorial={() => {
-              playSfx('click');
+              playSfx('toggle');
               setHelpOpen(false);
               updateAndSave((s) => ({
                 ...s,
@@ -3385,7 +3485,7 @@ export default function App() {
                   handleLockedFeature('copy');
                   return;
                 }
-                playSfx('click');
+                playSfx('nav');
                 setMoreMenuOpen(false);
                 setOpenNavMenu(null);
                 updateAndSave((s) => ({

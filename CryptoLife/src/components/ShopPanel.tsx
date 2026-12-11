@@ -3,6 +3,7 @@ import { Coffee, Wrench, Home, Car, Shirt, Check, Lock, BookOpen } from 'lucide-
 import { CARS, CLOTHES, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
+import type { SoundKind } from '../utils/soundFx';
 import { getShopBonuses, getStatusModifiers, getStoryPurchaseGate } from '../utils/gameEngine';
 import { formatShopBonusChips, STAT_TEXT_CLASS, type StatChip } from '../utils/statChips';
 import { VehicleCardIcon } from './VehicleArt';
@@ -18,6 +19,7 @@ interface ShopPanelProps {
   onBuyCar: (id: string) => void;
   onBuyClothing: (id: string) => void;
   onEquipClothing: (id: string) => void;
+  playSfx?: (kind: SoundKind) => void;
 }
 
 export const ShopPanel: React.FC<ShopPanelProps> = ({
@@ -29,6 +31,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   onBuyCar,
   onBuyClothing,
   onEquipClothing,
+  playSfx,
 }) => {
   const t = I18N[state.lang];
   const en = state.lang === 'en';
@@ -109,7 +112,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       activeCardCls: 'bg-amber-500/15 border-amber-400/60 text-amber-100 shadow-[0_6px_20px_rgba(245,158,11,0.12)]',
       activeIconCls: 'bg-amber-500/20 border-amber-400/50 text-amber-300',
       inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-amber-300/75',
-      onClick: () => setCategory('consumables'),
+      onClick: () => {
+        playSfx?.('nav');
+        setCategory('consumables');
+      },
     },
     {
       id: 'upgrades',
@@ -120,7 +126,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       activeCardCls: 'bg-indigo-500/15 border-indigo-400/60 text-indigo-100 shadow-[0_6px_20px_rgba(99,102,241,0.14)]',
       activeIconCls: 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300',
       inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-indigo-300/75',
-      onClick: () => setCategory('upgrades'),
+      onClick: () => {
+        playSfx?.('nav');
+        setCategory('upgrades');
+      },
     },
     {
       id: 'story',
@@ -131,7 +140,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       activeCardCls: 'bg-emerald-500/15 border-emerald-400/60 text-emerald-100 shadow-[0_6px_20px_rgba(16,185,129,0.14)]',
       activeIconCls: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
       inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-emerald-300/75',
-      onClick: () => setCategory(isStoryTab ? category : lastStorySubcat),
+      onClick: () => {
+        playSfx?.('nav');
+        setCategory(isStoryTab ? category : lastStorySubcat);
+      },
     },
   ];
 
@@ -182,7 +194,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90">
           <button
             type="button"
-            onClick={() => setCategory('housing')}
+            onClick={() => {
+              playSfx?.('nav');
+              setCategory('housing');
+            }}
             className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
               category === 'housing'
                 ? 'bg-sky-500/20 border border-sky-400/50 text-sky-100'
@@ -197,7 +212,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setCategory('cars')}
+            onClick={() => {
+              playSfx?.('nav');
+              setCategory('cars');
+            }}
             className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
               category === 'cars'
                 ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-100'
@@ -212,7 +230,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setCategory('clothes')}
+            onClick={() => {
+              playSfx?.('nav');
+              setCategory('clothes');
+            }}
             className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
               category === 'clothes'
                 ? 'bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-100'
@@ -301,7 +322,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             <div className="inline-flex p-0.5 rounded-lg bg-[#070a12] border border-slate-800">
               <button
                 type="button"
-                onClick={() => setUpgradeFilter('avail')}
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setUpgradeFilter('avail');
+                }}
                 className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
                   upgradeFilter === 'avail'
                     ? 'bg-indigo-600/30 text-indigo-100'
@@ -312,7 +336,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setUpgradeFilter('all')}
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setUpgradeFilter('all');
+                }}
                 className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
                   upgradeFilter === 'all'
                     ? 'bg-slate-800 text-white'

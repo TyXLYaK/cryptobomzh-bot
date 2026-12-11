@@ -316,14 +316,14 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
       if (room.status === 'finished') {
         const isMaf = isMafiaTeamRole(room.me.role);
         const won = (room.winner === 'mafia' && isMaf) || (room.winner === 'town' && !isMaf);
-        playSfx(won ? 'win' : 'click');
+        playSfx(won ? 'win' : 'loss');
         const matchKey = `mafia:${room.code}:${room.roundNum}:${room.winner}:${room.history.length}`;
         if ((room.winner === 'town' || room.winner === 'mafia') && !recordedMatchesRef.current.has(matchKey)) {
           recordedMatchesRef.current.add(matchKey);
           onMatchFinished?.(won);
         }
       } else {
-        playSfx('click');
+        playSfx('nav');
       }
     }
     prevPhaseRef.current = phaseKey;
@@ -357,7 +357,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
       if (cancelled) return;
       setJoiningCode(null);
       if (res.ok && res.room) {
-        playSfx('win');
+        playSfx('nav');
         setRoom(res.room);
         setDisplaySecLeft(res.room.secLeft);
         setMyRoomCode(res.room.code);
@@ -409,7 +409,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     });
     setSubmittingCreate(false);
     if (res.ok && res.room) {
-      playSfx('win');
+      playSfx('work');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       setMyRoomCode(res.room.code);
@@ -431,7 +431,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const res = await joinMafiaRoomRemote(code, passRaw.trim());
     setJoiningCode(null);
     if (res.ok && res.room) {
-      playSfx('win');
+      playSfx('nav');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       setMyRoomCode(res.room.code);
@@ -451,7 +451,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const code = room.code;
     await leaveMafiaRoomRemote(code);
     setActionBusy(false);
-    playSfx('click');
+    playSfx('toggle');
     setRoom(null);
     setMyRoomCode(null);
     void loadRoomsList(false);
@@ -463,7 +463,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const res = await toggleMafiaReadyRemote(room.code);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('click');
+      playSfx('toggle');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -477,7 +477,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const res = await kickMafiaPlayerRemote(room.code, targetUserId);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('click');
+      playSfx('toggle');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -491,7 +491,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const res = await startMafiaGameRemote(room.code);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('win');
+      playSfx('work');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       setHideRole(false);
@@ -506,7 +506,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const res = await restartMafiaRoomRemote(room.code);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('click');
+      playSfx('toggle');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       setChatTab('public');
@@ -521,7 +521,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const res = await submitMafiaNightActionRemote(room.code, targetUserId);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('click');
+      playSfx('work');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -535,7 +535,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     const res = await submitMafiaVoteRemote(room.code, targetUserId);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('click');
+      playSfx('work');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -563,7 +563,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      playSfx('click');
+      playSfx('toggle');
       notify(isEn ? `Room code ${code} copied!` : `Код комнаты ${code} скопирован!`);
     } catch {
       notify(isEn ? `Room code: ${code}` : `Код комнаты: ${code}`);
@@ -587,7 +587,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
       : `[MAFIA_INVITE:${room.code}] 🎭 Собираю Крипто-Мафию «${room.title}» (${room.players.length}/${room.maxPlayers})${lockTag} — залетайте!`;
     onPostChatInvite(channel, msg);
     setInviteCooldownUntil(Date.now() + 20_000);
-    playSfx('win');
+    playSfx('chat');
     notify(
       channel === 'clan'
         ? isEn
@@ -881,7 +881,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('click');
+                  playSfx('toggle');
                   setHelpTab('roles');
                   setHelpOpen(true);
                 }}
@@ -1044,7 +1044,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx('click');
+                    playSfx('toggle');
                     setHelpTab('roles');
                     setHelpOpen(true);
                   }}
@@ -1963,7 +1963,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx('click');
+                playSfx('toggle');
                 setHelpTab('roles');
                 setHelpOpen(true);
               }}
@@ -1988,7 +1988,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
           type="button"
           disabled={!hasOnlineSession}
           onClick={() => {
-            playSfx('click');
+            playSfx('toggle');
             setCreateOpen(true);
           }}
           className="w-full h-10 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-purple-600 hover:from-rose-400 hover:to-purple-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
