@@ -49,6 +49,7 @@ const AMBIENT_LOOP: AmbientChord[] = [
 
 const MUSIC_STEP_MS = 348; // ~86 BPM 8th-note grid
 const MUSIC_TARGET_GAIN = 0.36;
+const AUDIO_OWNER_KEY = 'cryptohobo_audio_owner_v1';
 
 class SoundSynth {
   private ctx: AudioContext | null = null;
@@ -60,9 +61,50 @@ class SoundSynth {
   private musicRunning = false;
   private musicTimerId: number | null = null;
   private musicStep = 0;
+  private lastStepWallMs = 0;
   private musicMasterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private listenersBound = false;
+
+  // Cross-instance mutex: Telegram Android can keep 2-3 minimized Mini App WebViews alive at once.
+  // Only the most recently active/focused instance is allowed to output background music.
+  private readonly instanceId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  private ownsAudio = true;
+  private tgDeactivated = false;
+  private audioChannel: BroadcastChannel | null = null;
+
+  private isPageForeground(): boolean {
+    if (typeof document !== 'undefined' && document.hidden) return false;
+    if (this.tgDeactivated) return false;
+    try {
+      const w = window as unknown as {
+        Telegram?: { WebApp?: { isActive?: boolean } };
+      };
+      if (w.Telegram?.WebApp?.isActive === false) return false;
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+
+  private claimAudioOwnership() {
+    this.ownsAudio = true;
+    try {
+      this.audioChannel?.postMessage({ type: 'claim', id: this.instanceId });
+    } catch {
+      // ignore BroadcastChannel errors
+    }
+    try {
+      localStorage.setItem(AUDIO_OWNER_KEY, `${this.instanceId}:${Date.now()}`);
+    } catch {
+      // ignore storage quota/privacy errors
+    }
+  }
+
+  private yieldAudioOwnership() {
+    this.ownsAudio = false;
+    this.stopMusicLoop(true, true);
+  }
 
   ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -74,9 +116,9 @@ class SoundSynth {
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
       }
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' && this.isPageForeground()) {
         void this.ctx.resume().then(() => {
-          if (this.musicDesired && !this.musicRunning && !document.hidden) {
+          if (this.musicDesired && !this.musicRunning && this.ownsAudio && this.isPageForeground()) {
             this.startMusicLoop();
           }
         });
@@ -93,26 +135,93 @@ class SoundSynth {
     }
     this.listenersBound = true;
 
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        this.audioChannel = new BroadcastChannel(AUDIO_OWNER_KEY);
+        this.audioChannel.onmessage = (ev: MessageEvent) => {
+          const data = ev.data as { type?: string; id?: string } | null;
+          if (data?.type === 'claim' && data.id && data.id !== this.instanceId) {
+            this.yieldAudioOwnership();
+          }
+        };
+      }
+    } catch {
+      this.audioChannel = null;
+    }
+
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key !== AUDIO_OWNER_KEY || !ev.newValue) return;
+      if (!ev.newValue.startsWith(`${this.instanceId}:`)) {
+        this.yieldAudioOwnership();
+      }
+    };
+
     const tryUnlockMusic = () => {
-      if (!this.musicDesired) return;
+      if (!this.musicDesired || !this.isPageForeground()) return;
+      this.claimAudioOwnership();
       const ac = this.ensureContext();
-      if (ac && ac.state === 'running' && !this.musicRunning && !document.hidden) {
+      if (ac && ac.state === 'running' && !this.musicRunning && this.ownsAudio && this.isPageForeground()) {
         this.startMusicLoop();
       }
     };
 
+    const onUserInteract = () => {
+      this.tgDeactivated = false;
+      tryUnlockMusic();
+    };
+
+    const onPauseBackground = () => {
+      this.stopMusicLoop(true, true);
+    };
+
     const onVisibilityChange = () => {
       if (document.hidden) {
-        this.stopMusicLoop(true);
-      } else if (this.musicDesired) {
+        onPauseBackground();
+      } else {
         tryUnlockMusic();
       }
     };
 
-    window.addEventListener('pointerdown', tryUnlockMusic, { passive: true });
-    window.addEventListener('keydown', tryUnlockMusic, { passive: true });
-    window.addEventListener('touchstart', tryUnlockMusic, { passive: true });
+    const onWindowBlur = () => {
+      onPauseBackground();
+    };
+
+    const onWindowFocus = () => {
+      this.tgDeactivated = false;
+      tryUnlockMusic();
+    };
+
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('pointerdown', onUserInteract, { passive: true });
+    window.addEventListener('keydown', onUserInteract, { passive: true });
+    window.addEventListener('touchstart', onUserInteract, { passive: true });
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('pagehide', onPauseBackground);
+    window.addEventListener('pageshow', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('freeze', onPauseBackground);
+
+    // Telegram Bot API 8.0+: fires immediately when Mini App is minimized to bottom bar or restored
+    try {
+      const w = window as unknown as {
+        Telegram?: {
+          WebApp?: {
+            onEvent?: (event: string, cb: () => void) => void;
+          };
+        };
+      };
+      w.Telegram?.WebApp?.onEvent?.('deactivated', () => {
+        this.tgDeactivated = true;
+        onPauseBackground();
+      });
+      w.Telegram?.WebApp?.onEvent?.('activated', () => {
+        this.tgDeactivated = false;
+        tryUnlockMusic();
+      });
+    } catch {
+      // ignore if Telegram WebApp is unavailable
+    }
   }
 
   private ensureMusicBus(ac: AudioContext): { gain: GainNode; filter: BiquadFilterNode } {
@@ -193,10 +302,18 @@ class SoundSynth {
   }
 
   private scheduleMusicStep() {
-    if (!this.musicRunning || !this.musicDesired) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.musicRunning || !this.musicDesired || !this.ownsAudio) return;
+    if (!this.isPageForeground()) {
+      this.stopMusicLoop(true, true);
+      return;
+    }
     const ac = this.ctx;
     if (!ac || ac.state !== 'running') return;
+
+    // Prevent WebView wake-up timer bursts from stacking multiple chords simultaneously
+    const nowWall = Date.now();
+    if (nowWall - this.lastStepWallMs < MUSIC_STEP_MS * 0.55) return;
+    this.lastStepWallMs = nowWall;
 
     const { filter } = this.ensureMusicBus(ac);
     const stepInLoop = this.musicStep % (AMBIENT_LOOP.length * 8);
@@ -269,9 +386,15 @@ class SoundSynth {
 
   private startMusicLoop() {
     if (typeof window === 'undefined' || this.musicRunning) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.isPageForeground() || !this.ownsAudio) return;
     const ac = this.ensureContext();
     if (!ac || ac.state !== 'running') return;
+
+    this.claimAudioOwnership();
+    if (this.musicTimerId !== null) {
+      window.clearInterval(this.musicTimerId);
+      this.musicTimerId = null;
+    }
 
     const { gain } = this.ensureMusicBus(ac);
     const now = ac.currentTime;
@@ -280,19 +403,20 @@ class SoundSynth {
     gain.gain.linearRampToValueAtTime(MUSIC_TARGET_GAIN, now + 0.65);
 
     this.musicRunning = true;
+    this.lastStepWallMs = 0;
     this.scheduleMusicStep();
     this.musicTimerId = window.setInterval(() => {
       this.scheduleMusicStep();
     }, MUSIC_STEP_MS);
   }
 
-  private stopMusicLoop(resetStep = false) {
+  private stopMusicLoop(keepStep = false, suspendCtx = false) {
     if (this.musicTimerId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.musicTimerId);
       this.musicTimerId = null;
     }
     this.musicRunning = false;
-    if (!resetStep) {
+    if (!keepStep) {
       this.musicStep = 0;
     }
     const ac = this.ctx;
@@ -304,9 +428,16 @@ class SoundSynth {
           Math.max(0.0001, this.musicMasterGain.gain.value),
           now
         );
-        this.musicMasterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+        this.musicMasterGain.gain.exponentialRampToValueAtTime(0.0001, now + (suspendCtx ? 0.08 : 0.28));
       } catch {
         // Ignore ramp errors if AudioContext closed
+      }
+    }
+    if (suspendCtx && ac && ac.state === 'running') {
+      try {
+        void ac.suspend().catch(() => {});
+      } catch {
+        // Ignore suspend errors
       }
     }
   }
@@ -317,13 +448,14 @@ class SoundSynth {
     this.bindGlobalLifecycleListeners();
 
     if (!this.musicDesired) {
-      this.stopMusicLoop(false);
+      this.stopMusicLoop(false, false);
       return;
     }
 
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.isPageForeground()) return;
+    this.claimAudioOwnership();
     const ac = this.ensureContext();
-    if (ac && ac.state === 'running' && !this.musicRunning) {
+    if (ac && ac.state === 'running' && !this.musicRunning && this.ownsAudio) {
       this.startMusicLoop();
     }
   }
