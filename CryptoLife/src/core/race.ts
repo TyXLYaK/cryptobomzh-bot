@@ -1225,19 +1225,19 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
 
     // Compound & weather multiplier
     let compoundMul = 1.0;
-    let baseWearPerTick = 1.32;
+    let baseWearPerTick = 1.58;
     if (racer.tireCompound === 'soft') {
       compoundMul = 1.052;
       baseWearPerTick = 2.05;
     } else if (racer.tireCompound === 'medium') {
       compoundMul = 1.008;
-      baseWearPerTick = 1.32;
+      baseWearPerTick = 1.58;
     } else if (racer.tireCompound === 'hard') {
       compoundMul = 0.968;
-      baseWearPerTick = 0.85;
+      baseWearPerTick = 1.12;
     } else if (racer.tireCompound === 'wet') {
       compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905;
-      baseWearPerTick = next.rainLevel >= 0.3 ? 1.15 : 2.55;
+      baseWearPerTick = next.rainLevel >= 0.3 ? 1.62 : 3.45;
     }
 
     // Wet penalty on slicks

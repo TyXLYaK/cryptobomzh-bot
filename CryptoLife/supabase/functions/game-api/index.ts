@@ -13579,11 +13579,11 @@ Deno.serve(async (request) => {
           const effCorner = next.carClass === 'all' ? 90 + (car.cornering - 90) * 0.55 : car.cornering;
           const carMul = (effTop * track.straightWeight + effCorner * track.cornerWeight) / 92;
           const aeroMul = 1 + upg.aero * 0.011;
-          let compoundMul = 1.0; let baseWear = 1.32;
+          let compoundMul = 1.0; let baseWear = 1.58;
           if (racer.tireCompound === 'soft') { compoundMul = 1.052; baseWear = 2.05; }
-          else if (racer.tireCompound === 'medium') { compoundMul = 1.008; baseWear = 1.32; }
-          else if (racer.tireCompound === 'hard') { compoundMul = 0.968; baseWear = 0.85; }
-          else if (racer.tireCompound === 'wet') { compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905; baseWear = next.rainLevel >= 0.3 ? 1.15 : 2.55; }
+          else if (racer.tireCompound === 'medium') { compoundMul = 1.008; baseWear = 1.58; }
+          else if (racer.tireCompound === 'hard') { compoundMul = 0.968; baseWear = 1.12; }
+          else if (racer.tireCompound === 'wet') { compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905; baseWear = next.rainLevel >= 0.3 ? 1.62 : 3.45; }
           if (next.rainLevel >= 0.32 && racer.tireCompound !== 'wet') {
             const wetSave = ((next.carClass === 'all' ? 90 + (car.wetGrip - 90) * 0.7 : car.wetGrip) - 80) * 0.0022;
             compoundMul -= Math.max(0.06, next.rainLevel * 0.28 - wetSave);
