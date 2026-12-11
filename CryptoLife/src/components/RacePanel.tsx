@@ -278,16 +278,12 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Quick solo bot race form
-  const [quickBotTrack, setQuickBotTrack] = useState<RaceTrackId>('avenue');
-  const [quickBotClass, setQuickBotClass] = useState<RaceCarClassFilter>('all');
-
   // Create room form
   const [createOpen, setCreateOpen] = useState(false);
   const [createTitle, setCreateTitle] = useState('');
   const [createTrack, setCreateTrack] = useState<RaceTrackId>('avenue');
   const [createClass, setCreateClass] = useState<RaceCarClassFilter>('all');
-  const [createMode, setCreateMode] = useState<RaceMode>('ranked');
+  const [createFormat, setCreateFormat] = useState<'ranked' | 'practice' | 'solo_bots'>('ranked');
   const [createFillBots, setCreateFillBots] = useState(true);
   const [createPublic, setCreatePublic] = useState(true);
   const [createPw, setCreatePw] = useState('');
@@ -728,44 +724,25 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     [economy?.highestCarId, state.carId]
   );
 
-  const handleQuickBotRace = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const tr = RACE_TRACKS[quickBotTrack] || RACE_TRACKS.avenue;
-      const res = await createRaceRoomRemote({
-        title: isEn ? `Bots · ${tr.enName}` : `Боты · ${tr.ruName}`,
-        trackId: quickBotTrack,
-        carClass: quickBotClass,
-        mode: 'practice',
-        fillBots: true,
-        isPublic: false,
-        quickStart: true,
-      });
-      if (res.ok && res.room) {
-        setRoom(res.room);
-        applyEconomy(res.myEconomy);
-        playSfx('work');
-      } else {
-        notify(mapRaceError(res.error, isEn));
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCreateRoom = async () => {
     if (busy) return;
     setBusy(true);
     try {
+      const isSoloBots = createFormat === 'solo_bots';
+      const tr = RACE_TRACKS[createTrack] || RACE_TRACKS.avenue;
       const res = await createRaceRoomRemote({
-        title: createTitle.trim(),
+        title: isSoloBots
+          ? isEn
+            ? `Bots · ${tr.enName}`
+            : `Боты · ${tr.ruName}`
+          : createTitle.trim(),
         trackId: createTrack,
         carClass: createClass,
-        mode: createMode,
-        fillBots: createFillBots,
-        isPublic: createPublic,
-        password: createPw.trim(),
+        mode: createFormat === 'ranked' ? 'ranked' : 'practice',
+        fillBots: isSoloBots ? true : createFillBots,
+        isPublic: isSoloBots ? false : createPublic,
+        password: isSoloBots ? '' : createPw.trim(),
+        quickStart: isSoloBots,
       });
       if (res.ok && res.room) {
         setRoom(res.room);
@@ -1172,6 +1149,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
             {createOpen && (() => {
               const selTrack = RACE_TRACKS[createTrack] || RACE_TRACKS.avenue;
+              const isSoloBots = createFormat === 'solo_bots';
               return (
               <div
                 onClick={(e) => e.target === e.currentTarget && setCreateOpen(false)}
@@ -1193,13 +1171,17 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         <div className="text-[10.5px] text-slate-400 font-mono-num truncate">
                           {isEn ? selTrack.enName : selTrack.ruName} · {selTrack.totalLaps}{' '}
                           {isEn ? 'laps' : 'кр.'} ·{' '}
-                          {createMode === 'ranked'
+                          {createFormat === 'ranked'
                             ? isEn
                               ? `Ranked $${RACE_ENTRY_FEE_USD}`
                               : `Рейтинг $${RACE_ENTRY_FEE_USD}`
-                            : isEn
-                              ? 'Practice $0'
-                              : 'Тренировка $0'}
+                            : isSoloBots
+                              ? isEn
+                                ? 'Solo vs Bots $0'
+                                : 'Только боты $0'
+                              : isEn
+                                ? 'Practice $0'
+                                : 'Тренировка $0'}
                         </div>
                       </div>
                     </div>
@@ -1214,46 +1196,65 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   </div>
 
                   <div className="p-3 space-y-3 overflow-y-auto custom-scroll">
-                    {/* Format Segmented Control */}
-                    <div className="grid grid-cols-2 gap-1.5">
+                    {/* Format 3-Way Segmented Control */}
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
                           playSfx('toggle');
-                          setCreateMode('ranked');
+                          setCreateFormat('ranked');
                         }}
-                        className={`min-h-[46px] px-2.5 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
-                          createMode === 'ranked'
+                        className={`min-h-[48px] px-2 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
+                          createFormat === 'ranked'
                             ? 'bg-amber-500/18 border-amber-400/60 text-amber-100'
                             : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        <div className="text-xs font-extrabold">
-                          {isEn ? `🏆 Ranked $${RACE_ENTRY_FEE_USD}` : `🏆 Рейтинг $${RACE_ENTRY_FEE_USD}`}
+                        <div className="text-[11px] font-extrabold truncate">
+                          {isEn ? `🏆 Ranked` : `🏆 Рейтинг`}
                         </div>
-                        <div className="text-[10px] opacity-80 font-mono-num truncate">
+                        <div className="text-[9.5px] opacity-80 font-mono-num truncate">
                           {isEn
-                            ? `$${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]} + MMR`
-                            : `Призы $${RACE_PRIZES_USD[0]}/$${RACE_PRIZES_USD[1]}/$${RACE_PRIZES_USD[2]}`}
+                            ? `$${RACE_ENTRY_FEE_USD} · Prizes`
+                            : `$${RACE_ENTRY_FEE_USD} · Призы`}
                         </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           playSfx('toggle');
-                          setCreateMode('practice');
+                          setCreateFormat('practice');
                         }}
-                        className={`min-h-[46px] px-2.5 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
-                          createMode === 'practice'
-                            ? 'bg-sky-500/18 border-sky-400/60 text-sky-100'
+                        className={`min-h-[48px] px-2 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
+                          createFormat === 'practice'
+                            ? 'bg-emerald-500/18 border-emerald-400/60 text-emerald-100'
                             : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        <div className="text-xs font-extrabold">
-                          {isEn ? '🤖 Practice $0' : '🤖 Тренировка $0'}
+                        <div className="text-[11px] font-extrabold truncate">
+                          {isEn ? '🤝 Practice' : '🤝 Лобби'}
                         </div>
-                        <div className="text-[10px] opacity-80 truncate">
-                          {isEn ? 'No MMR risk · Lap records' : 'Без риска MMR · рекорды круга'}
+                        <div className="text-[9.5px] opacity-80 truncate">
+                          {isEn ? '$0 · Friends' : '$0 · С друзьями'}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSfx('toggle');
+                          setCreateFormat('solo_bots');
+                        }}
+                        className={`min-h-[48px] px-2 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
+                          isSoloBots
+                            ? 'bg-sky-500/20 border-sky-400/65 text-sky-100'
+                            : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <div className="text-[11px] font-extrabold truncate">
+                          {isEn ? '🤖 Bots Only' : '🤖 Только боты'}
+                        </div>
+                        <div className="text-[9.5px] opacity-80 truncate">
+                          {isEn ? '$0 · Instant' : '$0 · Быстро'}
                         </div>
                       </button>
                     </div>
@@ -1358,88 +1359,99 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       </div>
                     </div>
 
-                    {/* Compact 2-Column Switches */}
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={createFillBots}
-                        onClick={() => {
-                          playSfx('toggle');
-                          setCreateFillBots((v) => !v);
-                        }}
-                        className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
-                          createFillBots
-                            ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
-                            : 'bg-[#070a12] border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <span className="text-[11px] font-bold truncate">
-                          {isEn ? 'AI Bots (to 4)' : 'Боты до 4'}
-                        </span>
-                        <span
-                          className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
-                            createFillBots ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
-                          }`}
-                        >
-                          <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
-                        </span>
-                      </button>
+                    {/* Multiplayer room options (hidden for Solo vs Bots instant start) */}
+                    {isSoloBots ? (
+                      <div className="px-2.5 py-2 rounded-xl bg-sky-500/10 border border-sky-500/30 text-[11px] text-sky-200 leading-snug">
+                        {isEn
+                          ? 'Instant solo grid vs 3 AI bots ($0). Global MMR unchanged — your best lap counts toward Track Lap Records.'
+                          : 'Быстрый одиночный старт против 3 ботов ($0). Общий MMR не меняется, а лучший круг идёт в рекорды трассы.'}
+                      </div>
+                    ) : (
+                      <>
+                        {/* Compact 2-Column Switches */}
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={createFillBots}
+                            onClick={() => {
+                              playSfx('toggle');
+                              setCreateFillBots((v) => !v);
+                            }}
+                            className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                              createFillBots
+                                ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
+                                : 'bg-[#070a12] border-slate-800 text-slate-400'
+                            }`}
+                          >
+                            <span className="text-[11px] font-bold truncate">
+                              {isEn ? 'AI Bots (to 4)' : 'Боты до 4'}
+                            </span>
+                            <span
+                              className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                                createFillBots ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
+                              }`}
+                            >
+                              <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
+                            </span>
+                          </button>
 
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={createPublic}
-                        onClick={() => {
-                          playSfx('toggle');
-                          setCreatePublic((v) => !v);
-                        }}
-                        className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
-                          createPublic
-                            ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
-                            : 'bg-[#070a12] border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <span className="text-[11px] font-bold truncate">
-                          {createPublic
-                            ? isEn
-                              ? 'Public'
-                              : 'Открытая'
-                            : isEn
-                              ? 'Private'
-                              : 'Приватная'}
-                        </span>
-                        <span
-                          className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
-                            createPublic ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
-                          }`}
-                        >
-                          <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
-                        </span>
-                      </button>
-                    </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={createPublic}
+                            onClick={() => {
+                              playSfx('toggle');
+                              setCreatePublic((v) => !v);
+                            }}
+                            className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                              createPublic
+                                ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
+                                : 'bg-[#070a12] border-slate-800 text-slate-400'
+                            }`}
+                          >
+                            <span className="text-[11px] font-bold truncate">
+                              {createPublic
+                                ? isEn
+                                  ? 'Public'
+                                  : 'Открытая'
+                                : isEn
+                                  ? 'Private'
+                                  : 'Приватная'}
+                            </span>
+                            <span
+                              className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                                createPublic ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
+                              }`}
+                            >
+                              <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
+                            </span>
+                          </button>
+                        </div>
 
-                    {/* Slim Optional Title + Private Password */}
-                    <div className={createPublic ? '' : 'grid grid-cols-2 gap-1.5'}>
-                      <input
-                        type="text"
-                        value={createTitle}
-                        onChange={(e) => setCreateTitle(e.target.value)}
-                        maxLength={36}
-                        placeholder={isEn ? 'Title (optional)' : 'Название (необязательно)'}
-                        className="w-full min-h-[38px] px-3 rounded-xl bg-[#070a12] border border-slate-800 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
-                      />
-                      {!createPublic && (
-                        <input
-                          type="text"
-                          value={createPw}
-                          onChange={(e) => setCreatePw(e.target.value)}
-                          maxLength={24}
-                          placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
-                          className="w-full min-h-[38px] px-3 rounded-xl bg-[#070a12] border border-slate-800 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
-                        />
-                      )}
-                    </div>
+                        {/* Slim Optional Title + Private Password */}
+                        <div className={createPublic ? '' : 'grid grid-cols-2 gap-1.5'}>
+                          <input
+                            type="text"
+                            value={createTitle}
+                            onChange={(e) => setCreateTitle(e.target.value)}
+                            maxLength={36}
+                            placeholder={isEn ? 'Title (optional)' : 'Название (необязательно)'}
+                            className="w-full min-h-[38px] px-3 rounded-xl bg-[#070a12] border border-slate-800 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
+                          />
+                          {!createPublic && (
+                            <input
+                              type="text"
+                              value={createPw}
+                              onChange={(e) => setCreatePw(e.target.value)}
+                              maxLength={24}
+                              placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-[#070a12] border border-slate-800 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
+                            />
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   <div className="px-3.5 py-2.5 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
@@ -1454,98 +1466,25 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       type="button"
                       onClick={() => void handleCreateRoom()}
                       disabled={busy}
-                      className="flex-1 min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
+                      className={`flex-1 min-h-[42px] px-4 rounded-xl disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98] ${
+                        isSoloBots
+                          ? 'bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300'
+                          : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400'
+                      }`}
                     >
-                      {isEn ? 'Launch Grid' : 'Создать заезд'}
+                      {isSoloBots
+                        ? isEn
+                          ? 'Start vs Bots ($0)'
+                          : 'Старт с ботами ($0)'
+                        : isEn
+                          ? 'Launch Grid'
+                          : 'Создать заезд'}
                     </button>
                   </div>
                 </div>
               </div>
               );
             })()}
-          </div>
-
-          {/* Solo Bot Time-Trial / Practice Card */}
-          <div className="rounded-2xl bg-[#0c101b] border border-sky-500/35 p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                  <Timer className="w-4 h-4 text-sky-300 shrink-0" />
-                  <span>{isEn ? 'Solo Race vs AI Bots ($0)' : 'Быстрый заезд с ботами ($0)'}</span>
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {isEn
-                    ? 'Global MMR unchanged · best lap counts toward Track Lap Records'
-                    : 'Без изменения MMR · лучший круг идёт в рейтинг трассы'}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              {RACE_TRACK_ORDER.map((tid) => {
-                const tr = RACE_TRACKS[tid];
-                const active = quickBotTrack === tid;
-                return (
-                  <button
-                    key={tid}
-                    type="button"
-                    onClick={() => {
-                      playSfx('toggle');
-                      setQuickBotTrack(tid);
-                    }}
-                    className={`min-h-[44px] px-2.5 py-1.5 rounded-xl border text-left transition ${
-                      active
-                        ? 'bg-sky-500/20 border-sky-400/60 text-white'
-                        : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="text-[11px] font-extrabold truncate">
-                      {isEn ? tr.enName : tr.ruName}
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-mono-num">
-                      {tr.totalLaps} {isEn ? 'laps' : 'кр.'} · 🌧️{tr.baseRainChance}%
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
-              {(
-                [
-                  { id: 'all', ru: 'Все BoP', en: 'All' },
-                  { id: 'D', ru: 'Класс D', en: 'Class D' },
-                  { id: 'B', ru: 'Класс B', en: 'Class B' },
-                  { id: 'S', ru: 'Класс S', en: 'Class S' },
-                ] as const
-              ).map((cls) => (
-                <button
-                  key={cls.id}
-                  type="button"
-                  onClick={() => {
-                    playSfx('toggle');
-                    setQuickBotClass(cls.id);
-                  }}
-                  className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition ${
-                    quickBotClass === cls.id
-                      ? 'bg-indigo-500/25 border border-indigo-400/50 text-indigo-100'
-                      : 'text-slate-400 hover:text-white border border-transparent'
-                  }`}
-                >
-                  {isEn ? cls.en : cls.ru}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleQuickBotRace()}
-              className="w-full min-h-[42px] rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
-            >
-              <Flag className="w-4 h-4" />
-              <span>{isEn ? 'Start Bot Race ($0)' : 'Гонять с ботами ($0)'}</span>
-            </button>
           </div>
 
           {/* Open Races List */}
