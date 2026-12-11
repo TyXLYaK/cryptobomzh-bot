@@ -13347,7 +13347,7 @@ Deno.serve(async (request) => {
 
     // --- Crypto Grand Prix ("Пит-Уолл / Гран-При") 2-4p Racing Mini-Game ----
     if (action.startsWith('race/')) {
-      const RACE_TICK_MS = 1000;
+      const RACE_TICK_MS = 750;
       const RACE_SETUP_SEC = 22;
       const RACE_ENTRY_FEE_USD = 25;
       const RACE_DAILY_REWARD_CAP = 5;
@@ -13355,9 +13355,9 @@ Deno.serve(async (request) => {
       const RACE_ERS_BOOST_COST = 25;
       const RACE_ERS_DEFEND_COST = 20;
       const RACE_FASTEST_LAP_MMR_BONUS = 5;
-      const RACE_SAFETY_CAR_TICKS = 11;
-      const RACE_FINISH_GRACE_TICKS = 27;
-      const RACE_MAX_TICKS = 380;
+      const RACE_SAFETY_CAR_TICKS = 15;
+      const RACE_FINISH_GRACE_TICKS = 36;
+      const RACE_MAX_TICKS = 510;
       const RACE_CAR_ORDER = [
         'car_none', 'car_moped', 'car_beater', 'car_sedan_old',
         'car_sedan', 'car_crossover', 'car_coupe', 'car_hyper',
@@ -13974,7 +13974,7 @@ Deno.serve(async (request) => {
         }
         if (room.status === 'racing') {
           const elapsed = Math.max(0, now - (Number(gs.lastTickAtMs) || now));
-          const steps = Math.min(25, Math.floor(elapsed / RACE_TICK_MS));
+          const steps = Math.min(34, Math.floor(elapsed / RACE_TICK_MS));
           if (steps > 0) {
             let cur = gs; let ended = false;
             for (let i = 0; i < steps; i++) {
@@ -14342,7 +14342,7 @@ Deno.serve(async (request) => {
         if (room.status !== 'racing') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
         const now = Date.now();
         let gs = room.game_state; let ended = false;
-        const steps = Math.min(25, Math.floor(Math.max(0, now - (Number(gs.lastTickAtMs) || now)) / RACE_TICK_MS));
+        const steps = Math.min(34, Math.floor(Math.max(0, now - (Number(gs.lastTickAtMs) || now)) / RACE_TICK_MS));
         for (let i = 0; i < steps; i++) {
           const res = efStepTick(gs, (Number(gs.lastTickAtMs) || now) + (i + 1) * RACE_TICK_MS);
           gs = res.state;

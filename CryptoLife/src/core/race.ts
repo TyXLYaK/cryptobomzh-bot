@@ -252,7 +252,7 @@ export interface RaceLapRecordEntry {
   updatedAt: string;
 }
 
-export const RACE_TICK_MS = 1000;
+export const RACE_TICK_MS = 750;
 export const RACE_SETUP_SEC = 22;
 export const RACE_ENTRY_FEE_USD = 25;
 export const RACE_DAILY_REWARD_CAP = 5;
@@ -260,9 +260,9 @@ export const RACE_PRIZES_USD = [75, 40, 15, 0] as const;
 export const RACE_ERS_BOOST_COST = 25;
 export const RACE_ERS_DEFEND_COST = 20;
 export const RACE_FASTEST_LAP_MMR_BONUS = 5;
-export const RACE_SAFETY_CAR_TICKS = 11; // ~11s yellow-flag period (~1.1 laps)
-export const RACE_FINISH_GRACE_TICKS = 27; // max wait after 1st finisher
-export const RACE_MAX_TICKS = 380;
+export const RACE_SAFETY_CAR_TICKS = 15; // ~11.25s yellow-flag period (~1.1 laps)
+export const RACE_FINISH_GRACE_TICKS = 36; // ~27s max wait after 1st finisher
+export const RACE_MAX_TICKS = 510;
 
 // Matches CARS order in src/data/gameData.ts
 export const RACE_CAR_ORDER = [
@@ -1598,7 +1598,7 @@ export function catchUpRaceState(
   nowMs = Date.now()
 ): { state: RaceServerState; changed: boolean; raceEnded: boolean } {
   const elapsedMs = Math.max(0, nowMs - (state.lastTickAtMs || nowMs));
-  const stepsDue = Math.min(25, Math.floor(elapsedMs / RACE_TICK_MS));
+  const stepsDue = Math.min(34, Math.floor(elapsedMs / RACE_TICK_MS));
   if (stepsDue <= 0) {
     return { state, changed: false, raceEnded: false };
   }
