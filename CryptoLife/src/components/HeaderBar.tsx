@@ -7,9 +7,16 @@ import {
   Home,
   MessageSquare,
   Moon,
+  Package,
 } from 'lucide-react';
 import { BANKRUPTCY_DEBT_LIMIT, HOUSING, I18N } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
+import {
+  BOOST_VAULT_CAPS,
+  getTotalVaultTicketsCount,
+  hasAnyVaultItems,
+  normalizeBoostVault,
+} from '../core/boostVault';
 import type { Coin, GameState } from '../types/game';
 import {
   formatUsd,
@@ -44,6 +51,9 @@ interface HeaderBarProps {
   onSleep: () => void;
   onOpenRoadmap: () => void;
   onOpenHousingShop: () => void;
+  onUseVaultEnergy?: () => void;
+  onUseVaultAntistress?: () => void;
+  onOpenBoostVault?: () => void;
 }
 
 function formatCompactClock(sec: number): string {
@@ -72,10 +82,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onSleep,
   onOpenRoadmap,
   onOpenHousingShop,
+  onUseVaultEnergy,
+  onUseVaultAntistress,
+  onOpenBoostVault,
 }) => {
   const t = I18N[state.lang];
   const en = state.lang === 'en';
   const [expanded, setExpanded] = useState(false);
+  const [quickVaultOpen, setQuickVaultOpen] = useState(false);
   const [stageImgFailed, setStageImgFailed] = useState(false);
   const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
   const prevBalanceRef = useRef(state.balance);
@@ -117,6 +131,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   const focusVal = Math.max(0, Math.min(m.maxFocus, Math.round(state.focus)));
   const stressVal = Math.max(0, Math.min(m.maxStress, Math.round(state.stress)));
+  const vault = normalizeBoostVault(state.boostVault);
+  const vaultTicketsCount = getTotalVaultTicketsCount(vault);
+  const vaultHasItems = hasAnyVaultItems(vault);
+  const quickEnergyStep = Math.min(
+    BOOST_VAULT_CAPS.energyUseStep,
+    Math.max(0, m.maxFocus - focusVal),
+    vault.energyPool,
+    Math.max(0, BOOST_VAULT_CAPS.dailyEnergyLimit - vault.dailyEnergyUsed)
+  );
+  const quickStressStep = Math.min(
+    BOOST_VAULT_CAPS.antistressUseStep,
+    stressVal,
+    vault.antistressPool,
+    Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed)
+  );
   const focusBarPct = m.maxFocus > 0 ? Math.min(100, Math.round((focusVal / m.maxFocus) * 100)) : 0;
   const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressVal / m.maxStress) * 100)) : 0;
   const passiveRates = getPassiveRecoveryConfig(state);
@@ -398,12 +427,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           </div>
 
-          {/* Column 2: Energy / Focus with aligned fraction & clear recovery delta */}
-          <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">
-            <div
-              className="flex items-center justify-between gap-1 leading-none"
-              title={focusTierLabel || t.statFocus}
-            >
+          {/* Column 2: Energy / Focus with aligned fraction & Quick Vault trigger */}
+          <button
+            type="button"
+            onClick={() => setQuickVaultOpen((v) => !v)}
+            aria-expanded={quickVaultOpen}
+            title={
+              vault.energyPool > 0
+                ? en
+                  ? `Energy · ${vault.energyPool}⚡ in Boost Vault (tap for quick use)`
+                  : `Энергия · ${vault.energyPool}⚡ на складе бустов (нажми для быстрого доступа)`
+                : focusTierLabel || t.statFocus
+            }
+            className={`px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1 text-left transition ${
+              quickVaultOpen ? 'bg-emerald-500/10' : 'hover:bg-slate-800/35 active:bg-slate-800/55'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 leading-none w-full">
               <span className="inline-flex items-center gap-1 min-w-0">
                 <span className="text-[11px] leading-none shrink-0" aria-hidden="true">
                   ⚡
@@ -424,21 +464,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   <span className="text-slate-300/90 font-bold">{m.maxFocus}</span>
                 </span>
               </span>
-              {displayFocusRegenSec === 0 && displayFuturesDrainSec === 0 && (
-                <span className="text-[9px] font-mono-num font-bold text-emerald-400/80 shrink-0">
-                  {en ? 'MAX' : 'МАКС'}
+              {vault.energyPool > 0 ? (
+                <span className="px-1 py-[1px] rounded bg-amber-400/20 border border-amber-400/40 text-[9px] font-mono-num font-extrabold text-amber-200 shrink-0 leading-none">
+                  +{vault.energyPool}
                 </span>
+              ) : (
+                displayFocusRegenSec === 0 &&
+                displayFuturesDrainSec === 0 && (
+                  <span className="text-[9px] font-mono-num font-bold text-emerald-400/80 shrink-0">
+                    {en ? 'MAX' : 'МАКС'}
+                  </span>
+                )
               )}
             </div>
 
-            <div className="h-1 rounded-full bg-slate-800/90 overflow-hidden">
+            <div className="h-1 w-full rounded-full bg-slate-800/90 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${focusBarClass}`}
                 style={{ width: `${focusBarPct}%` }}
               />
             </div>
 
-            <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px]">
+            <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
               {displayFuturesDrainSec > 0 ? (
                 <>
                   <span className="px-1 py-[1px] rounded bg-rose-500/20 text-rose-200 font-extrabold shrink-0">
@@ -463,14 +510,25 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </span>
               )}
             </div>
-          </div>
+          </button>
 
-          {/* Column 3: Stress with aligned fraction & clear relief delta */}
-          <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">
-            <div
-              className="flex items-center justify-between gap-1 leading-none"
-              title={stressTierLabel || t.statStress}
-            >
+          {/* Column 3: Stress with aligned fraction & Quick Vault trigger */}
+          <button
+            type="button"
+            onClick={() => setQuickVaultOpen((v) => !v)}
+            aria-expanded={quickVaultOpen}
+            title={
+              vault.antistressPool > 0
+                ? en
+                  ? `Stress · -${vault.antistressPool}🧠 in Boost Vault (tap for quick use)`
+                  : `Стресс · -${vault.antistressPool}🧠 на складе бустов (нажми для быстрого доступа)`
+                : stressTierLabel || t.statStress
+            }
+            className={`px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1 text-left transition ${
+              quickVaultOpen ? 'bg-sky-500/10' : 'hover:bg-slate-800/35 active:bg-slate-800/55'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 leading-none w-full">
               <span className="inline-flex items-center gap-1 min-w-0">
                 <span className="text-[11px] leading-none shrink-0" aria-hidden="true">
                   🧠
@@ -491,21 +549,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   <span className="text-slate-300/90 font-bold">{m.maxStress}</span>
                 </span>
               </span>
-              {displayStressReliefSec === 0 && displayFuturesDrainSec === 0 && (
-                <span className="text-[9px] font-mono-num font-bold text-sky-400/80 shrink-0">
-                  {en ? 'OK' : 'ОК'}
+              {vault.antistressPool > 0 ? (
+                <span className="px-1 py-[1px] rounded bg-sky-400/20 border border-sky-400/40 text-[9px] font-mono-num font-extrabold text-sky-200 shrink-0 leading-none">
+                  -{vault.antistressPool}
                 </span>
+              ) : (
+                displayStressReliefSec === 0 &&
+                displayFuturesDrainSec === 0 && (
+                  <span className="text-[9px] font-mono-num font-bold text-sky-400/80 shrink-0">
+                    {en ? 'OK' : 'ОК'}
+                  </span>
+                )
               )}
             </div>
 
-            <div className="h-1 rounded-full bg-slate-800/90 overflow-hidden">
+            <div className="h-1 w-full rounded-full bg-slate-800/90 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${stressBarClass}`}
                 style={{ width: `${stressBarPct}%` }}
               />
             </div>
 
-            <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px]">
+            <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
               {displayFuturesDrainSec > 0 ? (
                 <>
                   <span className="px-1 py-[1px] rounded bg-rose-500/20 text-rose-200 font-extrabold shrink-0">
@@ -530,8 +595,52 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </span>
               )}
             </div>
-          </div>
+          </button>
         </div>
+
+        {/* Compact Quick Boost Vault Strip (opens on ⚡ or 🧠 tap without leaving chart) */}
+        {quickVaultOpen && (
+          <div className="rounded-xl bg-[#070b16] border border-amber-400/35 px-2 py-1.5 flex items-center justify-between gap-1.5 text-[11px]">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => onUseVaultEnergy?.()}
+                disabled={quickEnergyStep <= 0}
+                className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num transition active:scale-95 shrink-0 whitespace-nowrap"
+              >
+                {quickEnergyStep > 0
+                  ? `+${quickEnergyStep}⚡ (${vault.energyPool})`
+                  : `⚡ ${vault.energyPool}/${BOOST_VAULT_CAPS.energyPool}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => onUseVaultAntistress?.()}
+                disabled={quickStressStep <= 0}
+                className="min-h-[32px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num transition active:scale-95 shrink-0 whitespace-nowrap"
+              >
+                {quickStressStep > 0
+                  ? `-${quickStressStep}🧠 (${vault.antistressPool})`
+                  : `🧠 ${vault.antistressPool}/${BOOST_VAULT_CAPS.antistressPool}`}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickVaultOpen(false);
+                onOpenBoostVault?.();
+              }}
+              className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
+            >
+              <Package className="w-3.5 h-3.5 shrink-0" />
+              <span>{en ? 'Vault' : 'Склад'}</span>
+              {(vaultTicketsCount > 0 || !vaultHasItems) && vaultTicketsCount > 0 && (
+                <span className="px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold font-mono-num leading-tight">
+                  {vaultTicketsCount}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* Expanded drawer: Active alerts + Life Stage Progress Card (moved from Market) */}
         {isExpanded && (

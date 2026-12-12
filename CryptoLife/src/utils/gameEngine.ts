@@ -44,6 +44,7 @@ import type {
 } from '../types/game';
 
 import { BALANCE } from '../core/balance';
+import { createInitialBoostVault } from '../core/boostVault';
 import { computeCopySessionState } from '../core/copytrade';
 import { createInitialDonateState, DONATE_CONFIG, isBoostActive } from '../core/donate';
 import { DEFAULT_P2P_TRUST, getP2PTrustProfile } from '../core/p2pTrust';
@@ -233,6 +234,7 @@ export function createInitialState(): GameState {
     profileHidden: false,
     referral: createInitialReferralState(),
     donate: createInitialDonateState(),
+    boostVault: createInitialBoostVault(),
     tutorialDone: false,
     tutorialStep: 0,
     seenFeatureTutorials: [],

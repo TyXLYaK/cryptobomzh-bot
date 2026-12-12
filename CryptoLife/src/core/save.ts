@@ -10,6 +10,7 @@ import {
   getTodayDateKey,
 } from '../utils/gameEngine';
 import { applyOfflinePassiveRecovery } from './balance';
+import { normalizeBoostVault } from './boostVault';
 import { normalizeCopyStyle, normalizeFavCoins } from './copytrade';
 import { sanitizeP2PTrust } from './p2pTrust';
 import { randomSeed } from './rng';
@@ -636,6 +637,7 @@ export function hydrateState(
         ? { seasonPassProSeason: Math.floor(Number(parsed.state.donate?.seasonPassProSeason)) }
         : {}),
     },
+    boostVault: normalizeBoostVault(parsed.state.boostVault, nowMs),
     dailyTournamentDate: parsed.state.dailyTournamentDate || baseState.dailyTournamentDate,
     dailyTournamentPnl: Number(parsed.state.dailyTournamentPnl) || 0,
     dailyTournamentWins: Number(parsed.state.dailyTournamentWins) || 0,

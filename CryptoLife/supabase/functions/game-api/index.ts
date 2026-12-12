@@ -2235,13 +2235,176 @@ function sanitizeAndVerifySync(input: {
   if (!isAdmin && (Number(incomingDonate.totalStarsSpent) || 0) > (Number(existingDonate.totalStarsSpent) || 0)) {
     flag('unauthorized_stars_tamper');
   }
+
+  // Validate Season Pass claims & Boost Vault (mirrors src/core/antiCheat.ts)
+  const AC_SEASON_PASS_BOOST_TIERS: ReadonlyArray<{
+    tier: number;
+    freeBoost?: [string, number];
+    proBoost?: [string, number];
+    freeEnergy?: number;
+    freeStress?: number;
+    proEnergy?: number;
+    proStress?: number;
+  }> = [
+    { tier: 1, freeEnergy: 8, proEnergy: 12, proStress: 8 },
+    { tier: 2, freeStress: 8, proBoost: ['boost_focus_24h', 24] },
+    { tier: 3, freeEnergy: 10, proEnergy: 15, proStress: 10 },
+    { tier: 4, freeStress: 10, proBoost: ['boost_energy_24h', 24] },
+    { tier: 5, freeEnergy: 12, freeStress: 8, proBoost: ['boost_job_24h', 24] },
+    { tier: 6, freeEnergy: 12, proEnergy: 18, proStress: 12 },
+    { tier: 7, freeStress: 12, proBoost: ['boost_trader_24h', 24] },
+    { tier: 8, freeEnergy: 14, proEnergy: 20, proStress: 14 },
+    { tier: 9, freeStress: 12, proBoost: ['boost_focus_24h', 24] },
+    { tier: 10, freeEnergy: 15, freeStress: 12, proBoost: ['boost_vip_7d', 48] },
+    { tier: 11, freeEnergy: 14, proEnergy: 20, proStress: 15 },
+    { tier: 12, freeStress: 14, proBoost: ['boost_energy_24h', 24] },
+    { tier: 13, freeEnergy: 16, proEnergy: 22, proStress: 16 },
+    { tier: 14, freeStress: 15, proBoost: ['boost_job_24h', 24] },
+    { tier: 15, freeBoost: ['boost_energy_24h', 24], proBoost: ['boost_trader_24h', 24] },
+    { tier: 16, freeEnergy: 16, proEnergy: 22, proStress: 18 },
+    { tier: 17, freeStress: 16, proBoost: ['boost_focus_24h', 48] },
+    { tier: 18, freeEnergy: 18, proEnergy: 25, proStress: 20 },
+    { tier: 19, freeStress: 18, proBoost: ['boost_job_24h', 48] },
+    { tier: 20, freeEnergy: 20, freeStress: 18, proBoost: ['boost_vip_7d', 72] },
+    { tier: 21, freeEnergy: 18, proEnergy: 25, proStress: 20 },
+    { tier: 22, freeStress: 20, proBoost: ['boost_energy_24h', 48] },
+    { tier: 23, freeEnergy: 20, proEnergy: 28, proStress: 22 },
+    { tier: 24, freeStress: 20, proBoost: ['boost_trader_24h', 48] },
+    { tier: 25, freeEnergy: 22, freeStress: 20, proBoost: ['boost_focus_24h', 48] },
+    { tier: 26, freeEnergy: 22, proEnergy: 30, proStress: 25 },
+    { tier: 27, freeStress: 22, proBoost: ['boost_job_24h', 48] },
+    { tier: 28, freeEnergy: 24, proBoost: ['boost_trader_24h', 48] },
+    { tier: 29, freeStress: 25, proEnergy: 35, proStress: 30 },
+    { tier: 30, freeEnergy: 30, freeStress: 30, freeBoost: ['boost_trader_24h', 24], proEnergy: 40, proStress: 35, proBoost: ['boost_vip_7d', 168] },
+  ];
+  const AC_BOOST_TO_TICKET: Record<string, { ticketId: string; maxStack: number; maxDays: number }> = {
+    boost_vip_7d: { ticketId: 'ticket_vip_24h', maxStack: 7, maxDays: 14 },
+    boost_trader_24h: { ticketId: 'ticket_trader_24h', maxStack: 5, maxDays: 7 },
+    boost_energy_24h: { ticketId: 'ticket_energy_24h', maxStack: 5, maxDays: 7 },
+    boost_focus_24h: { ticketId: 'ticket_focus_24h', maxStack: 5, maxDays: 7 },
+    boost_job_24h: { ticketId: 'ticket_job_24h', maxStack: 5, maxDays: 7 },
+  };
+  const acAuthoritativeSeason =
+    Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+  const acExistingProActive = Number(existingDonate.seasonPassProSeason) === acAuthoritativeSeason;
+  const acExistingFree = new Set<number>(
+    (Array.isArray(existing?.seasonPassClaimedFree) ? existing.seasonPassClaimedFree : [])
+      .map((x) => Math.floor(Number(x)))
+      .filter((n) => n >= 1 && n <= 30)
+  );
+  const acExistingPro = new Set<number>(
+    (Array.isArray(existing?.seasonPassClaimedPro) ? existing.seasonPassClaimedPro : [])
+      .map((x) => Math.floor(Number(x)))
+      .filter((n) => n >= 1 && n <= 30)
+  );
+  const acIncomingFree = Array.from(
+    new Set<number>(
+      (Array.isArray(nextState.seasonPassClaimedFree) ? nextState.seasonPassClaimedFree : [])
+        .map((x) => Math.floor(Number(x)))
+        .filter((n) => n >= 1 && n <= 30)
+    )
+  );
+  const acIncomingProRaw = Array.from(
+    new Set<number>(
+      (Array.isArray(nextState.seasonPassClaimedPro) ? nextState.seasonPassClaimedPro : [])
+        .map((x) => Math.floor(Number(x)))
+        .filter((n) => n >= 1 && n <= 30)
+    )
+  );
+  const acIncomingPro: number[] = [];
+  for (const tNum of acIncomingProRaw) {
+    if (acExistingPro.has(tNum) || acExistingProActive || isAdmin) {
+      acIncomingPro.push(tNum);
+    } else {
+      flag('unauthorized_stars_tamper');
+    }
+  }
+  nextState.seasonPassClaimedFree = acIncomingFree;
+  nextState.seasonPassClaimedPro = acIncomingPro;
+
+  let acAllowedEnergyGain = 90; // covers daily/weekly quest claims + buffer
+  let acAllowedStressGain = 70;
+  const acAllowedTicketsGain: Record<string, number> = {};
+  for (const tr of AC_SEASON_PASS_BOOST_TIERS) {
+    if (acIncomingFree.includes(tr.tier) && !acExistingFree.has(tr.tier)) {
+      acAllowedEnergyGain += tr.freeEnergy || 0;
+      acAllowedStressGain += tr.freeStress || 0;
+      if (tr.freeBoost) {
+        const meta = AC_BOOST_TO_TICKET[tr.freeBoost[0]];
+        if (meta) acAllowedTicketsGain[meta.ticketId] = (acAllowedTicketsGain[meta.ticketId] || 0) + Math.max(1, Math.round(tr.freeBoost[1] / 24));
+      }
+    }
+    if (acIncomingPro.includes(tr.tier) && !acExistingPro.has(tr.tier)) {
+      acAllowedEnergyGain += tr.proEnergy || 0;
+      acAllowedStressGain += tr.proStress || 0;
+      if (tr.proBoost) {
+        const meta = AC_BOOST_TO_TICKET[tr.proBoost[0]];
+        if (meta) acAllowedTicketsGain[meta.ticketId] = (acAllowedTicketsGain[meta.ticketId] || 0) + Math.max(1, Math.round(tr.proBoost[1] / 24));
+      }
+    }
+  }
+
+  const acExVault = acObj(existing?.boostVault) || {};
+  const acExTickets = acObj(acExVault.tickets) || {};
+  const acInVault = acObj(nextState.boostVault) || {};
+  const acInTickets = acObj(acInVault.tickets) || {};
+  const acTodayStr = new Date(nowMs).toISOString().slice(0, 10);
+  const acSanitizedTickets: Record<string, number> = {};
+  const acAllowedBoostExtMs: Record<string, number> = {};
+
+  for (const [bid, meta] of Object.entries(AC_BOOST_TO_TICKET)) {
+    const prevCnt = existing ? Math.max(0, Math.min(meta.maxStack, Math.floor(Number(acExTickets[meta.ticketId]) || 0))) : 0;
+    const earned = acAllowedTicketsGain[meta.ticketId] || 0;
+    const maxCnt = Math.min(meta.maxStack, prevCnt + earned);
+    const incCnt = Math.max(0, Math.min(meta.maxStack, Math.floor(Number(acInTickets[meta.ticketId]) || 0)));
+    let finalCnt = incCnt;
+    if (!isAdmin && incCnt > maxCnt) {
+      flag('unauthorized_stars_tamper');
+      finalCnt = maxCnt;
+    }
+    if (finalCnt > 0) acSanitizedTickets[meta.ticketId] = finalCnt;
+    const consumed = Math.max(0, prevCnt + earned - finalCnt);
+    if (consumed > 0) acAllowedBoostExtMs[bid] = consumed * 24 * 3_600_000;
+  }
+
+  const acBaseEn = existing ? Math.max(0, Math.min(120, Math.floor(Number(acExVault.energyPool) || 0))) : 0;
+  const acBaseSt = existing ? Math.max(0, Math.min(100, Math.floor(Number(acExVault.antistressPool) || 0))) : 0;
+  let acFinalEn = Math.max(0, Math.min(120, Math.floor(Number(acInVault.energyPool) || 0)));
+  let acFinalSt = Math.max(0, Math.min(100, Math.floor(Number(acInVault.antistressPool) || 0)));
+  if (!isAdmin) {
+    const maxEn = Math.min(120, acBaseEn + acAllowedEnergyGain);
+    const maxSt = Math.min(100, acBaseSt + acAllowedStressGain);
+    if (acFinalEn > maxEn) acFinalEn = maxEn;
+    if (acFinalSt > maxSt) acFinalSt = maxSt;
+  }
+  const acSameDay = String(acInVault.dailyUsedDate || '') === acTodayStr;
+  nextState.boostVault = {
+    energyPool: acFinalEn,
+    antistressPool: acFinalSt,
+    tickets: acSanitizedTickets,
+    dailyUsedDate: acTodayStr,
+    dailyEnergyUsed: acSameDay ? Math.max(0, Math.min(100, Math.floor(Number(acInVault.dailyEnergyUsed) || 0))) : 0,
+    dailyStressUsed: acSameDay ? Math.max(0, Math.min(80, Math.floor(Number(acInVault.dailyStressUsed) || 0))) : 0,
+  };
+
   const existingBoosts = acObj(existingDonate.activeBoosts) || {};
   const incomingBoosts = acObj(incomingDonate.activeBoosts) || {};
+  const acVerifiedBoosts: Record<string, number> = {};
   for (const bid of ADMIN_ALL_BOOST_IDS) {
     const incExp = Number(incomingBoosts[bid]) || 0;
     const exExp = Number(existingBoosts[bid]) || 0;
-    if (!isAdmin && incExp > Math.max(nowMs, exExp) + 5_000 && incExp > exExp) {
-      flag('unauthorized_stars_tamper');
+    if (exExp > 0) acVerifiedBoosts[bid] = exExp;
+    if (incExp > exExp) {
+      const extMs = acAllowedBoostExtMs[bid] || 0;
+      const maxDays = AC_BOOST_TO_TICKET[bid]?.maxDays ?? 14;
+      const maxLegit = Math.min(nowMs + maxDays * 86_400_000, Math.max(nowMs, exExp) + extMs + 60_000);
+      if (isAdmin) {
+        acVerifiedBoosts[bid] = incExp;
+      } else if (extMs > 0 && incExp <= maxLegit) {
+        acVerifiedBoosts[bid] = incExp;
+      } else if (incExp > Math.max(nowMs, exExp) + 5_000) {
+        flag('unauthorized_stars_tamper');
+      }
     }
   }
 
@@ -2292,9 +2455,12 @@ function sanitizeAndVerifySync(input: {
   nextState.unlockedMessageFrames = Array.from(cleanFrames);
 
   nextState.donate = existing
-    ? structuredClone(existingDonate)
+    ? {
+        ...structuredClone(existingDonate),
+        activeBoosts: acVerifiedBoosts,
+      }
     : {
-        activeBoosts: {},
+        activeBoosts: acVerifiedBoosts,
         dailyCashPacksDate: new Date(nowMs).toISOString().slice(0, 10),
         dailyCashPacksCount: 0,
         totalStarsSpent: 0,

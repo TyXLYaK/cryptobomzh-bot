@@ -19,6 +19,7 @@ import {
   Award,
 } from 'lucide-react';
 import { DAILY_TASKS, I18N, SEASON_PASS_TIERS, WEEKLY_TASKS } from '../data/gameData';
+import { getVaultBadgeCount } from '../core/boostVault';
 import { hasSeasonPassPro } from '../core/donate';
 import type {
   CitySubtab,
@@ -257,10 +258,15 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           setMoreMenuOpen(false);
           onOpenPortfolio();
         }}
-        className="min-h-[64px] px-2 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1.5 transition active:scale-95"
+        className="relative min-h-[64px] px-2 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1.5 transition active:scale-95"
       >
         <Wallet className="w-5 h-5 text-emerald-400 shrink-0" />
         <span className="text-[11px] font-bold text-center leading-tight">{t.portfolioBtn}</span>
+        {getVaultBadgeCount(state.boostVault) > 0 && (
+          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/50 text-[10px] font-extrabold font-mono-num text-amber-200 leading-none">
+            ⚡{getVaultBadgeCount(state.boostVault) > 9 ? '9+' : getVaultBadgeCount(state.boostVault)}
+          </span>
+        )}
       </button>
 
       <button

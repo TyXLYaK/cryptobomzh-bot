@@ -49,6 +49,7 @@ import {
   RefreshCw,
   Clock,
   Zap,
+  Package,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -72,13 +73,15 @@ import {
 } from '../data/gameData';
 import { RoadmapPanel } from './NextStepCard';
 import { AvatarDisplay } from './AvatarDisplay';
+import { BoostVaultPanel } from './BoostVaultPanel';
 import { computeTraderStats } from '../utils/traderStats';
+import { getVaultBadgeCount } from '../core/boostVault';
 import { PREMIUM_AVATARS } from '../core/donate';
 import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
 import { parseMafiaInviteChatText } from '../core/mafia';
 import { parseBattleshipInviteChatText } from '../core/battleship';
-import type { CitySubtab, Coin, FeatureUnlockId, GameState, Lang, MarketTradeTab, SocialSubtab, TabId } from '../types/game';
+import type { BoostVaultTicketId, CitySubtab, Coin, FeatureUnlockId, GameState, Lang, MarketTradeTab, SocialSubtab, TabId } from '../types/game';
 import type { ShopCategory } from './ShopPanel';
 import {
   getServerRegionLabel,
@@ -3570,19 +3573,39 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({ state, onRestart, 
 
 interface MobilePortfolioModalProps {
   open: boolean;
+  initialTab?: 'assets' | 'vault';
+  nowMs?: number;
   state: GameState;
   coins: Coin[];
   onClose: () => void;
+  onUseVaultEnergy: () => void;
+  onUseVaultAntistress: () => void;
+  onUseVaultTicket: (ticketId: BoostVaultTicketId) => void;
 }
 
 export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
   open,
+  initialTab = 'assets',
+  nowMs = Date.now(),
   state,
   coins,
   onClose,
+  onUseVaultEnergy,
+  onUseVaultAntistress,
+  onUseVaultTicket,
 }) => {
+  const [tab, setTab] = useState<'assets' | 'vault'>(initialTab);
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+    }
+  }, [open, initialTab]);
+
   if (!open) return null;
   const t = I18N[state.lang];
+  const en = state.lang === 'en';
+  const vaultBadgeCount = getVaultBadgeCount(state.boostVault);
   const netWorth = getNetWorth(state, coins);
   const grossAssets = getGrossAssets(state, coins);
   const sb = getShopBonuses(state);
@@ -3615,8 +3638,53 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
           </button>
         </div>
 
+        {/* Portfolio 2-tab switcher: Assets / Boost Vault */}
+        <div className="px-3.5 pt-3 pb-1 bg-[#0c101b]">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+            <button
+              type="button"
+              onClick={() => setTab('assets')}
+              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                tab === 'assets'
+                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5 shrink-0" />
+              <span>{en ? 'Assets' : 'Активы'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('vault')}
+              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                tab === 'vault'
+                  ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5 shrink-0" />
+              <span>{en ? 'Boost Vault' : 'Склад бустов'}</span>
+              {vaultBadgeCount > 0 && (
+                <span className="px-1.5 py-[1px] rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none">
+                  {vaultBadgeCount > 9 ? '9+' : vaultBadgeCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
         <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
-          <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
+          {tab === 'vault' ? (
+            <BoostVaultPanel
+              state={state}
+              nowMs={nowMs}
+              onUseEnergy={onUseVaultEnergy}
+              onUseAntistress={onUseVaultAntistress}
+              onUseTicket={onUseVaultTicket}
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
             <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
               <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
               <div className="text-sm font-extrabold text-emerald-400 mt-0.5">{formatUsd(netWorth)}</div>
@@ -3744,6 +3812,8 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

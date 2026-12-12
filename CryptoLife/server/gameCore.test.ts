@@ -1159,8 +1159,8 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     }
   });
 
-  test('provides 3 live beginner tutorial steps and context tours for all 20 screens', () => {
-    expect(TUTORIAL_STEPS).toBe(3);
+  test('provides 4 live beginner tutorial steps and context tours for all 20 screens', () => {
+    expect(TUTORIAL_STEPS).toBe(4);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
       expect(item.ruTitle.length).toBeGreaterThan(5);

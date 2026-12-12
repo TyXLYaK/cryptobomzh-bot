@@ -3,15 +3,26 @@ import {
   CARS,
   CLOTHES,
   COSMETICS,
+  DAILY_ALL_COMPLETE_BONUS,
+  DAILY_TASKS,
   HOUSING,
   INITIAL_COINS,
   LEAGUES,
   MESSAGE_FRAMES,
   SEASON_DAYS,
   SEASON_EPOCH_MS,
+  SEASON_PASS_TIERS,
   UPGRADES,
+  WEEKLY_ALL_COMPLETE_BONUS,
+  WEEKLY_TASKS,
 } from '../data/gameData';
-import type { CoinId } from '../types/game';
+import type { BoostVaultTicketId, CoinId, DonateBoostId } from '../types/game';
+import {
+  BOOST_ID_TO_TICKET_ID,
+  BOOST_VAULT_CAPS,
+  BOOST_VAULT_TICKETS,
+  normalizeBoostVault,
+} from './boostVault';
 import { PREMIUM_AVATARS } from './donate';
 import type { AuthoritativeMarketCheck } from './marketFeed';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
@@ -397,13 +408,203 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     flag('unauthorized_stars_tamper');
   }
 
+  const authoritativeSeasonNow =
+    Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+
+  // Validate Season Pass claims & Boost Vault against existing server state
+  const validTierSet = new Set<number>(SEASON_PASS_TIERS.map((t) => t.tier));
+  const existingFreeTiers = new Set<number>(
+    (Array.isArray(existing?.seasonPassClaimedFree) ? existing.seasonPassClaimedFree : [])
+      .map((x) => Math.floor(Number(x)))
+      .filter((n) => validTierSet.has(n))
+  );
+  const existingProTiers = new Set<number>(
+    (Array.isArray(existing?.seasonPassClaimedPro) ? existing.seasonPassClaimedPro : [])
+      .map((x) => Math.floor(Number(x)))
+      .filter((n) => validTierSet.has(n))
+  );
+  const existingProActive = Number(existingDonate.seasonPassProSeason) === authoritativeSeasonNow;
+
+  const incomingFreeTiers = Array.from(
+    new Set<number>(
+      (Array.isArray(nextState.seasonPassClaimedFree) ? nextState.seasonPassClaimedFree : [])
+        .map((x) => Math.floor(Number(x)))
+        .filter((n) => validTierSet.has(n))
+    )
+  );
+  const incomingProTiersRaw = Array.from(
+    new Set<number>(
+      (Array.isArray(nextState.seasonPassClaimedPro) ? nextState.seasonPassClaimedPro : [])
+        .map((x) => Math.floor(Number(x)))
+        .filter((n) => validTierSet.has(n))
+    )
+  );
+  const incomingProTiers: number[] = [];
+  for (const tNum of incomingProTiersRaw) {
+    if (existingProTiers.has(tNum) || existingProActive || isAdmin) {
+      incomingProTiers.push(tNum);
+    } else {
+      flag('unauthorized_stars_tamper');
+    }
+  }
+  nextState.seasonPassClaimedFree = incomingFreeTiers;
+  nextState.seasonPassClaimedPro = incomingProTiers;
+
+  let allowedVaultEnergyGain = 0;
+  let allowedVaultStressGain = 0;
+  const allowedTicketsGain: Partial<Record<BoostVaultTicketId, number>> = {};
+
+  for (const tierDef of SEASON_PASS_TIERS) {
+    if (incomingFreeTiers.includes(tierDef.tier) && !existingFreeTiers.has(tierDef.tier)) {
+      allowedVaultEnergyGain += Math.max(0, tierDef.free.focus ?? 0);
+      allowedVaultStressGain += Math.max(0, -(tierDef.free.stress ?? 0));
+      if (tierDef.free.boostId && tierDef.free.boostHours) {
+        const tid = BOOST_ID_TO_TICKET_ID[tierDef.free.boostId];
+        allowedTicketsGain[tid] =
+          (allowedTicketsGain[tid] ?? 0) + Math.max(1, Math.round(tierDef.free.boostHours / 24));
+      }
+    }
+    if (incomingProTiers.includes(tierDef.tier) && !existingProTiers.has(tierDef.tier)) {
+      allowedVaultEnergyGain += Math.max(0, tierDef.pro.focus ?? 0);
+      allowedVaultStressGain += Math.max(0, -(tierDef.pro.stress ?? 0));
+      if (tierDef.pro.boostId && tierDef.pro.boostHours) {
+        const tid = BOOST_ID_TO_TICKET_ID[tierDef.pro.boostId];
+        allowedTicketsGain[tid] =
+          (allowedTicketsGain[tid] ?? 0) + Math.max(1, Math.round(tierDef.pro.boostHours / 24));
+      }
+    }
+  }
+
+  // Daily & Weekly newly claimed task vault allowance
+  const existingDailyClaimed = new Set<string>(
+    (Array.isArray(existing?.claimedDailyTaskIds) ? existing.claimedDailyTaskIds : []).filter(
+      (x): x is string => typeof x === 'string'
+    )
+  );
+  const incomingDailyClaimed = (
+    Array.isArray(nextState.claimedDailyTaskIds) ? nextState.claimedDailyTaskIds : []
+  ).filter((x): x is string => typeof x === 'string');
+  const dailyDateChanged =
+    Boolean(existing?.dailyQuestDate) &&
+    typeof nextState.dailyQuestDate === 'string' &&
+    nextState.dailyQuestDate !== existing?.dailyQuestDate;
+  for (const task of DAILY_TASKS) {
+    if (incomingDailyClaimed.includes(task.id) && (dailyDateChanged || !existingDailyClaimed.has(task.id))) {
+      allowedVaultEnergyGain += task.rewardFocus;
+      allowedVaultStressGain += Math.max(0, -task.rewardStress);
+    }
+  }
+  if (DAILY_TASKS.every((dt) => incomingDailyClaimed.includes(dt.id))) {
+    const wasAllDaily = !dailyDateChanged && DAILY_TASKS.every((dt) => existingDailyClaimed.has(dt.id));
+    if (!wasAllDaily) {
+      allowedVaultEnergyGain += DAILY_ALL_COMPLETE_BONUS.focus;
+      allowedVaultStressGain += Math.max(0, -DAILY_ALL_COMPLETE_BONUS.stress);
+    }
+  }
+
+  const existingWeeklyClaimed = new Set<string>(
+    (Array.isArray(existing?.claimedWeeklyTaskIds) ? existing.claimedWeeklyTaskIds : []).filter(
+      (x): x is string => typeof x === 'string'
+    )
+  );
+  const incomingWeeklyClaimed = (
+    Array.isArray(nextState.claimedWeeklyTaskIds) ? nextState.claimedWeeklyTaskIds : []
+  ).filter((x): x is string => typeof x === 'string');
+  const weeklyKeyChanged =
+    Boolean(existing?.weeklyQuestKey) &&
+    typeof nextState.weeklyQuestKey === 'string' &&
+    nextState.weeklyQuestKey !== existing?.weeklyQuestKey;
+  for (const task of WEEKLY_TASKS) {
+    if (incomingWeeklyClaimed.includes(task.id) && (weeklyKeyChanged || !existingWeeklyClaimed.has(task.id))) {
+      allowedVaultEnergyGain += task.rewardFocus;
+      allowedVaultStressGain += Math.max(0, -task.rewardStress);
+    }
+  }
+  if (WEEKLY_TASKS.every((wt) => incomingWeeklyClaimed.includes(wt.id))) {
+    const wasAllWeekly = !weeklyKeyChanged && WEEKLY_TASKS.every((wt) => existingWeeklyClaimed.has(wt.id));
+    if (!wasAllWeekly) {
+      allowedVaultEnergyGain += WEEKLY_ALL_COMPLETE_BONUS.focus;
+      allowedVaultStressGain += Math.max(0, -WEEKLY_ALL_COMPLETE_BONUS.stress);
+    }
+  }
+
+  const existingVault = normalizeBoostVault(existing?.boostVault, nowMs);
+  const incomingVault = normalizeBoostVault(nextState.boostVault, nowMs);
+  const sanitizedTickets: Partial<Record<BoostVaultTicketId, number>> = {};
+  const allowedBoostExtMs: Partial<Record<DonateBoostId, number>> = {};
+  const maxActiveDaysByBoost: Partial<Record<DonateBoostId, number>> = {};
+
+  for (const def of BOOST_VAULT_TICKETS) {
+    maxActiveDaysByBoost[def.boostId] = def.maxActiveDays;
+    const prevCount = existing ? existingVault.tickets[def.id] ?? 0 : 0;
+    const earned = allowedTicketsGain[def.id] ?? 0;
+    const maxAllowedCount = Math.min(def.maxStack, prevCount + earned);
+    const incCount = incomingVault.tickets[def.id] ?? 0;
+    let finalCount = incCount;
+    if (!isAdmin && incCount > maxAllowedCount) {
+      flag('unauthorized_stars_tamper');
+      finalCount = maxAllowedCount;
+    }
+    if (finalCount > 0) {
+      sanitizedTickets[def.id] = finalCount;
+    }
+    const consumedOrOverflow = Math.max(0, prevCount + earned - finalCount);
+    if (consumedOrOverflow > 0) {
+      allowedBoostExtMs[def.boostId] = consumedOrOverflow * def.hours * 3_600_000;
+    }
+  }
+
+  let finalEnergyPool = incomingVault.energyPool;
+  let finalAntistressPool = incomingVault.antistressPool;
+  if (!isAdmin) {
+    const baseEnergy = existing ? existingVault.energyPool : 0;
+    const baseStress = existing ? existingVault.antistressPool : 0;
+    const maxAllowedEnergy = Math.min(
+      BOOST_VAULT_CAPS.energyPool,
+      baseEnergy + allowedVaultEnergyGain + 25
+    );
+    const maxAllowedStress = Math.min(
+      BOOST_VAULT_CAPS.antistressPool,
+      baseStress + allowedVaultStressGain + 20
+    );
+    if (finalEnergyPool > maxAllowedEnergy) {
+      if (finalEnergyPool - maxAllowedEnergy > 40) flag('invalid_payload_values');
+      finalEnergyPool = maxAllowedEnergy;
+    }
+    if (finalAntistressPool > maxAllowedStress) {
+      if (finalAntistressPool - maxAllowedStress > 40) flag('invalid_payload_values');
+      finalAntistressPool = maxAllowedStress;
+    }
+  }
+
+  nextState.boostVault = {
+    ...incomingVault,
+    energyPool: finalEnergyPool,
+    antistressPool: finalAntistressPool,
+    tickets: sanitizedTickets,
+  };
+
   const existingBoosts = asObj(existingDonate.activeBoosts) || {};
   const incomingBoosts = asObj(incomingDonate.activeBoosts) || {};
+  const verifiedActiveBoosts: Record<string, number> = {};
   for (const bid of VALID_BOOST_IDS) {
     const incExp = Number(incomingBoosts[bid]) || 0;
     const exExp = Number(existingBoosts[bid]) || 0;
-    if (!isAdmin && incExp > Math.max(nowMs, exExp) + 5_000 && incExp > exExp) {
-      flag('unauthorized_stars_tamper');
+    if (exExp > 0) verifiedActiveBoosts[bid] = exExp;
+    if (incExp > exExp) {
+      const extAllowance = allowedBoostExtMs[bid] ?? 0;
+      const maxDays = maxActiveDaysByBoost[bid] ?? 14;
+      const maxLegitExp = Math.min(
+        nowMs + maxDays * 86_400_000,
+        Math.max(nowMs, exExp) + extAllowance + 60_000
+      );
+      if (isAdmin) {
+        verifiedActiveBoosts[bid] = incExp;
+      } else if (extAllowance > 0 && incExp <= maxLegitExp) {
+        verifiedActiveBoosts[bid] = incExp;
+      } else if (incExp > Math.max(nowMs, exExp) + 5_000) {
+        flag('unauthorized_stars_tamper');
+      }
     }
   }
 
@@ -460,11 +661,14 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   }
   nextState.unlockedMessageFrames = Array.from(cleanFrames);
 
-  // Lock server-authoritative donate & referral state
+  // Lock server-authoritative donate & referral state (preserving ticket-backed activeBoosts)
   nextState.donate = existing
-    ? structuredClone(existingDonate)
+    ? {
+        ...structuredClone(existingDonate),
+        activeBoosts: verifiedActiveBoosts,
+      }
     : {
-        activeBoosts: {},
+        activeBoosts: verifiedActiveBoosts,
         dailyCashPacksDate: new Date(nowMs).toISOString().slice(0, 10),
         dailyCashPacksCount: 0,
         totalStarsSpent: 0,

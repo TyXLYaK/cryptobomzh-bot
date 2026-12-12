@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { MessageSquare, Wallet, Home, Car, Wrench, ChevronDown } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { MessageSquare, Wallet, Home, Car, Wrench, ChevronDown, Package } from 'lucide-react';
 import { CARS, HOUSING, I18N, UPGRADES } from '../data/gameData';
-import type { Coin, GameState } from '../types/game';
+import { getVaultBadgeCount } from '../core/boostVault';
+import type { BoostVaultTicketId, Coin, GameState } from '../types/game';
 import {
   formatCoinQty,
   formatUsd,
@@ -14,22 +15,43 @@ import {
   getSeasonPoints,
   getShopBonuses,
 } from '../utils/gameEngine';
+import { BoostVaultPanel } from './BoostVaultPanel';
 
 interface PortfolioSidebarProps {
   state: GameState;
   coins: Coin[];
+  nowMs?: number;
   unreadDmCount?: number;
+  tabRequest?: { tab: 'assets' | 'vault'; seq: number } | null;
   onOpenChat: () => void;
+  onUseVaultEnergy: () => void;
+  onUseVaultAntistress: () => void;
+  onUseVaultTicket: (ticketId: BoostVaultTicketId) => void;
 }
 
 export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
   state,
   coins,
+  nowMs = Date.now(),
   unreadDmCount = 0,
+  tabRequest = null,
   onOpenChat,
+  onUseVaultEnergy,
+  onUseVaultAntistress,
+  onUseVaultTicket,
 }) => {
   const t = I18N[state.lang];
+  const en = state.lang === 'en';
+  const [activeTab, setActiveTab] = useState<'assets' | 'vault'>('assets');
   const [showAssets, setShowAssets] = useState(false);
+
+  useEffect(() => {
+    if (tabRequest) {
+      setActiveTab(tabRequest.tab);
+    }
+  }, [tabRequest]);
+
+  const vaultBadgeCount = getVaultBadgeCount(state.boostVault);
   const hasHoldings = coins.some((c) => Number(state.holdings[c.id] || 0) > 0);
   const netWorth = getNetWorth(state, coins);
   const grossAssets = getGrossAssets(state, coins);
@@ -56,76 +78,124 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
           </span>
         </div>
 
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-amber-200 truncate">
-              {career.current.icon} {state.lang === 'en' ? career.current.enTitle : career.current.ruTitle}
-            </span>
-            <span className="text-[11px] text-slate-400 font-mono-num shrink-0">
-              {career.next ? `→ ${formatUsd(career.next.minNetWorth, 0)}` : 'MAX'}
-            </span>
-          </div>
-          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
-              style={{ width: `${career.progressPct}%` }}
+        {/* 2-tab switcher: Assets / Boost Vault */}
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+          <button
+            type="button"
+            onClick={() => setActiveTab('assets')}
+            className={`min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              activeTab === 'assets'
+                ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200'
+                : 'border border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Wallet className="w-3.5 h-3.5 shrink-0" />
+            <span>{en ? 'Assets' : 'Активы'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('vault')}
+            className={`min-h-[34px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              activeTab === 'vault'
+                ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
+                : 'border border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5 shrink-0" />
+            <span>{en ? 'Boosts' : 'Склад'}</span>
+            {vaultBadgeCount > 0 && (
+              <span className="px-1.5 py-[1px] rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold font-mono-num leading-none">
+                {vaultBadgeCount > 9 ? '9+' : vaultBadgeCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeTab === 'vault' ? (
+          <div className="max-h-[420px] overflow-y-auto custom-scroll pr-0.5">
+            <BoostVaultPanel
+              state={state}
+              nowMs={nowMs}
+              compact
+              onUseEnergy={onUseVaultEnergy}
+              onUseAntistress={onUseVaultAntistress}
+              onUseTicket={onUseVaultTicket}
             />
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5 text-slate-400">
-            <span className="truncate">
-              {league.current.icon} {state.lang === 'en' ? league.current.enTitle : league.current.ruTitle}
-            </span>
-            <span className={`font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
-              {syndicate.tag ? `[${syndicate.tag}]` : state.lang === 'en' ? 'Solo' : 'Соло'} · 🎖️{state.seasonMedals.length}
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
-            <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
-            <div className="font-bold text-emerald-400 mt-0.5">{formatUsd(netWorth)}</div>
-          </div>
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
-            <div className="text-[11px] text-slate-400">{t.grossAssetsLabel}</div>
-            <div className="font-bold text-slate-100 mt-0.5">{formatUsd(grossAssets)}</div>
-          </div>
-        </div>
-
-        <div className="space-y-1.5 pt-1 border-t border-slate-800/80 max-h-56 overflow-y-auto custom-scroll">
-          {hasHoldings ? (
-            coins
-              .filter((c) => Number(state.holdings[c.id] || 0) > 0)
-              .sort(
-                (a, b) =>
-                  Number(state.holdings[b.id] || 0) * b.price -
-                  Number(state.holdings[a.id] || 0) * a.price
-              )
-              .map((c) => {
-                const qty = Number(state.holdings[c.id] || 0);
-                const usd = qty * c.price;
-                return (
-                  <div
-                    key={c.id}
-                    className="flex items-center justify-between text-xs py-1 border-b border-slate-800/50 last:border-b-0"
-                  >
-                    <span className="text-slate-300 font-semibold">
-                      {c.icon} {c.name}
-                    </span>
-                    <span className="font-mono-num text-right">
-                      <span className="text-sky-300 font-bold">{formatCoinQty(qty, c.id)}</span>
-                      <span className="text-slate-500 ml-1.5">({formatUsd(usd)})</span>
-                    </span>
-                  </div>
-                );
-              })
-          ) : (
-            <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-center space-y-1">
-              <div className="text-xs font-bold text-slate-300">{t.emptyPortfolio}</div>
-              <div className="text-[11px] text-slate-400">{t.emptyPortfolioHint}</div>
+        ) : (
+          <>
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-amber-200 truncate">
+                  {career.current.icon} {en ? career.current.enTitle : career.current.ruTitle}
+                </span>
+                <span className="text-[11px] text-slate-400 font-mono-num shrink-0">
+                  {career.next ? `→ ${formatUsd(career.next.minNetWorth, 0)}` : 'MAX'}
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                  style={{ width: `${career.progressPct}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5 text-slate-400">
+                <span className="truncate">
+                  {league.current.icon} {en ? league.current.enTitle : league.current.ruTitle}
+                </span>
+                <span className={`font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
+                  {syndicate.tag ? `[${syndicate.tag}]` : en ? 'Solo' : 'Соло'} · 🎖️{state.seasonMedals.length}
+                </span>
+              </div>
             </div>
-          )}
-        </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
+                <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
+                <div className="font-bold text-emerald-400 mt-0.5">{formatUsd(netWorth)}</div>
+              </div>
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
+                <div className="text-[11px] text-slate-400">{t.grossAssetsLabel}</div>
+                <div className="font-bold text-slate-100 mt-0.5">{formatUsd(grossAssets)}</div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1 border-t border-slate-800/80 max-h-56 overflow-y-auto custom-scroll">
+              {hasHoldings ? (
+                coins
+                  .filter((c) => Number(state.holdings[c.id] || 0) > 0)
+                  .sort(
+                    (a, b) =>
+                      Number(state.holdings[b.id] || 0) * b.price -
+                      Number(state.holdings[a.id] || 0) * a.price
+                  )
+                  .map((c) => {
+                    const qty = Number(state.holdings[c.id] || 0);
+                    const usd = qty * c.price;
+                    return (
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between text-xs py-1 border-b border-slate-800/50 last:border-b-0"
+                      >
+                        <span className="text-slate-300 font-semibold">
+                          {c.icon} {c.name}
+                        </span>
+                        <span className="font-mono-num text-right">
+                          <span className="text-sky-300 font-bold">{formatCoinQty(qty, c.id)}</span>
+                          <span className="text-slate-500 ml-1.5">({formatUsd(usd)})</span>
+                        </span>
+                      </div>
+                    );
+                  })
+              ) : (
+                <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-center space-y-1">
+                  <div className="text-xs font-bold text-slate-300">{t.emptyPortfolio}</div>
+                  <div className="text-[11px] text-slate-400">{t.emptyPortfolioHint}</div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden text-xs">
@@ -150,7 +220,7 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
                 <span>{t.housingTitle}</span>
               </span>
               <span className="font-semibold text-white truncate">
-                {activeHome.icon} {state.lang === 'en' ? activeHome.enName : activeHome.ruName}
+                {activeHome.icon} {en ? activeHome.enName : activeHome.ruName}
               </span>
             </div>
 
@@ -160,7 +230,7 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
                 <span>{t.carsTitle}</span>
               </span>
               <span className="font-semibold text-white truncate">
-                {activeCar.icon} {state.lang === 'en' ? activeCar.enName : activeCar.ruName}
+                {activeCar.icon} {en ? activeCar.enName : activeCar.ruName}
               </span>
             </div>
 
@@ -177,11 +247,11 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
             {(sb.tradeEdge > 0 || sb.p2pEdge > 0 || sb.maxFocusBonus > 0 || sb.maxStressBonus > 0) && (
               <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
                 <span className="text-slate-400 font-semibold">
-                  {state.lang === 'en' ? 'Buffs:' : 'Бонусы:'}
+                  {en ? 'Buffs:' : 'Бонусы:'}
                 </span>
                 {sb.tradeEdge > 0 && (
                   <span className="text-indigo-300 whitespace-nowrap">
-                    -{(sb.tradeEdge * 100).toFixed(1)}% {state.lang === 'en' ? 'slip' : 'спред'}
+                    -{(sb.tradeEdge * 100).toFixed(1)}% {en ? 'slip' : 'спред'}
                   </span>
                 )}
                 {sb.p2pEdge > 0 && (

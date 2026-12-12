@@ -66,6 +66,7 @@ import {
   isUserOrderFillable,
 } from '../utils/gameEngine';
 import type {
+  BoostVaultTicketId,
   Coin,
   CoinId,
   CopyTraderProfile,
@@ -77,6 +78,12 @@ import type {
   SpotSide,
 } from '../types/game';
 import { BALANCE } from './balance';
+import {
+  BOOST_VAULT_CAPS,
+  BOOST_VAULT_TICKET_BY_ID,
+  depositRewardToBoostVault,
+  normalizeBoostVault,
+} from './boostVault';
 import {
   DONATE_CONFIG,
   getDailyCashPacksUsed,
@@ -131,6 +138,9 @@ export type GameCommand =
   | { type: 'claimWeeklyTask'; taskId: string; nowMs?: number }
   | { type: 'claimSeasonPassTier'; tier: number; track: 'free' | 'pro'; nowMs?: number }
   | { type: 'claimAllSeasonPass'; nowMs?: number }
+  | { type: 'useVaultEnergy'; nowMs?: number }
+  | { type: 'useVaultAntistress'; nowMs?: number }
+  | { type: 'useVaultTicket'; ticketId: BoostVaultTicketId; nowMs?: number }
   | { type: 'buyRiskyP2P'; offerId: string; amountUsd: number }
   | { type: 'resolveStreetEvent'; choice: 'a' | 'b' }
   | { type: 'spotTrade'; side: SpotSide; qty: number; nowMs: number }
@@ -635,25 +645,45 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const bonusFocus = allCompleted ? DAILY_ALL_COMPLETE_BONUS.focus : 0;
       const bonusStress = allCompleted ? DAILY_ALL_COMPLETE_BONUS.stress : 0;
       const totalCash = baseCash + bonusCash;
+      const totalFocus = task.rewardFocus + bonusFocus;
+      const totalStress = task.rewardStress + bonusStress;
+      const dep = depositRewardToBoostVault(
+        state.boostVault,
+        { focus: totalFocus, stress: totalStress },
+        nowMs
+      );
+      const vaultNoteRu: string[] = [];
+      const vaultNoteEn: string[] = [];
+      if (dep.storedEnergy > 0) {
+        vaultNoteRu.push(`+${dep.storedEnergy}⚡`);
+        vaultNoteEn.push(`+${dep.storedEnergy}⚡`);
+      }
+      if (dep.storedStress > 0) {
+        vaultNoteRu.push(`-${dep.storedStress}🧠`);
+        vaultNoteEn.push(`-${dep.storedStress}🧠`);
+      }
+      const vaultSuffixRu = vaultNoteRu.length > 0 ? ` · ${vaultNoteRu.join(' ')} на склад` : '';
+      const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
       return {
         ok: true,
         sfx: 'cash',
         msg: allCompleted
           ? {
-              ru: `Все ежедневные задания выполнены! +$${totalCash} (вкл. бонус +$${bonusCash})`,
-              en: `All daily quests complete! +$${totalCash} (incl. +$${bonusCash} bonus)`,
+              ru: `Все ежедневные задания выполнены! +$${totalCash} (вкл. бонус +$${bonusCash})${vaultSuffixRu}`,
+              en: `All daily quests complete! +$${totalCash} (incl. +$${bonusCash} bonus)${vaultSuffixEn}`,
             }
           : {
-              ru: `${I18N.ru.taskClaimed} +$${totalCash}`,
-              en: `${I18N.en.taskClaimed} +$${totalCash}`,
+              ru: `${I18N.ru.taskClaimed} +$${totalCash}${vaultSuffixRu}`,
+              en: `${I18N.en.taskClaimed} +$${totalCash}${vaultSuffixEn}`,
             },
         state: {
           ...state,
           dailyQuestDate: state.dailyQuestDate || getTodayDateKey(new Date(nowMs)),
           claimedDailyTaskIds: nextClaimed,
           balance: round2(state.balance + totalCash),
-          focus: clampFocus(state, state.focus + task.rewardFocus + bonusFocus),
-          stress: clampStress(state, state.stress + task.rewardStress + bonusStress),
+          focus: dep.overflowEnergy > 0 ? clampFocus(state, state.focus + dep.overflowEnergy) : state.focus,
+          stress: dep.overflowStress > 0 ? clampStress(state, state.stress - dep.overflowStress) : state.stress,
+          boostVault: dep.vault,
         },
       };
     }
@@ -672,17 +702,34 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const totalSeasonPts = task.rewardSeasonPts + (allCompleted ? WEEKLY_ALL_COMPLETE_BONUS.seasonPts : 0);
       const totalFocus = task.rewardFocus + (allCompleted ? WEEKLY_ALL_COMPLETE_BONUS.focus : 0);
       const totalStress = task.rewardStress + (allCompleted ? WEEKLY_ALL_COMPLETE_BONUS.stress : 0);
+      const dep = depositRewardToBoostVault(
+        state.boostVault,
+        { focus: totalFocus, stress: totalStress },
+        nowMs
+      );
+      const vaultNoteRu: string[] = [];
+      const vaultNoteEn: string[] = [];
+      if (dep.storedEnergy > 0) {
+        vaultNoteRu.push(`+${dep.storedEnergy}⚡`);
+        vaultNoteEn.push(`+${dep.storedEnergy}⚡`);
+      }
+      if (dep.storedStress > 0) {
+        vaultNoteRu.push(`-${dep.storedStress}🧠`);
+        vaultNoteEn.push(`-${dep.storedStress}🧠`);
+      }
+      const vaultSuffixRu = vaultNoteRu.length > 0 ? ` · ${vaultNoteRu.join(' ')} на склад` : '';
+      const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
       return {
         ok: true,
         sfx: 'win',
         msg: allCompleted
           ? {
-              ru: `Недельный контракт закрыт полностью! +$${totalCash} · +${totalSeasonPts} очков сезона`,
-              en: `Weekly contract completed! +$${totalCash} · +${totalSeasonPts} season pts`,
+              ru: `Недельный контракт закрыт полностью! +$${totalCash} · +${totalSeasonPts} очков сезона${vaultSuffixRu}`,
+              en: `Weekly contract completed! +$${totalCash} · +${totalSeasonPts} season pts${vaultSuffixEn}`,
             }
           : {
-              ru: `Недельный контракт выполнен! +$${totalCash} · +${totalSeasonPts} очков сезона`,
-              en: `Weekly contract claimed! +$${totalCash} · +${totalSeasonPts} season pts`,
+              ru: `Недельный контракт выполнен! +$${totalCash} · +${totalSeasonPts} очков сезона${vaultSuffixRu}`,
+              en: `Weekly contract claimed! +$${totalCash} · +${totalSeasonPts} season pts${vaultSuffixEn}`,
             },
         state: {
           ...state,
@@ -690,8 +737,9 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           claimedWeeklyTaskIds: nextClaimed,
           balance: round2(state.balance + totalCash),
           seasonBonusPoints: Math.max(0, Math.round((state.seasonBonusPoints || 0) + totalSeasonPts)),
-          focus: clampFocus(state, state.focus + totalFocus),
-          stress: clampStress(state, state.stress + totalStress),
+          focus: dep.overflowEnergy > 0 ? clampFocus(state, state.focus + dep.overflowEnergy) : state.focus,
+          stress: dep.overflowStress > 0 ? clampStress(state, state.stress - dep.overflowStress) : state.stress,
+          boostVault: dep.vault,
         },
       };
     }
@@ -723,10 +771,11 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'already');
       }
       const reward = cmd.track === 'pro' ? tierDef.pro : tierDef.free;
+      const dep = depositRewardToBoostVault(state.boostVault, reward, nowMs);
       const nextBoosts = { ...state.donate.activeBoosts };
-      if (reward.boostId && reward.boostHours) {
+      if (reward.boostId && dep.overflowBoostHours > 0) {
         const curUntil = Math.max(nowMs, nextBoosts[reward.boostId] ?? 0);
-        nextBoosts[reward.boostId] = curUntil + reward.boostHours * 3_600_000;
+        nextBoosts[reward.boostId] = curUntil + dep.overflowBoostHours * 3_600_000;
       }
       const partsRu: string[] = [];
       const partsEn: string[] = [];
@@ -743,24 +792,35 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         partsEn.push(`${reward.stress}🧠`);
       }
       if (reward.boostId && reward.boostHours) {
-        partsRu.push(`буст ${reward.boostHours}ч`);
-        partsEn.push(`${reward.boostHours}h boost`);
+        partsRu.push(
+          dep.storedTickets > 0
+            ? `билет ${reward.boostHours}ч`
+            : `буст ${reward.boostHours}ч`
+        );
+        partsEn.push(
+          dep.storedTickets > 0
+            ? `${reward.boostHours}h ticket`
+            : `${reward.boostHours}h boost`
+        );
       }
+      const hasVaultStored = dep.storedEnergy > 0 || dep.storedStress > 0 || dep.storedTickets > 0;
       return {
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Пропуск · Уровень ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsRu.join(' · ')}`,
-          en: `Pass Tier ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsEn.join(' · ')}`,
+          ru: `Пропуск · Уровень ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsRu.join(' · ')}${hasVaultStored ? ' (бусты на складе)' : ''}`,
+          en: `Pass Tier ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsEn.join(' · ')}${hasVaultStored ? ' (saved in Vault)' : ''}`,
         },
         state: {
           ...state,
           balance: round2(state.balance + (reward.cash ?? 0)),
-          focus: reward.focus ? clampFocus(state, state.focus + reward.focus) : state.focus,
-          stress: reward.stress ? clampStress(state, state.stress + reward.stress) : state.stress,
-          donate: reward.boostId
-            ? { ...state.donate, activeBoosts: nextBoosts }
-            : state.donate,
+          focus: dep.overflowEnergy > 0 ? clampFocus(state, state.focus + dep.overflowEnergy) : state.focus,
+          stress: dep.overflowStress > 0 ? clampStress(state, state.stress - dep.overflowStress) : state.stress,
+          donate:
+            reward.boostId && dep.overflowBoostHours > 0
+              ? { ...state.donate, activeBoosts: nextBoosts }
+              : state.donate,
+          boostVault: dep.vault,
           seasonPassClaimedFree:
             cmd.track === 'free' ? [...claimedFree, tierDef.tier] : claimedFree,
           seasonPassClaimedPro:
@@ -777,23 +837,34 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const nextFree = [...(state.seasonPassClaimedFree ?? [])];
       const nextPro = [...(state.seasonPassClaimedPro ?? [])];
       const nextBoosts = { ...state.donate.activeBoosts };
+      let currentVault = normalizeBoostVault(state.boostVault, nowMs);
 
       let totalCash = 0;
       let totalFocus = 0;
       let totalStress = 0;
+      let overflowEnergyTotal = 0;
+      let overflowStressTotal = 0;
+      let totalStoredTickets = 0;
       let totalBoostHours = 0;
       let claimedCount = 0;
-      let hasBoost = false;
+      let hasDirectBoost = false;
 
       const applyReward = (reward: { cash?: number; focus?: number; stress?: number; boostId?: keyof typeof nextBoosts; boostHours?: number }) => {
         totalCash += reward.cash ?? 0;
         totalFocus += reward.focus ?? 0;
         totalStress += reward.stress ?? 0;
+        const dep = depositRewardToBoostVault(currentVault, reward, nowMs);
+        currentVault = dep.vault;
+        overflowEnergyTotal += dep.overflowEnergy;
+        overflowStressTotal += dep.overflowStress;
+        totalStoredTickets += dep.storedTickets;
         if (reward.boostId && reward.boostHours) {
-          hasBoost = true;
           totalBoostHours += reward.boostHours;
-          const curUntil = Math.max(nowMs, nextBoosts[reward.boostId] ?? 0);
-          nextBoosts[reward.boostId] = curUntil + reward.boostHours * 3_600_000;
+          if (dep.overflowBoostHours > 0) {
+            hasDirectBoost = true;
+            const curUntil = Math.max(nowMs, nextBoosts[reward.boostId] ?? 0);
+            nextBoosts[reward.boostId] = curUntil + dep.overflowBoostHours * 3_600_000;
+          }
         }
         claimedCount += 1;
       };
@@ -832,27 +903,180 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         partsEn.push(`${totalStress}🧠`);
       }
       if (totalBoostHours > 0) {
-        partsRu.push(`+${totalBoostHours}ч бустов`);
-        partsEn.push(`+${totalBoostHours}h boosts`);
+        partsRu.push(
+          totalStoredTickets > 0
+            ? `+${totalStoredTickets} бил. (${totalBoostHours}ч)`
+            : `+${totalBoostHours}ч бустов`
+        );
+        partsEn.push(
+          totalStoredTickets > 0
+            ? `+${totalStoredTickets} tickets (${totalBoostHours}h)`
+            : `+${totalBoostHours}h boosts`
+        );
       }
 
+      const savedToVault = totalFocus > 0 || totalStress < 0 || totalStoredTickets > 0;
       return {
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Сезонный пропуск (${claimedCount}): ${partsRu.join(' · ')}`,
-          en: `Season Pass (${claimedCount}): ${partsEn.join(' · ')}`,
+          ru: `Сезонный пропуск (${claimedCount}): ${partsRu.join(' · ')}${savedToVault ? ' → на склад' : ''}`,
+          en: `Season Pass (${claimedCount}): ${partsEn.join(' · ')}${savedToVault ? ' → to Vault' : ''}`,
         },
         state: {
           ...state,
           balance: round2(state.balance + totalCash),
-          focus: totalFocus !== 0 ? clampFocus(state, state.focus + totalFocus) : state.focus,
-          stress: totalStress !== 0 ? clampStress(state, state.stress + totalStress) : state.stress,
-          donate: hasBoost
+          focus: overflowEnergyTotal > 0 ? clampFocus(state, state.focus + overflowEnergyTotal) : state.focus,
+          stress: overflowStressTotal > 0 ? clampStress(state, state.stress - overflowStressTotal) : state.stress,
+          donate: hasDirectBoost
             ? { ...state.donate, activeBoosts: nextBoosts }
             : state.donate,
+          boostVault: currentVault,
           seasonPassClaimedFree: nextFree,
           seasonPassClaimedPro: nextPro,
+        },
+      };
+    }
+
+    case 'useVaultEnergy': {
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const vault = normalizeBoostVault(state.boostVault, nowMs);
+      if (vault.energyPool <= 0) {
+        return fail(state, 'invalid', {
+          ru: 'На складе нет запаса энергии',
+          en: 'No stored energy in Vault',
+        });
+      }
+      const maxFocus = getMaxFocus(state);
+      const missing = Math.max(0, Math.round(maxFocus - state.focus));
+      if (missing <= 0) {
+        return fail(state, 'limit', {
+          ru: 'Энергия уже полная — запас сохранён на складе',
+          en: 'Energy is already full — reserve stays in Vault',
+        });
+      }
+      const dailyLeft = Math.max(0, BOOST_VAULT_CAPS.dailyEnergyLimit - vault.dailyEnergyUsed);
+      if (dailyLeft <= 0) {
+        return fail(state, 'limit', {
+          ru: `Дневной лимит склада (${BOOST_VAULT_CAPS.dailyEnergyLimit}⚡) исчерпан — обновится завтра`,
+          en: `Daily Vault energy limit (${BOOST_VAULT_CAPS.dailyEnergyLimit}⚡) reached — resets tomorrow`,
+        });
+      }
+      const amount = Math.min(BOOST_VAULT_CAPS.energyUseStep, missing, vault.energyPool, dailyLeft);
+      if (amount <= 0) return fail(state, 'limit');
+      const nextVault = {
+        ...vault,
+        energyPool: vault.energyPool - amount,
+        dailyEnergyUsed: vault.dailyEnergyUsed + amount,
+      };
+      return {
+        ok: true,
+        sfx: 'cash',
+        msg: {
+          ru: `Склад: +${amount}⚡ энергии (осталось ${nextVault.energyPool}⚡)`,
+          en: `Vault: +${amount}⚡ energy (${nextVault.energyPool}⚡ left)`,
+        },
+        state: {
+          ...state,
+          focus: clampFocus(state, state.focus + amount),
+          boostVault: nextVault,
+        },
+      };
+    }
+
+    case 'useVaultAntistress': {
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const vault = normalizeBoostVault(state.boostVault, nowMs);
+      if (vault.antistressPool <= 0) {
+        return fail(state, 'invalid', {
+          ru: 'На складе нет запаса антистресса',
+          en: 'No stored anti-stress in Vault',
+        });
+      }
+      const curStress = Math.max(0, Math.round(state.stress));
+      if (curStress <= 0) {
+        return fail(state, 'limit', {
+          ru: 'Стресс уже на нуле — запас сохранён на складе',
+          en: 'Stress is already at 0 — reserve stays in Vault',
+        });
+      }
+      const dailyLeft = Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed);
+      if (dailyLeft <= 0) {
+        return fail(state, 'limit', {
+          ru: `Дневной лимит антистресса (${BOOST_VAULT_CAPS.dailyStressLimit}🧠) исчерпан — обновится завтра`,
+          en: `Daily Vault anti-stress limit (${BOOST_VAULT_CAPS.dailyStressLimit}🧠) reached — resets tomorrow`,
+        });
+      }
+      const amount = Math.min(BOOST_VAULT_CAPS.antistressUseStep, curStress, vault.antistressPool, dailyLeft);
+      if (amount <= 0) return fail(state, 'limit');
+      const nextVault = {
+        ...vault,
+        antistressPool: vault.antistressPool - amount,
+        dailyStressUsed: vault.dailyStressUsed + amount,
+      };
+      return {
+        ok: true,
+        sfx: 'cash',
+        msg: {
+          ru: `Склад: -${amount}🧠 стресса (осталось ${nextVault.antistressPool}🧠)`,
+          en: `Vault: -${amount}🧠 stress (${nextVault.antistressPool}🧠 left)`,
+        },
+        state: {
+          ...state,
+          stress: clampStress(state, state.stress - amount),
+          boostVault: nextVault,
+        },
+      };
+    }
+
+    case 'useVaultTicket': {
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const def = BOOST_VAULT_TICKET_BY_ID[cmd.ticketId];
+      if (!def) return fail(state, 'invalid');
+      const vault = normalizeBoostVault(state.boostVault, nowMs);
+      const count = vault.tickets[def.id] ?? 0;
+      if (count <= 0) {
+        return fail(state, 'invalid', {
+          ru: 'Нет билетов этого буста на складе',
+          en: 'No tickets of this boost in Vault',
+        });
+      }
+      const curUntil = Math.max(nowMs, state.donate.activeBoosts[def.boostId] ?? 0);
+      const maxCapUntil = nowMs + def.maxActiveDays * 86_400_000;
+      const addedMs = def.hours * 3_600_000;
+      if (curUntil >= maxCapUntil - 60_000) {
+        return fail(state, 'limit', {
+          ru: `Достигнут макс. срок активности (${def.maxActiveDays} дн.) — билет сохранён`,
+          en: `Max active duration (${def.maxActiveDays}d) reached — ticket kept`,
+        });
+      }
+      const nextUntil = Math.min(maxCapUntil, curUntil + addedMs);
+      const nextTickets = { ...vault.tickets };
+      if (count - 1 > 0) {
+        nextTickets[def.id] = count - 1;
+      } else {
+        delete nextTickets[def.id];
+      }
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `Активирован «${def.ruTitle}» (+${def.hours}ч)`,
+          en: `Activated "${def.enTitle}" (+${def.hours}h)`,
+        },
+        state: {
+          ...state,
+          donate: {
+            ...state.donate,
+            activeBoosts: {
+              ...state.donate.activeBoosts,
+              [def.boostId]: nextUntil,
+            },
+          },
+          boostVault: {
+            ...vault,
+            tickets: nextTickets,
+          },
         },
       };
     }
@@ -2275,17 +2499,19 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (milestone.cosmeticId && !nextCosmetics.includes(milestone.cosmeticId)) {
         nextCosmetics.push(milestone.cosmeticId);
       }
+      const dep = depositRewardToBoostVault(state.boostVault, { focus: milestone.rewardFocus });
       return {
         ok: true,
         sfx: 'win',
         msg: {
-          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · +${milestone.rewardFocus} энергии`,
-          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · +${milestone.rewardFocus} energy`,
+          ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (на склад)' : ''}`,
+          en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (to Vault)' : ''}`,
         },
         state: {
           ...state,
           balance: round2(state.balance + milestone.rewardCash),
-          focus: clampFocus(state, state.focus + milestone.rewardFocus),
+          focus: dep.overflowEnergy > 0 ? clampFocus(state, state.focus + dep.overflowEnergy) : state.focus,
+          boostVault: dep.vault,
           unlockedCosmetics: nextCosmetics,
           referral: {
             ...state.referral,

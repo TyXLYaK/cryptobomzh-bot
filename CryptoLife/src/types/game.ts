@@ -549,6 +549,22 @@ export interface ReferralState {
   deviceFingerprint: string;
 }
 
+export type BoostVaultTicketId =
+  | 'ticket_vip_24h'
+  | 'ticket_focus_24h'
+  | 'ticket_energy_24h'
+  | 'ticket_job_24h'
+  | 'ticket_trader_24h';
+
+export interface BoostVaultState {
+  energyPool: number;
+  antistressPool: number;
+  tickets: Partial<Record<BoostVaultTicketId, number>>;
+  dailyUsedDate: string;
+  dailyEnergyUsed: number;
+  dailyStressUsed: number;
+}
+
 export type ListingTier = 1 | 2 | 3;
 export type ListingRoundPhase = 'subscription' | 'trading' | 'cooldown';
 
@@ -823,6 +839,7 @@ export interface GameState {
   profileHidden: boolean;
   referral: ReferralState;
   donate: DonateState;
+  boostVault?: BoostVaultState;
   tutorialDone: boolean;
   tutorialStep: number;
   seenFeatureTutorials: FeatureUnlockId[];

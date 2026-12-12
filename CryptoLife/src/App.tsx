@@ -36,6 +36,7 @@ import {
   type TourContextId,
 } from './data/gameData';
 import type {
+  BoostVaultTicketId,
   ChartStyle,
   CitySubtab,
   Coin,
@@ -326,6 +327,11 @@ export default function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
+  const [portfolioInitialTab, setPortfolioInitialTab] = useState<'assets' | 'vault'>('assets');
+  const [sidebarPortfolioTabReq, setSidebarPortfolioTabReq] = useState<{
+    tab: 'assets' | 'vault';
+    seq: number;
+  } | null>(null);
   const [streetEventOpen, setStreetEventOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openNavMenu, setOpenNavMenu] = useState<NavMenuKey | null>(null);
@@ -1681,6 +1687,21 @@ export default function App() {
     dispatch({ type: 'claimSeasonPassTier', tier, track, nowMs: Date.now() });
   const handleClaimAllSeasonPass = () =>
     dispatch({ type: 'claimAllSeasonPass', nowMs: Date.now() });
+  const handleUseVaultEnergy = () =>
+    dispatch({ type: 'useVaultEnergy', nowMs: Date.now() });
+  const handleUseVaultAntistress = () =>
+    dispatch({ type: 'useVaultAntistress', nowMs: Date.now() });
+  const handleUseVaultTicket = (ticketId: BoostVaultTicketId) =>
+    dispatch({ type: 'useVaultTicket', ticketId, nowMs: Date.now() });
+  const handleOpenBoostVault = () => {
+    playSfx('toggle');
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setSidebarPortfolioTabReq((prev) => ({ tab: 'vault', seq: (prev?.seq ?? 0) + 1 }));
+    } else {
+      setPortfolioInitialTab('vault');
+      setPortfolioOpen(true);
+    }
+  };
   const handleBuySeasonPassPro = () => {
     const sku = getDonateSku('sku_season_pass');
     if (sku) void handleBuyDonateSku(sku);
@@ -2203,7 +2224,10 @@ export default function App() {
     waitingMinigamesCount: minigamesSummary.totalWaiting,
     setOpenNavMenu,
     setMoreMenuOpen,
-    onOpenPortfolio: () => setPortfolioOpen(true),
+    onOpenPortfolio: () => {
+      setPortfolioInitialTab('assets');
+      setPortfolioOpen(true);
+    },
     onOpenDaily: () => setDailyOpen(true),
     onOpenRoadmap: () => setRoadmapOpen(true),
     onOpenSettings: () => setSettingsOpen(true),
@@ -2411,6 +2435,9 @@ export default function App() {
             }));
             handleSwitchTab('city', 'shop');
           }}
+          onUseVaultEnergy={handleUseVaultEnergy}
+          onUseVaultAntistress={handleUseVaultAntistress}
+          onOpenBoostVault={handleOpenBoostVault}
         />
 
         {/* Desktop 2-column cockpit / Mobile single column */}
@@ -3055,7 +3082,9 @@ export default function App() {
             <PortfolioSidebar
               state={state}
               coins={coins}
+              nowMs={nowMs}
               unreadDmCount={social.dmUnreadCount}
+              tabRequest={sidebarPortfolioTabReq}
               onOpenChat={() => {
                 playSfx('toggle');
                 if (social.dmUnreadCount > 0 && !state.unreadChat) {
@@ -3066,6 +3095,9 @@ export default function App() {
                 }
                 setChatOpen(true);
               }}
+              onUseVaultEnergy={handleUseVaultEnergy}
+              onUseVaultAntistress={handleUseVaultAntistress}
+              onUseVaultTicket={handleUseVaultTicket}
             />
           </div>
         </div>
@@ -3711,9 +3743,14 @@ export default function App() {
         {portfolioOpen && (
           <MobilePortfolioModal
             open={portfolioOpen}
+            initialTab={portfolioInitialTab}
+            nowMs={nowMs}
             state={state}
             coins={coins}
             onClose={() => setPortfolioOpen(false)}
+            onUseVaultEnergy={handleUseVaultEnergy}
+            onUseVaultAntistress={handleUseVaultAntistress}
+            onUseVaultTicket={handleUseVaultTicket}
           />
         )}
 
