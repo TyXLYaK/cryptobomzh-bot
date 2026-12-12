@@ -406,7 +406,7 @@ function buildMarketWindow(windowId: number, secret: string): ComputedMarketWind
       newsAgeTicks = Math.min(60, newsAgeTicks + 1);
     }
     const newsEffects = NEWS_EFFECTS_LIST[newsSnap.index % NEWS_EFFECTS_LIST.length] || {};
-    const sellTheNews = keyedUnit(secret, `news:trap:${newsSnap.slot}`) < 0.35;
+    const sellTheNews = keyedUnit(secret, `news:trap:${newsSnap.slot}`) < 0.25;
 
     const hourIndex = Math.floor(tickMs / 3_600_000);
     const secIntoHour = Math.floor((((tickMs % 3_600_000) + 3_600_000) % 3_600_000) / 1000);
@@ -443,18 +443,23 @@ function buildMarketWindow(windowId: number, secret: string): ComputedMarketWind
       let newsVolBoost = 1;
       if (rawNewsEffect !== 0) {
         if (newsChanged || newsAgeTicks === 0) {
-          newsImpulse = rawNewsEffect * 0.022 * newsDampen;
-          newsVolBoost = 1.55;
-        } else if (newsAgeTicks <= 14) {
-          newsVolBoost = 1 + 0.45 * Math.exp(-newsAgeTicks * 0.22);
+          newsImpulse = rawNewsEffect * 0.005 * newsDampen;
+          newsVolBoost = 1.25;
+        } else if (newsAgeTicks <= 6) {
+          newsVolBoost = 1.28;
+          newsImpulse = rawNewsEffect * 0.004 * scale * newsDampen;
+        } else if (newsAgeTicks <= 38) {
+          const waveAge = newsAgeTicks - 7;
+          newsVolBoost = 1 + 0.48 * Math.exp(-waveAge * 0.065);
           if (sellTheNews) {
-            if (newsAgeTicks === 1) {
-              newsImpulse = rawNewsEffect * 0.005 * newsDampen;
+            if (newsAgeTicks <= 18) {
+              newsImpulse = rawNewsEffect * 0.0072 * Math.exp(-waveAge * 0.08) * scale * newsDampen;
             } else {
-              newsImpulse = -rawNewsEffect * 0.0095 * Math.exp(-(newsAgeTicks - 2) * 0.22) * scale * newsDampen;
+              const revAge = newsAgeTicks - 19;
+              newsImpulse = -rawNewsEffect * 0.0092 * Math.exp(-revAge * 0.075) * scale * newsDampen;
             }
           } else {
-            newsImpulse = rawNewsEffect * 0.0045 * Math.exp(-newsAgeTicks * 0.34) * scale * newsDampen;
+            newsImpulse = rawNewsEffect * 0.0085 * Math.exp(-waveAge * 0.055) * scale * newsDampen;
           }
         }
       }
@@ -534,7 +539,7 @@ function buildMarketWindow(windowId: number, secret: string): ComputedMarketWind
 
 class DenoMarketEngine {
   private readonly cache = new Map<string, ComputedMarketWindow>();
-  private readonly maxCachedWindows = 4;
+  private readonly maxCachedWindows = 18;
 
   private getWindow(windowId: number, secret: string): ComputedMarketWindow {
     const key = `${windowId}:${keyedHash32(secret, 'id')}`;
@@ -595,7 +600,84 @@ class DenoMarketEngine {
       const prevPrice = history[history.length - 2] ?? price;
       return { id: cid, price, prevPrice, history };
     });
-    return { ok: true as const, mode: 'full' as const, tickSeq, serverTimeMs: nowMs, tickMs: PRICE_TICK_MS, news, coins };
+    const stats: Partial<Record<CoinId, { change1hPct: number; change24hPct: number; high24h: number; low24h: number }>> = {};
+    for (let i = 0; i < coins.length; i++) {
+      stats[coins[i].id] = this.computeCoinOverviewStats(coins[i].id, tickSeq, coins[i].price, secret);
+    }
+    return { ok: true as const, mode: 'full' as const, tickSeq, serverTimeMs: nowMs, tickMs: PRICE_TICK_MS, news, coins, stats };
+  }
+
+  public computeCoinOverviewStats(coinId: CoinId, tickSeq: number, currentPrice: number, secret: string) {
+    const curWin = Math.floor(tickSeq / MARKET_WINDOW_TICKS);
+    const frac = (tickSeq - curWin * MARKET_WINDOW_TICKS) / MARKET_WINDOW_TICKS;
+    const log1hA = computeWindowAnchorLog(coinId, curWin - 4, secret);
+    const log1hB = computeWindowAnchorLog(coinId, curWin - 3, secret);
+    const price1hAgo = Math.exp(log1hA + (log1hB - log1hA) * frac);
+    const log24hA = computeWindowAnchorLog(coinId, curWin - 96, secret);
+    const log24hB = computeWindowAnchorLog(coinId, curWin - 95, secret);
+    const price24hAgo = Math.exp(log24hA + (log24hB - log24hA) * frac);
+
+    let high24h = currentPrice;
+    let low24h = currentPrice;
+    for (let w = curWin - 96; w <= curWin; w++) {
+      const p = Math.exp(computeWindowAnchorLog(coinId, w, secret));
+      if (p > high24h) high24h = p;
+      if (p < low24h) low24h = p;
+    }
+
+    const dec = getCoinInternalDecimals(currentPrice);
+    const change1hPct = price1hAgo > 0 ? Number((((currentPrice - price1hAgo) / price1hAgo) * 100).toFixed(2)) : 0;
+    const change24hPct = price24hAgo > 0 ? Number((((currentPrice - price24hAgo) / price24hAgo) * 100).toFixed(2)) : 0;
+    return {
+      change1hPct,
+      change24hPct,
+      high24h: Number(high24h.toFixed(dec)),
+      low24h: Number(low24h.toFixed(dec)),
+    };
+  }
+
+  public getTimeframeCandles(coinId: CoinId, tf: '15m' | '1h' | '4h', nowMs: number, secret: string) {
+    const tickSeq = Math.floor(nowMs / PRICE_TICK_MS);
+    const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
+    const candleCount = 24;
+    const ticksPerCandle = tf === '15m' ? 47 : tf === '1h' ? 188 : 750;
+    const totalTicks = candleCount * ticksPerCandle;
+    const startTick = tickSeq - totalTicks + 1;
+    const stride = tf === '4h' ? 5 : tf === '1h' ? 2 : 1;
+    const candles: Array<{ open: number; high: number; low: number; close: number; isLive: boolean }> = [];
+    let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+    let win = this.getWindow(curWinId, secret);
+    let prevClose: number | null = null;
+
+    const readPrice = (t: number): number => {
+      const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+      if (wId !== curWinId) {
+        curWinId = wId;
+        win = this.getWindow(curWinId, secret);
+      }
+      return win.prices[cIdx][t - curWinId * MARKET_WINDOW_TICKS];
+    };
+
+    for (let i = 0; i < candleCount; i++) {
+      const cStart = startTick + i * ticksPerCandle;
+      const cEnd = Math.min(tickSeq, cStart + ticksPerCandle - 1);
+      const firstP = readPrice(cStart);
+      const open = prevClose ?? firstP;
+      const close = readPrice(cEnd);
+      let high = Math.max(open, close);
+      let low = Math.min(open, close);
+      for (let t = cStart; t <= cEnd; t += stride) {
+        const p = readPrice(t);
+        if (p > high) high = p;
+        if (p < low) low = p;
+      }
+      prevClose = close;
+      candles.push({ open, high, low, close, isLive: i === candleCount - 1 });
+    }
+
+    const livePrice = candles.length > 0 ? candles[candles.length - 1].close : readPrice(tickSeq);
+    const stats = this.computeCoinOverviewStats(coinId, tickSeq, livePrice, secret);
+    return { ok: true as const, coinId, tf, tickSeq, serverTimeMs: nowMs, candles, stats };
   }
 
   public getVerificationContext(nowMs: number, secret: string, lookbackSec = 180): AuthoritativeMarketCheck {

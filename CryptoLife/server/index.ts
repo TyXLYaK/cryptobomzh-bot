@@ -554,6 +554,22 @@ const server = Bun.serve({
         });
       }
 
+      if (path === '/api/market/candles' && req.method === 'GET') {
+        const rawCoin = String(url.searchParams.get('coin') || 'BTC').toUpperCase();
+        const rawTf = String(url.searchParams.get('tf') || '15m');
+        const validCoin = INITIAL_COINS.some((c) => c.id === rawCoin) ? (rawCoin as CoinId) : 'BTC';
+        const tf: '15m' | '1h' | '4h' = rawTf === '1h' || rawTf === '4h' ? rawTf : '15m';
+        const payload = sharedServerMarket.getTimeframeCandles(validCoin, tf, Date.now(), MARKET_SECRET);
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            ...corsHeaders(origin),
+          },
+        });
+      }
+
       if (path === '/api/market/stream' && req.method === 'GET') {
         if (marketSseClients.size >= MAX_MARKET_SSE_CLIENTS) {
           return sendJson({ ok: false, error: 'stream_busy' }, 503);

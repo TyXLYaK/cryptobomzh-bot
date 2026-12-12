@@ -9,6 +9,15 @@ import { buildCandleBuckets, CANDLE_TICKS, PRICE_TICK_MS } from '../src/core/wor
 import { sanitizeAndVerifySync } from '../src/core/antiCheat';
 import { createInitialState, getFuturesPnl } from '../src/utils/gameEngine';
 import { createInitialCoins } from '../src/utils/gameEngine';
+import {
+  buildClientCoinStats,
+  buildClientTimeframeCandles,
+  computeEma,
+  computeRangePositionPct,
+  computeRsi,
+  computeTrendSignal,
+  patchLiveCandle,
+} from '../src/utils/technicalIndicators';
 
 describe('server-authoritative global market feed & anti-hack integrity', () => {
   const TEST_SECRET = 'test-market-secret-key-for-ru-eu-sync-verification-2026';
@@ -203,5 +212,83 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
       coins
     );
     expect(pnlAtOpen).toBeCloseTo(-5, 2);
+  });
+
+  test('RU Bun engine and EU Edge engine match bit-for-bit on 1h/24h stats and 15m/1h/4h candles', () => {
+    const bunEngine = new ServerMarketEngine();
+    const nowMs = Date.UTC(2026, 11, 12, 10, 34, 18);
+
+    const bunFull = bunEngine.getSnapshot(nowMs, TEST_SECRET, null);
+    const edgeFull = denoEdgeMarket.getSnapshot(nowMs, TEST_SECRET, null);
+    expect(bunFull.mode).toBe('full');
+    expect(edgeFull.mode).toBe('full');
+    if (bunFull.mode !== 'full' || edgeFull.mode !== 'full') return;
+
+    expect(bunFull.stats).toBeDefined();
+    expect(bunFull.stats).toEqual(edgeFull.stats);
+    expect(bunFull.stats!.BTC!.high24h).toBeGreaterThanOrEqual(bunFull.stats!.BTC!.low24h);
+
+    for (const tf of ['15m', '1h', '4h'] as const) {
+      const bunCandles = bunEngine.getTimeframeCandles('SOL', tf, nowMs, TEST_SECRET);
+      const edgeCandles = denoEdgeMarket.getTimeframeCandles('SOL', tf, nowMs, TEST_SECRET);
+      expect(bunCandles).toEqual(edgeCandles);
+      expect(bunCandles.candles.length).toBe(24);
+      expect(bunCandles.candles[23].isLive).toBe(true);
+      for (const c of bunCandles.candles) {
+        expect(c.high).toBeGreaterThanOrEqual(Math.max(c.open, c.close));
+        expect(c.low).toBeLessThanOrEqual(Math.min(c.open, c.close));
+        expect(c.low).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  test('technical indicators (EMA, RSI, range position, trend signal, live candle patch) work accurately', () => {
+    const rising = Array.from({ length: 24 }, (_, i) => 100 + i * 2.5);
+    const falling = Array.from({ length: 24 }, (_, i) => 200 - i * 3);
+
+    const emaUp = computeEma(rising, 7);
+    expect(emaUp.length).toBe(rising.length);
+    expect(emaUp[emaUp.length - 1]).toBeGreaterThan(emaUp[0]);
+
+    const rsiUp = computeRsi(rising, 14);
+    const rsiDown = computeRsi(falling, 14);
+    expect(rsiUp).toBe(100);
+    expect(rsiDown).toBe(0);
+    expect(computeRsi([1, 2, 3], 14)).toBeNull();
+
+    expect(computeTrendSignal(rising, emaUp, rsiUp).kind).toBe('overbought_peak');
+    expect(computeTrendSignal(falling, computeEma(falling, 7), rsiDown).kind).toBe('oversold_bounce');
+
+    expect(computeRangePositionPct(100, 100, 200)).toBe(0);
+    expect(computeRangePositionPct(150, 100, 200)).toBe(50);
+    expect(computeRangePositionPct(200, 100, 200)).toBe(100);
+
+    const patched = patchLiveCandle(
+      [
+        { open: 100, high: 105, low: 98, close: 102, isLive: false },
+        { open: 102, high: 104, low: 101, close: 103, isLive: true },
+      ],
+      110
+    );
+    expect(patched[1].close).toBe(110);
+    expect(patched[1].high).toBe(110);
+    expect(patched[1].low).toBe(101);
+
+    const nowMs = Date.UTC(2026, 11, 12, 11, 0, 0);
+    const c15m = buildClientTimeframeCandles('BTC', 0.04, 82000, 82150, '15m', nowMs);
+    const c1h = buildClientTimeframeCandles('BTC', 0.04, 82000, 82150, '1h', nowMs);
+    const c4h = buildClientTimeframeCandles('BTC', 0.04, 82000, 82150, '4h', nowMs);
+    expect(c15m.length).toBe(24);
+    expect(c1h.length).toBe(24);
+    expect(c4h.length).toBe(24);
+    expect(c15m[0].close).not.toBe(c1h[0].close);
+    expect(c1h[0].close).not.toBe(c4h[0].close);
+    // Live tick updates candle #24 while keeping closed candle #0 frozen
+    const c15mTick2 = buildClientTimeframeCandles('BTC', 0.04, 82000, 82500, '15m', nowMs + 800);
+    expect(c15mTick2[0]).toEqual(c15m[0]);
+    expect(c15mTick2[23].close).toBe(82500);
+
+    const st = buildClientCoinStats('BTC', 0.04, 82000, nowMs);
+    expect(st.high24h).toBeGreaterThanOrEqual(st.low24h);
   });
 });

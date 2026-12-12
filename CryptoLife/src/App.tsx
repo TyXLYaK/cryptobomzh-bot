@@ -1038,6 +1038,7 @@ export default function App() {
 
   const {
     priceTickSeq,
+    marketStats,
     focusRegenSecLeft,
     stressReliefSecLeft,
     futuresDrainSecLeft,
@@ -2690,6 +2691,7 @@ export default function App() {
                       coins={coins}
                       nowMs={nowMs}
                       priceTickSeq={priceTickSeq}
+                      marketStats={marketStats}
                       futuresUnlocked={unlockedFeatures.futures}
                       limitOrdersUnlocked={unlockedFeatures.limit_orders}
                       optionsUnlocked={unlockedFeatures.options}

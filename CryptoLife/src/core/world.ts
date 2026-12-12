@@ -321,26 +321,31 @@ export function stepPrices(coins: Coin[], opts: PriceStepOptions, rng: Rng): Coi
     const rawNewsEffect = opts.newsEffects?.[c.id] || 0;
     const newsDampen = isWhaleCoin ? 0.25 : 1;
 
-    // Anti-abuse news reaction:
-    // - Tick 0 prices in ~70% immediately before retail can click 50x
-    // - Fast exponential decay (almost gone after ~6-8 seconds)
-    // - 35% sell-the-news traps reverse after tick 1-2 to punish blind FOMO
+    // Fair tradable news wave (~30s reaction window after 5s early signal):
+    // - Ticks 0..6 (~0–5.6s): early rumor spark so players can read & click Analyze before the main wave finishes
+    // - Ticks 7..38 (~5.6–30.4s): sustained directional wave with elevated volatility
+    // - 25% sell-the-news traps push first (ticks 7..18) then reverse smoothly (ticks 19..38)
     let newsImpulse = 0;
     let newsVolBoost = 1;
     if (rawNewsEffect !== 0) {
       if (opts.newsChanged || newsAge === 0) {
-        newsImpulse = rawNewsEffect * 0.022 * newsDampen;
-        newsVolBoost = 1.55;
-      } else if (newsAge <= 14) {
-        newsVolBoost = 1 + 0.45 * Math.exp(-newsAge * 0.22);
+        newsImpulse = rawNewsEffect * 0.005 * newsDampen;
+        newsVolBoost = 1.25;
+      } else if (newsAge <= 6) {
+        newsVolBoost = 1.28;
+        newsImpulse = rawNewsEffect * 0.004 * scale * newsDampen;
+      } else if (newsAge <= 38) {
+        const waveAge = newsAge - 7;
+        newsVolBoost = 1 + 0.48 * Math.exp(-waveAge * 0.065);
         if (sellTheNews) {
-          if (newsAge === 1) {
-            newsImpulse = rawNewsEffect * 0.005 * newsDampen;
+          if (newsAge <= 18) {
+            newsImpulse = rawNewsEffect * 0.0072 * Math.exp(-waveAge * 0.08) * scale * newsDampen;
           } else {
-            newsImpulse = -rawNewsEffect * 0.0095 * Math.exp(-(newsAge - 2) * 0.22) * scale * newsDampen;
+            const revAge = newsAge - 19;
+            newsImpulse = -rawNewsEffect * 0.0092 * Math.exp(-revAge * 0.075) * scale * newsDampen;
           }
         } else {
-          newsImpulse = rawNewsEffect * 0.0045 * Math.exp(-newsAge * 0.34) * scale * newsDampen;
+          newsImpulse = rawNewsEffect * 0.0085 * Math.exp(-waveAge * 0.055) * scale * newsDampen;
         }
       }
     }

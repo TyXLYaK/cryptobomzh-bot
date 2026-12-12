@@ -12,6 +12,7 @@ import {
   PRICE_HISTORY_LIMIT,
   PRICE_TICK_MS,
   stepPrices,
+  type CandlePoint,
   type MarketMicroStateMap,
 } from './world';
 
@@ -40,6 +41,25 @@ export interface MarketCoinSnapshot {
   history: number[];
 }
 
+export type ChartTimeframe = '2m' | '15m' | '1h' | '4h';
+
+export interface CoinMarketStats {
+  change1hPct: number;
+  change24hPct: number;
+  high24h: number;
+  low24h: number;
+}
+
+export interface AuthoritativeMarketCandlesResponse {
+  ok: true;
+  coinId: CoinId;
+  tf: Exclude<ChartTimeframe, '2m'>;
+  tickSeq: number;
+  serverTimeMs: number;
+  candles: CandlePoint[];
+  stats: CoinMarketStats;
+}
+
 export interface AuthoritativeMarketFullResponse {
   ok: true;
   mode: 'full';
@@ -48,6 +68,7 @@ export interface AuthoritativeMarketFullResponse {
   tickMs: number;
   news: MarketNewsSnapshot;
   coins: MarketCoinSnapshot[];
+  stats?: Partial<Record<CoinId, CoinMarketStats>>;
 }
 
 export interface AuthoritativeMarketDeltaResponse {
@@ -134,8 +155,8 @@ export function getGlobalMarketNews(nowMs: number, secret: string): MarketNewsSn
 }
 
 function isSellTheNewsSlot(slot: number, secret: string): boolean {
-  // 35% of news headlines turn into a sell-the-news / liquidity trap reversal
-  return keyedUnit(secret, `news:trap:${slot}`) < 0.35;
+  // 25% of news headlines turn into a delayed sell-the-news reversal after initial wave
+  return keyedUnit(secret, `news:trap:${slot}`) < 0.25;
 }
 
 /**
@@ -339,7 +360,7 @@ function buildMarketWindow(windowId: number, secret: string): ComputedMarketWind
  */
 export class ServerMarketEngine {
   private readonly cache = new Map<string, ComputedMarketWindow>();
-  private readonly maxCachedWindows = 4;
+  private readonly maxCachedWindows = 18;
 
   private getWindow(windowId: number, secret: string): ComputedMarketWindow {
     const key = `${windowId}:${keyedHash32(secret, 'id')}`;
@@ -436,6 +457,11 @@ export class ServerMarketEngine {
       return { id: cid, price, prevPrice, history };
     });
 
+    const stats: Partial<Record<CoinId, CoinMarketStats>> = {};
+    for (let i = 0; i < coins.length; i++) {
+      stats[coins[i].id] = this.computeCoinOverviewStats(coins[i].id, tickSeq, coins[i].price, secret);
+    }
+
     return {
       ok: true,
       mode: 'full',
@@ -444,6 +470,120 @@ export class ServerMarketEngine {
       tickMs: PRICE_TICK_MS,
       news,
       coins,
+      stats,
+    };
+  }
+
+  /**
+   * Computes O(1)-fast 1h change %, 24h change %, and 24h High/Low from continuous 15m macro anchors
+   * plus the live price. Takes <0.01ms per coin with zero extra window builds.
+   */
+  public computeCoinOverviewStats(
+    coinId: CoinId,
+    tickSeq: number,
+    currentPrice: number,
+    secret: string
+  ): CoinMarketStats {
+    const curWin = Math.floor(tickSeq / MARKET_WINDOW_TICKS);
+    const frac = (tickSeq - curWin * MARKET_WINDOW_TICKS) / MARKET_WINDOW_TICKS;
+
+    // Interpolated exact anchor 1h (4 windows) and 24h (96 windows) ago
+    const log1hA = computeWindowAnchorLog(coinId, curWin - 4, secret);
+    const log1hB = computeWindowAnchorLog(coinId, curWin - 3, secret);
+    const price1hAgo = Math.exp(log1hA + (log1hB - log1hA) * frac);
+
+    const log24hA = computeWindowAnchorLog(coinId, curWin - 96, secret);
+    const log24hB = computeWindowAnchorLog(coinId, curWin - 95, secret);
+    const price24hAgo = Math.exp(log24hA + (log24hB - log24hA) * frac);
+
+    let high24h = currentPrice;
+    let low24h = currentPrice;
+    for (let w = curWin - 96; w <= curWin; w++) {
+      const p = Math.exp(computeWindowAnchorLog(coinId, w, secret));
+      if (p > high24h) high24h = p;
+      if (p < low24h) low24h = p;
+    }
+
+    const dec = getCoinInternalDecimals(currentPrice);
+    const change1hPct = price1hAgo > 0 ? Number((((currentPrice - price1hAgo) / price1hAgo) * 100).toFixed(2)) : 0;
+    const change24hPct = price24hAgo > 0 ? Number((((currentPrice - price24hAgo) / price24hAgo) * 100).toFixed(2)) : 0;
+    return {
+      change1hPct,
+      change24hPct,
+      high24h: Number(high24h.toFixed(dec)),
+      low24h: Number(low24h.toFixed(dec)),
+    };
+  }
+
+  /**
+   * Builds 24 OHLC candlesticks for higher timeframes (`15m`, `1h`, `4h`) from authoritative server windows.
+   * - `15m`: 24 candles × ~37.5s (47 ticks each) = 15 minutes
+   * - `1h`:  24 candles × ~2.5m (188 ticks each) = 1 hour
+   * - `4h`:  24 candles × 10m (750 ticks each)   = 4 hours
+   */
+  public getTimeframeCandles(
+    coinId: CoinId,
+    tf: Exclude<ChartTimeframe, '2m'>,
+    nowMs: number,
+    secret: string
+  ): AuthoritativeMarketCandlesResponse {
+    const tickSeq = Math.floor(nowMs / PRICE_TICK_MS);
+    const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
+    const candleCount = 24;
+    const ticksPerCandle = tf === '15m' ? 47 : tf === '1h' ? 188 : 750;
+    const totalTicks = candleCount * ticksPerCandle;
+    const startTick = tickSeq - totalTicks + 1;
+
+    // For 4h (18,000 ticks), sample every 5 ticks (4s resolution) inside each 10m candle to stay <1ms while keeping accurate wicks
+    const stride = tf === '4h' ? 5 : tf === '1h' ? 2 : 1;
+    const candles: CandlePoint[] = [];
+    let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
+    let win = this.getWindow(curWinId, secret);
+    let prevClose: number | null = null;
+
+    const readPrice = (t: number): number => {
+      const wId = Math.floor(t / MARKET_WINDOW_TICKS);
+      if (wId !== curWinId) {
+        curWinId = wId;
+        win = this.getWindow(curWinId, secret);
+      }
+      return win.prices[cIdx][t - curWinId * MARKET_WINDOW_TICKS];
+    };
+
+    for (let i = 0; i < candleCount; i++) {
+      const cStart = startTick + i * ticksPerCandle;
+      const cEnd = Math.min(tickSeq, cStart + ticksPerCandle - 1);
+      const firstP = readPrice(cStart);
+      const open = prevClose ?? firstP;
+      const close = readPrice(cEnd);
+      let high = Math.max(open, close);
+      let low = Math.min(open, close);
+      for (let t = cStart; t <= cEnd; t += stride) {
+        const p = readPrice(t);
+        if (p > high) high = p;
+        if (p < low) low = p;
+      }
+      prevClose = close;
+      candles.push({
+        open,
+        high,
+        low,
+        close,
+        isLive: i === candleCount - 1,
+      });
+    }
+
+    const livePrice = candles.length > 0 ? candles[candles.length - 1].close : this.getPriceAtTick(coinId, tickSeq, secret);
+    const stats = this.computeCoinOverviewStats(coinId, tickSeq, livePrice, secret);
+
+    return {
+      ok: true,
+      coinId,
+      tf,
+      tickSeq,
+      serverTimeMs: nowMs,
+      candles,
+      stats,
     };
   }
 

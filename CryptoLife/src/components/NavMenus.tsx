@@ -494,7 +494,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
             onClick={() => setMoreMenuOpen(false)}
             className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
           />
-          <div className="lg:hidden fixed inset-x-2.5 bottom-[calc(64px+env(safe-area-inset-bottom)+8px)] z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-3 shadow-2xl space-y-2.5 screen-enter">
+          <div className="lg:hidden fixed inset-x-2.5 bottom-[calc(54px+env(safe-area-inset-bottom)+8px)] z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-3 shadow-2xl space-y-2.5 screen-enter">
             <div className="flex items-center justify-between gap-2 px-0.5">
               <span className="text-xs font-bold text-white">{t.moreMenuTitle}</span>
               <button
@@ -511,7 +511,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
       )}
 
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070910]/98 border-t border-slate-800/90 backdrop-blur-md safe-bottom-nav shadow-[0_-4px_24px_rgba(0,0,0,0.7)]">
-        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1 px-1.5 pt-1.5 pb-1">
+        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1 px-1.5 pt-1 pb-0.5">
           {mainNavItems.map((item) => {
             const active = state.activeTab === item.id;
             const primary = item.id === 'home' || item.id === 'market';
@@ -548,7 +548,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                     onSwitchTab(item.id);
                   }}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full relative min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
+                  className={`w-full relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
                     active
                       ? 'text-emerald-300 bg-emerald-500/12 shadow-[inset_0_1px_0_rgba(52,211,153,0.3)]'
                       : locked
@@ -560,8 +560,8 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                 >
                   {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
                   {locked ? <Lock className="w-3.5 h-3.5" /> : item.icon}
-                  <span className="text-[11px] font-bold truncate max-w-full px-0.5">{item.label}</span>
-                  {dotColor && <span className={`absolute top-2 right-3 w-2 h-2 rounded-full ${dotColor}`} />}
+                  <span className="text-[10px] font-bold leading-none truncate max-w-full px-0.5">{item.label}</span>
+                  {dotColor && <span className={`absolute top-1.5 right-3 w-2 h-2 rounded-full ${dotColor}`} />}
                 </button>
               </div>
             );
@@ -575,7 +575,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
               setMoreMenuOpen((v) => !v);
             }}
             aria-expanded={moreMenuOpen}
-            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
+            className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition active:scale-95 ${
               isMoreActive
                 ? 'text-emerald-300 bg-emerald-500/12'
                 : 'text-slate-400 active:text-slate-200'
@@ -583,11 +583,11 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
           >
             {isMoreActive && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-emerald-400" />}
             <LayoutGrid className="w-4 h-4" />
-            <span className="text-[11px] font-bold truncate max-w-full px-0.5">
+            <span className="text-[10px] font-bold leading-none truncate max-w-full px-0.5">
               {t.navMore}
             </span>
             {hasMoreAlert && (
-              <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-amber-400" />
+              <span className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-amber-400" />
             )}
           </button>
         </div>

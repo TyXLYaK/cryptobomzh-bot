@@ -15,7 +15,11 @@ import {
   stepPrices,
   type MarketMicroStateMap,
 } from '../core/world';
-import type { AuthoritativeMarketResponse, MarketNewsSnapshot } from '../core/marketFeed';
+import type {
+  AuthoritativeMarketResponse,
+  CoinMarketStats,
+  MarketNewsSnapshot,
+} from '../core/marketFeed';
 import { getListingRoundState } from '../core/listing';
 import { computeCopySessionState } from '../core/copytrade';
 import { evaluateAchievements } from '../core/achievements';
@@ -144,6 +148,7 @@ export function useSimulationLoop({
   });
   const energyWarningSecLeftRef = useRef(0);
   const [energyWarningSecLeft, setEnergyWarningSecLeft] = useState(0);
+  const [marketStats, setMarketStats] = useState<Partial<Record<CoinId, CoinMarketStats>>>({});
 
   const resetEnergyWarning = useCallback(() => {
     energyWarningSecLeftRef.current = 0;
@@ -499,6 +504,9 @@ export function useSimulationLoop({
             history: remote.history.slice(-PRICE_HISTORY_LIMIT),
           };
         });
+        if (payload.stats) {
+          setMarketStats(payload.stats);
+        }
         applyMarketTick(hydratedCoins, payload.tickSeq, nowMs, stateRef.current.rngCounter, payload.news);
         return;
       }
@@ -709,7 +717,7 @@ export function useSimulationLoop({
       pendingNewsShockRef.current = false;
       if (newsChanged) {
         localNewsAgeRef.current = 0;
-        localNewsTrapRef.current = tickRng.next() < 0.35;
+        localNewsTrapRef.current = tickRng.next() < 0.25;
       } else {
         localNewsAgeRef.current = Math.min(60, localNewsAgeRef.current + 1);
       }
@@ -1258,6 +1266,7 @@ export function useSimulationLoop({
 
   return {
     priceTickSeq: simSubTickRef.current,
+    marketStats,
     focusRegenSecLeft: passiveSecLeftRef.current.focusRegenSecLeft,
     stressReliefSecLeft: passiveSecLeftRef.current.stressReliefSecLeft,
     futuresDrainSecLeft: passiveSecLeftRef.current.futuresDrainSecLeft,

@@ -24,7 +24,11 @@ import type {
   RaceUpgradeId,
   RaceUpgradesMap,
 } from '../core/race';
-import type { AuthoritativeMarketResponse } from '../core/marketFeed';
+import type {
+  AuthoritativeMarketCandlesResponse,
+  AuthoritativeMarketResponse,
+  ChartTimeframe,
+} from '../core/marketFeed';
 
 const LEGACY_TOKEN_KEY = 'cryptobomzh_session_v1';
 const RU_SESSION_KEY = 'cryptobomzh_session_ru_v1';
@@ -3255,6 +3259,29 @@ export async function fetchAuthoritativeMarket(
     if (!res.ok) return null;
     const data = (await res.json()) as AuthoritativeMarketResponse | null;
     if (!data || !data.ok || typeof data.tickSeq !== 'number') return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMarketCandles(
+  coinId: CoinId,
+  tf: Exclude<ChartTimeframe, '2m'>
+): Promise<AuthoritativeMarketCandlesResponse | null> {
+  try {
+    const res = await apiFetch(
+      `/market/candles?coin=${encodeURIComponent(coinId)}&tf=${encodeURIComponent(tf)}`,
+      {
+        method: 'GET',
+        headers: {
+          ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        },
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as AuthoritativeMarketCandlesResponse | null;
+    if (!data || !data.ok || !Array.isArray(data.candles)) return null;
     return data;
   } catch {
     return null;

@@ -38,7 +38,7 @@ export const STREET_EVENT_DURATION_SEC = 35;
 export const SIDE_JOB_MAX_GROSS_ASSETS = 400;
 export const BANK_LOAN_LIMIT = 1000;
 export const BANKRUPTCY_DEBT_LIMIT = 1800;
-export const TUTORIAL_STEPS = 3;
+export const TUTORIAL_STEPS = 4;
 export const SEASON_DAYS = 21;
 export const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
 
@@ -2403,8 +2403,8 @@ export interface TutorialContentItem {
 
 export const TUTORIAL_CONTENT: TutorialContentItem[] = [
   {
-    ruTitle: '1/3 · Как ловить спад и пик на графике',
-    enTitle: '1/3 · Catch the Dip & Sell the Peak',
+    ruTitle: '1/4 · Как ловить спад и пик на графике',
+    enTitle: '1/4 · Catch the Dip & Sell the Peak',
     ruBody:
       'Потренируйся на учебном мини-графике: купи монету на спаде (25% баланса), дождись роста и продай на пике до отката.',
     enBody:
@@ -2425,8 +2425,8 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     practiceScenario: 'spot',
   },
   {
-    ruTitle: '2/3 · Живая панель Биржи (пробный вход)',
-    enTitle: '2/3 · Live Exchange Panel (Sandbox)',
+    ruTitle: '2/4 · Живая панель Биржи (пробный вход)',
+    enTitle: '2/4 · Live Exchange Panel (Sandbox)',
     ruBody:
       'Вот твои реальные кнопки: 25%/50%/ALL-IN задают сумму, а переключатель Купить/Продать меняет сторону. Продажа всегда 0⚡.',
     enBody:
@@ -2451,8 +2451,34 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     requiresAction: true,
   },
   {
-    ruTitle: '3/3 · Энергия ⚡, Стресс 🧠 и Подработки',
-    enTitle: '3/3 · Energy ⚡, Stress 🧠 & Side Jobs',
+    ruTitle: '3/4 · Шпаргалка наставника по графику',
+    enTitle: '3/4 · Mentor Guide to Reading Charts',
+    ruBody:
+      'Если не знаешь, что означают значения на графике и как понять, куда курс пойдёт дальше — нажми на кнопку «Как анализировать рынок». Там всё разложено по полочкам простым языком.',
+    enBody:
+      'Not sure what the chart indicators mean or how to judge where price may head next? Tap "How to analyze the market" anytime — our mentor guide breaks it down simply.',
+    ruWhat: 'Кнопка «Как анализировать рынок» под биржей',
+    enWhat: '"How to analyze the market" button below the terminal',
+    ruWhy: 'Таймфреймы, линия EMA, RSI и новости помогают входить осознанно, а не наугад.',
+    enWhy: 'Timeframes, EMA, RSI, and news signals help you trade with confidence instead of guessing.',
+    ruAction: 'Можешь открыть шпаргалку в любой момент — жми «Далее».',
+    enAction: 'Open the guide anytime — tap Next to continue.',
+    ruTerms: [
+      { sym: 'EMA', label: 'жёлтая линия направления тренда' },
+      { sym: 'RSI', label: 'подсказка перегрева или зоны отскока' },
+    ],
+    enTerms: [
+      { sym: 'EMA', label: 'amber trend direction line' },
+      { sym: 'RSI', label: 'overbought or bounce zone hint' },
+    ],
+    tab: 'market',
+    tour: 'market-guide-btn',
+    fallbackTour: 'market-chart',
+    requiresAction: false,
+  },
+  {
+    ruTitle: '4/4 · Энергия ⚡, Стресс 🧠 и Подработки',
+    enTitle: '4/4 · Energy ⚡, Stress 🧠 & Side Jobs',
     ruBody:
       'Покупки тратят Энергию, продажа — 0⚡. Раз в день спи бесплатно (10с), а стартовые доллары без риска бери в «Город → Подработки».',
     enBody:
@@ -2623,6 +2649,21 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       tour: 'market-confirm',
       fallbackTour: 'market-side',
       requiresAction: true,
+    },
+    {
+      ruTitle: '4. Шпаргалка «Как анализировать рынок»',
+      enTitle: '4. "How to analyze the market" Guide',
+      ruBody:
+        'Если не знаешь, что делать со значениями на графике и как понять, куда он пойдёт дальше — нажми на эту кнопку, там всё просто и понятно объяснят.',
+      enBody:
+        'If you are unsure what the chart readings mean or how to judge where price may head next, tap this button for a simple mentor walkthrough.',
+      ruWhat: 'Кнопка «Как анализировать рынок» под панелью биржи',
+      enWhat: '"How to analyze the market" button below the terminal',
+      ruWhy: 'Внутри разобраны таймфреймы, жёлтая линия EMA, RSI и новости без сложной математики.',
+      enWhy: 'Explains timeframes, EMA, RSI, and news timing in plain language.',
+      tour: 'market-guide-btn',
+      fallbackTour: 'market-chart',
+      requiresAction: false,
     },
   ],
   'market:limit': [
