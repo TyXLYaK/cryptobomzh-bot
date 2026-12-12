@@ -560,6 +560,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSource.includes("'notifications/inbox'")).toBe(true);
     expect(indexSource.includes("'notifications/ack'")).toBe(true);
     expect(indexSource.includes("'notifications/device-token'")).toBe(true);
+    expect(indexSource.includes("'notify/event'")).toBe(true);
     expect(indexSource.includes("'auth/send-code'")).toBe(true);
     expect(indexSource.includes("'auth/register'")).toBe(true);
     expect(indexSource.includes("'auth/login'")).toBe(true);
@@ -593,6 +594,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     const now = Date.UTC(2026, 10, 30, 12, 0, 0);
     const avatarSku = getServerStarSku('sku_av_star_golden_bull')!;
     const cashSku = getServerStarSku('sku_cash_small')!;
+    const passSku = getServerStarSku('sku_season_pass')!;
 
     // 1. Avatar & cosmetic frame purchases write canonical client keys (unlockedAvatars / unlockedCosmetics / equippedCosmeticId)
     const r1 = applyStarPurchaseToSnapshot({ balance: 100 }, avatarSku, 'chg_1', now);
@@ -611,6 +613,16 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
 
     const dupAvatar = applyStarPurchaseToSnapshot(r1.state, avatarSku, 'chg_2', now);
     expect(dupAvatar.ok).toBe(false);
+
+    // 1b. Season Pass PRO derives season deterministically from server clock and rejects duplicate purchase in same season
+    const rPass = applyStarPurchaseToSnapshot(rCos.state, passSku, 'chg_pass_1', now);
+    expect(rPass.ok).toBe(true);
+    expect((rPass.state.donate as Record<string, unknown>)?.seasonPassProSeason).toBe(1);
+    const dupPass = applyStarPurchaseToSnapshot(rPass.state, passSku, 'chg_pass_2', now);
+    expect(dupPass.ok).toBe(false);
+    const nextSeasonPass = applyStarPurchaseToSnapshot(rPass.state, passSku, 'chg_pass_s2', now + 21 * 86_400_000);
+    expect(nextSeasonPass.ok).toBe(true);
+    expect((nextSeasonPass.state.donate as Record<string, unknown>)?.seasonPassProSeason).toBe(2);
 
     // 2. Cash packs allowed 3 times per UTC day, 4th rejected
     let snap = rCos.state;

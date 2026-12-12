@@ -89,6 +89,7 @@ export interface RacePanelProps {
   pendingRoomCode?: string | null;
   onClearPendingCode?: () => void;
   onSyncEconomy?: (eco: RaceEconomySnapshot) => void;
+  onMatchFinished?: (won: boolean) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -223,6 +224,8 @@ function mapRaceError(code: string | undefined, isEn: boolean): string {
       return isEn ? 'Action is not available in this race phase.' : 'Действие недоступно на текущем этапе заезда.';
     case 'invalid_upgrade':
       return isEn ? 'Invalid upgrade selected.' : 'Некорректное улучшение.';
+    case 'chat_rate_limited':
+      return isEn ? 'Slow down — wait a moment before sending another message.' : 'Не так быстро — подождите секунду перед следующим сообщением.';
     case 'network_error':
       return isEn ? 'Network error. Please retry.' : 'Ошибка сети. Повторите попытку.';
     case 'internal_error':
@@ -261,6 +264,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   pendingRoomCode,
   onClearPendingCode,
   onSyncEconomy,
+  onMatchFinished,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -338,6 +342,20 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
   const economyCallbackRef = useRef(onSyncEconomy);
   economyCallbackRef.current = onSyncEconomy;
+  const matchFinishedRef = useRef(onMatchFinished);
+  matchFinishedRef.current = onMatchFinished;
+  const reportedFinishedCodesRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!room || room.status !== 'finished') return;
+    if (reportedFinishedCodesRef.current.has(room.code)) return;
+    reportedFinishedCodesRef.current.add(room.code);
+    const me = room.me
+      ? room.racers.find((r) => !r.isBot && r.slot === room.me!.slot)
+      : undefined;
+    const won = Boolean(me && me.position === 1);
+    matchFinishedRef.current?.(won);
+  }, [room]);
 
   const applyEconomy = useCallback((eco?: RaceEconomySnapshot) => {
     if (!eco) return;
@@ -783,6 +801,80 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     }
   };
 
+  const handleQuickMatch = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const listRes = await fetchRaceRooms();
+      const latestRooms = listRes?.ok && listRes.rooms ? listRes.rooms : rooms;
+      if (listRes?.ok && listRes.rooms) setRooms(listRes.rooms);
+
+      const rejoined = latestRooms.find((rm) => rm.isJoined);
+      if (rejoined) {
+        const res = await joinRaceRoomRemote(rejoined.code, '');
+        if (res.ok && res.room) {
+          setRoom(res.room);
+          applyEconomy(res.myEconomy);
+          playSfx('nav');
+          return;
+        }
+      }
+
+      const candidates = latestRooms
+        .filter(
+          (rm) =>
+            rm.status === 'waiting' &&
+            !rm.hasPassword &&
+            rm.humanCount < rm.maxPlayers &&
+            (rm.mode !== 'ranked' || state.balance >= rm.entryFeeUsd)
+        )
+        .sort((a, b) => b.humanCount - a.humanCount);
+
+      if (candidates.length > 0) {
+        const best = candidates[0];
+        const res = await joinRaceRoomRemote(best.code, '');
+        if (res.ok && res.room) {
+          setRoom(res.room);
+          applyEconomy(res.myEconomy);
+          playSfx('nav');
+          notify(
+            isEn
+              ? `Quick Match: joined "${best.title}"!`
+              : `Быстрый подбор: зашли в «${best.title}»!`
+          );
+          return;
+        }
+      }
+
+      const canRanked = state.balance >= 50;
+      const tr = RACE_TRACKS[createTrack] || RACE_TRACKS.avenue;
+      const res = await createRaceRoomRemote({
+        title: isEn ? `Quick GP · ${tr.enName}` : `Быстрый Гран-При · ${tr.ruName}`,
+        trackId: createTrack,
+        carClass: createClass,
+        mode: canRanked ? 'ranked' : 'practice',
+        fillBots: true,
+        isPublic: true,
+        password: '',
+        quickStart: false,
+      });
+      if (res.ok && res.room) {
+        setRoom(res.room);
+        applyEconomy(res.myEconomy);
+        playSfx('work');
+        notify(
+          isEn
+            ? `No open grid — created public race [${res.room.code}]. You can invite or start with bots!`
+            : `Открытых заездов не было — создан публичный [${res.room.code}]. Ждите игроков или стартуйте с ботами!`
+        );
+      } else {
+        notify(mapRaceError(res.error, isEn));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLeaveRoom = async () => {
     if (!room || busy) return;
     setBusy(true);
@@ -1109,20 +1201,30 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         <div className="space-y-2.5">
           {/* Action bar: Create + Join by code */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleQuickMatch()}
+              className="w-full min-h-[42px] px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-emerald-950/50 transition active:scale-[0.98]"
+            >
+              <Zap className="w-4 h-4 shrink-0" />
+              <span>{isEn ? 'Quick Match (Auto-Join or Create)' : 'Быстрый подбор'}</span>
+            </button>
+
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setCreateOpen((v) => !v)}
-                className="min-h-[42px] px-3.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-emerald-100 text-xs font-extrabold flex items-center gap-1.5"
+                className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>{isEn ? 'Create Grand Prix' : 'Создать заезд'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => void loadLobby()}
                 disabled={loading}
-                className="min-h-[42px] px-3 rounded-xl bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white text-xs font-bold flex items-center gap-1.5"
+                className="min-h-[40px] px-3 rounded-xl bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                 <span>{isEn ? 'Refresh' : 'Обновить'}</span>
@@ -1590,7 +1692,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
             {/* Invites in Waiting phase */}
             {room.status === 'waiting' && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="flex items-center gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -1598,9 +1700,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     setCopiedCode(true);
                     setTimeout(() => setCopiedCode(false), 1800);
                   }}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold text-slate-200 flex items-center gap-1"
+                  title={isEn ? 'Copy room code' : 'Скопировать код комнаты'}
+                  className="min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold font-mono-num text-slate-200 flex items-center gap-1 shrink-0 whitespace-nowrap"
                 >
-                  {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                   <span>{room.code}</span>
                 </button>
                 <button
@@ -1612,10 +1715,13 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     );
                     notify(isEn ? 'Invite sent to global chat' : 'Приглашение отправлено в чат');
                   }}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-sky-500/15 border border-sky-400/40 text-[11px] font-bold text-sky-200 flex items-center gap-1"
+                  className="flex-1 min-w-0 min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-bold text-sky-200 flex items-center justify-center gap-1 transition active:scale-95"
                 >
-                  <Megaphone className="w-3.5 h-3.5" />
-                  <span>{isEn ? 'Global Chat' : 'В общий чат'}</span>
+                  <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    <span className="sm:hidden">{isEn ? 'Chat' : 'В чат'}</span>
+                    <span className="hidden sm:inline">{isEn ? 'Global Chat' : 'В общий чат'}</span>
+                  </span>
                 </button>
                 {hasClan && (
                   <button
@@ -1624,10 +1730,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       onPostChatInvite('clan', `🏎️ Клан-заезд «${room.title}»! Код: ${room.code}`);
                       notify(isEn ? 'Invite sent to clan chat' : 'Отправлено в клан');
                     }}
-                    className="min-h-[36px] px-2.5 rounded-lg bg-indigo-500/15 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 flex items-center gap-1"
+                    className="min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
                   >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>{isEn ? 'Clan' : 'В клан'}</span>
+                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isEn ? 'Clan' : 'Клан'}</span>
                   </button>
                 )}
                 <button
@@ -1640,13 +1746,15 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         : ' (пароль спроси у меня)'
                       : '';
                     const text = isEn
-                      ? `🏎️ Join my Crypto Grand Prix "${room.title}" (${activeTrack.enName})! Code: ${room.code}${lockNote}\n${link}`
-                      : `🏎️ Залетай в Крипто Гран-При «${room.title}» (${activeTrack.ruName})! Код: ${room.code}${lockNote}\n${link}`;
+                      ? `🏎️ Join my CryptoHobo Grand Prix "${room.title}" (${activeTrack.enName})! Code: ${room.code}${lockNote}\n${link}`
+                      : `🏎️ Залетай в CryptoHobo Гран-При «${room.title}» (${activeTrack.ruName})! Код: ${room.code}${lockNote}\n${link}`;
                     onShareInvite(text);
                   }}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold text-slate-300 flex items-center gap-1"
+                  title={isEn ? 'Share in Telegram' : 'Поделиться в Telegram'}
+                  className="min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
                 >
-                  <Share2 className="w-3.5 h-3.5" />
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xs:inline sm:inline">{isEn ? 'Share' : 'ТГ'}</span>
                 </button>
               </div>
             )}
@@ -2472,7 +2580,32 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       </div>
                     )}
                   </div>
-                  <div className="flex gap-2 w-full sm:w-auto">
+                  <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                    {room.me?.bestLapMs != null && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const myLap = formatLapTimeMs(room.me!.bestLapMs!);
+                          const myRacer = room.racers.find((r) => r.slot === room.me!.slot);
+                          const myPos = myRacer?.position ?? 1;
+                          const myCarSpec = RACE_CAR_SPECS[room.me!.carId];
+                          const carLabel = myCarSpec
+                            ? isEn
+                              ? myCarSpec.enName
+                              : myCarSpec.ruName
+                            : room.me!.carId;
+                          const link = buildTelegramMiniAppLink('race');
+                          const text = isEn
+                            ? `🏎️ CryptoHobo Grand Prix · P${myPos} on ${activeTrack.enName} (${carLabel}) · Best lap: ⏱️ ${myLap}! Beat my time:\n${link}`
+                            : `🏎️ CryptoHobo Гран-При · ${myPos}-е место на трассе «${activeTrack.ruName}» (${carLabel}) · Лучший круг: ⏱️ ${myLap}! Попробуй побить:\n${link}`;
+                          onShareInvite(text);
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-95"
+                      >
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isEn ? 'Share Lap' : 'Поделиться рекордом'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy || Boolean(room.me?.rematchVoted)}

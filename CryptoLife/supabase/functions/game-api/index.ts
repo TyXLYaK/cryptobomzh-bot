@@ -636,7 +636,7 @@ class DenoMarketEngine {
 const sharedServerMarket = new DenoMarketEngine();
 
 
-type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
+type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass';
 type StarBoostId =
   | 'boost_focus_24h'
   | 'boost_energy_24h'
@@ -657,6 +657,7 @@ interface ServerStarSku {
   boostId?: StarBoostId;
   durationHours?: number;
   cashAmount?: number;
+  seasonPass?: boolean;
 }
 
 const MAX_CASH_PACKS_PER_UTC_DAY = 3;
@@ -1062,6 +1063,15 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     ruDesc: 'Бонус +40% максимальной выгоды.',
     cashAmount: 18750,
   },
+  // Season Pass PRO
+  {
+    id: 'sku_season_pass',
+    category: 'pass',
+    stars: 120,
+    ruTitle: 'Сезонный пропуск PRO',
+    ruDesc: 'Открывает PRO-ветку всех 10 уровней текущего сезона.',
+    seasonPass: true,
+  },
 ];
 
 const SERVER_STAR_CATALOG: ServerStarSku[] = RAW_SERVER_STAR_CATALOG.map((item) => ({
@@ -1187,6 +1197,14 @@ function applyStarPurchaseToSnapshot(
     dailyCount += 1;
     const prevBalance = typeof base.balance === 'number' && Number.isFinite(base.balance) ? base.balance : 100;
     base.balance = Number((prevBalance + sku.cashAmount).toFixed(2));
+  } else if (sku.category === 'pass' && sku.seasonPass) {
+    const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
+    const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (21 * 86_400_000)) + 1;
+    const activePassSeason = Math.floor(Number(donateRaw.seasonPassProSeason) || 0);
+    if (activePassSeason === curSeason) {
+      return { ok: false, error: 'Сезонный пропуск PRO уже активен в этом сезоне.', state: base };
+    }
+    donateRaw.seasonPassProSeason = curSeason;
   } else {
     return { ok: false, error: 'Некорректный товар.', state: base };
   }
@@ -1197,6 +1215,7 @@ function applyStarPurchaseToSnapshot(
       : 0;
 
   base.donate = {
+    ...donateRaw,
     activeBoosts: activeBoostsRaw,
     dailyCashPacksDate: todayUtc,
     dailyCashPacksCount: dailyCount,
@@ -1249,7 +1268,7 @@ const paddleCheckoutUrl = (Deno.env.get('PADDLE_CHECKOUT_URL') || '').trim().rep
 const paddlePriceMapRaw = (Deno.env.get('PADDLE_PRICE_MAP_JSON') || '').trim();
 const supportEmailBase = (Deno.env.get('SUPPORT_EMAIL_TO') || 'novellvisual@gmail.com').trim();
 const supportEmailFrom = (
-  Deno.env.get('SUPPORT_EMAIL_FROM') || 'CryptoBomzh Support <onboarding@resend.dev>'
+  Deno.env.get('SUPPORT_EMAIL_FROM') || 'CryptoHobo Support <onboarding@resend.dev>'
 ).trim();
 const authEmailFrom = (Deno.env.get('AUTH_EMAIL_FROM') || supportEmailFrom).trim();
 const resendApiKey = (Deno.env.get('RESEND_API_KEY') || '').trim();
@@ -3516,18 +3535,18 @@ async function getEfFcmAccessToken(sa: EfFcmServiceAccount): Promise<string | nu
 function inferEfNotificationMeta(text: string): { category: string; title: string } {
   const lower = text.toLowerCase();
   if (lower.includes('p2p') || lower.includes('сделк') || lower.includes('ордер')) {
-    return { category: 'p2p', title: 'КриптоБомж · P2P сделка' };
+    return { category: 'p2p', title: 'CryptoHobo · P2P сделка' };
   }
   if (lower.includes('клан') || lower.includes('приглаш')) {
-    return { category: 'clan', title: 'КриптоБомж · Клан' };
+    return { category: 'clan', title: 'CryptoHobo · Клан' };
   }
   if (lower.includes('мафи') || lower.includes('морск') || lower.includes('гонк')) {
-    return { category: 'minigame', title: 'КриптоБомж · Мини-игры' };
+    return { category: 'minigame', title: 'CryptoHobo · Мини-игры' };
   }
   if (lower.includes('личн') || lower.includes('сообщен')) {
-    return { category: 'dm', title: 'КриптоБомж · Сообщение' };
+    return { category: 'dm', title: 'CryptoHobo · Сообщение' };
   }
-  return { category: 'general', title: 'КриптоБомж' };
+  return { category: 'general', title: 'CryptoHobo' };
 }
 
 async function sendEfFcmPushToPlayer(
@@ -3585,6 +3604,8 @@ async function sendEfFcmPushToPlayer(
     return false;
   }
 }
+
+const efNotifyEventCooldowns = new Map<string, number>();
 
 async function notifyPlayerViaTelegramBot(
   targetUserId: number,
@@ -3771,7 +3792,7 @@ async function deliverSupportTicketAlerts(params: {
 }): Promise<{ emailSent: boolean; emailError: string }> {
   const meta = SUPPORT_META_MAP[params.category] || SUPPORT_META_MAP.bug;
   const authorLabel = params.username ? `@${params.username}` : params.displayName || 'Игрок';
-  const subject = `[КриптоБомж · ${meta.subjectTag}] от ${authorLabel} (ID ${params.userId})`;
+  const subject = `[CryptoHobo · ${meta.subjectTag}] от ${authorLabel} (ID ${params.userId})`;
   const netWorthFmt = `$${Math.round(params.playerNetWorth).toLocaleString('en-US')}`;
   const balFmt = `$${Math.round(params.playerBalance).toLocaleString('en-US')}`;
 
@@ -4639,7 +4660,7 @@ Deno.serve(async (request) => {
               await callTelegramApi('sendMessage', {
                 chat_id: chatId,
                 text: bridgeOk
-                  ? '✅ Вход в «КриптоБомж» (сервер Москва) подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
+                  ? '✅ Вход в «CryptoHobo» (сервер Москва) подтверждён!\n\nВернись в приложение — твой аккаунт подключится автоматически.'
                   : '⚠️ Ссылка для входа на сервер Москва устарела или сервер временно недоступен. Запроси новую в приложении.',
               });
               return json({ ok: true }, 200, origin);
@@ -4664,7 +4685,7 @@ Deno.serve(async (request) => {
               await callTelegramApi('sendMessage', {
                 chat_id: chatId,
                 text:
-                  '✅ Вход в «КриптоБомж» подтверждён!\n\n' +
+                  '✅ Вход в «CryptoHobo» подтверждён!\n\n' +
                   'Вернись в приложение — твой аккаунт подключится автоматически.',
               });
             } else {
@@ -4703,11 +4724,11 @@ Deno.serve(async (request) => {
           await callTelegramApi('sendMessage', {
             chat_id: chatId,
             text:
-              '📉 Добро пожаловать в «КриптоБомж»!\n\n' +
+              '📉 Добро пожаловать в «CryptoHobo»!\n\n' +
               'Поднимись с $100 на споте, фьючерсах, P2P и городских подработках до собственного крипто-олимпа.\n\n' +
               'Жми кнопку ниже, чтобы запустить игру 👇',
             reply_markup: {
-              inline_keyboard: [[{ text: '🚀 Играть в КриптоБомж', web_app: { url: launchUrl } }]],
+              inline_keyboard: [[{ text: '🚀 Играть в CryptoHobo', web_app: { url: launchUrl } }]],
             },
           });
         }
@@ -6042,6 +6063,77 @@ Deno.serve(async (request) => {
       return json({ ok: true, enabled }, 200, origin);
     }
 
+    // --- Authenticated Allowlisted Game Event Bot Push ----------------------
+    if (action === 'notify/event' && request.method === 'POST') {
+      const body = await readBody(request, 2_000);
+      if (!body || typeof body !== 'object') {
+        return json({ ok: false, error: 'invalid_payload' }, 400, origin);
+      }
+      const rawType = typeof body.eventType === 'string' ? body.eventType.trim() : '';
+      const allowedTypes = new Set(['limit_filled', 'futures_closed', 'side_job_done', 'weekend_sprint']);
+      if (!allowedTypes.has(rawType)) {
+        return json({ ok: false, error: 'unsupported_event' }, 400, origin);
+      }
+
+      const nowMs = Date.now();
+      const cooldownMs = rawType === 'weekend_sprint' ? 12 * 3_600_000 : 3 * 60_000;
+      const rateKey = `${userId}:${rawType}`;
+      const lastSentAt = efNotifyEventCooldowns.get(rateKey) || 0;
+      if (nowMs - lastSentAt < cooldownMs) {
+        return json({ ok: true, throttled: true }, 200, origin);
+      }
+      if (efNotifyEventCooldowns.size > 5_000) {
+        const cutoff = nowMs - 12 * 3_600_000;
+        for (const [k, ts] of efNotifyEventCooldowns.entries()) {
+          if (ts < cutoff) efNotifyEventCooldowns.delete(k);
+        }
+      }
+      efNotifyEventCooldowns.set(rateKey, nowMs);
+
+      const rawCoin = typeof body.coinId === 'string' ? body.coinId.trim().toUpperCase() : '';
+      const coin = /^[A-Z0-9]{2,6}$/.test(rawCoin) ? rawCoin : 'CRYPTO';
+      const rawSide = typeof body.side === 'string' ? body.side.trim().toLowerCase() : '';
+      const side = rawSide === 'buy' || rawSide === 'sell' || rawSide === 'long' || rawSide === 'short' ? rawSide : '';
+      const rawReason = typeof body.reason === 'string' ? body.reason.trim().toLowerCase() : '';
+      const reason = rawReason === 'tp' || rawReason === 'sl' || rawReason === 'liq' ? rawReason : '';
+      const rawPnl = typeof body.pnlUsd === 'number' && Number.isFinite(body.pnlUsd)
+        ? Math.max(-1_000_000, Math.min(1_000_000, Math.round(body.pnlUsd * 100) / 100))
+        : null;
+      const pnlStr = rawPnl !== null ? `${rawPnl >= 0 ? '+' : '-'}$${Math.abs(rawPnl).toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '';
+
+      let text = '';
+      let title = 'CryptoHobo';
+      let category = 'trade';
+      let buttonLabel = '📈 Открыть биржу';
+      if (rawType === 'limit_filled') {
+        const sideLabel = side === 'sell' ? 'ПРОДАЖА' : 'ПОКУПКА';
+        title = `📌 Лимитник исполнен (${coin})`;
+        text = `📌 Лимитный ордер ${sideLabel} по ${coin} сработал в CryptoHobo! Зайди на биржу проверить позицию.`;
+        category = 'trade';
+        buttonLabel = '📈 Открыть биржу';
+      } else if (rawType === 'futures_closed') {
+        const dirLabel = side === 'short' ? 'SHORT' : 'LONG';
+        const reasonLabel = reason === 'tp' ? 'Take-Profit 🎯' : reason === 'sl' ? 'Stop-Loss 🛡️' : 'Ликвидация 💀';
+        title = `⚡ Фьючерс закрыт (${coin})`;
+        text = `⚡ Фьючерс ${dirLabel} ${coin} закрыт (${reasonLabel})${pnlStr ? `: ${pnlStr}` : ''}.`;
+        category = 'trade';
+        buttonLabel = '⚡ Открыть фьючерсы';
+      } else if (rawType === 'side_job_done') {
+        title = '💼 Подработка завершена';
+        text = `💼 Твоя подработка в CryptoHobo завершена${pnlStr ? ` (${pnlStr})` : ''}! Зайди забрать награду и запустить новую.`;
+        category = 'work';
+        buttonLabel = '💼 Открыть подработки';
+      } else {
+        title = '🏁 Спринт выходных открыт!';
+        text = '🏁 Стартовал Спринт выходных в CryptoHobo! Торгуй и играй в мини-игры за x1.35 бонус и награды уик-энда.';
+        category = 'season';
+        buttonLabel = '🏁 Открыть спринт';
+      }
+
+      void notifyPlayerViaTelegramBot(userId, text, buttonLabel, { category, title });
+      return json({ ok: true, sent: true }, 200, origin);
+    }
+
     // --- APK / Mobile Phone Notifications (Inbox + FCM device token) --------
     if (action === 'notifications/inbox' && request.method === 'GET') {
       const cutoffIso = new Date(Date.now() - 7 * 86_400_000).toISOString();
@@ -6673,10 +6765,13 @@ Deno.serve(async (request) => {
         prevState.donate && typeof prevState.donate === 'object'
           ? (prevState.donate as Record<string, unknown>)
           : {};
-      const nextFocus = Math.min(200, Math.round((Number(prevState.focus) || 0) + AD_REWARD_FOCUS));
+      const curFocus = Math.max(0, Math.round(Number(prevState.focus) || 0));
+      const nextFocus = Math.max(curFocus, Math.min(200, curFocus + AD_REWARD_FOCUS));
+      const nextAdminRev = Math.max(0, Math.floor(Number(prevState.adminRevision) || 0)) + 1;
       const nextState: Record<string, unknown> = {
         ...prevState,
         focus: nextFocus,
+        adminRevision: nextAdminRev,
         donate: {
           ...prevDonate,
           starsBalance: nextStars,
@@ -6790,9 +6885,12 @@ Deno.serve(async (request) => {
           ? (prevState.donate as Record<string, unknown>)
           : {};
       const nextBalance = Number(((Number(prevState.balance) || Number(pRow.balance) || 0) + rewardCash).toFixed(2));
+      const curAdminRev = Math.max(0, Math.floor(Number(prevState.adminRevision) || 0));
+      const nextAdminRev = rewardCash > 0 ? curAdminRev + 1 : curAdminRev;
       const nextState: Record<string, unknown> = {
         ...prevState,
         balance: nextBalance,
+        adminRevision: nextAdminRev,
         donate: {
           ...prevDonate,
           starsBalance: nextStars,
@@ -6970,7 +7068,7 @@ Deno.serve(async (request) => {
               },
               tax_mode: 'account_setting',
               product: {
-                name: `CryptoBomzh: ${sku.ruTitle}`,
+                name: `CryptoHobo: ${sku.ruTitle}`,
                 tax_category: 'standard',
                 description: sku.ruDesc,
                 type: 'custom',
@@ -7298,7 +7396,7 @@ Deno.serve(async (request) => {
       let player: Record<string, unknown> | null = null;
       const { data: playerFull, error: pErr } = await db
         .from('players')
-        .select('user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, mafia_wins, mafia_games, battleship_wins, battleship_games, created_at, updated_at')
+        .select('user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag, mafia_wins, mafia_games, battleship_wins, battleship_games, race_wins, race_podiums, race_games, race_mmr, created_at, updated_at')
         .eq('user_id', targetId)
         .maybeSingle();
       if (pErr) {
@@ -7447,6 +7545,19 @@ Deno.serve(async (request) => {
               Math.max(0, Math.trunc(Number(player.battleship_games) || 0)),
               Math.max(0, Math.trunc(Number(statsObj.battleshipGames) || 0))
             ),
+            raceWins: Math.max(
+              Math.max(0, Math.trunc(Number(player.race_wins) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.raceWins) || 0))
+            ),
+            racePodiums: Math.max(
+              Math.max(0, Math.trunc(Number(player.race_podiums) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.racePodiums) || 0))
+            ),
+            raceGames: Math.max(
+              Math.max(0, Math.trunc(Number(player.race_games) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.raceGames) || 0))
+            ),
+            raceMmr: Math.max(600, Math.trunc(Number(player.race_mmr) || Number(statsObj.raceMmr) || 1000)),
             seasonMedals,
             joinedAt: player.created_at || null,
           },
@@ -13939,12 +14050,52 @@ Deno.serve(async (request) => {
           if (typeof hr.bestLapMs === 'number' && Number.isFinite(hr.bestLapMs) && hr.bestLapMs >= 3500) {
             const lapMs = Math.round(hr.bestLapMs);
             const carClass = RACE_CAR_SPECS[hr.carId]?.carClass || 'D';
+            const { data: topRows } = await db
+              .from('race_lap_records')
+              .select('best_lap_ms')
+              .eq('track_id', trackId)
+              .eq('car_class', carClass)
+              .order('best_lap_ms', { ascending: true })
+              .limit(1);
+            const prevTopMs =
+              Array.isArray(topRows) && topRows[0]?.best_lap_ms != null
+                ? Number(topRows[0].best_lap_ms)
+                : null;
             const { data: exLap } = await db.from('race_lap_records').select('best_lap_ms').eq('user_id', uid).eq('track_id', trackId).eq('car_class', carClass).maybeSingle();
             if (!exLap || lapMs < Number(exLap.best_lap_ms)) {
               await db.from('race_lap_records').upsert({
                 user_id: uid, track_id: trackId, car_class: carClass, car_id: hr.carId,
                 best_lap_ms: lapMs, mode: raceMode, updated_at: new Date().toISOString(),
               }, { onConflict: 'user_id,track_id,car_class' });
+            }
+            if (prevTopMs !== null && lapMs < prevTopMs) {
+              try {
+                const sinceIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+                const { data: recentRec } = await db
+                  .from('chat_messages')
+                  .select('id')
+                  .eq('channel', 'global')
+                  .eq('role', 'system')
+                  .eq('sender_name', 'CryptoHobo · Рекорд')
+                  .gt('created_at', sinceIso)
+                  .limit(1);
+                if (!recentRec || recentRec.length === 0) {
+                  const trackRu = RACE_TRACKS[trackId]?.ruName || trackId;
+                  const recText = `🏆 ${hr.nick} побил абсолютный рекорд трассы «${trackRu}» (${carClass}): ${efRaceFmtLap(lapMs)} (было ${efRaceFmtLap(prevTopMs)})!`.slice(0, 195);
+                  await db.from('chat_messages').insert({
+                    channel: 'global',
+                    clan_tag: '',
+                    user_id: uid,
+                    sender_name: 'CryptoHobo · Рекорд',
+                    avatar: '🏆',
+                    role: 'system',
+                    text: recText,
+                    message_frame_id: 'msg_default',
+                  });
+                }
+              } catch {
+                // Non-critical announcement
+              }
             }
           }
         }
@@ -13967,12 +14118,34 @@ Deno.serve(async (request) => {
         let gs = room.game_state && typeof room.game_state === 'object' ? room.game_state : {};
         const now = Date.now();
         if (room.status === 'setup' && room.phase_ends_at) {
-          const endMs = new Date(room.phase_ends_at).getTime();
-          const allReady = Array.isArray(gs.racers) && gs.racers.filter((r: any) => !r.isBot).every((r: any) => r.ready);
-          if ((Number.isFinite(endMs) && now >= endMs) || allReady) {
-            const started = efPopulateBotsAndStart(gs, now);
-            const { data: upd } = await db.from('race_rooms').update({ status: 'racing', phase_ends_at: null, game_state: started, updated_at: new Date().toISOString() }).eq('id', roomId).eq('status', 'setup').select('*').maybeSingle();
-            if (upd) { room = upd; gs = started; }
+          const humans = Array.isArray(gs.racers) ? gs.racers.filter((r: any) => !r.isBot) : [];
+          if (efNormMode(room.mode) === 'ranked' && humans.length < 2) {
+            for (const h of humans) h.ready = false;
+            const { data: reverted } = await db
+              .from('race_rooms')
+              .update({ status: 'waiting', phase_ends_at: null, game_state: gs, updated_at: new Date().toISOString() })
+              .eq('id', roomId)
+              .eq('status', 'setup')
+              .select('*')
+              .maybeSingle();
+            if (reverted) {
+              room = reverted;
+              await db.from('race_messages').insert({
+                room_id: roomId,
+                user_id: null,
+                sender_name: 'Пит-Уолл',
+                avatar: '🏁',
+                text: '⏸️ Соперник вышел до старта — возвращаемся в лобби ожидания (для рейтинга нужно 2+ игрока).',
+              });
+            }
+          } else {
+            const endMs = new Date(room.phase_ends_at).getTime();
+            const allReady = humans.every((r: any) => r.ready);
+            if ((Number.isFinite(endMs) && now >= endMs) || allReady) {
+              const started = efPopulateBotsAndStart(gs, now);
+              const { data: upd } = await db.from('race_rooms').update({ status: 'racing', phase_ends_at: null, game_state: started, updated_at: new Date().toISOString() }).eq('id', roomId).eq('status', 'setup').select('*').maybeSingle();
+              if (upd) { room = upd; gs = started; }
+            }
           }
         }
         if (room.status === 'racing') {
@@ -13985,9 +14158,32 @@ Deno.serve(async (request) => {
               cur = res.state;
               if (res.raceEnded) { ended = true; break; }
             }
-            if (ended) cur = await efFinalizeRace(room, cur);
-            const { data: upd } = await db.from('race_rooms').update({ status: ended ? 'finished' : 'racing', game_state: cur, updated_at: new Date().toISOString() }).eq('id', roomId).eq('status', 'racing').select('*').maybeSingle();
-            if (upd) { room = upd; gs = cur; }
+            if (ended) {
+              // Atomically claim racing -> finished BEFORE distributing payouts so concurrent polls cannot double-pay
+              const claimedGs = { ...cur, rewardsDistributed: true };
+              const { data: claimed } = await db
+                .from('race_rooms')
+                .update({ status: 'finished', game_state: claimedGs, updated_at: new Date().toISOString() })
+                .eq('id', roomId)
+                .eq('status', 'racing')
+                .select('*')
+                .maybeSingle();
+              if (claimed) {
+                const finalized = await efFinalizeRace(room, cur);
+                await db.from('race_rooms').update({ game_state: finalized, updated_at: new Date().toISOString() }).eq('id', roomId);
+                room = { ...claimed, game_state: finalized };
+                gs = finalized;
+              } else {
+                const { data: latestRoom } = await db.from('race_rooms').select('*').eq('id', roomId).maybeSingle();
+                if (latestRoom) {
+                  room = latestRoom;
+                  gs = latestRoom.game_state && typeof latestRoom.game_state === 'object' ? latestRoom.game_state : cur;
+                }
+              }
+            } else {
+              const { data: upd } = await db.from('race_rooms').update({ status: 'racing', game_state: cur, updated_at: new Date().toISOString() }).eq('id', roomId).eq('status', 'racing').select('*').maybeSingle();
+              if (upd) { room = upd; gs = cur; }
+            }
           }
         }
         const { data: msgRows } = await db.from('race_messages').select('id, user_id, sender_name, avatar, text, created_at').eq('room_id', roomId).order('id', { ascending: false }).limit(40);
@@ -14228,6 +14424,15 @@ Deno.serve(async (request) => {
           const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(room.id), userId), efLoadRaceEconomy(userId)]);
           return json({ ok: true, room: view, myEconomy }, 200, origin);
         }
+        const { data: otherActive } = await db
+          .from('race_rooms')
+          .select('id')
+          .contains('participant_ids', [userId])
+          .neq('status', 'finished')
+          .neq('id', Number(room.id))
+          .limit(1)
+          .maybeSingle();
+        if (otherActive) return json({ ok: false, error: 'already_in_room' }, 409, origin);
         if (room.status !== 'waiting') return json({ ok: false, error: 'already_started' }, 409, origin);
         if (pIds.length >= (Number(room.max_players) || 4)) return json({ ok: false, error: 'room_full' }, 409, origin);
         if (room.password_hash && !(await efRaceVerifyPw(String(body?.password || ''), String(room.password_hash)))) {
@@ -14257,6 +14462,14 @@ Deno.serve(async (request) => {
         });
         await db.from('race_rooms').update({ participant_ids: [...pIds, userId], game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
         await db.from('race_messages').insert({ room_id: Number(room.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁', text: `👋 ${eco.displayName} выходит на стартовую решётку.` });
+        if (Number(room.host_user_id) > 0 && Number(room.host_user_id) !== userId) {
+          void notifyPlayerViaTelegramBot(
+            Number(room.host_user_id),
+            `🏎️ ${eco.displayName} зашёл в твою гоночную комнату #${room.code}! Заходи в игру, чтобы начать заезд.`,
+            '🏎️ Открыть гонку',
+            { category: 'race', title: '🏎️ Новый гонщик в комнате' }
+          );
+        }
         const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(room.id), userId), efLoadRaceEconomy(userId)]);
         return json({ ok: true, room: view, myEconomy }, 200, origin);
       }
@@ -14267,12 +14480,19 @@ Deno.serve(async (request) => {
         const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
         if (room) {
           const roomId = Number(room.id);
-          if ((room.status === 'waiting' || room.status === 'setup') && Number(room.entry_fee_usd) > 0) {
-            await efApplyRaceCashMutation(userId, Number(room.entry_fee_usd), false);
-          }
           const pIds = (Array.isArray(room.participant_ids) ? room.participant_ids.map(Number) : []).filter((x) => x !== userId);
+          let removedOk = false;
           if (pIds.length === 0) {
-            await db.from('race_rooms').delete().eq('id', roomId);
+            // Atomically delete room first so concurrent leave requests cannot double-refund entry_fee_usd
+            const { data: deleted } = await db
+              .from('race_rooms')
+              .delete()
+              .eq('id', roomId)
+              .contains('participant_ids', [userId])
+              .eq('status', room.status)
+              .select('id')
+              .maybeSingle();
+            removedOk = Boolean(deleted?.id);
           } else {
             const gs = room.game_state || { racers: [] };
             const leaving = (gs.racers || []).find((r: any) => !r.isBot && Number(r.userId) === userId);
@@ -14281,12 +14501,46 @@ Deno.serve(async (request) => {
             } else {
               gs.racers = (gs.racers || []).filter((r: any) => r.isBot || Number(r.userId) !== userId);
             }
+            const remainingHumans = (gs.racers || []).filter((r: any) => !r.isBot);
+            const revertRankedSetup =
+              room.status === 'setup' && efNormMode(room.mode) === 'ranked' && remainingHumans.length < 2;
+            if (revertRankedSetup) {
+              for (const h of remainingHumans) h.ready = false;
+            }
             const nextHost = Number(room.host_user_id) === userId ? pIds[0] : Number(room.host_user_id);
             const nextHr = (gs.racers || []).find((r: any) => !r.isBot && Number(r.userId) === nextHost);
-            await db.from('race_rooms').update({
-              host_user_id: nextHost, host_nick: nextHr?.nick || room.host_nick, host_avatar: nextHr?.avatar || room.host_avatar,
-              participant_ids: pIds, game_state: gs, updated_at: new Date().toISOString(),
-            }).eq('id', roomId);
+            const { data: updated } = await db
+              .from('race_rooms')
+              .update({
+                host_user_id: nextHost,
+                host_nick: nextHr?.nick || room.host_nick,
+                host_avatar: nextHr?.avatar || room.host_avatar,
+                participant_ids: pIds,
+                status: revertRankedSetup ? 'waiting' : room.status,
+                phase_ends_at: revertRankedSetup ? null : room.phase_ends_at,
+                game_state: gs,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', roomId)
+              .contains('participant_ids', [userId])
+              .eq('status', room.status)
+              .select('id')
+              .maybeSingle();
+            removedOk = Boolean(updated?.id);
+            if (removedOk && leaving) {
+              await db.from('race_messages').insert({
+                room_id: roomId,
+                user_id: null,
+                sender_name: 'Пит-Уолл',
+                avatar: '🏁',
+                text: revertRankedSetup
+                  ? `🚪 ${leaving.nick} покинул боксы. Возвращаемся в лобби (для рейтинга нужно 2+ игрока).`
+                  : `🚪 ${leaving.nick} покинул боксы.`,
+              });
+            }
+          }
+          if (removedOk && (room.status === 'waiting' || room.status === 'setup') && Number(room.entry_fee_usd) > 0) {
+            await efApplyRaceCashMutation(userId, Number(room.entry_fee_usd), false);
           }
         }
         const myEconomy = await efLoadRaceEconomy(userId);
@@ -14365,8 +14619,23 @@ Deno.serve(async (request) => {
             me.ersDefendTicks = durTicks;
           }
         }
-        if (ended) gs = await efFinalizeRace(room, gs);
-        await db.from('race_rooms').update({ status: ended ? 'finished' : 'racing', game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+        if (ended) {
+          // Atomically claim racing -> finished BEFORE distributing payouts so concurrent requests cannot double-pay
+          const claimedGs = { ...gs, rewardsDistributed: true };
+          const { data: claimed } = await db
+            .from('race_rooms')
+            .update({ status: 'finished', game_state: claimedGs, updated_at: new Date().toISOString() })
+            .eq('id', Number(room.id))
+            .eq('status', 'racing')
+            .select('id')
+            .maybeSingle();
+          if (claimed) {
+            const finalized = await efFinalizeRace(room, gs);
+            await db.from('race_rooms').update({ game_state: finalized, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
+          }
+        } else {
+          await db.from('race_rooms').update({ status: 'racing', game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id)).eq('status', 'racing');
+        }
         const [view, myEconomy] = await Promise.all([efBuildRaceView(Number(room.id), userId), efLoadRaceEconomy(userId)]);
         return json({ ok: true, room: view, myEconomy }, 200, origin);
       }
@@ -14380,6 +14649,9 @@ Deno.serve(async (request) => {
         const votes = new Set(Array.isArray(gs.rematchVotes) ? gs.rematchVotes : []);
         votes.add(userId);
         const humans = (gs.racers || []).filter((r: any) => !r.isBot && r.userId > 0);
+        if (efNormMode(room.mode) === 'ranked' && humans.length < 2) {
+          return json({ ok: false, error: 'need_2_humans_for_ranked' }, 400, origin);
+        }
         if (humans.every((h: any) => votes.has(Number(h.userId)))) {
           const fee = Number(room.entry_fee_usd) || 0;
           if (fee > 0) {
@@ -14425,6 +14697,18 @@ Deno.serve(async (request) => {
         if (!text) return json({ ok: false, error: 'empty_message' }, 400, origin);
         const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
         if (!room) return json({ ok: false, error: 'not_in_room' }, 404, origin);
+        const { data: recentMsg } = await db
+          .from('race_messages')
+          .select('created_at')
+          .eq('room_id', Number(room.id))
+          .eq('user_id', userId)
+          .order('id', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const lastSentMs = recentMsg?.created_at ? Date.parse(String(recentMsg.created_at)) : 0;
+        if (Number.isFinite(lastSentMs) && Date.now() - lastSentMs < 1500) {
+          return json({ ok: false, error: 'chat_rate_limited' }, 429, origin);
+        }
         const me = (room.game_state?.racers || []).find((r: any) => !r.isBot && Number(r.userId) === userId);
         await db.from('race_messages').insert({
           room_id: Number(room.id), user_id: userId, sender_name: me?.nick || 'Гонщик', avatar: me?.avatar || '🏎️', text,

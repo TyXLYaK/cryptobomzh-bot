@@ -1,5 +1,5 @@
-import React from 'react';
-import { X, User, Shield, Home, Car, Trophy, EyeOff, Calendar, MessageSquare, UserPlus, Gamepad2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, User, Trophy, EyeOff, Calendar, MessageSquare, UserPlus, Gamepad2 } from 'lucide-react';
 import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
 import type { Lang } from '../types/game';
 import type { PublicPlayerProfile } from '../utils/api';
@@ -57,14 +57,18 @@ function formatJoinDate(joinedAt: string | null, lang: Lang): string {
   });
 }
 
-function resolveClanLabel(profile: PublicPlayerProfile, isEn: boolean): string {
+function resolveClanShort(profile: PublicPlayerProfile, isEn: boolean): { icon: string; main: string; sub: string } {
   if (profile.customSyndicate?.tag && profile.customSyndicate?.name) {
-    return `${profile.customSyndicate.icon || '🛡️'} [${profile.customSyndicate.tag}] ${profile.customSyndicate.name}`;
+    return {
+      icon: profile.customSyndicate.icon || '🛡️',
+      main: `[${profile.customSyndicate.tag}]`,
+      sub: profile.customSyndicate.name,
+    };
   }
   if (profile.tag) {
-    return `🛡️ [${profile.tag}]`;
+    return { icon: '🛡️', main: `[${profile.tag}]`, sub: isEn ? 'Clan' : 'Клан' };
   }
-  return isEn ? 'Free agent' : 'Без клана';
+  return { icon: '🛡️', main: isEn ? 'None' : 'Нет', sub: isEn ? 'Free agent' : 'Свободный' };
 }
 
 export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
@@ -80,6 +84,12 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   onMessagePlayer,
   onClose,
 }) => {
+  const [tab, setTab] = useState<'overview' | 'games'>('overview');
+
+  useEffect(() => {
+    if (open) setTab('overview');
+  }, [open, profile?.id]);
+
   if (!open) return null;
 
   const isEn = lang === 'en';
@@ -90,6 +100,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const league = profile ? getLeagueProgress(profile.seasonPoints) : null;
   const activeHome = HOUSING.find((h) => h.id === profile?.housingId) || HOUSING[0];
   const activeCar = CARS.find((c) => c.id === profile?.carId) || CARS[0];
+  const clanInfo = profile ? resolveClanShort(profile, isEn) : null;
 
   return (
     <div
@@ -100,7 +111,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     >
       <div className="w-full sm:max-w-md max-h-[86vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
         {/* Top Bar */}
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="font-bold text-sm text-white flex items-center gap-2 min-w-0">
             <User className="w-4 h-4 text-sky-400 shrink-0" />
             <span className="truncate">{isEn ? 'Player Profile' : 'Профиль игрока'}</span>
@@ -115,7 +126,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-3.5 overflow-y-auto custom-scroll">
+        <div className="p-4 space-y-3 overflow-y-auto custom-scroll">
           {loading && !profile ? (
             <div className="space-y-3.5 py-2">
               <div className="flex items-center gap-3">
@@ -231,136 +242,202 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 </div>
               </div>
 
-              {/* Core Stats 2x2 Grid */}
-              <div className="grid grid-cols-2 gap-2 font-mono-num">
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
-                  <div className="text-base font-extrabold text-emerald-400">
-                    {formatUsd(profile.netWorth, 0)}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {isEn ? 'Peak:' : 'Пик:'}{' '}
-                    <span className="text-slate-200">{formatUsd(profile.peakNetWorth, 0)}</span>
-                  </div>
-                </div>
+              {/* 2-Tab Segmented Switcher */}
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+                <button
+                  type="button"
+                  onClick={() => setTab('overview')}
+                  className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition ${
+                    tab === 'overview'
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {isEn ? 'Overview' : 'Обзор'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('games')}
+                  className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition ${
+                    tab === 'games'
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {isEn ? 'Mini-Games & Medals' : 'Мини-игры и медали'}
+                </button>
+              </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">
-                    {isEn ? `Season #${profile.seasonNumber}` : `Сезон #${profile.seasonNumber}`}
-                  </div>
-                  <div className="text-base font-extrabold text-sky-300">
-                    {profile.seasonPoints.toLocaleString('en-US')} pts
-                  </div>
-                  {league && (
-                    <div className="text-[11px] text-slate-300 truncate">
-                      {league.current.icon} {isEn ? league.current.enTitle : league.current.ruTitle}
+              {tab === 'overview' ? (
+                <>
+                  {/* Core Stats 2x2 Grid */}
+                  <div className="grid grid-cols-2 gap-2 font-mono-num">
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                      <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
+                      <div className="text-base font-extrabold text-emerald-400">
+                        {formatUsd(profile.netWorth, 0)}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {isEn ? 'Peak:' : 'Пик:'}{' '}
+                        <span className="text-slate-200">{formatUsd(profile.peakNetWorth, 0)}</span>
+                      </div>
                     </div>
-                  )}
-                </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">{isEn ? 'Trading' : 'Торговля'}</div>
-                  <div className="text-base font-extrabold text-white">
-                    {profile.tradesCount}{' '}
-                    <span className="text-xs font-semibold text-slate-400">{isEn ? 'trades' : 'сд.'}</span>
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                      <div className="text-[11px] text-slate-400">
+                        {isEn ? `Season #${profile.seasonNumber}` : `Сезон #${profile.seasonNumber}`}
+                      </div>
+                      <div className="text-base font-extrabold text-sky-300">
+                        {profile.seasonPoints.toLocaleString('en-US')} pts
+                      </div>
+                      {league && (
+                        <div className="text-[11px] text-slate-300 truncate">
+                          {league.current.icon} {isEn ? league.current.enTitle : league.current.ruTitle}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                      <div className="text-[11px] text-slate-400">{isEn ? 'Trading' : 'Торговля'}</div>
+                      <div className="text-base font-extrabold text-white">
+                        {profile.tradesCount}{' '}
+                        <span className="text-xs font-semibold text-slate-400">{isEn ? 'trades' : 'сд.'}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {isEn ? 'Fut:' : 'Фьюч:'} {profile.futuresOpened} · P2P: {profile.p2pDealsCount}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                      <div className="text-[11px] text-slate-400">{isEn ? 'Progress' : 'Прогресс'}</div>
+                      <div className="text-base font-extrabold text-amber-300">
+                        {profile.achievementsCount}/{ACHIEVEMENTS.length}{' '}
+                        <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        🎖️ {profile.seasonMedals.length} · 🔥 {profile.loginStreak}
+                        {isEn ? 'd' : 'д'}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    {isEn ? 'Fut:' : 'Фьюч:'} {profile.futuresOpened} · P2P: {profile.p2pDealsCount}
+
+                  {/* Compact 3-Column Asset Tiles */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
+                      <div className="text-lg leading-none">{clanInfo?.icon}</div>
+                      <div className="text-[10px] text-slate-400">{t.navClan}</div>
+                      <div className="text-[11px] font-bold text-white truncate">{clanInfo?.main}</div>
+                      <div className="text-[10px] text-slate-500 truncate">{clanInfo?.sub}</div>
+                    </div>
+
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
+                      <div className="text-lg leading-none">{activeHome.icon}</div>
+                      <div className="text-[10px] text-slate-400">{t.housingTitle}</div>
+                      <div className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                        {isEn ? activeHome.enName : activeHome.ruName}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
+                      <div className="text-lg leading-none">{activeCar.icon}</div>
+                      <div className="text-[10px] text-slate-400">{t.carsTitle}</div>
+                      <div className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                        {isEn ? activeCar.enName : activeCar.ruName}
+                      </div>
+                    </div>
                   </div>
-                </div>
 
-                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">{isEn ? 'Progress' : 'Прогресс'}</div>
-                  <div className="text-base font-extrabold text-amber-300">
-                    {profile.achievementsCount}/{ACHIEVEMENTS.length}{' '}
-                    <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
+                  <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
+                    <span className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                      <span>{isEn ? 'In game since' : 'В игре с'}</span>
+                    </span>
+                    <span className="font-mono-num text-slate-300">{formatJoinDate(profile.joinedAt, lang)}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    🎖️ {profile.seasonMedals.length} · 🔥 {profile.loginStreak}
-                    {isEn ? 'd' : 'д'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Lifestyle & Clan Hairline List */}
-              <div className="divide-y divide-slate-800/70 border-y border-slate-800/80 text-xs">
-                <div className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
-                    <Shield className="w-3.5 h-3.5 text-sky-400" />
-                    <span>{t.navClan}</span>
-                  </span>
-                  <span className="font-semibold text-white truncate">{resolveClanLabel(profile, isEn)}</span>
-                </div>
-
-                <div className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
-                    <Home className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{t.housingTitle}</span>
-                  </span>
-                  <span className="font-semibold text-white truncate">
-                    {activeHome.icon} {isEn ? activeHome.enName : activeHome.ruName}
-                  </span>
-                </div>
-
-                <div className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
-                    <Car className="w-3.5 h-3.5 text-amber-300" />
-                    <span>{t.carsTitle}</span>
-                  </span>
-                  <span className="font-semibold text-white truncate">
-                    {activeCar.icon} {isEn ? activeCar.enName : activeCar.ruName}
-                  </span>
-                </div>
-
-                <div className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
-                    <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{isEn ? 'Daily tournament wins' : 'Победы в турнирах дня'}</span>
-                  </span>
-                  <span className="font-bold font-mono-num text-amber-300">
-                    {profile.dailyTournamentWins}
-                  </span>
-                </div>
-
-                <div className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
-                    <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>{isEn ? 'Mini-game wins' : 'Победы в мини-играх'}</span>
-                  </span>
-                  <span className="font-bold font-mono-num text-indigo-200">
-                    🎭 {profile.mafiaWins || 0} · ⚓ {profile.battleshipWins || 0}
-                  </span>
-                </div>
-
-                <div className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{isEn ? 'In game since' : 'В игре с'}</span>
-                  </span>
-                  <span className="font-mono-num text-slate-300">{formatJoinDate(profile.joinedAt, lang)}</span>
-                </div>
-              </div>
-
-              {/* Season Medals Showcase */}
-              {profile.seasonMedals.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-400">
-                    {t.eternalMedalsTitle} ({profile.seasonMedals.length})
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {profile.seasonMedals.slice(0, 6).map((m) => (
-                      <span
-                        key={m.id}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] border border-amber-500/30 text-[11px] text-amber-200 font-mono-num"
-                      >
-                        <span>{m.icon}</span>
+                </>
+              ) : (
+                <>
+                  {/* Mini-Games 3-Column Visual Cards (Racing, Mafia, Battleship) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-0.5 text-xs">
+                      <span className="font-extrabold text-white flex items-center gap-1.5">
+                        <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>{isEn ? 'Mini-Games' : 'Мини-игры'}</span>
+                      </span>
+                      <span className="text-[11px] font-mono-num font-bold text-amber-300 flex items-center gap-1">
+                        <Trophy className="w-3 h-3" />
                         <span>
-                          S{m.season} #{m.rank}
+                          {isEn ? 'Daily cups:' : 'Турниры:'} {profile.dailyTournamentWins}
                         </span>
                       </span>
-                    ))}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 font-mono-num">
+                      <div className="rounded-xl bg-[#070a12] border border-amber-500/25 p-2.5 text-center space-y-1">
+                        <div className="text-lg leading-none">🏎️</div>
+                        <div className="text-[10px] font-bold text-amber-200">{isEn ? 'Racing' : 'Гонки'}</div>
+                        <div className="text-base font-extrabold text-white">{profile.raceWins || 0}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          {isEn ? 'wins' : 'побед'} · 🏅{profile.racePodiums || 0}
+                        </div>
+                        <div className="text-[10px] text-amber-300/90 font-bold">
+                          {profile.raceMmr || 1000} MMR
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#070a12] border border-fuchsia-500/25 p-2.5 text-center space-y-1">
+                        <div className="text-lg leading-none">🎭</div>
+                        <div className="text-[10px] font-bold text-fuchsia-200">{isEn ? 'Mafia' : 'Мафия'}</div>
+                        <div className="text-base font-extrabold text-white">{profile.mafiaWins || 0}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          {isEn ? 'wins' : 'побед'}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {profile.mafiaGames || 0} {isEn ? 'games' : 'игр'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#070a12] border border-sky-500/25 p-2.5 text-center space-y-1">
+                        <div className="text-lg leading-none">⚓</div>
+                        <div className="text-[10px] font-bold text-sky-200">{isEn ? 'Battleship' : 'Морской бой'}</div>
+                        <div className="text-base font-extrabold text-white">{profile.battleshipWins || 0}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          {isEn ? 'wins' : 'побед'}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {profile.battleshipGames || 0} {isEn ? 'games' : 'игр'}
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
+
+                  {/* Season Medals Showcase */}
+                  <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-extrabold text-white">
+                      <span>{t.eternalMedalsTitle}</span>
+                      <span className="font-mono-num text-amber-300">{profile.seasonMedals.length}</span>
+                    </div>
+                    {profile.seasonMedals.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {profile.seasonMedals.slice(0, 12).map((m) => (
+                          <span
+                            key={m.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/30 text-[11px] text-amber-200 font-mono-num"
+                          >
+                            <span>{m.icon}</span>
+                            <span>
+                              S{m.season} #{m.rank}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-400">
+                        {isEn ? 'No eternal medals yet.' : 'Вечных медалей пока нет.'}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </>
           )}

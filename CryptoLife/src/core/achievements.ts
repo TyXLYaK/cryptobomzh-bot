@@ -243,6 +243,8 @@ export function evaluateAchievements(
       seasonBonusPoints: 0,
       seasonP2pProfit: 0,
       seasonPeakPoints: 0,
+      seasonPassClaimedFree: [],
+      seasonPassClaimedPro: [],
     };
   }
 

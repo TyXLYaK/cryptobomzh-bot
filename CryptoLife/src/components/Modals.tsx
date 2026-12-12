@@ -47,6 +47,8 @@ import {
   Smartphone,
   ArrowRightLeft,
   RefreshCw,
+  Clock,
+  Zap,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -54,6 +56,7 @@ import {
   CARS,
   CONTEXT_TOURS,
   COSMETICS,
+  DAILY_ALL_COMPLETE_BONUS,
   DAILY_TASKS,
   GLOSSARY,
   HOUSING,
@@ -63,10 +66,13 @@ import {
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
   UPGRADES,
+  WEEKLY_ALL_COMPLETE_BONUS,
+  WEEKLY_TASKS,
   type TourContextId,
 } from '../data/gameData';
 import { RoadmapPanel } from './NextStepCard';
 import { AvatarDisplay } from './AvatarDisplay';
+import { computeTraderStats } from '../utils/traderStats';
 import { PREMIUM_AVATARS } from '../core/donate';
 import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
@@ -89,6 +95,7 @@ import { isNativeApp } from '../utils/appUpdate';
 import {
   canClaimStreakToday,
   formatCoinQty,
+  formatCompactDurationRuEn,
   formatUsd,
   getActiveDailyEvent,
   getCareerProgress,
@@ -96,6 +103,8 @@ import {
   getGrossAssets,
   getLeagueProgress,
   getMessageFrameDef,
+  getMsUntilNextWeek,
+  getMsUntilRealMidnight,
   getNetWorth,
   getNextStreakDay,
   getPlayerClanRole,
@@ -105,6 +114,7 @@ import {
   getSeasonPoints,
   getSeasonRoiPct,
   getShopBonuses,
+  getWeekendSprintInfo,
   hasClan,
 } from '../utils/gameEngine';
 
@@ -471,7 +481,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
           {
             title: 'P2P Exchange',
             tone: 'text-indigo-300',
-            body: 'Escrow sellers have daily volume caps. Custom orders (±1.5% market band, 1.5% escrow fee) auto-fill when price is in range. Risky P2P carries real scam risk.',
+            body: 'Escrow sellers have daily volume caps. Custom orders (±2.2% market band, 0.25% escrow fee) auto-fill when price is in range. Risky P2P carries real scam risk.',
           },
           {
             title: 'City: Shop, Bank & Side Jobs',
@@ -498,7 +508,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
           {
             title: 'P2P-обменник',
             tone: 'text-indigo-300',
-            body: 'У эскроу-продавцов есть дневной лимит объёма. Свои ордера (±1.5% от рынка, комиссия 1.5%) исполняются сами. «Рисковые P2P» дают дисконт с шансом кидка.',
+            body: 'У эскроу-продавцов есть дневной лимит объёма. Свои ордера (±2.2% от рынка, комиссия 0.25%) исполняются сами. «Рисковые P2P» дают дисконт с шансом кидка.',
           },
           {
             title: 'Город: Магазин, Банк и Подработки',
@@ -610,6 +620,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   onOpenDonate,
   onOpenChangeNickname,
 }) => {
+  const [profileTab, setProfileTab] = useState<'overview' | 'stats' | 'trophies'>('overview');
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [customizeTab, setCustomizeTab] = useState<'avatar' | 'frame' | 'message'>('avatar');
   const [draftAvatar, setDraftAvatar] = useState(state.avatar);
@@ -619,6 +630,8 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   useEffect(() => {
     if (!open) {
       setCustomizeOpen(false);
+    } else {
+      setProfileTab('overview');
     }
   }, [open]);
 
@@ -662,6 +675,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   const achDone = ACHIEVEMENTS.filter((a) => Boolean(state.upgrades[`ach_${a.id}`])).length;
   const activeHome = HOUSING.find((h) => h.id === state.housingId) || HOUSING[0];
   const activeCar = CARS.find((c) => c.id === state.carId) || CARS[0];
+  const traderStats = computeTraderStats(state.tradeHistory);
 
   return (
     <div
@@ -669,11 +683,11 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
       className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <User className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="font-bold text-sm text-white truncate">
-              {isEn ? 'Player Profile' : 'Карточка профиля'}
+              {isEn ? 'Player Profile' : 'Профиль'}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -696,8 +710,8 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 space-y-3.5 overflow-y-auto custom-scroll">
-          {/* Identity Banner */}
+        {/* Fixed Compact Identity Header + Segmented Tabs */}
+        <div className="px-4 pt-3.5 pb-2.5 bg-[#090d17] border-b border-slate-800/80 space-y-3 shrink-0">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -762,188 +776,384 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
             </div>
           </div>
 
-          {/* Core Stats 2x2 Grid */}
-          <div className="grid grid-cols-2 gap-2 font-mono-num">
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-              <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
-              <div className="text-base font-extrabold text-emerald-400">{formatUsd(netWorth, 0)}</div>
-              <div className="text-[11px] text-slate-400">
-                {isEn ? 'Peak:' : 'Пик:'} <span className="text-slate-200">{formatUsd(state.peakNetWorth, 0)}</span>
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-              <div className="text-[11px] text-slate-400">
-                {isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
-              </div>
-              <div className="text-base font-extrabold text-sky-300">
-                #{seasonRank} · {seasonPts.toLocaleString('en-US')}
-              </div>
-              <div className={`text-[11px] font-semibold ${seasonRoi >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
-                ROI {seasonRoi >= 0 ? '+' : ''}
-                {seasonRoi}%
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-              <div className="text-[11px] text-slate-400">{isEn ? 'Trading' : 'Торговля'}</div>
-              <div className="text-base font-extrabold text-white">
-                {state.stats.tradesCount}{' '}
-                <span className="text-xs font-semibold text-slate-400">{isEn ? 'trades' : 'сд.'}</span>
-              </div>
-              <div className="text-[11px] text-slate-400">
-                {isEn ? 'Fut:' : 'Фьюч:'} {state.stats.futuresOpened} · P2P: {state.stats.p2pDealsCount}
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
-              <div className="text-[11px] text-slate-400">{isEn ? 'Milestones' : 'Прогресс'}</div>
-              <div className="text-base font-extrabold text-amber-300">
-                {achDone}/{ACHIEVEMENTS.length}{' '}
-                <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
-              </div>
-              <div className="text-[11px] text-slate-400">
-                🎖️ {state.seasonMedals.length} · 🔥 {state.loginStreak}
-                {isEn ? 'd' : 'д'}
-              </div>
-            </div>
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
+            {(
+              [
+                { id: 'overview', label: isEn ? 'Overview' : 'Обзор' },
+                { id: 'stats', label: isEn ? 'Stats' : 'Статистика' },
+                { id: 'trophies', label: isEn ? `Awards (${achDone})` : `Награды (${achDone})` },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setProfileTab(item.id)}
+                className={`min-h-[34px] px-2 rounded-lg text-[11px] font-extrabold transition whitespace-nowrap ${
+                  profileTab === item.id
+                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
+        </div>
 
-          {/* Lifestyle & Clan Summary (clean unboxed hairline list) */}
-          <div className="divide-y divide-slate-800/70 border-y border-slate-800/80 text-xs">
-            <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-slate-400 flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-sky-400" />
-                <span>{t.navClan}</span>
-              </span>
-              <span className="font-semibold text-white truncate">
-                {inClan
-                  ? `${syndicate.icon} [${syndicate.tag}] ${isEn ? syndicate.enName : syndicate.ruName} · ${isEn ? clanRole.en : clanRole.ru}`
-                  : isEn
-                    ? 'Free agent'
-                    : 'Без клана'}
-              </span>
-            </div>
-
-            <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-slate-400 flex items-center gap-1.5">
-                <Home className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{t.housingTitle}</span>
-              </span>
-              <span className="font-semibold text-white truncate">
-                {activeHome.icon} {isEn ? activeHome.enName : activeHome.ruName}
-              </span>
-            </div>
-
-            <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-slate-400 flex items-center gap-1.5">
-                <Car className="w-3.5 h-3.5 text-amber-300" />
-                <span>{t.carsTitle}</span>
-              </span>
-              <span className="font-semibold text-white truncate">
-                {activeCar.icon} {isEn ? activeCar.enName : activeCar.ruName}
-              </span>
-            </div>
-
-            <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-slate-400 flex items-center gap-1.5">
-                <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                <span>{isEn ? 'Daily tournament wins' : 'Победы в турнирах дня'}</span>
-              </span>
-              <span className="font-bold font-mono-num text-amber-300">{state.dailyTournamentWins}</span>
-            </div>
-
-            <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-slate-400 flex items-center gap-1.5">
-                <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" />
-                <span>{isEn ? 'Mini-game wins' : 'Победы в мини-играх'}</span>
-              </span>
-              <span className="font-bold font-mono-num text-indigo-200">
-                🎭 {state.stats.mafiaWins || 0} · ⚓ {state.stats.battleshipWins || 0}
-                {(state.stats.battleshipBotWins || 0) > 0 ? ` · 🤖 ${state.stats.battleshipBotWins}` : ''}
-              </span>
-            </div>
-          </div>
-
-          {/* Medals Showcase (if earned) */}
-          {state.seasonMedals.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-400">
-                {t.eternalMedalsTitle} ({state.seasonMedals.length})
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {state.seasonMedals.slice(0, 6).map((m) => (
-                  <span
-                    key={m.id}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] border border-amber-500/30 text-[11px] text-amber-200 font-mono-num"
-                  >
-                    <span>{m.icon}</span>
-                    <span>
-                      S{m.season} #{m.rank}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Privacy Toggle: Hide Profile From Other Players */}
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={state.profileHidden}
-              onClick={onToggleProfileHidden}
-              className="w-full flex items-center justify-between gap-3 text-left"
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                {state.profileHidden ? (
-                  <EyeOff className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                ) : (
-                  <Eye className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                )}
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-white">
-                    {isEn ? 'Hide profile from other players' : 'Скрыть профиль от других игроков'}
+        <div className="p-4 space-y-3 overflow-y-auto custom-scroll flex-1">
+          {profileTab === 'overview' && (
+            <>
+              {/* Core Stats 2x2 Grid */}
+              <div className="grid grid-cols-2 gap-2 font-mono-num">
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                  <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
+                  <div className="text-base font-extrabold text-emerald-400">{formatUsd(netWorth, 0)}</div>
+                  <div className="text-[11px] text-slate-400">
+                    {isEn ? 'Peak:' : 'Пик:'}{' '}
+                    <span className="text-slate-200">{formatUsd(state.peakNetWorth, 0)}</span>
                   </div>
-                  <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                    {state.profileHidden
-                      ? isEn
-                        ? 'Your nickname, avatar and stats appear as "Hidden Trader" in rankings and clan roster.'
-                        : 'В рейтингах и клане твои имя, аватар и статистика скрыты под маской «Скрытый трейдер».'
-                      : isEn
-                        ? 'Other players can view your nickname, avatar, league and leaderboard stats.'
-                        : 'Другие игроки видят твой ник, аватар, лигу и статистику в таблице лидеров.'}
-                  </p>
+                </div>
+
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                  <div className="text-[11px] text-slate-400">
+                    {isEn ? `Season #${seasonClock.seasonNumber}` : `Сезон #${seasonClock.seasonNumber}`}
+                  </div>
+                  <div className="text-base font-extrabold text-sky-300">
+                    #{seasonRank} · {seasonPts.toLocaleString('en-US')}
+                  </div>
+                  <div className={`text-[11px] font-semibold ${seasonRoi >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                    ROI {seasonRoi >= 0 ? '+' : ''}
+                    {seasonRoi}%
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                  <div className="text-[11px] text-slate-400">{isEn ? 'Trading' : 'Торговля'}</div>
+                  <div className="text-base font-extrabold text-white">
+                    {state.stats.tradesCount}{' '}
+                    <span className="text-xs font-semibold text-slate-400">{isEn ? 'trades' : 'сд.'}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {traderStats.closedCount > 0 ? (
+                      <>
+                        WR <span className="text-emerald-300 font-bold">{traderStats.winRatePct}%</span> · P2P{' '}
+                        {state.stats.p2pDealsCount}
+                      </>
+                    ) : (
+                      <>
+                        {isEn ? 'Fut:' : 'Фьюч:'} {state.stats.futuresOpened} · P2P {state.stats.p2pDealsCount}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 space-y-0.5">
+                  <div className="text-[11px] text-slate-400">{isEn ? 'Progress' : 'Прогресс'}</div>
+                  <div className="text-base font-extrabold text-amber-300">
+                    {achDone}/{ACHIEVEMENTS.length}{' '}
+                    <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    🎖️ {state.seasonMedals.length} · 🔥 {state.loginStreak}
+                    {isEn ? 'd' : 'д'}
+                  </div>
                 </div>
               </div>
 
-              <span
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
-                  state.profileHidden
-                    ? 'bg-amber-500/30 border-amber-400/60'
-                    : 'bg-slate-800 border-slate-700'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 rounded-full transition-transform ${
-                    state.profileHidden ? 'translate-x-5 bg-amber-300' : 'translate-x-1 bg-slate-400'
-                  }`}
-                />
-              </span>
-            </button>
+              {/* Compact Visual Asset Cards (Clan, Housing, Car) */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
+                  <div className="text-lg leading-none">{inClan ? syndicate.icon : '🛡️'}</div>
+                  <div className="text-[10px] text-slate-400">{t.navClan}</div>
+                  <div className="text-[11px] font-bold text-white truncate">
+                    {inClan ? `[${syndicate.tag}]` : isEn ? 'None' : 'Нет'}
+                  </div>
+                  <div className="text-[10px] text-slate-500 truncate">
+                    {inClan ? (isEn ? clanRole.en : clanRole.ru) : isEn ? 'Free agent' : 'Свободный'}
+                  </div>
+                </div>
 
-            {state.profileHidden && (
-              <div className="pt-2 border-t border-slate-800/80 text-[11px] text-amber-200/90 flex items-center gap-1.5">
-                <span>🕵️</span>
-                <span>
-                  {isEn
-                    ? 'Public view: Hidden Trader · Profile stats hidden'
-                    : 'Как видят другие: Скрытый трейдер · Статистика скрыта'}
-                </span>
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
+                  <div className="text-lg leading-none">{activeHome.icon}</div>
+                  <div className="text-[10px] text-slate-400">{t.housingTitle}</div>
+                  <div className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                    {isEn ? activeHome.enName : activeHome.ruName}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
+                  <div className="text-lg leading-none">{activeCar.icon}</div>
+                  <div className="text-[10px] text-slate-400">{t.carsTitle}</div>
+                  <div className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                    {isEn ? activeCar.enName : activeCar.ruName}
+                  </div>
+                </div>
               </div>
-            )}
-          </div>
+
+              {/* Privacy Toggle */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={state.profileHidden}
+                  onClick={onToggleProfileHidden}
+                  className="w-full flex items-center justify-between gap-3 text-left"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {state.profileHidden ? (
+                      <EyeOff className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    ) : (
+                      <Eye className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white">
+                        {isEn ? 'Hide profile from others' : 'Скрыть профиль от других'}
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                        {state.profileHidden
+                          ? isEn
+                            ? 'Shown as "Hidden Trader" in rankings & clan.'
+                            : 'В рейтингах и клане виден как «Скрытый трейдер».'
+                          : isEn
+                            ? 'Visible to other players in Top & clan.'
+                            : 'Другие игроки видят твой ник, лигу и статистику.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                      state.profileHidden
+                        ? 'bg-amber-500/30 border-amber-400/60'
+                        : 'bg-slate-800 border-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                        state.profileHidden ? 'translate-x-5 bg-amber-300' : 'translate-x-1 bg-slate-400'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {profileTab === 'stats' && (
+            <>
+              {/* Trader Statistics Card */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white">
+                    {isEn ? 'Trader Analytics' : 'Статистика трейдера'}
+                  </span>
+                  <span className="text-[11px] font-mono-num text-slate-400">
+                    {isEn ? `Last ${traderStats.closedCount} closed` : `Посл. ${traderStats.closedCount} закр.`}
+                  </span>
+                </div>
+
+                {traderStats.closedCount > 0 ? (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-mono-num">
+                        <span className="text-emerald-300 font-bold">
+                          {isEn ? 'Winrate' : 'Винрейт'} {traderStats.winRatePct}% ({traderStats.wins}W / {traderStats.losses}L)
+                        </span>
+                        <span
+                          className={`font-extrabold ${
+                            traderStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {traderStats.totalPnl >= 0 ? '+' : ''}
+                          {formatUsd(traderStats.totalPnl)}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-rose-500/35 overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-400 transition-all"
+                          style={{ width: `${Math.max(4, Math.min(100, traderStats.winRatePct))}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1 font-mono-num text-center">
+                      <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
+                        <div className="text-[10px] text-slate-400">{isEn ? 'Best' : 'Лучшая'}</div>
+                        <div className="text-xs font-extrabold text-emerald-400 mt-0.5">
+                          {traderStats.bestTrade && (traderStats.bestTrade.pnlUsd ?? 0) >= 0 ? '+' : ''}
+                          {formatUsd(traderStats.bestTrade?.pnlUsd ?? 0)}
+                        </div>
+                        <div className="text-[10px] text-slate-500">{traderStats.bestTrade?.coinId || '—'}</div>
+                      </div>
+
+                      <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
+                        <div className="text-[10px] text-slate-400">{isEn ? 'Worst' : 'Худшая'}</div>
+                        <div
+                          className={`text-xs font-extrabold mt-0.5 ${
+                            (traderStats.worstTrade?.pnlUsd ?? 0) < 0 ? 'text-rose-400' : 'text-slate-300'
+                          }`}
+                        >
+                          {(traderStats.worstTrade?.pnlUsd ?? 0) > 0 ? '+' : ''}
+                          {formatUsd(traderStats.worstTrade?.pnlUsd ?? 0)}
+                        </div>
+                        <div className="text-[10px] text-slate-500">{traderStats.worstTrade?.coinId || '—'}</div>
+                      </div>
+
+                      <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 py-2 px-1.5">
+                        <div className="text-[10px] text-slate-400">{isEn ? 'Avg PnL' : 'Средняя'}</div>
+                        <div
+                          className={`text-xs font-extrabold mt-0.5 ${
+                            traderStats.avgPnl >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                          }`}
+                        >
+                          {traderStats.avgPnl >= 0 ? '+' : ''}
+                          {formatUsd(traderStats.avgPnl)}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {state.stats.tradesCount} {isEn ? 'tot.' : 'всего'}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-slate-400 py-2 text-center">
+                    {isEn
+                      ? 'Close your first profitable or losing trade to see winrate & PnL stats.'
+                      : 'Закрой первую сделку на Бирже, чтобы увидеть винрейт и статистику PnL.'}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                  <span>
+                    {isEn ? 'Spot/All:' : 'Сделок:'} <strong className="text-white">{state.stats.tradesCount}</strong>
+                  </span>
+                  <span>
+                    {isEn ? 'Futures:' : 'Фьючерсы:'} <strong className="text-white">{state.stats.futuresOpened}</strong>
+                  </span>
+                  <span>
+                    P2P: <strong className="text-white">{state.stats.p2pDealsCount}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* Mini-Games 3-Column Visual Cards (Racing, Mafia, Battleship) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                    <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{isEn ? 'Mini-Games' : 'Мини-игры'}</span>
+                  </span>
+                  <span className="text-[11px] font-mono-num text-amber-300 font-bold">
+                    🏆 {isEn ? 'Daily cups:' : 'Турниры дня:'} {state.dailyTournamentWins}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 font-mono-num">
+                  <div className="rounded-xl bg-[#070a12] border border-amber-500/25 p-2.5 text-center space-y-1">
+                    <div className="text-lg leading-none">🏎️</div>
+                    <div className="text-[10px] font-bold text-amber-200">{isEn ? 'Racing' : 'Гонки'}</div>
+                    <div className="text-base font-extrabold text-white">{state.stats.raceWins || 0}</div>
+                    <div className="text-[10px] text-slate-400 leading-tight">
+                      {isEn ? 'wins' : 'побед'} · 🏅{state.stats.racePodiums || 0}
+                    </div>
+                    <div className="text-[10px] text-amber-300/90 font-bold">
+                      {state.stats.raceMmr || 1000} MMR
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#070a12] border border-fuchsia-500/25 p-2.5 text-center space-y-1">
+                    <div className="text-lg leading-none">🎭</div>
+                    <div className="text-[10px] font-bold text-fuchsia-200">{isEn ? 'Mafia' : 'Мафия'}</div>
+                    <div className="text-base font-extrabold text-white">{state.stats.mafiaWins || 0}</div>
+                    <div className="text-[10px] text-slate-400 leading-tight">
+                      {isEn ? 'wins' : 'побед'}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {state.stats.mafiaGames || 0} {isEn ? 'games' : 'игр'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#070a12] border border-sky-500/25 p-2.5 text-center space-y-1">
+                    <div className="text-lg leading-none">⚓</div>
+                    <div className="text-[10px] font-bold text-sky-200">{isEn ? 'Battleship' : 'Морской бой'}</div>
+                    <div className="text-base font-extrabold text-white">{state.stats.battleshipWins || 0}</div>
+                    <div className="text-[10px] text-slate-400 leading-tight">
+                      PvP {(state.stats.battleshipBotWins || 0) > 0 ? `· 🤖${state.stats.battleshipBotWins}` : ''}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {state.stats.battleshipGames || 0} {isEn ? 'games' : 'игр'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {profileTab === 'trophies' && (
+            <>
+              {/* Eternal Season Medals */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs font-extrabold text-white">
+                  <span>{t.eternalMedalsTitle}</span>
+                  <span className="font-mono-num text-amber-300">{state.seasonMedals.length}</span>
+                </div>
+                {state.seasonMedals.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {state.seasonMedals.slice(0, 12).map((m) => (
+                      <span
+                        key={m.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/35 text-[11px] text-amber-200 font-mono-num"
+                      >
+                        <span>{m.icon}</span>
+                        <span>
+                          S{m.season} #{m.rank}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400">
+                    {isEn
+                      ? 'Finish a 21-day season in Top-10 or reach milestones to collect eternal medals.'
+                      : 'Заверши 21-дневный сезон в рейтинге, чтобы собрать вечные медали.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Achievements Visual Grid (includes Racing, Mafia, Battleship & Trading) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-0.5 text-xs font-extrabold text-white">
+                  <span>{isEn ? 'Achievements' : 'Достижения'}</span>
+                  <span className="font-mono-num text-emerald-300">
+                    {achDone}/{ACHIEVEMENTS.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ACHIEVEMENTS.map((a) => {
+                    const unlocked = Boolean(state.upgrades[`ach_${a.id}`]);
+                    return (
+                      <div
+                        key={a.id}
+                        className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 transition ${
+                          unlocked
+                            ? 'bg-emerald-500/10 border-emerald-500/35 text-white'
+                            : 'bg-[#070a12] border-slate-800/80 text-slate-500 opacity-65'
+                        }`}
+                      >
+                        <span className={`text-base leading-none shrink-0 ${unlocked ? '' : 'grayscale'}`}>
+                          {a.icon}
+                        </span>
+                        <span className="text-[11px] font-bold leading-tight truncate flex-1">
+                          {isEn ? a.enTitle : a.ruTitle}
+                        </span>
+                        {unlocked && <span className="text-[10px] font-bold text-emerald-300 shrink-0">✓</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -1699,6 +1909,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               )}
             </div>
+            {onToggleTgNotifications && state.tgNotificationsEnabled !== false && (
+              <div className="text-[10px] text-slate-400 px-1 leading-snug">
+                {en
+                  ? 'Bot pushes: P2P deals, limit fills, futures TP/SL, Race/Mafia/Battleship rooms, clan & Weekend Sprint.'
+                  : 'Пуши бота: P2P, лимитки, TP/SL фьючерсов, комнаты гонок и мини-игр, клан и рывок выходного дня.'}
+              </div>
+            )}
           </div>
 
           {/* Utility Actions */}
@@ -1754,6 +1971,7 @@ interface DailyTasksModalProps {
   state: GameState;
   onClose: () => void;
   onClaimTask: (taskId: string) => void;
+  onClaimWeeklyTask: (taskId: string) => void;
   onClaimStreak: () => void;
 }
 
@@ -1762,56 +1980,193 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
   state,
   onClose,
   onClaimTask,
+  onClaimWeeklyTask,
   onClaimStreak,
 }) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [questTab, setQuestTab] = useState<'daily' | 'weekly'>('daily');
+  useEffect(() => {
+    if (!open) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, [open]);
+
   if (!open) return null;
+  const en = state.lang === 'en';
   const t = I18N[state.lang];
-  const dailyEv = getActiveDailyEvent(state.day);
-  const streakAvailable = canClaimStreakToday(state);
-  const nextStreakDay = getNextStreakDay(state);
+  const dailyEv = getActiveDailyEvent(state.day, nowMs);
+  const weekend = getWeekendSprintInfo(nowMs);
+  const resetMs = getMsUntilRealMidnight(nowMs);
+  const resetText = formatCompactDurationRuEn(resetMs, en);
+  const weekResetText = formatCompactDurationRuEn(getMsUntilNextWeek(nowMs), en);
+  const streakAvailable = canClaimStreakToday(state, nowMs);
+  const nextStreakDay = getNextStreakDay(state, nowMs);
+  const nextReward = STREAK_REWARDS[nextStreakDay - 1] ?? STREAK_REWARDS[0];
+  const taskCashMult = (dailyEv.dailyTaskCashMult ?? 1) * (weekend.active ? weekend.dailyQuestCashMult : 1);
+  const claimedCount = DAILY_TASKS.filter((task) => state.claimedDailyTaskIds.includes(task.id)).length;
+  const allClaimed = claimedCount >= DAILY_TASKS.length;
+  const readyDailyCount =
+    DAILY_TASKS.filter(
+      (task) => !state.claimedDailyTaskIds.includes(task.id) && (state.dailyStats[task.statKey] ?? 0) >= task.target
+    ).length + (streakAvailable ? 1 : 0);
+
+  const weeklyClaimedIds = state.claimedWeeklyTaskIds ?? [];
+  const weeklyStats = state.weeklyStats ?? { tradesWeek: 0, jobsWeek: 0, p2pWeek: 0, minigamesWeek: 0 };
+  const weeklyClaimedCount = WEEKLY_TASKS.filter((wt) => weeklyClaimedIds.includes(wt.id)).length;
+  const allWeeklyClaimed = weeklyClaimedCount >= WEEKLY_TASKS.length;
+  const readyWeeklyCount = WEEKLY_TASKS.filter(
+    (wt) => !weeklyClaimedIds.includes(wt.id) && (weeklyStats[wt.statKey] ?? 0) >= wt.target
+  ).length;
 
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
-        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Target className="w-4 h-4 text-amber-300" />
-            <span className="font-bold text-sm text-white">{t.tasksTab}</span>
+      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Target className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="font-bold text-sm text-white truncate">{t.tasksTab}</span>
+              </div>
+              <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono-num mt-0.5">
+                <Clock className="w-3 h-3 text-slate-500 shrink-0" />
+                <span>
+                  {questTab === 'daily'
+                    ? en
+                      ? `Daily reset in ${resetText}`
+                      : `Сброс дня через ${resetText}`
+                    : en
+                      ? `Weekly reset in ${weekResetText}`
+                      : `Сброс недели через ${weekResetText}`}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0c101b] border border-slate-800/90">
+            <button
+              type="button"
+              onClick={() => setQuestTab('daily')}
+              className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 ${
+                questTab === 'daily'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>{en ? 'Daily' : 'Ежедневные'}</span>
+              {readyDailyCount > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-num leading-none ${
+                    questTab === 'daily'
+                      ? 'bg-slate-950/20 text-slate-950'
+                      : 'bg-emerald-500/20 text-emerald-300'
+                  }`}
+                >
+                  {readyDailyCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuestTab('weekly')}
+              className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 ${
+                questTab === 'weekly'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>{en ? 'Weekly' : 'Недельные'}</span>
+              {readyWeeklyCount > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-num leading-none ${
+                    questTab === 'weekly'
+                      ? 'bg-slate-950/20 text-slate-950'
+                      : 'bg-amber-400/20 text-amber-300'
+                  }`}
+                >
+                  {readyWeeklyCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
-          {/* 7-Day Login Streak */}
+          {questTab === 'daily' && (
+            <>
+          {/* Weekend Sprint Banner (Active or Upcoming Countdown) */}
+          {weekend.active ? (
+            <div className="rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 p-2.5 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-200">
+                  <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}</span>
+                </div>
+                <span className="text-[10px] font-mono-num font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded-md px-1.5 py-0.5 shrink-0">
+                  {en ? `Ends in ${formatCompactDurationRuEn(weekend.remainingMs, true)}` : `Ещё ${formatCompactDurationRuEn(weekend.remainingMs, false)}`}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-200 leading-snug">
+                {en
+                  ? '+25% season points · +20% daily quest cash · +25% P2P limits · +8⚡ extra sleep energy.'
+                  : '+25% очки сезона · +20% кэш за задания · +25% лимиты P2P · +8⚡ к энергии за сон.'}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-300 font-semibold flex items-center gap-1.5 min-w-0">
+                <Zap className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                <span className="truncate">
+                  {en ? 'Weekend Sprint (Sat–Sun)' : 'Рывок выходного дня (Сб–Вс)'}
+                </span>
+              </span>
+              <span className="text-[10px] font-mono-num text-amber-300 font-bold shrink-0">
+                {en
+                  ? `in ${formatCompactDurationRuEn(weekend.nextStartsInMs, true)}`
+                  : `через ${formatCompactDurationRuEn(weekend.nextStartsInMs, false)}`}
+              </span>
+            </div>
+          )}
+
+          {/* 7-Day Real Calendar Login Streak */}
           <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                <Flame className="w-3.5 h-3.5 text-amber-400" />
-                <span>{t.streakTitle}</span>
-                <span className="text-amber-300 font-mono-num">
-                  · {state.loginStreak}
-                  {state.lang === 'en' ? 'd' : 'д'}
-                </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="truncate">{t.streakTitle}</span>
+                  <span className="text-amber-300 font-mono-num shrink-0">
+                    · {state.loginStreak}
+                    {en ? 'd' : 'д'}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {en
+                    ? '1 claim per real calendar day · missing a day resets streak'
+                    : '1 раз в реальный день · пропуск дня сбрасывает серию'}
+                </div>
               </div>
               {streakAvailable ? (
                 <button
                   type="button"
                   onClick={onClaimStreak}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-xs font-bold transition whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-xs font-bold transition whitespace-nowrap shrink-0"
                 >
-                  {t.streakClaimBtn} (+${STREAK_REWARDS[nextStreakDay - 1]?.cash ?? 35})
+                  {t.streakClaimBtn} (+${nextReward?.cash ?? 45})
                 </button>
               ) : (
-                <span className="text-[11px] text-slate-400 font-semibold">{t.streakClaimedToday}</span>
+                <span className="text-[11px] text-emerald-400/80 font-semibold shrink-0">{t.streakClaimedToday}</span>
               )}
             </div>
             <div className="grid grid-cols-7 gap-1 font-mono-num">
@@ -1821,7 +2176,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                 return (
                   <div
                     key={sr.day}
-                    className={`rounded-lg py-1.5 px-1 text-center border text-[10px] leading-tight ${
+                    className={`rounded-lg py-1.5 px-0.5 text-center border text-[10px] leading-tight ${
                       isNext
                         ? 'bg-amber-500/20 border-amber-400/60 text-amber-100 font-bold'
                         : isClaimed
@@ -1829,31 +2184,40 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                           : 'bg-slate-900/70 border-slate-800 text-slate-500'
                     }`}
                   >
-                    <div>D{sr.day}</div>
-                    <div className="mt-0.5">${sr.cash}</div>
+                    <div>{en ? `D${sr.day}` : `Д${sr.day}`}</div>
+                    <div className="mt-0.5 font-bold">${sr.cash}</div>
                   </div>
                 );
               })}
             </div>
           </div>
 
-          <div className="text-xs text-slate-300 pb-2 border-b border-slate-800/80">
-            <span className="font-bold text-indigo-300">
-              {t.dailyEventPrefix}: {state.lang === 'en' ? dailyEv.enTitle : dailyEv.ruTitle}
-            </span>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {state.lang === 'en' ? dailyEv.enDesc : dailyEv.ruDesc}
+          {/* Modern Real-Day Event */}
+          <div className="rounded-xl bg-indigo-950/25 border border-indigo-500/30 p-2.5 space-y-1">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-indigo-200 flex items-center gap-1.5 min-w-0">
+                <span>{dailyEv.icon}</span>
+                <span className="truncate">
+                  {t.dailyEventPrefix}: {en ? dailyEv.enTitle : dailyEv.ruTitle}
+                </span>
+              </span>
+              <span className="text-[10px] font-mono-num text-indigo-300/80 shrink-0">24h</span>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-snug">
+              {en ? dailyEv.enDesc : dailyEv.ruDesc}
             </p>
           </div>
 
-          <div className="space-y-2">
+          {/* Daily Quests List */}
+          <div className="space-y-2.5">
             {DAILY_TASKS.map((task) => {
               const prog = Math.min(task.target, state.dailyStats[task.statKey] || 0);
               const pct = Math.min(100, Math.round((prog / task.target) * 100));
               const claimed = state.claimedDailyTaskIds.includes(task.id);
               const canClaim = !claimed && prog >= task.target;
+              const effectiveCash = Math.round(task.rewardCash * taskCashMult);
               const rewards = [
-                `+$${task.rewardCash}`,
+                `+$${effectiveCash}`,
                 task.rewardFocus ? `⚡ +${task.rewardFocus}` : '',
                 task.rewardStress ? `🧠 ${task.rewardStress}` : '',
               ]
@@ -1861,21 +2225,21 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                 .join(' · ');
 
               return (
-                <div key={task.id} className="space-y-1.5">
+                <div key={task.id} className="rounded-xl bg-[#070a12] border border-slate-800/85 p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white truncate">
-                        {state.lang === 'en' ? task.enTitle : task.ruTitle}{' '}
+                        {en ? task.enTitle : task.ruTitle}{' '}
                         <span className="text-slate-400 font-normal font-mono-num">
                           ({prog}/{task.target})
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 truncate">
-                        {state.lang === 'en' ? task.enDesc : task.ruDesc}
+                        {en ? task.enDesc : task.ruDesc}
                       </div>
                     </div>
                     {claimed ? (
-                      <span className="text-[11px] text-slate-500 font-bold shrink-0">{t.claimedBadge}</span>
+                      <span className="text-[11px] text-emerald-400/80 font-bold shrink-0">{t.claimedBadge}</span>
                     ) : (
                       <button
                         type="button"
@@ -1898,12 +2262,144 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <span className="text-[11px] text-emerald-300 font-mono-num shrink-0">{rewards}</span>
+                    <span className="text-[11px] text-emerald-300 font-mono-num shrink-0">
+                      {rewards}
+                      {taskCashMult > 1.01 && (
+                        <span className="ml-1 text-[10px] text-amber-300 font-bold">
+                          (+{Math.round((taskCashMult - 1) * 100)}%)
+                        </span>
+                      )}
+                    </span>
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {/* All-Complete Daily Contract Bonus */}
+          <div
+            className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-[11px] ${
+              allClaimed
+                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                : 'bg-[#070a12] border-slate-800/90 text-slate-300'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="font-bold">
+                {en
+                  ? `Daily Contract (${claimedCount}/${DAILY_TASKS.length})`
+                  : `Бонус за все задания (${claimedCount}/${DAILY_TASKS.length})`}
+              </div>
+              <div className="text-[10px] text-slate-400 font-mono-num">
+                +${DAILY_ALL_COMPLETE_BONUS.cash} · +{DAILY_ALL_COMPLETE_BONUS.focus}⚡ · {DAILY_ALL_COMPLETE_BONUS.stress}🧠
+              </div>
+            </div>
+            <span className="text-[11px] font-extrabold shrink-0">
+              {allClaimed
+                ? en
+                  ? 'Claimed ✓'
+                  : 'Получено ✓'
+                : en
+                  ? `Auto on ${DAILY_TASKS.length}/${DAILY_TASKS.length}`
+                  : `Авто при ${DAILY_TASKS.length}/${DAILY_TASKS.length}`}
+            </span>
+          </div>
+            </>
+          )}
+
+          {questTab === 'weekly' && (
+            <div className="space-y-2.5">
+              <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 p-2.5 text-[11px] text-amber-100/90 leading-snug">
+                {en
+                  ? 'Weekly contracts reset every Monday at 00:00 and award both cash and Season Points.'
+                  : 'Недельные контракты обновляются каждый понедельник в 00:00 и дают кэш + очки сезона.'}
+              </div>
+
+              {WEEKLY_TASKS.map((wt) => {
+                const prog = Math.min(wt.target, weeklyStats[wt.statKey] ?? 0);
+                const pct = Math.min(100, Math.round((prog / wt.target) * 100));
+                const claimed = weeklyClaimedIds.includes(wt.id);
+                const canClaim = !claimed && prog >= wt.target;
+                return (
+                  <div
+                    key={wt.id}
+                    className="rounded-xl bg-[#070a12] border border-slate-800/85 p-2.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {en ? wt.enTitle : wt.ruTitle}{' '}
+                          <span className="text-slate-400 font-normal font-mono-num">
+                            ({prog}/{wt.target})
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {en ? wt.enDesc : wt.ruDesc}
+                        </div>
+                      </div>
+                      {claimed ? (
+                        <span className="text-[11px] text-emerald-400/80 font-bold shrink-0">
+                          {t.claimedBadge}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canClaim}
+                          onClick={() => onClaimWeeklyTask(wt.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition whitespace-nowrap ${
+                            canClaim
+                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                              : 'bg-slate-800/70 border border-slate-700/60 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          {t.claimRewardBtn}
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-amber-200 font-mono-num shrink-0">
+                        +${wt.rewardCash} · +{wt.rewardSeasonPts} pts
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div
+                className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-[11px] ${
+                  allWeeklyClaimed
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                    : 'bg-[#070a12] border-amber-500/30 text-slate-200'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="font-bold">
+                    {en
+                      ? `Weekly Mega Bonus (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`
+                      : `Бонус за все контракты (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`}
+                  </div>
+                  <div className="text-[10px] text-amber-200/90 font-mono-num">
+                    +${WEEKLY_ALL_COMPLETE_BONUS.cash} · +{WEEKLY_ALL_COMPLETE_BONUS.seasonPts} pts · +{WEEKLY_ALL_COMPLETE_BONUS.focus}⚡
+                  </div>
+                </div>
+                <span className="text-[11px] font-extrabold shrink-0">
+                  {allWeeklyClaimed
+                    ? en
+                      ? 'Claimed ✓'
+                      : 'Получено ✓'
+                    : en
+                      ? `Auto on ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`
+                      : `Авто при ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -210,7 +210,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={isExpanded}
             title={toggleLabel}
-            className="min-w-0 flex-1 text-left rounded-lg py-0.5 px-1 -mx-1 hover:bg-slate-800/40 active:bg-slate-800/60 transition"
+            className="min-w-0 flex-1 overflow-hidden text-left rounded-lg py-0.5 px-1 -mx-0.5 hover:bg-slate-800/40 active:bg-slate-800/60 transition"
           >
             <div className="flex items-center gap-1 min-w-0">
               <span className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
@@ -231,15 +231,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               )}
               {tgActive && <span className="hidden sm:inline text-[11px] font-medium text-sky-400 shrink-0">· TMA</span>}
             </div>
-            <div className="flex items-center gap-1 text-[10px] sm:text-[11px] text-slate-400 whitespace-nowrap leading-tight">
+            <div className="flex items-center gap-1 min-w-0 overflow-hidden text-[10px] sm:text-[11px] text-slate-400 whitespace-nowrap leading-tight tabular-nums">
               <span className="font-mono-num shrink-0">
-                {t.dayLabel} <strong className="text-slate-100">{state.day}</strong>
+                {state.day >= 100 ? (
+                  <>
+                    <span className="sm:hidden">{en ? 'D' : 'Д'}</span>
+                    <span className="hidden sm:inline">{t.dayLabel} </span>
+                  </>
+                ) : (
+                  <span>{t.dayLabel} </span>
+                )}
+                <strong className="text-slate-100">{state.day}</strong>
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="shrink-0">·</span>
               <span className="text-amber-300 font-bold font-mono-num shrink-0">
                 {mins}:{secs}
               </span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span aria-hidden="true" className="hidden sm:inline shrink-0">·</span>
               <span className="truncate text-slate-300 hidden sm:inline">
                 {activeHome.icon} {homeLabel}
               </span>
@@ -253,7 +261,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onClick={onOpenTour}
               title={t.tourBtn}
               aria-label={t.tourBtn}
-              className="h-8 w-8 sm:w-auto sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+              className="h-8 w-7 sm:w-auto sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
             >
               <HelpCircle className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.tourBtn}</span>
@@ -264,7 +272,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onClick={onOpenChat}
               title={t.chatTitle}
               aria-label={t.chatTitle}
-              className={`relative h-8 px-2.5 sm:px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+              className={`relative h-8 px-2 sm:px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
                 unreadDmCount > 0
                   ? 'bg-emerald-500/18 hover:bg-emerald-500/28 border-emerald-400/65 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.28)]'
                   : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/35 text-indigo-200'
@@ -305,7 +313,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       : t.sleepAction
               }
               aria-label={t.sleepAction}
-              className={`h-8 px-2 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
+              className={`h-8 px-1.5 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
                 state.sleepSecLeft > 0
                   ? 'bg-purple-600/30 border-purple-400/60 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.35)] animate-pulse'
                   : state.sleptToday
@@ -331,7 +339,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-expanded={isExpanded}
               aria-label={toggleLabel}
               title={toggleLabel}
-              className={`h-8 w-8 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
+              className={`h-8 w-7 sm:w-8 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
                 !isExpanded && hasWarningState
                   ? 'bg-rose-500/15 border-rose-400/45 text-rose-300 hover:bg-rose-500/25'
                   : !isExpanded && hasCautionState

@@ -32,17 +32,23 @@ import {
   formatCoinQty,
   formatShortTime,
   formatUsd,
+  getActiveDailyEvent,
   getFuturesPnl,
   getFuturesRawPnl,
+  getIsoWeekKey,
   getMaxFocus,
   getMaxStress,
   getNetWorth,
   getPassiveRecoveryConfig,
   getShopBonuses,
+  getSpotExecutionPrices,
   getSpotFeeRate,
+  getSpotOrderImpactSlip,
   getStatusModifiers,
+  getTodayDateKey,
   getTournamentBonusMult,
   getUpdatedAvgEntry,
+  getWeekendSprintInfo,
   getWeeklyUpkeep,
   getWhaleWaveState,
   hasClan,
@@ -63,6 +69,13 @@ interface UseSimulationLoopParams {
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
   spawnFloater: (text: string, tone: 'emerald' | 'rose' | 'amber' | 'sky') => void;
+  onBotPushEvent?: (payload: {
+    eventType: 'limit_filled' | 'futures_closed' | 'side_job_done' | 'weekend_sprint';
+    coinId?: string;
+    side?: string;
+    pnlUsd?: number;
+    reason?: 'tp' | 'sl' | 'liq';
+  }) => void;
   paused?: boolean;
 }
 
@@ -82,10 +95,14 @@ export function useSimulationLoop({
   notify,
   playSfx,
   spawnFloater,
+  onBotPushEvent,
   paused = false,
 }: UseSimulationLoopParams) {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const onBotPushEventRef = useRef(onBotPushEvent);
+  onBotPushEventRef.current = onBotPushEvent;
+  const lastWeekendNotifiedWeekRef = useRef<string | null>(null);
   const simSubTickRef = useRef(Math.floor(Date.now() / PRICE_TICK_MS));
   const localRngSeedRef = useRef(stateRef.current.rngSeed);
   const localRngCursorRef = useRef(stateRef.current.rngCounter || 0);
@@ -192,6 +209,7 @@ export function useSimulationLoop({
         let limitFilled = 0;
         let countedLimitTrades = 0;
         const feeRate = getSpotFeeRate(s);
+        const statusMods = getStatusModifiers(s);
 
         for (const ord of s.spotLimitOrders) {
           const coin = nextCoins.find((c) => c.id === ord.coinId) || nextCoins[0];
@@ -200,14 +218,23 @@ export function useSimulationLoop({
           if (triggered) {
             limitFilled += 1;
             const fillPrice = coin.price;
+            // Instant marketable limit orders (< 2.5s old) act as taker fills and incur normal slippage/impact
+            const isInstantMarketable = tickNowMs - (Number(ord.createdAtMs) || 0) < 2500;
             if (ord.side === 'buy') {
-              const effectiveBuyPrice = fillPrice * (1 + feeRate);
+              const orderUsdEst = ord.lockedUsd > 0 ? ord.lockedUsd : ord.qty * fillPrice;
+              const effectiveBuyPrice = isInstantMarketable
+                ? getSpotExecutionPrices(
+                    fillPrice,
+                    statusMods.spotSlipRate + getSpotOrderImpactSlip(s, orderUsdEst),
+                    feeRate
+                  ).buyPrice
+                : fillPrice * (1 + feeRate);
               const maxAffordableQty = effectiveBuyPrice > 0 ? ord.lockedUsd / effectiveBuyPrice : 0;
               const filledQty = Number(Math.min(ord.qty, maxAffordableQty).toFixed(6));
               const actualSpend = Number(Math.min(ord.lockedUsd, filledQty * effectiveBuyPrice).toFixed(2));
               const refund = Math.max(0, Number((ord.lockedUsd - actualSpend).toFixed(2)));
               limitCashDelta += refund;
-              if (actualSpend >= 1) countedLimitTrades += 1;
+              if (actualSpend >= 10) countedLimitTrades += 1;
               const prevQty = Number(nextHoldings[ord.coinId] || 0);
               nextAvg[ord.coinId] = getUpdatedAvgEntry(prevQty, nextAvg[ord.coinId], filledQty, effectiveBuyPrice);
               nextHoldings[ord.coinId] = Number((prevQty + filledQty).toFixed(6));
@@ -223,10 +250,17 @@ export function useSimulationLoop({
                 time: formatShortTime(),
               });
             } else {
-              const effectiveSellPrice = fillPrice * (1 - feeRate);
+              const orderUsdEst = ord.qty * fillPrice;
+              const effectiveSellPrice = isInstantMarketable
+                ? getSpotExecutionPrices(
+                    fillPrice,
+                    statusMods.spotSlipRate + getSpotOrderImpactSlip(s, orderUsdEst),
+                    feeRate
+                  ).sellPrice
+                : fillPrice * (1 - feeRate);
               const proceeds = Number((ord.qty * effectiveSellPrice).toFixed(2));
               limitCashDelta += proceeds;
-              if (proceeds >= 1) countedLimitTrades += 1;
+              if (proceeds >= 10) countedLimitTrades += 1;
               const avgCost = nextAvg[ord.coinId] ?? fillPrice;
               const realizedPnl = Number((proceeds - ord.qty * avgCost).toFixed(2));
               newTradeLogs.unshift({
@@ -264,7 +298,10 @@ export function useSimulationLoop({
               }
               if (typeof entry.pnlUsd === 'number') {
                 extraTourneyPnl += entry.pnlUsd * tInfo.mult;
-                extraSeasonPts += Math.round(entry.pnlUsd * 0.25);
+                const ev = getActiveDailyEvent(undefined, tickNowMs);
+                const weekend = getWeekendSprintInfo(tickNowMs);
+                const ptsMult = (ev.seasonPtsMult ?? 1) * weekend.seasonPtsMult;
+                extraSeasonPts += Math.round(entry.pnlUsd * 0.25 * (entry.pnlUsd > 0 ? ptsMult : 1));
               }
             }
           }
@@ -279,11 +316,26 @@ export function useSimulationLoop({
             dailyTournamentPnl: Number((s.dailyTournamentPnl + extraTourneyPnl).toFixed(2)),
             seasonBonusPoints: Math.max(0, s.seasonBonusPoints + extraSeasonPts),
             dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + countedLimitTrades },
+            weeklyStats: {
+              tradesWeek: (s.weeklyStats?.tradesWeek ?? 0) + countedLimitTrades,
+              jobsWeek: s.weeklyStats?.jobsWeek ?? 0,
+              p2pWeek: s.weeklyStats?.p2pWeek ?? 0,
+              minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
+            },
             stats: { ...s.stats, tradesCount: s.stats.tradesCount + countedLimitTrades },
           };
           shouldPersistNow = true;
           playSfx('win');
           notify(s.lang === 'en' ? 'Limit order filled!' : 'Лимитный ордер исполнен!');
+          const firstFilled = newTradeLogs[0];
+          if (firstFilled) {
+            onBotPushEventRef.current?.({
+              eventType: 'limit_filled',
+              coinId: firstFilled.coinId,
+              side: firstFilled.side,
+              pnlUsd: firstFilled.pnlUsd ?? undefined,
+            });
+          }
         }
       }
 
@@ -293,12 +345,16 @@ export function useSimulationLoop({
         const rawPricePnl = getFuturesRawPnl(s.futuresPos, nextCoins);
         const roePct = (pnl / s.futuresPos.margin) * 100;
         let closeReason: string | null = null;
+        let closeReasonCode: 'tp' | 'sl' | 'liq' | null = null;
         if (roePct <= -95) {
           closeReason = s.lang === 'en' ? 'Position liquidated!' : 'Позиция ликвидирована!';
+          closeReasonCode = 'liq';
         } else if (s.futuresPos.tpPct && roePct >= s.futuresPos.tpPct) {
           closeReason = `TP (+${s.futuresPos.tpPct}%)`;
+          closeReasonCode = 'tp';
         } else if (s.futuresPos.slPct && roePct <= -s.futuresPos.slPct) {
           closeReason = `SL (-${s.futuresPos.slPct}%)`;
+          closeReasonCode = 'sl';
         }
         if (closeReason) {
           const closedPos = s.futuresPos;
@@ -325,6 +381,12 @@ export function useSimulationLoop({
               ...s.dailyStats,
               tradesToday: s.dailyStats.tradesToday + (meaningfulMove ? 1 : 0),
             },
+            weeklyStats: {
+              tradesWeek: (s.weeklyStats?.tradesWeek ?? 0) + (meaningfulMove ? 1 : 0),
+              jobsWeek: s.weeklyStats?.jobsWeek ?? 0,
+              p2pWeek: s.weeklyStats?.p2pWeek ?? 0,
+              minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
+            },
             stats: {
               ...s.stats,
               tradesCount: s.stats.tradesCount + (meaningfulMove ? 1 : 0),
@@ -348,6 +410,15 @@ export function useSimulationLoop({
           shouldPersistNow = true;
           passiveTimersRef.current.futuresDrainSec = 0;
           passiveSecLeftRef.current.futuresDrainSecLeft = 0;
+          if (closeReasonCode) {
+            onBotPushEventRef.current?.({
+              eventType: 'futures_closed',
+              coinId: closedPos.coinId,
+              side: closedPos.side,
+              pnlUsd: pnl,
+              reason: closeReasonCode,
+            });
+          }
           playSfx(pnl >= 0 ? 'win' : 'loss');
           notify(closeReason);
         }
@@ -832,6 +903,12 @@ export function useSimulationLoop({
           stress: Math.min(curMaxStress, Math.round(s.stress + doneJob.stressGain)),
           activeSideJob: null,
           dailyStats: { ...s.dailyStats, jobsToday: s.dailyStats.jobsToday + 1 },
+          weeklyStats: {
+            tradesWeek: s.weeklyStats?.tradesWeek ?? 0,
+            jobsWeek: (s.weeklyStats?.jobsWeek ?? 0) + 1,
+            p2pWeek: s.weeklyStats?.p2pWeek ?? 0,
+            minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
+          },
         };
         shouldPersistNow = true;
         playSfx('win');
@@ -842,6 +919,10 @@ export function useSimulationLoop({
             ? `${I18N.en.jobDone}: +$${doneJob.payout}`
             : `${I18N.ru.jobDone}: +$${doneJob.payout}`
         );
+        onBotPushEventRef.current?.({
+          eventType: 'side_job_done',
+          pnlUsd: doneJob.payout,
+        });
       }
 
       // Open futures zero-energy 10s warning & automatic market close
@@ -886,8 +967,16 @@ export function useSimulationLoop({
         if (nextSleep <= 0) {
           const sb = getShopBonuses(s);
           const m = getStatusModifiers(s);
-          const focusGain = Math.max(10, Math.round((45 + sb.sleepFocusBonus) * m.recoveryMult));
-          const stressRelief = Math.max(5, Math.round((25 + sb.sleepStressRelief) * m.recoveryMult));
+          const ev = getActiveDailyEvent(undefined, tickNowMs);
+          const weekend = getWeekendSprintInfo(tickNowMs);
+          const focusGain = Math.max(
+            10,
+            Math.round((45 + sb.sleepFocusBonus + (ev.sleepFocusBonus ?? 0) + weekend.sleepBonusFocus) * m.recoveryMult)
+          );
+          const stressRelief = Math.max(
+            5,
+            Math.round((25 + sb.sleepStressRelief + (ev.sleepStressRelief ?? 0)) * m.recoveryMult)
+          );
           s = {
             ...s,
             sleepSecLeft: 0,
@@ -957,6 +1046,12 @@ export function useSimulationLoop({
             userP2pOrders: remainingOrders,
             p2pActivityLog: newLogs.slice(0, 20),
             dailyStats: { ...s.dailyStats, p2pDealsToday: s.dailyStats.p2pDealsToday + filledCount },
+            weeklyStats: {
+              tradesWeek: s.weeklyStats?.tradesWeek ?? 0,
+              jobsWeek: s.weeklyStats?.jobsWeek ?? 0,
+              p2pWeek: (s.weeklyStats?.p2pWeek ?? 0) + filledCount,
+              minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
+            },
             stats: { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + filledCount },
           };
           shouldPersistNow = true;
@@ -1077,14 +1172,58 @@ export function useSimulationLoop({
           debt: nextDebt,
           focus: Math.min(curMaxFocus, Math.round(s.focus + 15 + sb.dayFocusBonus)),
           stress: Math.max(0, Math.round(s.stress - (5 + sb.dayStressRelief))),
-          dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0 },
-          claimedDailyTaskIds: [],
+          // Keep real-calendar-day quest stats intact across 5-minute in-game day rollovers; only reset in-game P2P order limits
+          dailyStats: { ...s.dailyStats, p2pUserOrdersToday: 0 },
           p2pSellerUsedToday: {},
         };
         shouldPersistNow = true;
         playSfx('win');
       } else {
         s = { ...s, daySecLeft: nextDaySec };
+      }
+
+      // Reset Daily Quests only when the REAL calendar date rolls over (00:00 local time)
+      const realTodayKey = getTodayDateKey(new Date(tickNowMs));
+      if (s.dailyQuestDate !== realTodayKey) {
+        s = {
+          ...s,
+          dailyQuestDate: realTodayKey,
+          dailyStats: {
+            ...s.dailyStats,
+            tradesToday: 0,
+            jobsToday: 0,
+            p2pDealsToday: 0,
+            minigamesToday: 0,
+          },
+          claimedDailyTaskIds: [],
+        };
+        shouldPersistNow = true;
+      }
+
+      // Reset Weekly Contracts on Monday 00:00 local time
+      const realWeekKey = getIsoWeekKey(new Date(tickNowMs));
+      if (s.weeklyQuestKey !== realWeekKey) {
+        s = {
+          ...s,
+          weeklyQuestKey: realWeekKey,
+          weeklyStats: { tradesWeek: 0, jobsWeek: 0, p2pWeek: 0, minigamesWeek: 0 },
+          claimedWeeklyTaskIds: [],
+        };
+        shouldPersistNow = true;
+      }
+
+      // Notify once per weekend when Weekend Sprint is active
+      if (getWeekendSprintInfo(tickNowMs).active && lastWeekendNotifiedWeekRef.current !== realWeekKey) {
+        lastWeekendNotifiedWeekRef.current = realWeekKey;
+        try {
+          const storageKey = 'ch_weekend_push_week';
+          if (localStorage.getItem(storageKey) !== realWeekKey) {
+            localStorage.setItem(storageKey, realWeekKey);
+            onBotPushEventRef.current?.({ eventType: 'weekend_sprint' });
+          }
+        } catch {
+          // ignore storage errors
+        }
       }
 
       const nextClockCursor = Math.max(tickRng.cursor(), localRngCursorRef.current);

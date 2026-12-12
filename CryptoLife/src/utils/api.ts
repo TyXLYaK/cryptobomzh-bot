@@ -1884,6 +1884,10 @@ export interface PublicPlayerProfile {
   mafiaGames?: number;
   battleshipWins?: number;
   battleshipGames?: number;
+  raceWins?: number;
+  racePodiums?: number;
+  raceGames?: number;
+  raceMmr?: number;
   seasonMedals: PublicPlayerMedal[];
   joinedAt: string | null;
 }
@@ -3271,5 +3275,22 @@ export function getMarketStreamUrl(): string | null {
   return null;
 }
 
+export interface GameNotifyEventPayload {
+  eventType: 'limit_filled' | 'futures_closed' | 'side_job_done' | 'weekend_sprint';
+  coinId?: string;
+  side?: string;
+  pnlUsd?: number;
+  reason?: 'tp' | 'sl' | 'liq';
+}
 
-
+export async function notifyGameEvent(payload: GameNotifyEventPayload): Promise<void> {
+  if (!token) return;
+  try {
+    await request('/notify/event', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Non-critical background notification
+  }
+}

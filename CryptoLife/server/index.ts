@@ -7,6 +7,7 @@ import {
   handleExtraRoutes,
   notifyPlayerViaTelegramBot,
 } from './extraRoutes';
+import { handleRaceRoutes } from './raceRoutes';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 import {
   EMAIL_OTP_COOLDOWN_MS,
@@ -232,7 +233,7 @@ const PADDLE_CHECKOUT_URL = (process.env.PADDLE_CHECKOUT_URL || '').trim().repla
 const PADDLE_PRICE_MAP_RAW = (process.env.PADDLE_PRICE_MAP_JSON || '').trim();
 const SUPPORT_EMAIL_TO = (process.env.SUPPORT_EMAIL_TO || 'novellvisual@gmail.com').trim();
 const SUPPORT_EMAIL_FROM = (
-  process.env.SUPPORT_EMAIL_FROM || 'CryptoBomzh Support <onboarding@resend.dev>'
+  process.env.SUPPORT_EMAIL_FROM || 'CryptoHobo Support <onboarding@resend.dev>'
 ).trim();
 const AUTH_EMAIL_FROM = (process.env.AUTH_EMAIL_FROM || SUPPORT_EMAIL_FROM).trim();
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
@@ -242,6 +243,7 @@ const MARKET_SECRET =
   (process.env.MARKET_SECRET || process.env.SESSION_SECRET || '').trim() ||
   randomBytes(32).toString('hex');
 const ADMIN_USER_IDS = parseAdminUserIds(process.env.ADMIN_USER_IDS);
+const notifyEventCooldowns = new Map<string, number>();
 const isAdminUser = (uid: number | null): boolean => {
   if (!uid) return false;
   if (ADMIN_USER_IDS.size > 0) return ADMIN_USER_IDS.has(uid);
@@ -616,6 +618,17 @@ const server = Bun.serve({
         googleClientSecret: GOOGLE_CLIENT_SECRET,
       });
       if (extraRes) return extraRes;
+
+      const raceRes = await handleRaceRoutes({
+        req,
+        path,
+        url,
+        sendJson,
+        readJson,
+        authUserId,
+        botToken: BOT_TOKEN,
+      });
+      if (raceRes) return raceRes;
 
       // --- auth -------------------------------------------------------------
       // Валидирует initData (в проде) или выдаёт dev-сессию, затем возвращает токен.
@@ -1359,6 +1372,73 @@ const server = Bun.serve({
         return sendJson({ ok: true, enabled });
       }
 
+      if (path === '/api/notify/event' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const body = await readJson(req, 2_000);
+        if (!body || typeof body !== 'object') {
+          return sendJson({ ok: false, error: 'invalid_payload' }, 400);
+        }
+        const rawType = typeof body.eventType === 'string' ? body.eventType.trim() : '';
+        const allowedTypes = new Set(['limit_filled', 'futures_closed', 'side_job_done', 'weekend_sprint']);
+        if (!allowedTypes.has(rawType)) {
+          return sendJson({ ok: false, error: 'unsupported_event' }, 400);
+        }
+
+        const nowMs = Date.now();
+        const cooldownMs = rawType === 'weekend_sprint' ? 12 * 3_600_000 : 3 * 60_000;
+        const rateKey = `${uid}:${rawType}`;
+        const lastSentAt = notifyEventCooldowns.get(rateKey) || 0;
+        if (nowMs - lastSentAt < cooldownMs) {
+          return sendJson({ ok: true, throttled: true });
+        }
+        if (notifyEventCooldowns.size > 5_000) {
+          const cutoff = nowMs - 12 * 3_600_000;
+          for (const [k, ts] of notifyEventCooldowns.entries()) {
+            if (ts < cutoff) notifyEventCooldowns.delete(k);
+          }
+        }
+        notifyEventCooldowns.set(rateKey, nowMs);
+
+        const rawCoin = typeof body.coinId === 'string' ? body.coinId.trim().toUpperCase() : '';
+        const coin = /^[A-Z0-9]{2,6}$/.test(rawCoin) ? rawCoin : 'CRYPTO';
+        const rawSide = typeof body.side === 'string' ? body.side.trim().toLowerCase() : '';
+        const side = rawSide === 'buy' || rawSide === 'sell' || rawSide === 'long' || rawSide === 'short' ? rawSide : '';
+        const rawReason = typeof body.reason === 'string' ? body.reason.trim().toLowerCase() : '';
+        const reason = rawReason === 'tp' || rawReason === 'sl' || rawReason === 'liq' ? rawReason : '';
+        const rawPnl = typeof body.pnlUsd === 'number' && Number.isFinite(body.pnlUsd)
+          ? Math.max(-1_000_000, Math.min(1_000_000, Math.round(body.pnlUsd * 100) / 100))
+          : null;
+        const pnlStr = rawPnl !== null ? `${rawPnl >= 0 ? '+' : '-'}$${Math.abs(rawPnl).toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '';
+
+        let text = '';
+        let title = 'CryptoHobo';
+        let category = 'trade';
+        if (rawType === 'limit_filled') {
+          const sideLabel = side === 'sell' ? 'ПРОДАЖА' : 'ПОКУПКА';
+          title = `📌 Лимитник исполнен (${coin})`;
+          text = `📌 Лимитный ордер ${sideLabel} по ${coin} сработал в CryptoHobo! Зайди на биржу проверить позицию.`;
+          category = 'trade';
+        } else if (rawType === 'futures_closed') {
+          const dirLabel = side === 'short' ? 'SHORT' : 'LONG';
+          const reasonLabel = reason === 'tp' ? 'Take-Profit 🎯' : reason === 'sl' ? 'Stop-Loss 🛡️' : 'Ликвидация 💀';
+          title = `⚡ Фьючерс закрыт (${coin})`;
+          text = `⚡ Фьючерс ${dirLabel} ${coin} закрыт (${reasonLabel})${pnlStr ? `: ${pnlStr}` : ''}.`;
+          category = 'trade';
+        } else if (rawType === 'side_job_done') {
+          title = '💼 Подработка завершена';
+          text = `💼 Твоя подработка в CryptoHobo завершена${pnlStr ? ` (${pnlStr})` : ''}! Зайди забрать награду и запустить новую.`;
+          category = 'work';
+        } else {
+          title = '🏁 Спринт выходных открыт!';
+          text = '🏁 Стартовал Спринт выходных в CryptoHobo! Торгуй и играй в мини-игры за x1.35 бонус и награды уик-энда.';
+          category = 'season';
+        }
+
+        void notifyPlayerViaTelegramBot(BOT_TOKEN, uid, text, { category, title });
+        return sendJson({ ok: true, sent: true });
+      }
+
       if (path === '/api/minigames/summary' && req.method === 'GET') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
@@ -1960,7 +2040,7 @@ const server = Bun.serve({
                 },
                 tax_mode: 'account_setting',
                 product: {
-                  name: `CryptoBomzh: ${sku.enTitle || sku.ruTitle}`,
+                  name: `CryptoHobo: ${sku.enTitle || sku.ruTitle}`,
                   tax_category: 'standard',
                   description: sku.enDesc || sku.ruDesc,
                   type: 'custom',
@@ -2284,11 +2364,16 @@ const server = Bun.serve({
           mafia_games: number;
           battleship_wins: number;
           battleship_games: number;
+          race_wins: number;
+          race_podiums: number;
+          race_games: number;
+          race_mmr: number;
           created_at: string;
           updated_at: string;
         }>(
           `select user_id, display_name, avatar, net_worth, season_points, season_number, syndicate_tag,
-                  mafia_wins, mafia_games, battleship_wins, battleship_games, created_at, updated_at
+                  mafia_wins, mafia_games, battleship_wins, battleship_games,
+                  race_wins, race_podiums, race_games, race_mmr, created_at, updated_at
            from players where user_id = $1`,
           [targetId]
         );
@@ -2390,6 +2475,19 @@ const server = Bun.serve({
               Math.max(0, Math.trunc(Number(player.battleship_games) || 0)),
               Math.max(0, Math.trunc(Number(statsObj.battleshipGames) || 0))
             ),
+            raceWins: Math.max(
+              Math.max(0, Math.trunc(Number(player.race_wins) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.raceWins) || 0))
+            ),
+            racePodiums: Math.max(
+              Math.max(0, Math.trunc(Number(player.race_podiums) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.racePodiums) || 0))
+            ),
+            raceGames: Math.max(
+              Math.max(0, Math.trunc(Number(player.race_games) || 0)),
+              Math.max(0, Math.trunc(Number(statsObj.raceGames) || 0))
+            ),
+            raceMmr: Math.max(600, Math.trunc(Number(player.race_mmr) || Number(statsObj.raceMmr) || 1000)),
             seasonMedals: [],
             joinedAt: player.created_at || null,
           },
@@ -6090,7 +6188,7 @@ const server = Bun.serve({
   },
 });
 
-console.log(`[api] CryptoBomzh backend on http://localhost:${server.port} (${DEV_MODE ? 'dev' : 'prod'} mode)`);
+console.log(`[api] CryptoHobo backend on http://localhost:${server.port} (${DEV_MODE ? 'dev' : 'prod'} mode)`);
 
 const maintenanceTimer = setInterval(() => {
   pruneWebLoginFailures(Date.now());

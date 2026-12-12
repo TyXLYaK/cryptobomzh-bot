@@ -225,9 +225,71 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
     }))
     .filter((entry) => entry.remMs > 0);
 
+  const renderTryOnPanel = () => (
+    <div className="rounded-xl bg-[#070a12] border border-amber-400/35 px-2.5 py-2 flex items-center justify-between gap-2.5">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div
+          className={`w-11 h-11 rounded-xl bg-slate-900 border overflow-hidden shrink-0 flex items-center justify-center ${shownCosmetic.ringClass}`}
+        >
+          <AvatarDisplay avatar={shownAvatar} emojiClassName="text-2xl" alt={playerName} />
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="text-xs font-extrabold text-white truncate">{playerName}</span>
+            {hasVipActive(state, nowMs) && (
+              <span className="text-[11px] font-bold text-amber-300 shrink-0">★</span>
+            )}
+            {inClan && syndicate.tag && (
+              <span className={`text-[11px] font-extrabold font-mono-num shrink-0 ${shownCosmetic.accentTextClass}`}>
+                [{syndicate.tag}]
+              </span>
+            )}
+          </div>
+          <div className="text-[11px] text-slate-400 truncate mt-0.5">
+            {isTryingOn ? (
+              <span className="text-amber-300 font-semibold">
+                {isEn ? 'Try-on:' : 'Примерка:'}{' '}
+                {previewAvatarDef
+                  ? isEn
+                    ? previewAvatarDef.enTitle
+                    : previewAvatarDef.ruTitle
+                  : isEn
+                    ? shownCosmetic.enTitle
+                    : shownCosmetic.ruTitle}
+              </span>
+            ) : (
+              <span>
+                {shownCosmetic.icon} {isEn ? shownCosmetic.enTitle : shownCosmetic.ruTitle}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {isTryingOn ? (
+        <button
+          type="button"
+          onClick={() => {
+            setPreviewAvatarId(null);
+            setPreviewCosmeticId(null);
+          }}
+          className="min-h-[32px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition whitespace-nowrap"
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>{isEn ? 'Reset' : 'Сброс'}</span>
+        </button>
+      ) : (
+        <span className="text-[10px] text-slate-400 font-semibold shrink-0 flex items-center gap-1">
+          <Eye className="w-3 h-3 text-amber-300/80" />
+          <span>{isEn ? 'Try-on' : 'Примерка'}</span>
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div className="screen-enter space-y-2.5">
-      {/* Premium Shop Header + Live Try-On Bar */}
+      {/* Top Block: Premium Shop Header + Rewarded Ads + Promo Codes + Community */}
       <div className="rounded-2xl bg-[#0c101b] border border-amber-400/30 p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
           <div className="flex items-center gap-2 min-w-0">
@@ -236,67 +298,11 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
               {isEn ? 'Premium Shop' : 'Премиум магазин'}
             </h2>
           </div>
-          {isTryingOn ? (
-            <button
-              type="button"
-              onClick={() => {
-                setPreviewAvatarId(null);
-                setPreviewCosmeticId(null);
-              }}
-              className="min-h-[32px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition whitespace-nowrap"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>{isEn ? 'Reset' : 'Сброс'}</span>
-            </button>
-          ) : (
-            <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
-              ⭐ {starsBalance}
-            </span>
-          )}
+          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
+            ⭐ {starsBalance}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div
-            className={`w-11 h-11 rounded-xl bg-slate-900 border overflow-hidden shrink-0 flex items-center justify-center ${shownCosmetic.ringClass}`}
-          >
-            <AvatarDisplay avatar={shownAvatar} emojiClassName="text-2xl" alt={playerName} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 min-w-0">
-              <span className="text-xs font-extrabold text-white truncate">{playerName}</span>
-              {hasVipActive(state, nowMs) && (
-                <span className="text-[11px] font-bold text-amber-300 shrink-0">★</span>
-              )}
-              {inClan && syndicate.tag && (
-                <span className={`text-[11px] font-extrabold font-mono-num shrink-0 ${shownCosmetic.accentTextClass}`}>
-                  [{syndicate.tag}]
-                </span>
-              )}
-            </div>
-            <div className="text-[11px] text-slate-400 truncate mt-0.5">
-              {isTryingOn ? (
-                <span className="text-amber-300 font-semibold">
-                  {isEn ? 'Preview:' : 'Примерка:'}{' '}
-                  {previewAvatarDef
-                    ? isEn
-                      ? previewAvatarDef.enTitle
-                      : previewAvatarDef.ruTitle
-                    : isEn
-                      ? shownCosmetic.enTitle
-                      : shownCosmetic.ruTitle}
-                </span>
-              ) : (
-                <span>
-                  {shownCosmetic.icon} {isEn ? shownCosmetic.enTitle : shownCosmetic.ruTitle}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Earn Free Stars (Daily Capped Rewarded Ads + Promo Codes + Official Community) */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
         {!sessionReady && onRequestAuth && (
           <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-amber-100 leading-snug">
@@ -315,42 +321,55 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
           </div>
         )}
 
-        {/* Daily Rewarded Ad Row (strictly 3/day server-capped across all platforms) */}
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-2 flex items-center justify-between gap-2">
-          <div className="min-w-0 flex items-center gap-2">
-            <span className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
-              <PlayCircle className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate">
-                {isEn ? 'Watch Ad for Stars' : 'Реклама за звёзды'}
-              </div>
-              <div className="text-[11px] text-slate-400 font-mono-num truncate">
-                +{AD_REWARD_CONFIG.rewardStars} ⭐ · +{AD_REWARD_CONFIG.rewardFocus} ⚡ ·{' '}
-                {dailyAdsUsed}/{dailyAdsLimit} {isEn ? 'today' : 'сегодня'}
-              </div>
+        {/* Daily Rewarded Ad Card (strictly 3/day server-capped across all platforms) */}
+        <div className="rounded-xl bg-[#070a12] border border-amber-400/25 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <PlayCircle className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="text-xs font-extrabold text-white leading-tight">
+                {isEn ? 'Free Video Reward' : 'Награда за видео'}
+              </span>
             </div>
+            <span className="text-[11px] font-mono-num font-bold text-slate-400 shrink-0 whitespace-nowrap">
+              {dailyAdsUsed}/{dailyAdsLimit} {isEn ? 'today' : 'сегодня'}
+            </span>
           </div>
-          <button
-            type="button"
-            disabled={adButtonDisabled}
-            onClick={onWatchRewardedAd}
-            className="min-h-[34px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-xs font-extrabold font-mono-num shrink-0 transition disabled:opacity-45 whitespace-nowrap"
-          >
-            {adCountdownSec > 0
-              ? `${adCountdownSec}s...`
-              : adBusy
-                ? isEn
-                  ? 'Loading...'
-                  : 'Загрузка...'
-                : adsRemaining <= 0
-                  ? isEn
-                    ? `Done ${dailyAdsLimit}/${dailyAdsLimit}`
-                    : `Лимит ${dailyAdsLimit}/${dailyAdsLimit}`
-                  : adCooldownSec > 0
-                    ? `${adCooldownSec}s`
-                    : `+${AD_REWARD_CONFIG.rewardStars} ⭐`}
-          </button>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-mono-num font-extrabold">
+              <span className="text-amber-300 whitespace-nowrap">
+                +{AD_REWARD_CONFIG.rewardStars} ⭐ {isEn ? 'Stars' : 'звёзды'}
+              </span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="text-emerald-300 whitespace-nowrap">
+                +{AD_REWARD_CONFIG.rewardFocus} ⚡ {isEn ? 'Energy' : 'энергия'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={adButtonDisabled}
+              onClick={onWatchRewardedAd}
+              className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap active:scale-95"
+            >
+              {adCountdownSec > 0 ? (
+                <span className="font-mono-num">{adCountdownSec}s...</span>
+              ) : adBusy ? (
+                <span>{isEn ? 'Loading...' : 'Загрузка...'}</span>
+              ) : adsRemaining <= 0 ? (
+                <span className="font-mono-num">
+                  {isEn ? `Limit ${dailyAdsLimit}/${dailyAdsLimit}` : `Лимит ${dailyAdsLimit}/${dailyAdsLimit}`}
+                </span>
+              ) : adCooldownSec > 0 ? (
+                <span className="font-mono-num">{adCooldownSec}s</span>
+              ) : (
+                <>
+                  <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{isEn ? 'Watch Ad' : 'Смотреть рекламу'}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Promo Code Input Row */}
@@ -434,6 +453,9 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
       {/* TAB 1: EXCLUSIVE AVATARS */}
       {tab === 'avatars' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
+          {/* Live Try-On right above Avatar items */}
+          {renderTryOnPanel()}
+
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
               {filterOptions.map((opt) => {
@@ -598,7 +620,10 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
           </div>
 
           {framesSubtab === 'profile' ? (
-            <div className="grid grid-cols-2 gap-2">
+            <>
+              {/* Live Try-On right above Profile Frame items */}
+              {renderTryOnPanel()}
+              <div className="grid grid-cols-2 gap-2">
               {profileFrameSkus.map((sku) => {
                 const owned = Boolean(
                   sku.cosmeticId && state.unlockedCosmetics.includes(sku.cosmeticId)
@@ -695,7 +720,8 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                   </div>
                 );
               })}
-            </div>
+              </div>
+            </>
           ) : (
             <>
               {/* Compact Live Chat Bubble Preview */}

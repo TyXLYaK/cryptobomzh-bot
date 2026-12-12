@@ -826,6 +826,79 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     }
   };
 
+  const handleQuickMatch = async () => {
+    if (!hasOnlineSession || submittingCreate || joiningCode !== null) return;
+    setSubmittingCreate(true);
+    try {
+      const listRes = await fetchBattleshipRooms();
+      const latest = listRes?.ok && listRes.rooms ? listRes.rooms : rooms;
+      if (listRes?.ok && listRes.rooms) setRooms(listRes.rooms);
+
+      const rejoined = latest.find((rm) => rm.isJoined);
+      if (rejoined) {
+        const res = await joinBattleshipRoomRemote(rejoined.code, '');
+        if (res.ok && res.room) {
+          playSfx('nav');
+          setBotMatch(null);
+          setRoom(res.room);
+          setDisplaySecLeft(res.room.secLeft);
+          setMyRoomCode(res.room.code);
+          if (res.room.status === 'placing' && res.room.me.myShips.length === 0) {
+            setDraftShips(generateRandomFleet());
+          }
+          return;
+        }
+      }
+
+      const candidate = latest.find(
+        (rm) => rm.status === 'waiting' && !rm.hasPassword && !rm.guestUserId
+      );
+      if (candidate) {
+        const res = await joinBattleshipRoomRemote(candidate.code, '');
+        if (res.ok && res.room) {
+          playSfx('nav');
+          setBotMatch(null);
+          setRoom(res.room);
+          setDisplaySecLeft(res.room.secLeft);
+          setMyRoomCode(res.room.code);
+          if (res.room.status === 'placing' && res.room.me.myShips.length === 0) {
+            setDraftShips(generateRandomFleet());
+          }
+          notify(
+            isEn
+              ? `Quick Match: joined "${candidate.title}"!`
+              : `Быстрый подбор: зашли в бой «${candidate.title}»!`
+          );
+          return;
+        }
+      }
+
+      const res = await createBattleshipRoomRemote({
+        title: isEn ? 'Quick Naval Duel' : 'Быстрый морской бой',
+        isPublic: true,
+        password: '',
+        turnSec: 35,
+      });
+      if (res.ok && res.room) {
+        playSfx('work');
+        setBotMatch(null);
+        setRoom(res.room);
+        setDisplaySecLeft(res.room.secLeft);
+        setMyRoomCode(res.room.code);
+        setDraftShips(generateRandomFleet());
+        notify(
+          isEn
+            ? `No open duel — created public table [${res.room.code}]!`
+            : `Открытых дуэлей не было — создан публичный стол [${res.room.code}]!`
+        );
+      } else {
+        notify(mapBsError(res.error, isEn));
+      }
+    } finally {
+      setSubmittingCreate(false);
+    }
+  };
+
   const executeLeaveRoom = async () => {
     if (!room) return;
     setLeaveConfirmOpen(false);
@@ -1883,12 +1956,12 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
           {/* Invite Strip (Waiting) */}
           {room.status === 'waiting' && (
-            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-1.5">
+            <div className="pt-2 border-t border-slate-800/80 flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={inviteCooldownLeft > 0}
                 onClick={() => handleBroadcastInvite('global')}
-                className="flex-1 min-w-[110px] h-8 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="flex-1 min-w-0 h-8 px-2 sm:px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
               >
                 <Megaphone className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                 <span className="truncate">
@@ -1904,7 +1977,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                   type="button"
                   disabled={inviteCooldownLeft > 0}
                   onClick={() => handleBroadcastInvite('clan')}
-                  className="h-8 px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                  className="h-8 px-2 sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
                 >
                   <Shield className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
                   <span>{isEn ? 'Clan' : 'Клан'}</span>
@@ -1913,10 +1986,10 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={handleTelegramShare}
-                className="h-8 px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="h-8 px-2 sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
               >
                 <Share2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                <span>Telegram</span>
+                <span>{isEn ? 'Share' : 'ТГ'}</span>
               </button>
             </div>
           )}
@@ -2289,6 +2362,16 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             </button>
           </div>
         </div>
+
+        <button
+          type="button"
+          disabled={!hasOnlineSession || submittingCreate || joiningCode !== null}
+          onClick={() => void handleQuickMatch()}
+          className="w-full h-10 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+        >
+          <Zap className="w-4 h-4 shrink-0" />
+          <span>{isEn ? 'Quick Match (PvP)' : 'Быстрый подбор (PvP)'}</span>
+        </button>
 
         <div className="grid grid-cols-2 gap-2">
           <button

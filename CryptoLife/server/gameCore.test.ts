@@ -292,10 +292,37 @@ describe('spot, limit & futures anti-abuse', () => {
     expect(smallRepay.ok).toBe(true);
     expect(smallRepay.state.stress).toBe(borrowed.state.stress);
 
-    // Substantial repayment (>= $20) grants stress relief
-    const realRepay = applyCommand(smallRepay.state, { type: 'repay', amount: 25 }, { coins });
-    expect(realRepay.ok).toBe(true);
-    expect(realRepay.state.stress).toBeLessThan(smallRepay.state.stress);
+    // Partial $25 repayment on $145 debt still does NOT grant stress relief (blocks borrow-$150 / repay-$20x7 stress wipe)
+    const partialRepay = applyCommand(smallRepay.state, { type: 'repay', amount: 25 }, { coins });
+    expect(partialRepay.ok).toBe(true);
+    expect(partialRepay.state.stress).toBe(smallRepay.state.stress);
+
+    // Full debt payoff (>= $20) grants stress relief, while net stress over borrow+repay stays >= 0
+    const fullRepay = applyCommand(partialRepay.state, { type: 'repay', amount: 120 }, { coins });
+    expect(fullRepay.ok).toBe(true);
+    expect(fullRepay.state.debt).toBe(0);
+    expect(fullRepay.state.stress).toBeLessThan(partialRepay.state.stress);
+    expect(fullRepay.state.stress).toBeGreaterThan(state.stress);
+  });
+
+  test('P2P commands block risky micro-dust spam and cap risky spend to offer size', () => {
+    const coins = createInitialCoins();
+    const state = { ...createInitialState(), balance: 10000, focus: 100 };
+
+    // Risky P2P rejects < $10 micro-spam
+    const tinyRisky = applyCommand(state, { type: 'buyRiskyP2P', offerId: 'sc1', amountUsd: 0.05 }, { coins });
+    expect(tinyRisky.ok).toBe(false);
+
+    // Escrow P2P < $10 while seller cap > $10 does not farm p2pDealsToday
+    const microEscrow = applyCommand(state, { type: 'buyEscrowP2P', sellerId: 's1', amountUsd: 1 }, { coins });
+    expect(microEscrow.ok).toBe(true);
+    expect(microEscrow.state.dailyStats.p2pDealsToday).toBe(0);
+    expect(microEscrow.state.stats.p2pDealsCount).toBe(0);
+
+    // Normal >= $10 Escrow P2P counts as a deal
+    const realEscrow = applyCommand(state, { type: 'buyEscrowP2P', sellerId: 's1', amountUsd: 25 }, { coins });
+    expect(realEscrow.ok).toBe(true);
+    expect(realEscrow.state.dailyStats.p2pDealsToday).toBe(1);
   });
 
   test('anti-cheat blocks zero-activity seasonBonusPoints inflation and dailyTournamentPnl forgery', () => {

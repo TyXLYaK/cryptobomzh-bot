@@ -17,7 +17,7 @@ import {
   LifeBuoy,
   Gamepad2,
 } from 'lucide-react';
-import { DAILY_TASKS, I18N } from '../data/gameData';
+import { DAILY_TASKS, I18N, WEEKLY_TASKS } from '../data/gameData';
 import type {
   CitySubtab,
   Coin,
@@ -97,9 +97,15 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     { id: 'clans', label: t.navClan, icon: <Shield className="w-4 h-4" /> },
   ];
 
-  const readyTasksCount = DAILY_TASKS.filter(
-    (task) => !state.claimedDailyTaskIds.includes(task.id) && state.dailyStats[task.statKey] >= task.target
-  ).length;
+  const readyTasksCount =
+    DAILY_TASKS.filter(
+      (task) => !state.claimedDailyTaskIds.includes(task.id) && (state.dailyStats[task.statKey] ?? 0) >= task.target
+    ).length +
+    WEEKLY_TASKS.filter(
+      (task) =>
+        !(state.claimedWeeklyTaskIds ?? []).includes(task.id) &&
+        ((state.weeklyStats?.[task.statKey] ?? 0) >= task.target)
+    ).length;
   const readyTotalCount = readyTasksCount + (canClaimStreakToday(state) ? 1 : 0);
   const inClan = hasClan(state);
   const unreadClanAnn = inClan && hasUnreadClanAnnouncement(state);

@@ -6,6 +6,7 @@ import {
   CLOTHES,
   CONSUMABLES,
   COSMETICS,
+  DAILY_ALL_COMPLETE_BONUS,
   DAILY_TASKS,
   DAY_SECONDS,
   HOUSING,
@@ -13,9 +14,12 @@ import {
   MESSAGE_FRAMES,
   NEWS_ITEMS,
   P2P_SELLERS,
+  SEASON_PASS_TIERS,
   STREAK_REWARDS,
   STREET_EVENTS,
   UPGRADES,
+  WEEKLY_ALL_COMPLETE_BONUS,
+  WEEKLY_TASKS,
 } from '../data/gameData';
 import {
   canClaimStreakToday,
@@ -26,13 +30,16 @@ import {
   formatShortTime,
   formatUsd,
   generateSystemScamP2POffers,
+  getActiveDailyEvent,
   getAvailableBankLoan,
   getAvailableLeverages,
   getActionFocusCost,
   getBankLoanLimit,
   getClanLevelProgress,
+  getEffectiveP2pSellerDailyLimit,
   getFuturesPnl,
   getFuturesRawPnl,
+  getIsoWeekKey,
   getMaxBankRepay,
   getMaxFocus,
   getMaxLimitOrders,
@@ -40,6 +47,8 @@ import {
   getNetWorth,
   getNextStreakDay,
   getPlayerClanRoleId,
+  getSeasonClockState,
+  getSeasonPoints,
   getShopBonuses,
   getSpotExecutionPrices,
   getSpotFeeRate,
@@ -51,6 +60,8 @@ import {
   getTournamentBonusMult,
   getUpdatedAvgEntry,
   getUtcDateKey,
+  getWeekendSprintInfo,
+  getYesterdayDateKey,
   hasClan,
   isUserOrderFillable,
 } from '../utils/gameEngine';
@@ -71,6 +82,7 @@ import {
   getDailyCashPacksUsed,
   getDonateSku,
   getPremiumAvatar,
+  hasSeasonPassPro,
 } from './donate';
 import {
   canBindReferralCode,
@@ -115,7 +127,9 @@ export type GameCommand =
   | { type: 'repay'; amount: number }
   | { type: 'sideJob'; job: SideJobId; nowMs: number }
   | { type: 'sleep' }
-  | { type: 'claimTask'; taskId: string }
+  | { type: 'claimTask'; taskId: string; nowMs?: number }
+  | { type: 'claimWeeklyTask'; taskId: string; nowMs?: number }
+  | { type: 'claimSeasonPassTier'; tier: number; track: 'free' | 'pro'; nowMs?: number }
   | { type: 'buyRiskyP2P'; offerId: string; amountUsd: number }
   | { type: 'resolveStreetEvent'; choice: 'a' | 'b' }
   | { type: 'spotTrade'; side: SpotSide; qty: number; nowMs: number }
@@ -517,7 +531,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'invalid', { ru: 'Мин. платёж $1', en: 'Min repayment $1' });
       }
       const nextDebt = Math.max(0, round2(state.debt - pay));
-      const earnsRelief = pay >= 20 || (nextDebt === 0 && pay >= 5);
+      const earnsRelief = nextDebt === 0 && pay >= 20;
       return {
         ok: true,
         sfx: 'cash',
@@ -605,20 +619,151 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (
         !task ||
         state.claimedDailyTaskIds.includes(task.id) ||
-        state.dailyStats[task.statKey] < task.target
+        (state.dailyStats[task.statKey] ?? 0) < task.target
       ) {
         return { ok: false, state, error: 'invalid' };
       }
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const ev = getActiveDailyEvent(undefined, nowMs);
+      const weekend = getWeekendSprintInfo(nowMs);
+      const cashMult = (ev.dailyTaskCashMult ?? 1) * weekend.dailyQuestCashMult;
+      const baseCash = Math.round(task.rewardCash * cashMult);
+      const nextClaimed = [...state.claimedDailyTaskIds, task.id];
+      const allCompleted = DAILY_TASKS.every((dt) => nextClaimed.includes(dt.id));
+      const bonusCash = allCompleted ? Math.round(DAILY_ALL_COMPLETE_BONUS.cash * cashMult) : 0;
+      const bonusFocus = allCompleted ? DAILY_ALL_COMPLETE_BONUS.focus : 0;
+      const bonusStress = allCompleted ? DAILY_ALL_COMPLETE_BONUS.stress : 0;
+      const totalCash = baseCash + bonusCash;
       return {
         ok: true,
         sfx: 'cash',
-        msg: { ru: I18N.ru.taskClaimed, en: I18N.en.taskClaimed },
+        msg: allCompleted
+          ? {
+              ru: `Все ежедневные задания выполнены! +$${totalCash} (вкл. бонус +$${bonusCash})`,
+              en: `All daily quests complete! +$${totalCash} (incl. +$${bonusCash} bonus)`,
+            }
+          : {
+              ru: `${I18N.ru.taskClaimed} +$${totalCash}`,
+              en: `${I18N.en.taskClaimed} +$${totalCash}`,
+            },
         state: {
           ...state,
-          claimedDailyTaskIds: [...state.claimedDailyTaskIds, task.id],
-          balance: round2(state.balance + task.rewardCash),
-          focus: clampFocus(state, state.focus + task.rewardFocus),
-          stress: clampStress(state, state.stress + task.rewardStress),
+          dailyQuestDate: state.dailyQuestDate || getTodayDateKey(new Date(nowMs)),
+          claimedDailyTaskIds: nextClaimed,
+          balance: round2(state.balance + totalCash),
+          focus: clampFocus(state, state.focus + task.rewardFocus + bonusFocus),
+          stress: clampStress(state, state.stress + task.rewardStress + bonusStress),
+        },
+      };
+    }
+
+    case 'claimWeeklyTask': {
+      const task = WEEKLY_TASKS.find((t) => t.id === cmd.taskId);
+      const claimed = state.claimedWeeklyTaskIds ?? [];
+      const weekly = state.weeklyStats ?? { tradesWeek: 0, jobsWeek: 0, p2pWeek: 0, minigamesWeek: 0 };
+      if (!task || claimed.includes(task.id) || (weekly[task.statKey] ?? 0) < task.target) {
+        return { ok: false, state, error: 'invalid' };
+      }
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const nextClaimed = [...claimed, task.id];
+      const allCompleted = WEEKLY_TASKS.every((wt) => nextClaimed.includes(wt.id));
+      const totalCash = task.rewardCash + (allCompleted ? WEEKLY_ALL_COMPLETE_BONUS.cash : 0);
+      const totalSeasonPts = task.rewardSeasonPts + (allCompleted ? WEEKLY_ALL_COMPLETE_BONUS.seasonPts : 0);
+      const totalFocus = task.rewardFocus + (allCompleted ? WEEKLY_ALL_COMPLETE_BONUS.focus : 0);
+      const totalStress = task.rewardStress + (allCompleted ? WEEKLY_ALL_COMPLETE_BONUS.stress : 0);
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: allCompleted
+          ? {
+              ru: `Недельный контракт закрыт полностью! +$${totalCash} · +${totalSeasonPts} очков сезона`,
+              en: `Weekly contract completed! +$${totalCash} · +${totalSeasonPts} season pts`,
+            }
+          : {
+              ru: `Недельный контракт выполнен! +$${totalCash} · +${totalSeasonPts} очков сезона`,
+              en: `Weekly contract claimed! +$${totalCash} · +${totalSeasonPts} season pts`,
+            },
+        state: {
+          ...state,
+          weeklyQuestKey: state.weeklyQuestKey || getIsoWeekKey(new Date(nowMs)),
+          claimedWeeklyTaskIds: nextClaimed,
+          balance: round2(state.balance + totalCash),
+          seasonBonusPoints: Math.max(0, Math.round((state.seasonBonusPoints || 0) + totalSeasonPts)),
+          focus: clampFocus(state, state.focus + totalFocus),
+          stress: clampStress(state, state.stress + totalStress),
+        },
+      };
+    }
+
+    case 'claimSeasonPassTier': {
+      const tierDef = SEASON_PASS_TIERS.find((t) => t.tier === cmd.tier);
+      if (!tierDef) return fail(state, 'invalid');
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const nw = getNetWorth(state, ctx.coins);
+      const seasonPts = getSeasonPoints(state, nw);
+      if (seasonPts < tierDef.points) {
+        return fail(state, 'locked', {
+          ru: `Нужно ${tierDef.points.toLocaleString('en-US')} очков сезона`,
+          en: `Requires ${tierDef.points.toLocaleString('en-US')} season points`,
+        });
+      }
+      if (cmd.track === 'pro' && !hasSeasonPassPro(state)) {
+        return fail(state, 'locked', {
+          ru: 'Нужен Сезонный пропуск PRO',
+          en: 'Season Pass PRO required',
+        });
+      }
+      const claimedFree = state.seasonPassClaimedFree ?? [];
+      const claimedPro = state.seasonPassClaimedPro ?? [];
+      if (cmd.track === 'free' && claimedFree.includes(tierDef.tier)) {
+        return fail(state, 'already');
+      }
+      if (cmd.track === 'pro' && claimedPro.includes(tierDef.tier)) {
+        return fail(state, 'already');
+      }
+      const reward = cmd.track === 'pro' ? tierDef.pro : tierDef.free;
+      const nextBoosts = { ...state.donate.activeBoosts };
+      if (reward.boostId && reward.boostHours) {
+        const curUntil = Math.max(nowMs, nextBoosts[reward.boostId] ?? 0);
+        nextBoosts[reward.boostId] = curUntil + reward.boostHours * 3_600_000;
+      }
+      const partsRu: string[] = [];
+      const partsEn: string[] = [];
+      if (reward.cash) {
+        partsRu.push(`+$${reward.cash}`);
+        partsEn.push(`+$${reward.cash}`);
+      }
+      if (reward.focus) {
+        partsRu.push(`+${reward.focus}⚡`);
+        partsEn.push(`+${reward.focus}⚡`);
+      }
+      if (reward.stress) {
+        partsRu.push(`${reward.stress}🧠`);
+        partsEn.push(`${reward.stress}🧠`);
+      }
+      if (reward.boostId && reward.boostHours) {
+        partsRu.push(`буст ${reward.boostHours}ч`);
+        partsEn.push(`${reward.boostHours}h boost`);
+      }
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `Пропуск · Уровень ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsRu.join(' · ')}`,
+          en: `Pass Tier ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsEn.join(' · ')}`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance + (reward.cash ?? 0)),
+          focus: reward.focus ? clampFocus(state, state.focus + reward.focus) : state.focus,
+          stress: reward.stress ? clampStress(state, state.stress + reward.stress) : state.stress,
+          donate: reward.boostId
+            ? { ...state.donate, activeBoosts: nextBoosts }
+            : state.donate,
+          seasonPassClaimedFree:
+            cmd.track === 'free' ? [...claimedFree, tierDef.tier] : claimedFree,
+          seasonPassClaimedPro:
+            cmd.track === 'pro' ? [...claimedPro, tierDef.tier] : claimedPro,
         },
       };
     }
@@ -709,6 +854,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
               ...state.dailyStats,
               tradesToday: state.dailyStats.tradesToday + (countsAsTrade ? 1 : 0),
             },
+            weeklyStats: {
+              tradesWeek: (state.weeklyStats?.tradesWeek ?? 0) + (countsAsTrade ? 1 : 0),
+              jobsWeek: state.weeklyStats?.jobsWeek ?? 0,
+              p2pWeek: state.weeklyStats?.p2pWeek ?? 0,
+              minigamesWeek: state.weeklyStats?.minigamesWeek ?? 0,
+            },
             stats: {
               ...state.stats,
               tradesCount: state.stats.tradesCount + (countsAsTrade ? 1 : 0),
@@ -747,7 +898,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           lastSpotTradeAtMs: cmd.nowMs,
           unlockedCosmetics: nextUnlocked,
           dailyTournamentPnl: round2(state.dailyTournamentPnl + realizedPnl * tInfo.mult),
-          seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(realizedPnl * 0.25)),
+          seasonBonusPoints: Math.max(
+            0,
+            state.seasonBonusPoints +
+              Math.round(
+                realizedPnl *
+                  0.25 *
+                  (realizedPnl > 0
+                    ? (getActiveDailyEvent(state.day, cmd.nowMs).seasonPtsMult ?? 1) *
+                      getWeekendSprintInfo(cmd.nowMs).seasonPtsMult
+                    : 1)
+              )
+          ),
           clanXp:
             hasClan(state) && countsAsTrade && realizedPnl > 0
               ? state.clanXp + Math.max(4, Math.min(28, Math.round(realizedPnl * 0.4)))
@@ -770,6 +932,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           dailyStats: {
             ...state.dailyStats,
             tradesToday: state.dailyStats.tradesToday + (countsAsTrade ? 1 : 0),
+          },
+          weeklyStats: {
+            tradesWeek: (state.weeklyStats?.tradesWeek ?? 0) + (countsAsTrade ? 1 : 0),
+            jobsWeek: state.weeklyStats?.jobsWeek ?? 0,
+            p2pWeek: state.weeklyStats?.p2pWeek ?? 0,
+            minigamesWeek: state.weeklyStats?.minigamesWeek ?? 0,
           },
           stats: {
             ...state.stats,
@@ -1019,7 +1187,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           stress: clampStress(state, state.stress + stressDelta),
           unlockedCosmetics: nextUnlocked,
           dailyTournamentPnl: round2(state.dailyTournamentPnl + pnl * tInfo.mult),
-          seasonBonusPoints: Math.max(0, state.seasonBonusPoints + Math.round(pnl * 0.25)),
+          seasonBonusPoints: Math.max(
+            0,
+            state.seasonBonusPoints +
+              Math.round(
+                pnl *
+                  0.25 *
+                  (pnl > 0
+                    ? (getActiveDailyEvent(state.day, cmd.nowMs).seasonPtsMult ?? 1) *
+                      getWeekendSprintInfo(cmd.nowMs).seasonPtsMult
+                    : 1)
+              )
+          ),
           clanXp:
             hasClan(state) && meaningfulMove && pnl > 0
               ? state.clanXp + Math.max(5, Math.min(35, Math.round(pnl * 0.45)))
@@ -1027,6 +1206,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           dailyStats: {
             ...state.dailyStats,
             tradesToday: state.dailyStats.tradesToday + (meaningfulMove ? 1 : 0),
+          },
+          weeklyStats: {
+            tradesWeek: (state.weeklyStats?.tradesWeek ?? 0) + (meaningfulMove ? 1 : 0),
+            jobsWeek: state.weeklyStats?.jobsWeek ?? 0,
+            p2pWeek: state.weeklyStats?.p2pWeek ?? 0,
+            minigamesWeek: state.weeklyStats?.minigamesWeek ?? 0,
           },
           stats: {
             ...state.stats,
@@ -1057,7 +1242,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!seller) return fail(state, 'invalid');
       const coin = ctx.coins.find((c) => c.id === seller.coinId) || ctx.coins[0];
       const used = Number(state.p2pSellerUsedToday[seller.id] || 0);
-      const remaining = Math.max(0, seller.dailyUsdLimit - used);
+      const effectiveSellerLimit = getEffectiveP2pSellerDailyLimit(seller.dailyUsdLimit);
+      const remaining = Math.max(0, effectiveSellerLimit - used);
       const spend = round2(Math.min(remaining, Math.max(0, cmd.amountUsd)));
       if (spend <= 0.5) {
         return fail(state, 'limit', {
@@ -1078,6 +1264,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const prevAvg = state.avgEntryPrices[coin.id] || coin.price;
       const effectivePrice = qty > 0 ? spend / qty : unitPrice;
       const stressAdd = m.highStress || m.isDrained || m.isBurnout ? 1 : 0;
+      const countsAsDeal = spend >= 10 || remaining <= 10;
       const text = `${seller.nick}: +${formatCoinQty(qty, coin.id)} ${coin.name}`;
       return {
         ok: true,
@@ -1094,8 +1281,20 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             [coin.id]: getUpdatedAvgEntry(prevQty, prevAvg, qty, effectivePrice),
           },
           p2pSellerUsedToday: { ...state.p2pSellerUsedToday, [seller.id]: round2(used + spend) },
-          dailyStats: { ...state.dailyStats, p2pDealsToday: state.dailyStats.p2pDealsToday + 1 },
-          stats: { ...state.stats, p2pDealsCount: state.stats.p2pDealsCount + 1 },
+          dailyStats: {
+            ...state.dailyStats,
+            p2pDealsToday: state.dailyStats.p2pDealsToday + (countsAsDeal ? 1 : 0),
+          },
+          weeklyStats: {
+            tradesWeek: state.weeklyStats?.tradesWeek ?? 0,
+            jobsWeek: state.weeklyStats?.jobsWeek ?? 0,
+            p2pWeek: (state.weeklyStats?.p2pWeek ?? 0) + (countsAsDeal ? 1 : 0),
+            minigamesWeek: state.weeklyStats?.minigamesWeek ?? 0,
+          },
+          stats: {
+            ...state.stats,
+            p2pDealsCount: state.stats.p2pDealsCount + (countsAsDeal ? 1 : 0),
+          },
           p2pActivityLog: [
             { day: state.day, text: `${text} (${formatUsd(spend)})` },
             ...state.p2pActivityLog,
@@ -1139,7 +1338,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const fillableNow = isUserOrderFillable(cmd.side, cleanRate, coin.price);
       const msg: LocalizedText = fillableNow
         ? { ru: 'Ордер размещён в очередь эскроу', en: 'Order posted to escrow queue' }
-        : { ru: 'Размещён (курс вне ±1.5% — ждёт цену)', en: 'Posted (outside ±1.5% band — waiting)' };
+        : { ru: 'Размещён (курс вне ±2.2% — ждёт цену)', en: 'Posted (outside ±2.2% band — waiting)' };
 
       if (cmd.side === 'buy') {
         if (state.balance < totalUsd) return fail(state, 'noMoney', noMoneyMsg);
@@ -1574,23 +1773,25 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     case 'claimStreak': {
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       if (!canClaimStreakToday(state, nowMs)) return { ok: false, state, error: 'already' };
-      const streakDay = getNextStreakDay(state, nowMs);
-      const reward = STREAK_REWARDS[streakDay - 1] || STREAK_REWARDS[0];
-      const todayKey = getTodayDateKey(new Date(nowMs));
+      const refDate = new Date(nowMs);
+      const todayKey = getTodayDateKey(refDate);
+      const yesterdayKey = getYesterdayDateKey(refDate);
+      const rewardDay = getNextStreakDay(state, nowMs);
+      const reward = STREAK_REWARDS[rewardDay - 1] || STREAK_REWARDS[0];
+      const nextStreakCount =
+        state.lastStreakClaimDate === yesterdayKey ? Math.max(1, state.loginStreak) + 1 : 1;
       return {
         ok: true,
         sfx: 'cash',
         msg: {
-          ru: `Стрик дня ${streakDay}! +$${reward.cash}`,
-          en: `Day ${streakDay} streak! +$${reward.cash}`,
+          ru: `Стрик входа (${nextStreakCount} дн.)! +$${reward.cash}`,
+          en: `Login streak (Day ${nextStreakCount})! +$${reward.cash}`,
         },
         state: {
           ...state,
-          loginStreak: state.lastStreakClaimDate ? streakDay : 1,
+          loginStreak: nextStreakCount,
           lastStreakClaimDate: todayKey,
           balance: round2(state.balance + reward.cash),
-          focus: clampFocus(state, state.focus + reward.focus),
-          stress: clampStress(state, state.stress + reward.stress),
         },
       };
     }
@@ -1600,22 +1801,32 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const bucket = Math.floor(Math.max(0, DAY_SECONDS - state.daySecLeft) / 60);
       const offer = generateSystemScamP2POffers(state.day, bucket).find((o) => o.id === cmd.offerId);
       if (!offer) return { ok: false, state, error: 'invalid' };
-      const amount = cmd.amountUsd;
-      if (!Number.isFinite(amount) || amount <= 0) return { ok: false, state, error: 'invalid' };
+      const coin = ctx.coins.find((c) => c.id === offer.coinId) || ctx.coins[0];
+      const unitPrice = coin.price * offer.priceMult;
+      const maxOfferUsd = round2(Math.max(10, offer.qty * unitPrice));
+      const rawAmount = cmd.amountUsd;
+      if (!Number.isFinite(rawAmount) || rawAmount < 10) {
+        return fail(state, 'invalid', { ru: 'Мин. сумма сделки $10', en: 'Min deal amount $10' });
+      }
+      const amount = round2(Math.min(rawAmount, maxOfferUsd));
       if (state.balance < amount) return fail(state, 'noMoney', noMoneyMsg);
       const focusCost = getActionFocusCost(state, BALANCE.focusCosts.p2pRisky);
       if (state.focus < focusCost) {
         return fail(state, 'noFocus', notEnoughFocusMsg(focusCost, state.focus));
       }
 
-      const coin = ctx.coins.find((c) => c.id === offer.coinId) || ctx.coins[0];
       const mods = getStatusModifiers(state);
       const sb = getShopBonuses(state);
       const scamChance = Math.max(0.05, Math.min(0.75, offer.scamChance + mods.p2pScamBonus));
-      const unitPrice = coin.price * offer.priceMult;
       const qty = Number((amount / unitPrice).toFixed(6));
       const common = {
         dailyStats: { ...state.dailyStats, p2pDealsToday: state.dailyStats.p2pDealsToday + 1 },
+        weeklyStats: {
+          tradesWeek: state.weeklyStats?.tradesWeek ?? 0,
+          jobsWeek: state.weeklyStats?.jobsWeek ?? 0,
+          p2pWeek: (state.weeklyStats?.p2pWeek ?? 0) + 1,
+          minigamesWeek: state.weeklyStats?.minigamesWeek ?? 0,
+        },
         stats: { ...state.stats, p2pDealsCount: state.stats.p2pDealsCount + 1 },
       };
 
@@ -2137,6 +2348,33 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
               ...state.donate,
               dailyCashPacksDate: todayUtc,
               dailyCashPacksCount: usedToday + 1,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.category === 'pass' && sku.seasonPass) {
+        const curSeason = getSeasonClockState(nowMs).seasonNumber;
+        if ((state.donate.seasonPassProSeason ?? 0) === curSeason) {
+          return fail(state, 'already', {
+            ru: 'Сезонный пропуск PRO уже активен в этом сезоне',
+            en: 'Season Pass PRO is already active this season',
+          });
+        }
+        return {
+          ok: true,
+          sfx: 'win',
+          msg: {
+            ru: `Активирован «${sku.ruTitle}» на Сезон #${curSeason}!`,
+            en: `Activated "${sku.enTitle}" for Season #${curSeason}!`,
+          },
+          state: {
+            ...state,
+            donate: {
+              ...state.donate,
+              seasonPassProSeason: curSeason,
               totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
               claimedChargeIds: nextChargeIds,
             },

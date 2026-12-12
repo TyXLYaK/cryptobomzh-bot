@@ -56,6 +56,7 @@ import {
   getStatusModifiers,
   getWhaleWaveState,
 } from '../utils/gameEngine';
+import { computeTraderStats } from '../utils/traderStats';
 
 interface MarketPanelProps {
   state: GameState;
@@ -173,6 +174,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
   const activeCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
   const [limitPriceInput, setLimitPriceInput] = useState<string>(() => String(activeCoin.price));
+  const [historyCoinFilter, setHistoryCoinFilter] = useState<string>('ALL');
+  const [historyKindFilter, setHistoryKindFilter] = useState<'all' | 'spot' | 'futures' | 'limit'>('all');
 
   const pctChange =
     activeCoin.prevPrice > 0 ? ((activeCoin.price - activeCoin.prevPrice) / activeCoin.prevPrice) * 100 : 0;
@@ -1062,7 +1065,35 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-1.5" data-tour="market-futures-cta">
+              <div className="space-y-1.5" data-tour="market-futures-cta">
+                {effectiveFutMargin > 0 && (() => {
+                  const notional = effectiveFutMargin * state.leverage;
+                  const liqMovePct = 90 / Math.max(1, state.leverage);
+                  const tpNum = Number(tpInput) > 0 ? Number(tpInput) : null;
+                  const slNum = Number(slInput) > 0 ? Number(slInput) : null;
+                  return (
+                    <div className="rounded-lg bg-[#070a12]/90 border border-slate-800/80 px-2.5 py-1 flex items-center justify-between gap-2 text-[10px] font-mono-num">
+                      <span className="text-slate-300 truncate">
+                        {state.lang === 'en' ? 'Size' : 'Объём'}:{' '}
+                        <strong className="text-white">{formatUsd(notional, 0)}</strong>
+                        {tpNum ? (
+                          <span className="text-emerald-300 ml-1.5">
+                            TP +{formatUsd((effectiveFutMargin * tpNum) / 100, 0)}
+                          </span>
+                        ) : null}
+                        {slNum ? (
+                          <span className="text-rose-300 ml-1.5">
+                            SL -{formatUsd((effectiveFutMargin * slNum) / 100, 0)}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-amber-300 font-bold shrink-0">
+                        {state.lang === 'en' ? 'Liq' : 'Ликв.'} ±{liqMovePct.toFixed(1)}%
+                      </span>
+                    </div>
+                  );
+                })()}
+                <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() =>
@@ -1097,6 +1128,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     {formatUsd(effectiveFutMargin, Number.isInteger(effectiveFutMargin) ? 0 : 2)}
                   </span>
                 </button>
+                </div>
               </div>
             )}
           </div>
@@ -1591,6 +1623,56 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               ))}
             </div>
 
+            {/* Live 1-Line Pre-Trade Order Preview */}
+            {clampedSpotQty > 0 && (() => {
+              const execPrice =
+                effectiveSpotMode === 'limit' && parsedLimitPrice > 0
+                  ? parsedLimitPrice
+                  : spotSide === 'buy'
+                    ? activeCoin.price * (1 + totalMarketSlip)
+                    : activeCoin.price * Math.max(0.01, 1 - totalMarketSlip);
+              const grossUsd = clampedSpotQty * execPrice;
+              const feeUsd = grossUsd * spotFeeRate;
+              const totalOrNet = spotSide === 'buy' ? grossUsd + feeUsd : Math.max(0, grossUsd - feeUsd);
+              const breakevenPrice = (execPrice * (1 + spotFeeRate)) / Math.max(0.0001, 1 - spotFeeRate);
+              const avgEntry = state.avgEntryPrices[activeCoin.id] || 0;
+              const estPnl = spotSide === 'sell' && avgEntry > 0 ? totalOrNet - clampedSpotQty * avgEntry : null;
+
+              return (
+                <div className="rounded-lg bg-[#070a12]/90 border border-slate-800/80 px-2.5 py-1 flex items-center justify-between gap-2 text-[10px] font-mono-num">
+                  <span className="text-slate-300 truncate">
+                    {spotSide === 'buy'
+                      ? state.lang === 'en'
+                        ? 'Total'
+                        : 'Спишется'
+                      : state.lang === 'en'
+                        ? 'Receive'
+                        : 'Получишь'}
+                    :{' '}
+                    <strong className="text-white">{formatUsd(totalOrNet)}</strong>
+                    <span className="text-slate-500">
+                      {' '}
+                      ({state.lang === 'en' ? 'fee' : 'ком.'} {formatUsd(feeUsd)})
+                    </span>
+                  </span>
+                  {spotSide === 'buy' ? (
+                    <span className="text-sky-300 font-bold shrink-0">
+                      {state.lang === 'en' ? 'B/E' : 'В плюс'} {formatUsdUnit(breakevenPrice)}
+                    </span>
+                  ) : estPnl !== null ? (
+                    <span
+                      className={`font-bold shrink-0 ${
+                        estPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                      }`}
+                    >
+                      PnL {estPnl >= 0 ? '+' : ''}
+                      {formatUsd(estPnl)}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })()}
+
             {/* Compact Summary + Primary Confirm CTA */}
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <div className="text-[11px] font-mono-num min-w-0 leading-tight">
@@ -1708,79 +1790,204 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         )}
       </div>
 
-      {/* Trade History with Realized PnL (shown once player makes a trade or exits onboarding) */}
-      {(!isRookieMarket || state.tradeHistory.length > 0) && (
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
-        <button
-          type="button"
-          onClick={() => setShowTradeHistory((v) => !v)}
-          className="w-full flex items-center justify-between gap-2 text-left"
-        >
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
-            <History className="w-4 h-4 text-sky-300" />
-            <span>{t.tradeHistoryTitle}</span>
-            <span className="text-xs text-slate-400 font-mono-num">({state.tradeHistory.length})</span>
-          </div>
-          <span className="text-xs text-slate-400">{showTradeHistory ? '▾' : '▸'}</span>
-        </button>
+      {/* Trade History with Realized PnL, Winrate Summary & Coin/Kind Filters */}
+      {(!isRookieMarket || state.tradeHistory.length > 0) && (() => {
+        const historyCoins = Array.from(new Set(state.tradeHistory.map((e) => e.coinId)));
+        const filteredHistory = state.tradeHistory.filter((entry) => {
+          if (historyCoinFilter !== 'ALL' && entry.coinId !== historyCoinFilter) return false;
+          if (historyKindFilter !== 'all' && entry.kind !== historyKindFilter) return false;
+          return true;
+        });
+        const histStats = computeTraderStats(filteredHistory);
 
-        {showTradeHistory && (
-          <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scroll">
-            {state.tradeHistory.length === 0 ? (
-              <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-xs text-slate-400 text-center">
-                {t.emptyHistory}
-              </div>
-            ) : (
-              state.tradeHistory.slice(0, 12).map((entry) => {
-                const hasPnl = typeof entry.pnlUsd === 'number';
-                const isProfit = (entry.pnlUsd ?? 0) >= 0;
-                return (
-                  <div
-                    key={entry.id}
-                    className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
+        return (
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setShowTradeHistory((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-white min-w-0">
+                <History className="w-4 h-4 text-sky-300 shrink-0" />
+                <span className="truncate">{t.tradeHistoryTitle}</span>
+                <span className="text-xs text-slate-400 font-mono-num">({state.tradeHistory.length})</span>
+                {histStats.closedCount > 0 && !showTradeHistory && (
+                  <span
+                    className={`text-[11px] font-mono-num font-bold shrink-0 ${
+                      histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <div className="text-white font-bold truncate">
-                        {entry.kind === 'futures'
-                          ? `${entry.side.toUpperCase()} ${entry.coinId} x${entry.leverage ?? 1}`
-                          : `${entry.kind === 'limit' ? 'LIMIT ' : ''}${entry.side.toUpperCase()} ${formatCoinQty(entry.qty, entry.coinId)} ${entry.coinId}`}
+                    · WR {histStats.winRatePct}%
+                  </span>
+                )}
+              </div>
+              <span className="text-xs text-slate-400 shrink-0">{showTradeHistory ? '▾' : '▸'}</span>
+            </button>
+
+            {showTradeHistory && (
+              <div className="space-y-2.5">
+                {state.tradeHistory.length > 0 && (
+                  <>
+                    {/* Compact Trader Summary Strip */}
+                    {histStats.closedCount > 0 && (
+                      <div className="grid grid-cols-4 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] border border-slate-800/80 py-2 text-center font-mono-num">
+                        <div className="px-1">
+                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Winrate' : 'Винрейт'}</div>
+                          <div className="text-xs font-extrabold text-emerald-300">{histStats.winRatePct}%</div>
+                        </div>
+                        <div className="px-1">
+                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Net PnL' : 'Итог'}</div>
+                          <div
+                            className={`text-xs font-extrabold ${
+                              histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {histStats.totalPnl >= 0 ? '+' : ''}
+                            {formatUsd(histStats.totalPnl, 0)}
+                          </div>
+                        </div>
+                        <div className="px-1">
+                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Best' : 'Лучшая'}</div>
+                          <div className="text-xs font-extrabold text-emerald-400">
+                            {histStats.bestTrade && (histStats.bestTrade.pnlUsd ?? 0) >= 0 ? '+' : ''}
+                            {formatUsd(histStats.bestTrade?.pnlUsd ?? 0, 0)}
+                          </div>
+                        </div>
+                        <div className="px-1">
+                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Avg' : 'Средн.'}</div>
+                          <div
+                            className={`text-xs font-extrabold ${
+                              histStats.avgPnl >= 0 ? 'text-sky-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {histStats.avgPnl >= 0 ? '+' : ''}
+                            {formatUsd(histStats.avgPnl, 0)}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400">
-                        D{entry.day} · {entry.time} · @{formatUsdUnit(entry.price)}
+                    )}
+
+                    {/* Filter Controls: Kind + Coin */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                        {(
+                          [
+                            { id: 'all', label: state.lang === 'en' ? 'All' : 'Все' },
+                            { id: 'spot', label: state.lang === 'en' ? 'Spot' : 'Спот' },
+                            { id: 'futures', label: state.lang === 'en' ? 'Futures' : 'Фьючерсы' },
+                            { id: 'limit', label: state.lang === 'en' ? 'Limit' : 'Лимитки' },
+                          ] as const
+                        ).map((k) => (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() => setHistoryKindFilter(k.id)}
+                            className={`min-h-[28px] px-2.5 rounded-lg text-[11px] font-bold shrink-0 transition whitespace-nowrap border ${
+                              historyKindFilter === k.id
+                                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                                : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {k.label}
+                          </button>
+                        ))}
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {hasPnl ? (
-                        <span className={`font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {isProfit ? '+' : ''}
-                          {formatUsd(entry.pnlUsd ?? 0)}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">{formatUsd(entry.qty * entry.price)}</span>
+
+                      {historyCoins.length > 1 && (
+                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                          <button
+                            type="button"
+                            onClick={() => setHistoryCoinFilter('ALL')}
+                            className={`min-h-[26px] px-2 rounded-md text-[10px] font-mono-num font-bold shrink-0 transition border ${
+                              historyCoinFilter === 'ALL'
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {state.lang === 'en' ? 'All coins' : 'Все монеты'}
+                          </button>
+                          {historyCoins.map((cid) => (
+                            <button
+                              key={cid}
+                              type="button"
+                              onClick={() => setHistoryCoinFilter(cid)}
+                              className={`min-h-[26px] px-2 rounded-md text-[10px] font-mono-num font-bold shrink-0 transition border ${
+                                historyCoinFilter === cid
+                                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                  : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {cid}
+                            </button>
+                          ))}
+                        </div>
                       )}
-                      {hasPnl && (
-                        <button
-                          type="button"
-                          onClick={() => onShareTrade(entry)}
-                          title={t.shareBtn}
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
-                            isProfit
-                              ? 'bg-indigo-600/20 hover:bg-indigo-600/35 border-indigo-400/40 text-indigo-200'
-                              : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-200'
-                          }`}
+                    </div>
+                  </>
+                )}
+
+                <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scroll">
+                  {filteredHistory.length === 0 ? (
+                    <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-xs text-slate-400 text-center">
+                      {state.tradeHistory.length === 0
+                        ? t.emptyHistory
+                        : state.lang === 'en'
+                          ? 'No trades match this filter'
+                          : 'Нет сделок по этому фильтру'}
+                    </div>
+                  ) : (
+                    filteredHistory.slice(0, 20).map((entry) => {
+                      const hasPnl = typeof entry.pnlUsd === 'number';
+                      const isProfit = (entry.pnlUsd ?? 0) >= 0;
+                      return (
+                        <div
+                          key={entry.id}
+                          className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
                         >
-                          <Share2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
+                          <div className="min-w-0">
+                            <div className="text-white font-bold truncate">
+                              {entry.kind === 'futures'
+                                ? `${entry.side.toUpperCase()} ${entry.coinId} x${entry.leverage ?? 1}`
+                                : `${entry.kind === 'limit' ? 'LIMIT ' : ''}${entry.side.toUpperCase()} ${formatCoinQty(entry.qty, entry.coinId)} ${entry.coinId}`}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              D{entry.day} · {entry.time} · @{formatUsdUnit(entry.price)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {hasPnl ? (
+                              <span className={`font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {isProfit ? '+' : ''}
+                                {formatUsd(entry.pnlUsd ?? 0)}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">{formatUsd(entry.qty * entry.price)}</span>
+                            )}
+                            {hasPnl && (
+                              <button
+                                type="button"
+                                onClick={() => onShareTrade(entry)}
+                                title={t.shareBtn}
+                                className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                                  isProfit
+                                    ? 'bg-indigo-600/20 hover:bg-indigo-600/35 border-indigo-400/40 text-indigo-200'
+                                    : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-200'
+                                }`}
+                              >
+                                <Share2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
             )}
           </div>
-        )}
-      </div>
-      )}
+        );
+      })()}
 
       <ConfirmDialog
         open={Boolean(confirm)}

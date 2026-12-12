@@ -29,6 +29,7 @@ import {
   Vote,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   buildMafiaRolePool,
@@ -442,6 +443,74 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
       setPromptPasswordValue('');
     } else {
       notify(mapMafiaError(res.error, isEn));
+    }
+  };
+
+  const handleQuickMatch = async () => {
+    if (!hasOnlineSession || submittingCreate || joiningCode !== null) return;
+    setSubmittingCreate(true);
+    try {
+      const listRes = await fetchMafiaRooms();
+      const latest = listRes?.ok && listRes.rooms ? listRes.rooms : rooms;
+      if (listRes?.ok && listRes.rooms) setRooms(listRes.rooms);
+
+      const rejoined = latest.find((rm) => rm.isJoined);
+      if (rejoined) {
+        const res = await joinMafiaRoomRemote(rejoined.code, '');
+        if (res.ok && res.room) {
+          playSfx('nav');
+          setRoom(res.room);
+          setDisplaySecLeft(res.room.secLeft);
+          setMyRoomCode(res.room.code);
+          return;
+        }
+      }
+
+      const candidates = latest
+        .filter((rm) => rm.status === 'lobby' && !rm.hasPassword && rm.playerCount < rm.maxPlayers)
+        .sort((a, b) => b.playerCount - a.playerCount);
+
+      if (candidates.length > 0) {
+        const best = candidates[0];
+        const res = await joinMafiaRoomRemote(best.code, '');
+        if (res.ok && res.room) {
+          playSfx('nav');
+          setRoom(res.room);
+          setDisplaySecLeft(res.room.secLeft);
+          setMyRoomCode(res.room.code);
+          notify(
+            isEn
+              ? `Quick Match: joined "${best.title}"!`
+              : `Быстрый подбор: зашли за стол «${best.title}»!`
+          );
+          return;
+        }
+      }
+
+      const res = await createMafiaRoomRemote({
+        title: isEn ? 'Quick Crypto Mafia' : 'Быстрая Крипто-Мафия',
+        isPublic: true,
+        password: '',
+        maxPlayers: 6,
+        discussSec: 60,
+        nightSec: 30,
+        revealRoleOnDeath: true,
+      });
+      if (res.ok && res.room) {
+        playSfx('work');
+        setRoom(res.room);
+        setDisplaySecLeft(res.room.secLeft);
+        setMyRoomCode(res.room.code);
+        notify(
+          isEn
+            ? `No open table — created public room [${res.room.code}]!`
+            : `Открытых столов не было — создан публичный стол [${res.room.code}]!`
+        );
+      } else {
+        notify(mapMafiaError(res.error, isEn));
+      }
+    } finally {
+      setSubmittingCreate(false);
     }
   };
 
@@ -911,12 +980,12 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
 
           {/* Invite Buttons Strip (Lobby) */}
           {room.status === 'lobby' && (
-            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-1.5">
+            <div className="pt-2 border-t border-slate-800/80 flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={inviteCooldownLeft > 0}
                 onClick={() => handleBroadcastInvite('global')}
-                className="flex-1 min-w-[120px] h-8 px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="flex-1 min-w-0 h-8 px-2 sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
               >
                 <Megaphone className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
                 <span className="truncate">
@@ -924,7 +993,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                     ? `${isEn ? 'Wait' : 'Ждать'} ${inviteCooldownLeft}s`
                     : isEn
                       ? 'Invite in Chat'
-                      : 'Позвать в общий чат'}
+                      : 'В общий чат'}
                 </span>
               </button>
               {hasClan && (
@@ -932,19 +1001,19 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                   type="button"
                   disabled={inviteCooldownLeft > 0}
                   onClick={() => handleBroadcastInvite('clan')}
-                  className="h-8 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                  className="h-8 px-2 sm:px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
                 >
                   <Shield className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                  <span>{isEn ? 'Clan' : 'В клан'}</span>
+                  <span>{isEn ? 'Clan' : 'Клан'}</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleTelegramShare}
-                className="h-8 px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="h-8 px-2 sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
               >
                 <Share2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                <span>{isEn ? 'Share' : 'Telegram'}</span>
+                <span>{isEn ? 'Share' : 'ТГ'}</span>
               </button>
             </div>
           )}
@@ -1985,18 +2054,29 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={!hasOnlineSession}
-          onClick={() => {
-            playSfx('toggle');
-            setCreateOpen(true);
-          }}
-          className="w-full h-10 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-purple-600 hover:from-rose-400 hover:to-purple-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>{isEn ? 'Create Table' : 'Создать стол'}</span>
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={!hasOnlineSession || submittingCreate || joiningCode !== null}
+            onClick={() => void handleQuickMatch()}
+            className="h-10 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+          >
+            <Zap className="w-4 h-4 shrink-0" />
+            <span>{isEn ? 'Quick Match' : 'Быстрый подбор'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!hasOnlineSession}
+            onClick={() => {
+              playSfx('toggle');
+              setCreateOpen(true);
+            }}
+            className="h-10 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-purple-600 hover:from-rose-400 hover:to-purple-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>{isEn ? 'Create Table' : 'Создать стол'}</span>
+          </button>
+        </div>
 
         {myRoomCode && (
           <button

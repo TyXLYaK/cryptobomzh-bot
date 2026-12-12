@@ -21,7 +21,7 @@ export interface MinigamesHubProps {
   onClearPendingMafiaCode?: () => void;
   onClearPendingBattleshipCode?: () => void;
   onClearPendingRaceCode?: () => void;
-  onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot', won: boolean) => void;
+  onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot' | 'race', won: boolean) => void;
   onSyncRaceEconomy?: (eco: RaceEconomySnapshot) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
@@ -164,6 +164,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           pendingRoomCode={pendingRaceCode}
           onClearPendingCode={onClearPendingRaceCode}
           onSyncEconomy={onSyncRaceEconomy}
+          onMatchFinished={(won) => onRecordMinigameResult?.('race', won)}
           onPostChatInvite={onPostChatInvite}
           onShareInvite={onShareInvite}
           notify={notify}

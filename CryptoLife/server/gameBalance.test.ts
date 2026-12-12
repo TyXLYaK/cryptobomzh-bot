@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import {
   createInitialCoins,
   createInitialState,
+  getActiveDailyEvent,
   getBankLoanLimit,
   getClanResearchTotalSummary,
+  getEffectiveP2pSellerDailyLimit,
   getMaxFocus,
   getMaxStress,
   getPassiveRecoveryConfig,
@@ -17,6 +19,7 @@ import {
   getStatusModifiers,
   getStoryPurchaseGate,
   getTournamentBonusMult,
+  getWeekendSprintInfo,
   getWhaleUpProbability,
   getWhaleWaveState,
   rollWhaleDirection,
@@ -26,11 +29,19 @@ import {
   CARS,
   CLOTHES,
   CONSUMABLES,
+  DAILY_ALL_COMPLETE_BONUS,
+  DAILY_TASKS,
   HOUSING,
   INITIAL_COINS,
+  SEASON_PASS_TIERS,
+  STREAK_REWARDS,
   UPGRADES,
+  WEEKLY_ALL_COMPLETE_BONUS,
+  WEEKLY_TASKS,
   WHALE_FAIR_PRICES,
 } from '../src/data/gameData';
+import { computeTraderStats } from '../src/utils/traderStats';
+import { getReadyAffordableMilestone } from '../src/components/NextStepCard';
 import {
   applyOfflinePassiveRecovery,
   BALANCE,
@@ -1086,4 +1097,165 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(gJacketBlocked.redirectCategory).toBe('housing');
     expect(gJacketBlocked.requiredId).toBe('home_basement');
   });
+
+  test('real-calendar-day streak, real-day daily quests all-complete bonus, daily events, and Weekend Sprint', () => {
+    const coins = createInitialCoins();
+    // 2026-12-12 is Saturday UTC, 2026-12-11 is Friday UTC
+    const friMs = Date.UTC(2026, 11, 11, 12, 0, 0);
+    const satMs = Date.UTC(2026, 11, 12, 12, 0, 0);
+    const monMs = Date.UTC(2026, 11, 14, 12, 0, 0);
+
+    // 1. Weekend Sprint active on Sat/Sun UTC, inactive on Fri/Mon UTC
+    const friWk = getWeekendSprintInfo(friMs);
+    expect(friWk.active).toBe(false);
+    expect(friWk.seasonPtsMult).toBe(1);
+    expect(friWk.nextStartsInMs).toBeGreaterThan(0);
+
+    const satWk = getWeekendSprintInfo(satMs);
+    expect(satWk.active).toBe(true);
+    expect(satWk.seasonPtsMult).toBe(1.25);
+    expect(satWk.dailyQuestCashMult).toBe(1.2);
+    expect(satWk.p2pLimitMult).toBe(1.25);
+    expect(satWk.sleepBonusFocus).toBe(8);
+    expect(getEffectiveP2pSellerDailyLimit(100, satMs)).toBeGreaterThanOrEqual(125);
+
+    // 2. Daily Event rotates by real UTC day, NOT by in-game day
+    expect(getActiveDailyEvent(1, friMs).id).toBe(getActiveDailyEvent(999, friMs).id);
+    expect(getActiveDailyEvent(1, friMs).id).not.toBe(getActiveDailyEvent(1, satMs).id);
+
+    // 3. Real-calendar-day login streak increments on consecutive days & resets on missed day
+    let st = createInitialState();
+    const r1 = applyCommand(st, { type: 'claimStreak', nowMs: friMs }, { coins });
+    expect(r1.ok).toBe(true);
+    expect(r1.state.loginStreak).toBe(1);
+    expect(r1.state.balance).toBe(st.balance + STREAK_REWARDS[0].cash);
+
+    // Same real day double-claim blocked
+    const rDup = applyCommand(r1.state, { type: 'claimStreak', nowMs: friMs + 3600_000 }, { coins });
+    expect(rDup.ok).toBe(false);
+
+    // Consecutive next real day -> streak 2
+    const r2 = applyCommand(r1.state, { type: 'claimStreak', nowMs: satMs }, { coins });
+    expect(r2.ok).toBe(true);
+    expect(r2.state.loginStreak).toBe(2);
+    expect(r2.state.balance).toBe(r1.state.balance + STREAK_REWARDS[1].cash);
+
+    // Skipped Sunday -> Monday resets streak back to 1
+    const rReset = applyCommand(r2.state, { type: 'claimStreak', nowMs: monMs }, { coins });
+    expect(rReset.ok).toBe(true);
+    expect(rReset.state.loginStreak).toBe(1);
+
+    // 4. Claiming all daily quests grants DAILY_ALL_COMPLETE_BONUS on the final claim
+    let qs = {
+      ...createInitialState(),
+      balance: 100,
+      focus: 50,
+      stress: 30,
+      dailyStats: { tradesToday: 10, jobsToday: 5, p2pDealsToday: 5, minigamesToday: 2 },
+    };
+    const ev = getActiveDailyEvent(qs.day, satMs);
+    const mult = (ev.dailyTaskCashMult ?? 1) * satWk.dailyQuestCashMult;
+    let expectedCash = qs.balance;
+    for (let i = 0; i < DAILY_TASKS.length; i++) {
+      const task = DAILY_TASKS[i];
+      const res = applyCommand(qs, { type: 'claimTask', taskId: task.id, nowMs: satMs }, { coins });
+      expect(res.ok).toBe(true);
+      expectedCash += Math.round(task.rewardCash * mult);
+      if (i === DAILY_TASKS.length - 1) {
+        expectedCash += Math.round(DAILY_ALL_COMPLETE_BONUS.cash * mult);
+      }
+      qs = res.state;
+    }
+    expect(qs.balance).toBe(expectedCash);
+    expect(qs.claimedDailyTaskIds.length).toBe(DAILY_TASKS.length);
+  });
+
+  test('Weekly contracts, Season Pass Free/PRO, Trader Stats, and Smart Milestone Banner', () => {
+    const coins = createInitialCoins();
+    const nowMs = Date.UTC(2026, 11, 14, 12, 0, 0);
+
+    // 1. Weekly contracts award cash + Season Points + all-complete bonus on final claim
+    let ws = {
+      ...createInitialState(),
+      balance: 200,
+      weeklyStats: { tradesWeek: 30, jobsWeek: 10, minigamesWeek: 6, p2pWeek: 6 },
+    };
+    let expectedCash = ws.balance;
+    let expectedSp = ws.seasonBonusPoints;
+    for (let i = 0; i < WEEKLY_TASKS.length; i++) {
+      const wt = WEEKLY_TASKS[i];
+      const res = applyCommand(ws, { type: 'claimWeeklyTask', taskId: wt.id, nowMs }, { coins });
+      expect(res.ok).toBe(true);
+      expectedCash += wt.rewardCash;
+      expectedSp += wt.rewardSeasonPts;
+      if (i === WEEKLY_TASKS.length - 1) {
+        expectedCash += WEEKLY_ALL_COMPLETE_BONUS.cash;
+        expectedSp += WEEKLY_ALL_COMPLETE_BONUS.seasonPts;
+      }
+      ws = res.state;
+    }
+    expect(ws.balance).toBe(expectedCash);
+    expect(ws.seasonBonusPoints).toBe(expectedSp);
+    expect(ws.claimedWeeklyTaskIds.length).toBe(WEEKLY_TASKS.length);
+    // Double claim rejected
+    const dupWeekly = applyCommand(ws, { type: 'claimWeeklyTask', taskId: WEEKLY_TASKS[0].id, nowMs }, { coins });
+    expect(dupWeekly.ok).toBe(false);
+
+    // 2. Season Pass: Free tier works when points met, PRO rejected until sku_season_pass purchased
+    const t1 = SEASON_PASS_TIERS[0];
+    // nowMs = 2026-12-14 -> 28 days after SEASON_EPOCH_MS (2026-11-16) => Season #2
+    const ps = {
+      ...createInitialState(),
+      activeSeasonNumber: 2,
+      balance: 100,
+      seasonBonusPoints: t1.points + 25,
+    };
+    const freeOk = applyCommand(ps, { type: 'claimSeasonPassTier', tier: t1.tier, track: 'free', nowMs }, { coins });
+    expect(freeOk.ok).toBe(true);
+    expect(freeOk.state.seasonPassClaimedFree).toContain(t1.tier);
+    const freeDup = applyCommand(freeOk.state, { type: 'claimSeasonPassTier', tier: t1.tier, track: 'free', nowMs }, { coins });
+    expect(freeDup.ok).toBe(false);
+
+    const proLocked = applyCommand(freeOk.state, { type: 'claimSeasonPassTier', tier: t1.tier, track: 'pro', nowMs }, { coins });
+    expect(proLocked.ok).toBe(false);
+
+    const boughtPro = applyCommand(
+      freeOk.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_season_pass', chargeId: 'chg_pass_s2', nowMs },
+      { coins }
+    );
+    expect(boughtPro.ok).toBe(true);
+    expect(boughtPro.state.donate?.seasonPassProSeason).toBe(2);
+
+    const proOk = applyCommand(boughtPro.state, { type: 'claimSeasonPassTier', tier: t1.tier, track: 'pro', nowMs }, { coins });
+    expect(proOk.ok).toBe(true);
+    expect(proOk.state.seasonPassClaimedPro).toContain(t1.tier);
+
+    // 3. computeTraderStats accurately computes winrate, net PnL, best & worst
+    const stats = computeTraderStats([
+      { id: '1', ts: 1, day: 1, coinId: 'BTC', kind: 'spot', side: 'buy', price: 100, qty: 1, totalUsd: 100 },
+      { id: '2', ts: 2, day: 1, coinId: 'BTC', kind: 'spot', side: 'sell', price: 150, qty: 1, totalUsd: 150, pnlUsd: 50 },
+      { id: '3', ts: 3, day: 1, coinId: 'ETH', kind: 'futures', side: 'long', price: 200, qty: 1, totalUsd: 200, pnlUsd: -20 },
+      { id: '4', ts: 4, day: 2, coinId: 'SOL', kind: 'limit', side: 'sell', price: 30, qty: 5, totalUsd: 150, pnlUsd: 90 },
+    ]);
+    expect(stats.totalEntries).toBe(4);
+    expect(stats.closedCount).toBe(3);
+    expect(stats.wins).toBe(2);
+    expect(stats.losses).toBe(1);
+    expect(stats.winRatePct).toBe(67);
+    expect(stats.totalPnl).toBe(120);
+    expect(stats.bestTrade?.id).toBe('4');
+    expect(stats.worstTrade?.id).toBe('3');
+
+    // 4. SmartMilestoneBanner hides during tutorial/low cash, surfaces affordable next item once tutorialDone
+    const duringTutorial = { ...createInitialState(), tutorialDone: false, balance: 250 };
+    expect(getReadyAffordableMilestone(duringTutorial)).toBeNull();
+    const poor = { ...createInitialState(), tutorialDone: true, balance: 10 };
+    expect(getReadyAffordableMilestone(poor)).toBeNull();
+    const readyCloth = { ...createInitialState(), tutorialDone: true, balance: 85 };
+    const m = getReadyAffordableMilestone(readyCloth);
+    expect(m).not.toBeNull();
+    expect(m?.shopCategory).toBe('clothes');
+  });
 });
+

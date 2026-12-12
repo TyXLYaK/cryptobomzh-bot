@@ -140,6 +140,7 @@ export interface DonateState {
   starsBalance?: number;
   dailyAdsDate?: string;
   dailyAdsCount?: number;
+  seasonPassProSeason?: number;
 }
 
 export interface SeasonMedal {
@@ -226,17 +227,24 @@ export interface NewsHistoryEntry {
 
 export interface DailyEvent {
   id: string;
+  icon?: string;
   ruTitle: string;
   enTitle: string;
   ruDesc: string;
   enDesc: string;
   jobBonusMult: number;
   scamBonus: number;
+  p2pLimitMult?: number;
+  seasonPtsMult?: number;
+  dailyTaskCashMult?: number;
+  sleepFocusBonus?: number;
+  sleepStressRelief?: number;
+  liquidDepthMult?: number;
 }
 
 export interface DailyTask {
   id: string;
-  statKey: 'tradesToday' | 'jobsToday' | 'p2pDealsToday';
+  statKey: 'tradesToday' | 'jobsToday' | 'p2pDealsToday' | 'minigamesToday';
   target: number;
   ruTitle: string;
   enTitle: string;
@@ -245,6 +253,35 @@ export interface DailyTask {
   rewardCash: number;
   rewardFocus: number;
   rewardStress: number;
+}
+
+export interface WeeklyTask {
+  id: string;
+  statKey: 'tradesWeek' | 'jobsWeek' | 'p2pWeek' | 'minigamesWeek';
+  target: number;
+  ruTitle: string;
+  enTitle: string;
+  ruDesc: string;
+  enDesc: string;
+  rewardCash: number;
+  rewardSeasonPts: number;
+  rewardFocus: number;
+  rewardStress: number;
+}
+
+export interface SeasonPassReward {
+  cash?: number;
+  focus?: number;
+  stress?: number;
+  boostId?: DonateBoostId;
+  boostHours?: number;
+}
+
+export interface SeasonPassTierDef {
+  tier: number;
+  points: number;
+  free: SeasonPassReward;
+  pro: SeasonPassReward;
 }
 
 export interface StreakReward {
@@ -719,8 +756,20 @@ export interface GameState {
     jobsToday: number;
     p2pDealsToday: number;
     p2pUserOrdersToday: number;
+    minigamesToday?: number;
   };
+  dailyQuestDate?: string;
   claimedDailyTaskIds: string[];
+  weeklyQuestKey?: string;
+  weeklyStats?: {
+    tradesWeek: number;
+    jobsWeek: number;
+    p2pWeek: number;
+    minigamesWeek: number;
+  };
+  claimedWeeklyTaskIds?: string[];
+  seasonPassClaimedFree?: number[];
+  seasonPassClaimedPro?: number[];
   loginStreak: number;
   lastStreakClaimDate: string | null;
   claimedCareerTierIds: string[];

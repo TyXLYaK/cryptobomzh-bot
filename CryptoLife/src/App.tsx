@@ -18,7 +18,7 @@ import {
 import { getListingRoundState } from './core/listing';
 import { extractIncomingTrafficSource } from './core/attribution';
 import { buildSyncPayload, evaluateAchievements } from './core/achievements';
-import type { DonateSkuDef } from './core/donate';
+import { getDonateSku, type DonateSkuDef } from './core/donate';
 import {
   buildBundle,
   hydrateState,
@@ -90,6 +90,7 @@ import {
   isEuServerConfigured,
   isRuServerConfigured,
   loginWithGoogleAccessToken,
+  notifyGameEvent,
   queueSync,
   redeemPromoCode,
   SERVER_REGION_KEY,
@@ -128,6 +129,7 @@ import { EnergyDepletionModal } from './components/EnergyDepletionModal';
 import { MarketPanel } from './components/MarketPanel';
 import { PortfolioSidebar } from './components/PortfolioSidebar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
+import { SmartMilestoneBanner } from './components/NextStepCard';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import { HomePanel } from './components/HomePanel';
 import { WebAuthModal } from './components/WebAuthModal';
@@ -388,6 +390,7 @@ export default function App() {
   const [floaters, setFloaters] = useState<
     Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky'; xPct: number }>
   >([]);
+  const [dismissedMilestoneIds, setDismissedMilestoneIds] = useState<string[]>([]);
 
   const stateRef = useRef(state);
   const coinsRef = useRef(coins);
@@ -1046,6 +1049,11 @@ export default function App() {
     notify,
     playSfx,
     spawnFloater,
+    onBotPushEvent: (payload) => {
+      if (social.sessionReady && stateRef.current.tgNotificationsEnabled !== false) {
+        void notifyGameEvent(payload);
+      }
+    },
     paused:
       showStartupAuthGate ||
       tgServerGateActive ||
@@ -1663,6 +1671,13 @@ export default function App() {
   };
   const handleSleep = () => dispatch({ type: 'sleep' });
   const handleClaimTask = (taskId: string) => dispatch({ type: 'claimTask', taskId });
+  const handleClaimWeeklyTask = (taskId: string) => dispatch({ type: 'claimWeeklyTask', taskId });
+  const handleClaimSeasonPassTier = (tier: number, track: 'free' | 'pro') =>
+    dispatch({ type: 'claimSeasonPassTier', tier, track });
+  const handleBuySeasonPassPro = () => {
+    const sku = getDonateSku('sku_season_pass');
+    if (sku) void handleBuyDonateSku(sku);
+  };
   const handleClaimStreak = () => dispatch({ type: 'claimStreak', nowMs: Date.now() });
   const handleResolveStreetEvent = (choiceId: 'a' | 'b') =>
     dispatch({ type: 'resolveStreetEvent', choice: choiceId });
@@ -2438,6 +2453,27 @@ export default function App() {
               }}
             />
 
+            {(state.activeTab === 'home' ||
+              state.activeTab === 'market' ||
+              (state.activeTab === 'city' && state.citySubtab !== 'shop')) && (
+              <SmartMilestoneBanner
+                state={state}
+                dismissedIds={dismissedMilestoneIds}
+                onDismiss={(id) =>
+                  setDismissedMilestoneIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+                }
+                onNavigate={(tab, citySubtab, socialSubtab, extra) => {
+                  if (extra?.shopCategory) {
+                    setShopJumpRequest((prev) => ({
+                      category: extra.shopCategory!,
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
+                  }
+                  handleSwitchTab(tab, citySubtab, socialSubtab);
+                }}
+              />
+            )}
+
             <LazyErrorBoundary
               lang={state.lang}
               resetKey={`${state.activeTab}:${state.marketTradeTab}:${state.citySubtab}`}
@@ -2468,6 +2504,50 @@ export default function App() {
                   onOpenRoadmap={() => {
                     playSfx('toggle');
                     setRoadmapOpen(true);
+                  }}
+                  onNavigateRoadmap={(tab, citySubtab, socialSubtab, extra) => {
+                    if (extra?.shopCategory) {
+                      setShopJumpRequest((prev) => ({
+                        category: extra.shopCategory!,
+                        seq: (prev?.seq ?? 0) + 1,
+                      }));
+                    }
+                    if (tab === 'market' && extra?.marketTab && extra.marketTab !== 'spot') {
+                      const sub = extra.marketTab;
+                      if (sub === 'p2p' && !unlockedFeatures.p2p) {
+                        handleLockedFeature('p2p');
+                        return;
+                      }
+                      if (sub === 'futures' && !unlockedFeatures.futures) {
+                        handleLockedFeature('futures');
+                        return;
+                      }
+                      if (sub === 'options' && !unlockedFeatures.options) {
+                        handleLockedFeature('options');
+                        return;
+                      }
+                      if (sub === 'listing' && !unlockedFeatures.listing) {
+                        handleLockedFeature('listing');
+                        return;
+                      }
+                      if (sub === 'copy' && !unlockedFeatures.copy) {
+                        handleLockedFeature('copy');
+                        return;
+                      }
+                      playSfx('nav');
+                      setMoreMenuOpen(false);
+                      setOpenNavMenu(null);
+                      updateAndSave((s) => ({
+                        ...s,
+                        activeTab: 'market',
+                        marketTradeTab: sub,
+                      }));
+                      return;
+                    }
+                    handleSwitchTab(tab, citySubtab, socialSubtab);
+                    if (tab === 'market' && extra?.marketTab === 'spot') {
+                      updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+                    }
                   }}
                 />
               )}
@@ -2823,6 +2903,9 @@ export default function App() {
                   onEquipCosmetic={handleEquipCosmetic}
                   onEquipMessageFrame={handleEquipMessageFrame}
                   onInspectPlayer={social.handleInspectPlayer}
+                  onClaimSeasonPassTier={handleClaimSeasonPassTier}
+                  onBuySeasonPassPro={handleBuySeasonPassPro}
+                  seasonPassBusy={busyDonateSkuId === 'sku_season_pass'}
                 />
               )}
 
@@ -2907,6 +2990,19 @@ export default function App() {
                   onRecordMinigameResult={(game, won) => {
                     updateAndSave((s) => ({
                       ...s,
+                      dailyStats: {
+                        ...s.dailyStats,
+                        minigamesToday: (s.dailyStats.minigamesToday || 0) + 1,
+                      },
+                      weeklyStats: {
+                        ...(s.weeklyStats || {
+                          tradesWeek: 0,
+                          jobsWeek: 0,
+                          minigamesWeek: 0,
+                          p2pWeek: 0,
+                        }),
+                        minigamesWeek: (s.weeklyStats?.minigamesWeek || 0) + 1,
+                      },
                       stats: {
                         ...s.stats,
                         mafiaGames: (s.stats.mafiaGames || 0) + (game === 'mafia' ? 1 : 0),
@@ -3446,6 +3542,7 @@ export default function App() {
             state={state}
             onClose={() => setDailyOpen(false)}
             onClaimTask={handleClaimTask}
+            onClaimWeeklyTask={handleClaimWeeklyTask}
             onClaimStreak={handleClaimStreak}
           />
         )}

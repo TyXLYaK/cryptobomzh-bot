@@ -6,12 +6,21 @@ import {
   Shirt,
   Target,
   TrendingUp,
+  Zap,
 } from 'lucide-react';
-import { CARS, CLOTHES, DAILY_TASKS, HOUSING } from '../data/gameData';
+import { CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
 import { getUnlockedStoryChapters } from '../data/storyData';
 import type { Coin, GameState } from '../types/game';
-import { canClaimStreakToday, formatUsd, getCareerProgress, getNetWorth } from '../utils/gameEngine';
+import {
+  canClaimStreakToday,
+  formatCompactDurationRuEn,
+  formatUsd,
+  getCareerProgress,
+  getNetWorth,
+  getWeekendSprintInfo,
+} from '../utils/gameEngine';
 import { HomeScene } from './HomeScene';
+import { QuickNextStepStrip, type RoadmapNavigateFn } from './NextStepCard';
 import type { ShopCategory } from './ShopPanel';
 
 interface HomePanelProps {
@@ -21,6 +30,7 @@ interface HomePanelProps {
   onOpenShopCategory: (category: ShopCategory) => void;
   onOpenDaily: () => void;
   onOpenRoadmap: () => void;
+  onNavigateRoadmap: RoadmapNavigateFn;
   onOpenStoryDiary: () => void;
 }
 
@@ -31,11 +41,13 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   onOpenShopCategory,
   onOpenDaily,
   onOpenRoadmap,
+  onNavigateRoadmap,
   onOpenStoryDiary,
 }) => {
   const en = state.lang === 'en';
   const netWorth = getNetWorth(state, coins);
   const career = getCareerProgress(netWorth);
+  const weekend = getWeekendSprintInfo();
 
   const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
   const currentHome = HOUSING[homeIdx] || HOUSING[0];
@@ -63,8 +75,14 @@ export const HomePanel: React.FC<HomePanelProps> = ({
 
   const readyTasksCount =
     DAILY_TASKS.filter(
-      (task) => !state.claimedDailyTaskIds.includes(task.id) && state.dailyStats[task.statKey] >= task.target
-    ).length + (canClaimStreakToday(state) ? 1 : 0);
+      (task) => !state.claimedDailyTaskIds.includes(task.id) && (state.dailyStats[task.statKey] ?? 0) >= task.target
+    ).length +
+    WEEKLY_TASKS.filter(
+      (task) =>
+        !(state.claimedWeeklyTaskIds ?? []).includes(task.id) &&
+        ((state.weeklyStats?.[task.statKey] ?? 0) >= task.target)
+    ).length +
+    (canClaimStreakToday(state) ? 1 : 0);
 
   const pillars: Array<{
     id: ShopCategory;
@@ -126,7 +144,33 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         onOpenShopCategory={onOpenShopCategory}
       />
 
-      {/* Primary Action Strip: Highlighted Exchange + Tasks + What's Next */}
+      {/* Active Weekend Sprint Compact Banner */}
+      {weekend.active && (
+        <button
+          type="button"
+          onClick={onOpenDaily}
+          className="w-full rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left transition hover:border-amber-300/70 active:scale-[0.99]"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[11px] sm:text-xs font-extrabold text-amber-200 truncate">
+                {en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}
+              </div>
+              <div className="text-[10px] text-slate-300 truncate">
+                {en
+                  ? '+25% season pts · +20% quest cash · +25% P2P · +8⚡ sleep'
+                  : '+25% очки сезона · +20% задания · +25% P2P · +8⚡ сон'}
+              </div>
+            </div>
+          </div>
+          <span className="text-[10px] font-mono-num font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded-md px-1.5 py-0.5 shrink-0">
+            {formatCompactDurationRuEn(weekend.remainingMs, en)}
+          </span>
+        </button>
+      )}
+
+      {/* Primary Action Strip: Highlighted Exchange + Daily Quests + What's Next */}
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
@@ -147,7 +191,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         >
           <Target className="w-4 h-4 text-sky-300 shrink-0" />
           <span className="text-[11px] sm:text-xs font-bold text-center leading-tight">
-            {en ? 'Tasks' : 'Задачи'}
+            {en ? 'Daily Quests' : 'Задания'}
           </span>
           {readyTasksCount > 0 && (
             <span className="absolute top-1.5 right-1.5 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num leading-tight">
@@ -167,6 +211,14 @@ export const HomePanel: React.FC<HomePanelProps> = ({
           </span>
         </button>
       </div>
+
+      {/* Inline "What's next?" Actionable Next Step Card */}
+      <QuickNextStepStrip
+        state={state}
+        coins={coins}
+        onNavigate={onNavigateRoadmap}
+        onOpenRoadmap={onOpenRoadmap}
+      />
 
       {/* Sequential Social Ladder Cards: Housing (8) · Car (8) · Outfit (10) */}
       <div

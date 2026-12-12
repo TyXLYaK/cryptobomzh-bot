@@ -3,9 +3,11 @@ import type { Coin, CoinId, GameState } from '../types/game';
 import {
   createInitialCoins,
   createInitialState,
+  getIsoWeekKey,
   getMaxFocus,
   getMaxStress,
   getPassiveRecoveryConfig,
+  getTodayDateKey,
 } from '../utils/gameEngine';
 import { applyOfflinePassiveRecovery } from './balance';
 import { normalizeCopyStyle, normalizeFavCoins } from './copytrade';
@@ -288,15 +290,63 @@ export function hydrateState(
       raceGames: Math.max(0, Math.floor(Number(parsed.state.stats?.raceGames) || 0)),
       raceMmr: Math.max(600, Math.floor(Number(parsed.state.stats?.raceMmr) || 1000)),
     },
-    dailyStats: {
-      ...baseState.dailyStats,
-      ...(parsed.state.dailyStats || {}),
-      p2pUserOrdersToday: Number(parsed.state.dailyStats?.p2pUserOrdersToday) || 0,
-    },
+    ...(() => {
+      const todayRealKey = getTodayDateKey(new Date(nowMs));
+      const savedQuestDate =
+        typeof parsed.state.dailyQuestDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.state.dailyQuestDate)
+          ? parsed.state.dailyQuestDate
+          : todayRealKey;
+      const isNewRealDay = savedQuestDate !== todayRealKey;
+      const curWeekKey = getIsoWeekKey(new Date(nowMs));
+      const savedWeekKey =
+        typeof parsed.state.weeklyQuestKey === 'string' && /^W-\d{4}-\d{2}-\d{2}$/.test(parsed.state.weeklyQuestKey)
+          ? parsed.state.weeklyQuestKey
+          : curWeekKey;
+      const isNewWeek = savedWeekKey !== curWeekKey;
+      return {
+        dailyQuestDate: todayRealKey,
+        dailyStats: isNewRealDay
+          ? {
+              tradesToday: 0,
+              jobsToday: 0,
+              p2pDealsToday: 0,
+              p2pUserOrdersToday: Number(parsed.state.dailyStats?.p2pUserOrdersToday) || 0,
+              minigamesToday: 0,
+            }
+          : {
+              ...baseState.dailyStats,
+              ...(parsed.state.dailyStats || {}),
+              p2pUserOrdersToday: Number(parsed.state.dailyStats?.p2pUserOrdersToday) || 0,
+              minigamesToday: Math.max(0, Math.floor(Number(parsed.state.dailyStats?.minigamesToday) || 0)),
+            },
+        claimedDailyTaskIds: isNewRealDay
+          ? []
+          : Array.isArray(parsed.state.claimedDailyTaskIds)
+            ? parsed.state.claimedDailyTaskIds
+            : [],
+        weeklyQuestKey: curWeekKey,
+        weeklyStats: isNewWeek
+          ? { tradesWeek: 0, jobsWeek: 0, p2pWeek: 0, minigamesWeek: 0 }
+          : {
+              tradesWeek: Math.max(0, Math.floor(Number(parsed.state.weeklyStats?.tradesWeek) || 0)),
+              jobsWeek: Math.max(0, Math.floor(Number(parsed.state.weeklyStats?.jobsWeek) || 0)),
+              p2pWeek: Math.max(0, Math.floor(Number(parsed.state.weeklyStats?.p2pWeek) || 0)),
+              minigamesWeek: Math.max(0, Math.floor(Number(parsed.state.weeklyStats?.minigamesWeek) || 0)),
+            },
+        claimedWeeklyTaskIds: isNewWeek
+          ? []
+          : Array.isArray(parsed.state.claimedWeeklyTaskIds)
+            ? parsed.state.claimedWeeklyTaskIds.filter((x): x is string => typeof x === 'string')
+            : [],
+        seasonPassClaimedFree: Array.isArray(parsed.state.seasonPassClaimedFree)
+          ? Array.from(new Set(parsed.state.seasonPassClaimedFree.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 20)))
+          : [],
+        seasonPassClaimedPro: Array.isArray(parsed.state.seasonPassClaimedPro)
+          ? Array.from(new Set(parsed.state.seasonPassClaimedPro.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 20)))
+          : [],
+      };
+    })(),
     p2pSellerUsedToday: { ...(parsed.state.p2pSellerUsedToday || {}) },
-    claimedDailyTaskIds: Array.isArray(parsed.state.claimedDailyTaskIds)
-      ? parsed.state.claimedDailyTaskIds
-      : [],
     claimedCareerTierIds:
       Array.isArray(parsed.state.claimedCareerTierIds) && parsed.state.claimedCareerTierIds.length
         ? parsed.state.claimedCareerTierIds
@@ -581,6 +631,10 @@ export function hydrateState(
           ? parsed.state.donate.dailyAdsDate
           : baseState.donate.dailyAdsDate || baseState.donate.dailyCashPacksDate,
       dailyAdsCount: Math.max(0, Math.floor(Number(parsed.state.donate?.dailyAdsCount) || 0)),
+      ...(Number.isFinite(Number(parsed.state.donate?.seasonPassProSeason)) &&
+      Number(parsed.state.donate?.seasonPassProSeason) > 0
+        ? { seasonPassProSeason: Math.floor(Number(parsed.state.donate?.seasonPassProSeason)) }
+        : {}),
     },
     dailyTournamentDate: parsed.state.dailyTournamentDate || baseState.dailyTournamentDate,
     dailyTournamentPnl: Number(parsed.state.dailyTournamentPnl) || 0,

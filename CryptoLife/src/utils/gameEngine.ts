@@ -176,9 +176,15 @@ export function createInitialState(): GameState {
     newsSecLeft: NEWS_INTERVAL_SEC,
     newsAnalyzedIds: [],
     newsHistory: [],
-    dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0 },
+    dailyStats: { tradesToday: 0, jobsToday: 0, p2pDealsToday: 0, p2pUserOrdersToday: 0, minigamesToday: 0 },
+    dailyQuestDate: getTodayDateKey(),
     claimedDailyTaskIds: [],
-    loginStreak: 1,
+    weeklyQuestKey: getIsoWeekKey(),
+    weeklyStats: { tradesWeek: 0, jobsWeek: 0, p2pWeek: 0, minigamesWeek: 0 },
+    claimedWeeklyTaskIds: [],
+    seasonPassClaimedFree: [],
+    seasonPassClaimedPro: [],
+    loginStreak: 0,
     lastStreakClaimDate: null,
     claimedCareerTierIds: ['tier_1'],
     activeStreetEvent: null,
@@ -487,8 +493,92 @@ export function getPassiveRecoveryConfig(state: GameState, nowMs = Date.now()): 
   };
 }
 
-export function getActiveDailyEvent(day: number): DailyEvent {
-  return DAILY_EVENTS[(Math.max(1, day) - 1) % DAILY_EVENTS.length];
+export interface WeekendSprintInfo {
+  active: boolean;
+  remainingMs: number;
+  nextStartsInMs: number;
+  seasonPtsMult: number;
+  p2pLimitMult: number;
+  dailyQuestCashMult: number;
+  sleepBonusFocus: number;
+}
+
+/**
+ * Deterministic Weekend Sprint ("Рывок выходного дня"):
+ * Active every Saturday 00:00 UTC through Sunday 23:59:59 UTC.
+ */
+export function getWeekendSprintInfo(nowMs = Date.now()): WeekendSprintInfo {
+  const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const d = new Date(safeNow);
+  const utcDay = d.getUTCDay(); // 0 = Sun, 6 = Sat
+  const active = utcDay === 6 || utcDay === 0;
+
+  if (active) {
+    // End is Monday 00:00:00 UTC
+    const daysToMonday = utcDay === 6 ? 2 : 1;
+    const endMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + daysToMonday, 0, 0, 0, 0);
+    return {
+      active: true,
+      remainingMs: Math.max(0, endMs - safeNow),
+      nextStartsInMs: 0,
+      seasonPtsMult: 1.25,
+      p2pLimitMult: 1.25,
+      dailyQuestCashMult: 1.2,
+      sleepBonusFocus: 8,
+    };
+  }
+
+  // Next Saturday 00:00:00 UTC
+  const daysToSat = 6 - utcDay;
+  const nextStartMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + daysToSat, 0, 0, 0, 0);
+  return {
+    active: false,
+    remainingMs: 0,
+    nextStartsInMs: Math.max(0, nextStartMs - safeNow),
+    seasonPtsMult: 1,
+    p2pLimitMult: 1,
+    dailyQuestCashMult: 1,
+    sleepBonusFocus: 0,
+  };
+}
+
+export function getMsUntilRealMidnight(nowMs = Date.now()): number {
+  const d = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+  const nextMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime();
+  return Math.max(0, nextMidnight - d.getTime());
+}
+
+export function formatCompactDurationRuEn(ms: number, en: boolean): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  if (days > 0) {
+    return en ? `${days}d ${hours}h` : `${days}д ${hours}ч`;
+  }
+  if (hours > 0) {
+    return en ? `${hours}h ${mins}m` : `${hours}ч ${mins}м`;
+  }
+  return en ? `${Math.max(1, mins)}m` : `${Math.max(1, mins)}м`;
+}
+
+/**
+ * Rotates Daily Event once per real calendar day (independent of 5-minute in-game day ticks).
+ */
+export function getActiveDailyEvent(_day?: number, nowMs = Date.now()): DailyEvent {
+  const ref = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+  const localDayEpoch = Math.floor(
+    Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate()) / 86_400_000
+  );
+  const idx = ((localDayEpoch % DAILY_EVENTS.length) + DAILY_EVENTS.length) % DAILY_EVENTS.length;
+  return DAILY_EVENTS[idx] || DAILY_EVENTS[0];
+}
+
+export function getEffectiveP2pSellerDailyLimit(baseLimit: number, nowMs = Date.now()): number {
+  const ev = getActiveDailyEvent(undefined, nowMs);
+  const weekend = getWeekendSprintInfo(nowMs);
+  const mult = (ev.p2pLimitMult ?? 1) * weekend.p2pLimitMult;
+  return Math.round(Math.max(10, baseLimit * mult));
 }
 
 export type StressTier = 'normal' | 'tense' | 'panicked' | 'tilt';
@@ -744,7 +834,9 @@ export function getSpotLiquidDepthUsd(state: GameState): number {
   if (state.upgrades?.dual_screen) upgradeMult += 0.2;
   if (state.upgrades?.pro_terminal) upgradeMult += 0.3;
   if (state.upgrades?.ai_scanners) upgradeMult += 0.35;
-  return Math.max(30, Math.round(baseDepth * trustMult * upgradeMult));
+  const ev = getActiveDailyEvent();
+  const evDepthMult = ev.liquidDepthMult ?? 1;
+  return Math.max(30, Math.round(baseDepth * trustMult * upgradeMult * evDepthMult));
 }
 
 /**
@@ -1166,6 +1258,24 @@ export function getTodayDateKey(now = new Date()): string {
 export function getYesterdayDateKey(now = new Date()): string {
   const prev = new Date(now.getTime() - 86400000);
   return getTodayDateKey(prev);
+}
+
+/** Returns a Monday-anchored real-calendar week key (local time), e.g. "W-2026-12-07". */
+export function getIsoWeekKey(now = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = d.getDay(); // 0=Sun..6=Sat
+  const diffToMon = (day + 6) % 7;
+  d.setDate(d.getDate() - diffToMon);
+  return `W-${getTodayDateKey(d)}`;
+}
+
+/** Milliseconds remaining until next Monday 00:00 local time. */
+export function getMsUntilNextWeek(nowMs = Date.now()): number {
+  const now = new Date(nowMs);
+  const day = now.getDay(); // 0=Sun..6=Sat
+  const daysToNextMon = day === 0 ? 1 : 8 - day;
+  const nextMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToNextMon, 0, 0, 0, 0);
+  return Math.max(1000, nextMon.getTime() - nowMs);
 }
 
 export function canClaimStreakToday(state: GameState, nowMs?: number): boolean {

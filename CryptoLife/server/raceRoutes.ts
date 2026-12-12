@@ -1,4 +1,5 @@
 import { db, withTransaction, type DbAdapter } from './db';
+import { notifyPlayerViaTelegramBot } from './extraRoutes';
 import { hashBattleshipPassword, verifyBattleshipPassword } from '../src/core/battleship';
 import {
   catchUpRaceState,
@@ -45,6 +46,7 @@ export interface RaceRouteContext {
   sendJson: (data: unknown, status?: number) => Response;
   readJson: (req: Request, maxBytes?: number) => Promise<Record<string, unknown> | null>;
   authUserId: (req: Request) => number | null;
+  botToken?: string;
 }
 
 interface DbRaceRoom {
@@ -319,6 +321,11 @@ async function finalizeFinishedRaceTx(
     if (typeof hr.bestLapMs === 'number' && Number.isFinite(hr.bestLapMs) && hr.bestLapMs >= 3500) {
       const lapMs = Math.round(hr.bestLapMs);
       const carClass = RACE_CAR_SPECS[hr.carId]?.carClass || 'D';
+      const prevTopRes = await tx.query<{ top_ms: number | null }>(
+        `select min(best_lap_ms) as top_ms from race_lap_records where track_id = $1 and car_class = $2`,
+        [trackId, carClass]
+      );
+      const prevTopMs = prevTopRes.rows[0]?.top_ms != null ? Number(prevTopRes.rows[0].top_ms) : null;
       await tx.query(
         `insert into race_lap_records (user_id, track_id, car_class, car_id, best_lap_ms, mode, updated_at)
          values ($1, $2, $3, $4, $5, $6, now())
@@ -330,6 +337,33 @@ async function finalizeFinishedRaceTx(
          where excluded.best_lap_ms < race_lap_records.best_lap_ms`,
         [uid, trackId, carClass, hr.carId, lapMs, raceMode]
       );
+      // Announce in global chat ONLY for a genuine new #1 all-time track record (with 10-min anti-spam cooldown)
+      if (prevTopMs !== null && lapMs < prevTopMs) {
+        try {
+          const recentRec = await tx.query<{ id: number }>(
+            `select id from chat_messages
+             where channel = 'global'
+               and role = 'system'
+               and sender_name = 'CryptoHobo · Рекорд'
+               and created_at > now() - interval '10 minutes'
+             limit 1`
+          );
+          if (recentRec.rows.length === 0) {
+            const trackRu = RACE_TRACKS[trackId]?.ruName || trackId;
+            const recText = `🏆 ${hr.nick} побил абсолютный рекорд трассы «${trackRu}» (${carClass}): ${formatLapTimeMs(lapMs)} (было ${formatLapTimeMs(prevTopMs)})!`.slice(
+              0,
+              195
+            );
+            await tx.query(
+              `insert into chat_messages (channel, clan_tag, user_id, sender_name, avatar, role, text, message_frame_id)
+               values ('global', '', $1, 'CryptoHobo · Рекорд', '🏆', 'system', $2, 'msg_default')`,
+              [uid, recText]
+            );
+          }
+        } catch {
+          // Non-critical global announcement must never abort race settlement
+        }
+      }
     }
 
     rewardsByUser[uid] = { prizeUsd, mmrDelta, capped };
@@ -362,8 +396,24 @@ async function advanceRoomLazy(roomId: number): Promise<DbRaceRoom | null> {
     const now = Date.now();
 
     if (room.status === 'setup' && room.phase_ends_at) {
+      const humans = gs.racers.filter((r) => !r.isBot);
+      if (normalizeRaceMode(room.mode) === 'ranked' && humans.length < 2) {
+        for (const h of humans) h.ready = false;
+        const upd = await tx.query<DbRaceRoom>(
+          `update race_rooms
+           set status = 'waiting', phase_ends_at = null, game_state = $2::jsonb, updated_at = now()
+           where id = $1 returning *`,
+          [roomId, JSON.stringify(gs)]
+        );
+        await addRaceSysMsg(
+          roomId,
+          `⏸️ Соперник вышел до старта — возвращаемся в лобби ожидания (для рейтинга нужно 2+ игрока).`,
+          tx
+        );
+        return upd.rows[0] || room;
+      }
       const endMs = new Date(room.phase_ends_at).getTime();
-      const allReady = gs.racers.filter((r) => !r.isBot).every((r) => r.ready);
+      const allReady = humans.every((r) => r.ready);
       if ((Number.isFinite(endMs) && now >= endMs) || allReady) {
         const started = populateBotsAndStartRace(gs, now);
         const upd = await tx.query<DbRaceRoom>(
@@ -868,7 +918,24 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
       const pIds = Array.isArray(room.participant_ids) ? room.participant_ids.map(Number) : [];
       if (pIds.includes(uid)) {
-        return { ok: true as const, roomId: Number(room.id) };
+        return {
+          ok: true as const,
+          roomId: Number(room.id),
+          newlyJoined: false,
+          hostUserId: Number(room.host_user_id) || 0,
+          roomCode: String(room.code || ''),
+          joinerNick: '',
+        };
+      }
+
+      const activeOther = await tx.query<{ id: number }>(
+        `select id from race_rooms
+         where participant_ids @> array[$1]::bigint[] and status <> 'finished' and id <> $2
+         limit 1`,
+        [uid, Number(room.id)]
+      );
+      if (activeOther.rows.length > 0) {
+        return { ok: false as const, error: 'already_in_room', status: 409 };
       }
 
       if (room.status !== 'waiting') {
@@ -953,10 +1020,25 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
       );
       await addRaceSysMsg(room.id as number, `👋 ${nick} выходит на стартовую решётку.`, tx);
 
-      return { ok: true as const, roomId: Number(room.id) };
+      return {
+        ok: true as const,
+        roomId: Number(room.id),
+        newlyJoined: true,
+        hostUserId: Number(room.host_user_id) || 0,
+        roomCode: String(room.code || ''),
+        joinerNick: nick,
+      };
     });
 
     if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, txRes.status);
+    if (txRes.newlyJoined && txRes.hostUserId > 0 && txRes.hostUserId !== uid) {
+      void notifyPlayerViaTelegramBot(
+        ctx.botToken || '',
+        txRes.hostUserId,
+        `🏎️ ${txRes.joinerNick} зашёл в твою гоночную комнату #${txRes.roomCode}! Заходи в игру, чтобы начать заезд.`,
+        { category: 'race', title: '🏎️ Новый гонщик в комнате' }
+      );
+    }
     const view = await buildRaceRoomView(txRes.roomId, uid);
     const myEconomy = await buildMyRaceEconomy(uid);
     return sendJson({ ok: true, room: view, myEconomy });
@@ -1003,13 +1085,23 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
       const nextHost = Number(room.host_user_id) === uid ? pIds[0] : Number(room.host_user_id);
       const nextHostRacer = gs.racers.find((r) => !r.isBot && Number(r.userId) === nextHost);
+      const remainingHumans = gs.racers.filter((r) => !r.isBot);
+      const revertRankedSetup =
+        room.status === 'setup' &&
+        normalizeRaceMode(room.mode) === 'ranked' &&
+        remainingHumans.length < 2;
+      if (revertRankedSetup) {
+        for (const h of remainingHumans) h.ready = false;
+      }
       await tx.query(
         `update race_rooms
          set host_user_id = $2,
              host_nick = $3,
              host_avatar = $4,
              participant_ids = $5::bigint[],
-             game_state = $6::jsonb,
+             status = $6,
+             phase_ends_at = $7,
+             game_state = $8::jsonb,
              updated_at = now()
          where id = $1`,
         [
@@ -1018,11 +1110,19 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
           nextHostRacer?.nick || room.host_nick,
           nextHostRacer?.avatar || room.host_avatar,
           pIds,
+          revertRankedSetup ? 'waiting' : room.status,
+          revertRankedSetup ? null : room.phase_ends_at,
           JSON.stringify(gs),
         ]
       );
       if (leaving) {
-        await addRaceSysMsg(roomId, `🚪 ${leaving.nick} покинул боксы.`, tx);
+        await addRaceSysMsg(
+          roomId,
+          revertRankedSetup
+            ? `🚪 ${leaving.nick} покинул боксы. Возвращаемся в лобби (для рейтинга нужно 2+ игрока).`
+            : `🚪 ${leaving.nick} покинул боксы.`,
+          tx
+        );
       }
     });
 
@@ -1243,6 +1343,9 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
       const votes = new Set(gs.rematchVotes);
       votes.add(uid);
       const humans = gs.racers.filter((r) => !r.isBot && r.userId);
+      if (normalizeRaceMode(room.mode) === 'ranked' && humans.length < 2) {
+        return { ok: false as const, error: 'need_2_humans_for_ranked', status: 400 };
+      }
       const allVoted = humans.every((h) => votes.has(Number(h.userId)));
 
       if (allVoted) {
@@ -1337,6 +1440,17 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
     );
     const room = rRes.rows[0];
     if (!room) return sendJson({ ok: false, error: 'not_in_room' }, 404);
+
+    const recentMsg = await db.query<{ created_at: string }>(
+      `select created_at from race_messages
+       where room_id = $1 and user_id = $2
+       order by id desc limit 1`,
+      [Number(room.id), uid]
+    );
+    const lastSentMs = recentMsg.rows[0]?.created_at ? Date.parse(String(recentMsg.rows[0].created_at)) : 0;
+    if (Number.isFinite(lastSentMs) && Date.now() - lastSentMs < 1500) {
+      return sendJson({ ok: false, error: 'chat_rate_limited' }, 429);
+    }
 
     const gs = normalizeServerState(room.game_state);
     const me = gs.racers.find((r) => !r.isBot && Number(r.userId) === uid);

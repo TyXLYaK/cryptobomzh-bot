@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Compass,
   Crown,
+  Gamepad2,
   Handshake,
   Home,
   Rocket,
@@ -20,6 +21,7 @@ import {
   Trophy,
   Users,
   Wrench,
+  X,
   Zap,
 } from 'lucide-react';
 import { CARS, CLOTHES, HOUSING, UPGRADES } from '../data/gameData';
@@ -32,7 +34,7 @@ import type {
   TabId,
 } from '../types/game';
 import type { ShopCategory } from './ShopPanel';
-import { formatUsd, getNetWorth, hasClan } from '../utils/gameEngine';
+import { formatUsd, getNetWorth, getStoryPurchaseGate, hasClan } from '../utils/gameEngine';
 
 export interface RoadmapNavigationTarget {
   tab: TabId;
@@ -42,20 +44,22 @@ export interface RoadmapNavigationTarget {
   shopCategory?: ShopCategory;
 }
 
+export type RoadmapNavigateFn = (
+  tab: TabId,
+  citySubtab?: CitySubtab,
+  socialSubtab?: SocialSubtab,
+  extra?: { marketTab?: MarketTradeTab; shopCategory?: ShopCategory }
+) => void;
+
 interface RoadmapPanelProps {
   state: GameState;
   coins: Coin[];
-  onNavigate: (
-    tab: TabId,
-    citySubtab?: CitySubtab,
-    socialSubtab?: SocialSubtab,
-    extra?: { marketTab?: MarketTradeTab; shopCategory?: ShopCategory }
-  ) => void;
+  onNavigate: RoadmapNavigateFn;
 }
 
 type GuideChapterId = 'all' | 'start' | 'base' | 'market' | 'lifestyle' | 'online';
 
-interface MilestoneStep {
+export interface MilestoneStep {
   id: string;
   chapter: Exclude<GuideChapterId, 'all'>;
   done: boolean;
@@ -129,10 +133,19 @@ const CHAPTER_META: Array<{
   },
 ];
 
-export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavigate }) => {
-  const en = state.lang === 'en';
-  const [filter, setFilter] = useState<GuideChapterId>('all');
-
+export function buildRoadmapProgress(state: GameState, coins: Coin[]): {
+  steps: MilestoneStep[];
+  urgentDebtStep: MilestoneStep | null;
+  nextStep: MilestoneStep | null;
+  doneCount: number;
+  totalCount: number;
+  pct: number;
+  netWorth: number;
+  homeIdx: number;
+  carIdx: number;
+  maxClothIdx: number;
+  upgradesOwned: number;
+} {
   const netWorth = getNetWorth(state, coins);
   const peakOrNow = Math.max(netWorth, state.peakNetWorth);
   const hasHoldings = coins.some((c) => Number(state.holdings[c.id] || 0) > 0);
@@ -351,6 +364,20 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
       enCta: 'Futures',
       target: { tab: 'market', marketTab: 'futures' },
     },
+    {
+      id: 'try_minigames',
+      chapter: 'market',
+      done: peakOrNow >= 1500 || state.stats.tradesCount >= 20,
+      icon: <Gamepad2 className="w-4 h-4 text-amber-300" />,
+      ruTitle: 'Заглянуть в Клуб мини-игр (Гонки, Мафия, Морской бой)',
+      enTitle: 'Try PvP Mini-Games (Race, Mafia, Battleship)',
+      ruDesc: 'Жми «Быстрый бой» с живыми игроками, ставь рекорды круга и забирай призовой банк.',
+      enDesc: 'Hit Quick Match with real players, set track lap records, and win prize pots.',
+      progressText: peakOrNow >= 1500 ? '1/1' : 'PvP',
+      ruCta: 'Мини-игры',
+      enCta: 'Mini-Games',
+      target: { tab: 'minigames' },
+    },
 
     // ACT 4: ASSETS & STYLE
     {
@@ -360,8 +387,8 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
       icon: <TrendingUp className="w-4 h-4 text-emerald-300" />,
       ruTitle: 'Первая $1,000 капитала',
       enTitle: 'Hit $1,000 Net Worth',
-      ruDesc: 'Комбинируй спот, новости ($15), лимитки и ежедневные задачи — так капитал растёт стабильно.',
-      enDesc: 'Combine Spot swings, news intel ($15), limits, and daily tasks for steady compounding.',
+      ruDesc: 'Комбинируй спот, новости ($15), лимитки и ежедневные задания — так капитал растёт стабильно.',
+      enDesc: 'Combine Spot swings, news intel ($15), limits, and daily quests for steady compounding.',
       progressText: `${formatUsd(peakOrNow, 0)}/$1,000`,
       ruCta: 'Торговать',
       enCta: 'Trade',
@@ -478,6 +505,298 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
   const pct = Math.round((doneCount / Math.max(1, totalCount)) * 100);
   const nextStep = urgentDebtStep || steps.find((s) => !s.done) || null;
 
+  return {
+    steps,
+    urgentDebtStep,
+    nextStep,
+    doneCount,
+    totalCount,
+    pct,
+    netWorth,
+    homeIdx,
+    carIdx,
+    maxClothIdx,
+    upgradesOwned,
+  };
+}
+
+export interface ReadyMilestoneItem {
+  id: string;
+  shopCategory: ShopCategory;
+  icon: string;
+  ruName: string;
+  enName: string;
+  price: number;
+  ruHint: string;
+  enHint: string;
+}
+
+/**
+ * Finds the highest-priority next sequential milestone (Housing, Car, Clothing, or Upgrade)
+ * that is story-unlocked and immediately affordable with current liquid balance.
+ */
+export function getReadyAffordableMilestone(state: GameState): ReadyMilestoneItem | null {
+  if (!state.tutorialDone || state.gameOverReason || state.debt >= 1200) return null;
+  const bal = Number(state.balance) || 0;
+  if (bal < 75) return null;
+
+  const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
+  const nextHome = HOUSING[homeIdx + 1];
+  if (nextHome && bal >= nextHome.price && getStoryPurchaseGate(state, 'housing', nextHome.id).allowed) {
+    return {
+      id: nextHome.id,
+      shopCategory: 'housing',
+      icon: nextHome.icon,
+      ruName: nextHome.ruName,
+      enName: nextHome.enName,
+      price: nextHome.price,
+      ruHint: 'Новое жильё · лимит ордеров и бонусы',
+      enHint: 'Housing upgrade · limits & daily bonuses',
+    };
+  }
+
+  const carIdx = Math.max(0, CARS.findIndex((c) => c.id === state.carId));
+  const nextCar = CARS[carIdx + 1];
+  if (nextCar && bal >= nextCar.price && getStoryPurchaseGate(state, 'car', nextCar.id).allowed) {
+    return {
+      id: nextCar.id,
+      shopCategory: 'cars',
+      icon: nextCar.icon,
+      ruName: nextCar.ruName,
+      enName: nextCar.enName,
+      price: nextCar.price,
+      ruHint: 'Новая тачка · сюжет и бонусы статов',
+      enHint: 'New car · story chapter & stat boosts',
+    };
+  }
+
+  const ownedClothes = new Set([
+    'cloth_rags',
+    ...(Array.isArray(state.ownedClothingIds) ? state.ownedClothingIds : []),
+    state.clothingId,
+  ]);
+  let maxClothIdx = 0;
+  for (let i = 0; i < CLOTHES.length; i++) {
+    if (ownedClothes.has(CLOTHES[i].id)) maxClothIdx = i;
+  }
+  const nextCloth = CLOTHES[maxClothIdx + 1];
+  if (nextCloth && bal >= nextCloth.price && getStoryPurchaseGate(state, 'clothing', nextCloth.id).allowed) {
+    return {
+      id: nextCloth.id,
+      shopCategory: 'clothes',
+      icon: nextCloth.icon,
+      ruName: nextCloth.ruName,
+      enName: nextCloth.enName,
+      price: nextCloth.price,
+      ruHint: 'Новый образ · выше лимиты энергии и стресса',
+      enHint: 'New outfit · higher focus & stress caps',
+    };
+  }
+
+  const nextUpg = UPGRADES.find((u) => !state.upgrades[u.id] && bal >= u.price);
+  if (nextUpg) {
+    return {
+      id: nextUpg.id,
+      shopCategory: 'upgrades',
+      icon: nextUpg.icon,
+      ruName: nextUpg.ruName,
+      enName: nextUpg.enName,
+      price: nextUpg.price,
+      ruHint: 'Постоянный апгрейд трейдера',
+      enHint: 'Permanent trader upgrade',
+    };
+  }
+
+  return null;
+}
+
+/** Unobtrusive dismissible inline banner shown when balance reaches the next unlocked milestone. */
+export const SmartMilestoneBanner: React.FC<{
+  state: GameState;
+  dismissedIds: string[];
+  onDismiss: (id: string) => void;
+  onNavigate: RoadmapNavigateFn;
+}> = ({ state, dismissedIds, onDismiss, onNavigate }) => {
+  const en = state.lang === 'en';
+  const item = getReadyAffordableMilestone(state);
+  if (!item || dismissedIds.includes(item.id)) return null;
+
+  return (
+    <div className="rounded-2xl bg-gradient-to-r from-emerald-950/60 via-[#0c1420] to-amber-950/35 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 shadow-[0_6px_18px_rgba(16,185,129,0.12)]">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-base shrink-0">
+          {item.icon}
+        </span>
+        <div className="min-w-0">
+          <div className="text-xs font-extrabold text-white truncate">
+            {en
+              ? `Ready: ${item.enName} (${formatUsd(item.price, 0)})`
+              : `Хватает на «${item.ruName}» (${formatUsd(item.price, 0)})`}
+          </div>
+          <div className="text-[10.5px] text-emerald-200/85 truncate">
+            {en ? item.enHint : item.ruHint}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() =>
+            onNavigate('city', 'shop', undefined, { shopCategory: item.shopCategory })
+          }
+          className="h-8 px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black inline-flex items-center gap-0.5 transition active:scale-95 whitespace-nowrap"
+        >
+          <span>{en ? 'Go' : 'Перейти'}</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onDismiss(item.id)}
+          aria-label={en ? 'Dismiss' : 'Скрыть'}
+          className="w-7 h-7 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/70 text-slate-400 hover:text-slate-200 flex items-center justify-center transition"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/** Compact inline "What's next?" action card for HomePanel */
+export const QuickNextStepStrip: React.FC<{
+  state: GameState;
+  coins: Coin[];
+  onNavigate: RoadmapNavigateFn;
+  onOpenRoadmap: () => void;
+}> = ({ state, coins, onNavigate, onOpenRoadmap }) => {
+  const en = state.lang === 'en';
+  const { nextStep, doneCount, totalCount, pct } = buildRoadmapProgress(state, coins);
+
+  if (!nextStep) {
+    return (
+      <button
+        type="button"
+        onClick={onOpenRoadmap}
+        className="w-full rounded-2xl bg-gradient-to-r from-cyan-950/45 via-[#0c101b] to-amber-950/35 border border-cyan-500/35 px-3 py-2.5 flex items-center justify-between gap-2 text-left transition hover:border-cyan-400/60"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-white truncate">
+              {en ? 'All Rise Milestones Completed!' : 'Все этапы пути пройдены!'}
+            </div>
+            <div className="text-[10px] text-slate-400 font-mono-num">
+              {doneCount}/{totalCount} · 100%
+            </div>
+          </div>
+        </div>
+        <span className="text-[11px] font-bold text-cyan-300 shrink-0 flex items-center gap-0.5">
+          {en ? 'Path' : 'Путь'}
+          <ChevronRight className="w-3.5 h-3.5" />
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className={`rounded-2xl border p-2.5 sm:p-3 space-y-2 ${
+        nextStep.urgent
+          ? 'bg-gradient-to-r from-rose-950/55 via-[#0c101b] to-[#0c101b] border-rose-500/50'
+          : 'bg-gradient-to-r from-emerald-950/40 via-[#0c101b] to-[#0c101b] border-emerald-500/35'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onOpenRoadmap}
+          className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 hover:text-emerald-200 transition"
+        >
+          <Sparkles className={`w-3 h-3 ${nextStep.urgent ? 'text-rose-300' : 'text-emerald-300'}`} />
+          <span className={nextStep.urgent ? 'text-rose-300' : 'text-emerald-300'}>
+            {nextStep.urgent
+              ? en
+                ? 'Urgent Priority'
+                : 'Срочный шаг'
+              : en
+                ? `Next Step · ${doneCount}/${totalCount}`
+                : `Следующий шаг · ${doneCount}/${totalCount}`}
+          </span>
+        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-mono-num font-bold text-slate-400">{nextStep.progressText}</span>
+          <button
+            type="button"
+            onClick={onOpenRoadmap}
+            className="text-[10px] font-bold text-slate-300 hover:text-white underline underline-offset-2"
+          >
+            {en ? `Path (${pct}%)` : `Весь путь (${pct}%)`}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div
+            className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
+              nextStep.urgent
+                ? 'bg-rose-500/20 border-rose-400/50'
+                : 'bg-emerald-500/15 border-emerald-400/40'
+            }`}
+          >
+            {nextStep.icon}
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-white leading-snug truncate">
+              {en ? nextStep.enTitle : nextStep.ruTitle}
+            </div>
+            <div className="text-[10.5px] text-slate-400 leading-snug truncate">
+              {en ? nextStep.enDesc : nextStep.ruDesc}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            onNavigate(nextStep.target.tab, nextStep.target.citySubtab, nextStep.target.socialSubtab, {
+              marketTab: nextStep.target.marketTab,
+              shopCategory: nextStep.target.shopCategory,
+            })
+          }
+          className={`h-8 px-2.5 sm:px-3 rounded-xl text-[11px] font-black inline-flex items-center gap-0.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+            nextStep.urgent
+              ? 'bg-rose-500 hover:bg-rose-400 text-white'
+              : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+          }`}
+        >
+          <span>{en ? nextStep.enCta : nextStep.ruCta}</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavigate }) => {
+  const en = state.lang === 'en';
+  const [filter, setFilter] = useState<GuideChapterId>('all');
+  const [hideDone, setHideDone] = useState(false);
+
+  const {
+    steps,
+    nextStep,
+    doneCount,
+    totalCount,
+    pct,
+    netWorth,
+    homeIdx,
+    carIdx,
+    maxClothIdx,
+    upgradesOwned,
+  } = buildRoadmapProgress(state, coins);
+
   const fireNav = (target: RoadmapNavigationTarget) => {
     onNavigate(target.tab, target.citySubtab, target.socialSubtab, {
       marketTab: target.marketTab,
@@ -507,7 +826,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
             style={{ width: `${pct}%` }}
           />
         </div>
-        <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+        <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-slate-400">
           <span>
             🏠 {homeIdx + 1}/{HOUSING.length} · 🚗 {carIdx + 1}/{CARS.length} · 👕 {maxClothIdx + 1}/{CLOTHES.length} · 🔧 {upgradesOwned}/{UPGRADES.length}
           </span>
@@ -586,36 +905,56 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
         </div>
       )}
 
-      {/* Chapter Filter Strip */}
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
-        <button
-          type="button"
-          onClick={() => setFilter('all')}
-          className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
-            filter === 'all'
-              ? 'bg-emerald-500 text-slate-950'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          {en ? 'All' : 'Все'}
-        </button>
-        {CHAPTER_META.map((ch) => {
-          const active = filter === ch.id;
-          return (
+      {/* Chapter Filter Strip + Hide Completed Toggle */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/80">
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
+              filter === 'all'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {en ? 'All' : 'Все'}
+          </button>
+          {CHAPTER_META.map((ch) => {
+            const active = filter === ch.id;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => setFilter(ch.id)}
+                className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
+                  active
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {en ? ch.enShort : ch.ruShort}
+              </button>
+            );
+          })}
+        </div>
+
+        {doneCount > 0 && doneCount < totalCount && (
+          <div className="flex justify-end">
             <button
-              key={ch.id}
               type="button"
-              onClick={() => setFilter(ch.id)}
-              className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
-                active
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
+              onClick={() => setHideDone((v) => !v)}
+              className="text-[11px] font-bold text-slate-400 hover:text-slate-200 transition"
             >
-              {en ? ch.enShort : ch.ruShort}
+              {hideDone
+                ? en
+                  ? `Show completed (${doneCount})`
+                  : `Показать пройденные (${doneCount})`
+                : en
+                  ? `Hide completed (${doneCount})`
+                  : `Скрыть пройденные (${doneCount})`}
             </button>
-          );
-        })}
+          </div>
+        )}
       </div>
 
       {/* Chaptered Guidebook Timeline */}
@@ -623,20 +962,32 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
         {visibleChapters.map((ch) => {
           const chSteps = steps.filter((s) => s.chapter === ch.id);
           const chDone = chSteps.filter((s) => s.done).length;
+          const chPct = Math.round((chDone / Math.max(1, chSteps.length)) * 100);
+          const renderedSteps = hideDone ? chSteps.filter((s) => !s.done) : chSteps;
+          if (renderedSteps.length === 0) return null;
+
           return (
             <div key={ch.id} className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <div className={`text-[11px] font-black flex items-center gap-1.5 ${ch.accent}`}>
-                  <span>{ch.emoji}</span>
-                  <span>{en ? ch.enLabel : ch.ruLabel}</span>
+              <div className="px-1 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className={`text-[11px] font-black flex items-center gap-1.5 ${ch.accent}`}>
+                    <span>{ch.emoji}</span>
+                    <span>{en ? ch.enLabel : ch.ruLabel}</span>
+                  </div>
+                  <span className="text-[10px] font-mono-num font-bold text-slate-400">
+                    {chDone}/{chSteps.length}
+                  </span>
                 </div>
-                <span className="text-[10px] font-mono-num font-bold text-slate-400">
-                  {chDone}/{chSteps.length}
-                </span>
+                <div className="h-1 rounded-full bg-slate-800/80 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400/80 transition-all"
+                    style={{ width: `${chPct}%` }}
+                  />
+                </div>
               </div>
 
               <div className="space-y-1.5">
-                {chSteps.map((step) => {
+                {renderedSteps.map((step) => {
                   const globalIdx = steps.findIndex((s) => s.id === step.id) + 1;
                   const isCurrent = nextStep?.id === step.id;
                   return (

@@ -22,6 +22,7 @@ import {
   normalizePromoCode,
 } from '../src/core/promosAndAds';
 import type { GameState } from '../src/types/game';
+import { getMaxFocus } from '../src/utils/gameEngine';
 import {
   calculateSeasonalP2PTrust,
   getP2PTrustProfile,
@@ -3216,10 +3217,14 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       );
       const existing = saveRes.rows[0];
       const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
-      const nextFocus = Math.min(200, Math.round((Number(hydrated.state.focus) || 0) + AD_REWARD_CONFIG.rewardFocus));
+      const curFocus = Math.max(0, Math.round(Number(hydrated.state.focus) || 0));
+      const maxFocus = getMaxFocus(hydrated.state);
+      const nextFocus = Math.max(curFocus, Math.min(maxFocus, curFocus + AD_REWARD_CONFIG.rewardFocus));
+      const nextAdminRev = Math.max(0, Math.floor(Number(hydrated.state.adminRevision) || 0)) + 1;
       const nextState: GameState = {
         ...hydrated.state,
         focus: nextFocus,
+        adminRevision: nextAdminRev,
         donate: {
           ...hydrated.state.donate,
           starsBalance: nextStars,
@@ -3347,9 +3352,12 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       const existing = saveRes.rows[0];
       const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
       const nextBalance = Number(((Number(hydrated.state.balance) || 0) + rewardCash).toFixed(2));
+      const curAdminRev = Math.max(0, Math.floor(Number(hydrated.state.adminRevision) || 0));
+      const nextAdminRev = rewardCash > 0 ? curAdminRev + 1 : curAdminRev;
       const nextState: GameState = {
         ...hydrated.state,
         balance: nextBalance,
+        adminRevision: nextAdminRev,
         donate: {
           ...hydrated.state.donate,
           starsBalance: nextStars,
@@ -3530,7 +3538,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         amount: { value: rubAmount.toFixed(2), currency: 'RUB' },
         capture: true,
         confirmation: { type: 'redirect', return_url: returnBase },
-        description: `CryptoBomzh: ${sku.ruTitle}`,
+        description: `CryptoHobo: ${sku.ruTitle}`,
         metadata: { userId: String(uid), skuId: sku.id },
       }),
     });

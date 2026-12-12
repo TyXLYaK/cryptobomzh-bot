@@ -14,7 +14,7 @@ function utcDateKey(nowMs = Date.now()): string {
   return `${y}-${m}-${day}`;
 }
 
-export type DonateCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
+export type DonateCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass';
 export type { DonateBoostId };
 
 export interface DonateSkuDef {
@@ -44,6 +44,8 @@ export interface DonateSkuDef {
   /** Cash packs */
   cashAmount?: number;
   bonusPct?: number;
+  /** Season Pass PRO */
+  seasonPass?: boolean;
 }
 
 export function starsToUsdCents(stars: number): number {
@@ -811,6 +813,21 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     cashAmount: 18750,
     bonusPct: 40,
   },
+
+  // --- SEASON PASS PRO (1 per 21-day season) ---
+  {
+    id: 'sku_season_pass',
+    category: 'pass',
+    stars: 120,
+    icon: '🎖️',
+    ruTitle: 'Сезонный пропуск PRO',
+    enTitle: 'Season Pass PRO',
+    ruDesc: 'Открывает PRO-ветку всех 10 уровней текущего сезона.',
+    enDesc: 'Unlocks all 10 PRO reward tiers for the current season.',
+    ruTag: 'Сезон',
+    enTag: 'Season',
+    seasonPass: true,
+  },
 ];
 
 export const DONATE_CATALOG: DonateSkuDef[] = RAW_DONATE_CATALOG.map((sku) => ({
@@ -865,6 +882,10 @@ export function getBoostRemainingMs(
 
 export function hasVipActive(state: Pick<GameState, 'donate'>, nowMs = Date.now()): boolean {
   return isBoostActive(state.donate, 'boost_vip_7d', nowMs);
+}
+
+export function hasSeasonPassPro(state: Pick<GameState, 'donate' | 'activeSeasonNumber'>): boolean {
+  return (state.donate?.seasonPassProSeason ?? 0) === state.activeSeasonNumber;
 }
 
 export function getSideJobDurationMultiplier(
