@@ -79,6 +79,7 @@ import type {
 } from '../types/game';
 import { BALANCE } from './balance';
 import {
+  BOOST_ID_TO_TICKET_ID,
   BOOST_VAULT_CAPS,
   BOOST_VAULT_TICKET_BY_ID,
   depositRewardToBoostVault,
@@ -784,8 +785,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const dep = depositRewardToBoostVault(state.boostVault, reward, nowMs);
       const nextBoosts = { ...state.donate.activeBoosts };
       if (reward.boostId && dep.overflowBoostHours > 0) {
+        const tid = BOOST_ID_TO_TICKET_ID[reward.boostId];
+        const maxActiveDays = tid ? BOOST_VAULT_TICKET_BY_ID[tid].maxActiveDays : 14;
+        const maxCapUntil = nowMs + maxActiveDays * 86_400_000;
         const curUntil = Math.max(nowMs, nextBoosts[reward.boostId] ?? 0);
-        nextBoosts[reward.boostId] = curUntil + dep.overflowBoostHours * 3_600_000;
+        nextBoosts[reward.boostId] = Math.max(
+          curUntil,
+          Math.min(maxCapUntil, curUntil + dep.overflowBoostHours * 3_600_000)
+        );
       }
       const partsRu: string[] = [];
       const partsEn: string[] = [];
@@ -872,8 +879,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           totalBoostHours += reward.boostHours;
           if (dep.overflowBoostHours > 0) {
             hasDirectBoost = true;
+            const tid = BOOST_ID_TO_TICKET_ID[reward.boostId];
+            const maxActiveDays = tid ? BOOST_VAULT_TICKET_BY_ID[tid].maxActiveDays : 14;
+            const maxCapUntil = nowMs + maxActiveDays * 86_400_000;
             const curUntil = Math.max(nowMs, nextBoosts[reward.boostId] ?? 0);
-            nextBoosts[reward.boostId] = curUntil + dep.overflowBoostHours * 3_600_000;
+            nextBoosts[reward.boostId] = Math.max(
+              curUntil,
+              Math.min(maxCapUntil, curUntil + dep.overflowBoostHours * 3_600_000)
+            );
           }
         }
         claimedCount += 1;
@@ -2697,6 +2710,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           },
           state: {
             ...state,
+            activeSeasonNumber: Math.max(state.activeSeasonNumber || 0, curSeason),
             donate: {
               ...state.donate,
               seasonPassProSeason: curSeason,

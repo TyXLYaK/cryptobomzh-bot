@@ -42,7 +42,13 @@ interface CopyTradePanelProps {
   onSetStopLoss: (slPct: number) => void;
   onStartCopy: (trader: CopyTraderProfile, amount: number, stopLossPct: number) => void;
   onStopCopy: () => void;
-  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onInspectPlayer?: (player: {
+    id: string;
+    nick: string;
+    avatar: string;
+    isPlayer: boolean;
+    isOnline?: boolean;
+  }) => void;
   onOpenTop?: () => void;
 }
 
@@ -500,6 +506,9 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                           nick: selectedTrader.nick,
                           avatar: selectedTrader.avatar,
                           isPlayer: false,
+                          ...(typeof selectedTrader.isOnline === 'boolean'
+                            ? { isOnline: selectedTrader.isOnline }
+                            : {}),
                         })
                       }
                       className="text-[11px] text-sky-300 hover:text-sky-200 inline-flex items-center gap-1 shrink-0"

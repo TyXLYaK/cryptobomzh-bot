@@ -44,6 +44,7 @@ import {
   joinClanRemote,
   kickClanMemberRemote,
   leaveClanRemote,
+  pingPresence,
   queueSync,
   researchClanRemote,
   respondClanInviteRemote,
@@ -89,9 +90,13 @@ interface UseSocialSyncParams {
   onTelegramBack: () => void;
   setState: React.Dispatch<React.SetStateAction<GameState>>;
   setCoins: React.Dispatch<React.SetStateAction<Coin[]>>;
-  updateAndSave: (updater: (prev: GameState) => GameState, nextCoins?: Coin[]) => void;
+  updateAndSave: (
+    updater: (prev: GameState) => GameState,
+    nextCoins?: Coin[],
+    immediateSync?: boolean
+  ) => void;
   dispatch: (cmd: GameCommand) => CommandResult;
-  persist: (nextState: GameState, nextCoins: Coin[]) => void;
+  persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
   onAutoAuthenticated?: () => void;
@@ -265,12 +270,35 @@ export function useSocialSync({
             : {};
         const remoteAdminRev = Math.floor(Number(remoteStateObj?.adminRevision) || 0);
         const localAdminRev = Math.floor(Number(stateRef.current.adminRevision) || 0);
+        const localPassClaimed =
+          (stateRef.current.seasonPassClaimedFree?.length || 0) +
+          (stateRef.current.seasonPassClaimedPro?.length || 0) +
+          (stateRef.current.claimedDailyTaskIds?.length || 0) +
+          (stateRef.current.claimedWeeklyTaskIds?.length || 0) +
+          (stateRef.current.claimedCareerTierIds?.length || 0);
+        const remotePassClaimed =
+          (Array.isArray(remoteStateObj?.seasonPassClaimedFree)
+            ? remoteStateObj.seasonPassClaimedFree.length
+            : 0) +
+          (Array.isArray(remoteStateObj?.seasonPassClaimedPro)
+            ? remoteStateObj.seasonPassClaimedPro.length
+            : 0) +
+          (Array.isArray(remoteStateObj?.claimedDailyTaskIds)
+            ? remoteStateObj.claimedDailyTaskIds.length
+            : 0) +
+          (Array.isArray(remoteStateObj?.claimedWeeklyTaskIds)
+            ? remoteStateObj.claimedWeeklyTaskIds.length
+            : 0) +
+          (Array.isArray(remoteStateObj?.claimedCareerTierIds)
+            ? remoteStateObj.claimedCareerTierIds.length
+            : 0);
         const localUntouched =
           stateRef.current.day <= 1 &&
           stateRef.current.stats.tradesCount === 0 &&
           stateRef.current.stats.futuresOpened === 0 &&
           stateRef.current.stats.p2pDealsCount === 0 &&
           stateRef.current.dailyStats.jobsToday === 0 &&
+          localPassClaimed === 0 &&
           !stateRef.current.tutorialDone;
         const localHasProgress =
           stateRef.current.day > 1 ||
@@ -278,6 +306,7 @@ export function useSocialSync({
           stateRef.current.stats.futuresOpened > 0 ||
           stateRef.current.stats.p2pDealsCount > 0 ||
           stateRef.current.dailyStats.jobsToday > 0 ||
+          localPassClaimed > 0 ||
           stateRef.current.tutorialDone ||
           stateRef.current.balance > 150;
         const remoteHasProgress = Boolean(
@@ -285,6 +314,7 @@ export function useSocialSync({
             (Number(remoteStateObj.day || 1) > 1 ||
               Number(remoteStatsObj.tradesCount || 0) > 0 ||
               Number(remoteStatsObj.jobsDone || 0) > 0 ||
+              remotePassClaimed > 0 ||
               Boolean(remoteStateObj.tutorialDone) ||
               Number(remoteStateObj.balance || 0) > 150)
         );
@@ -342,7 +372,7 @@ export function useSocialSync({
             const serialized = JSON.stringify(buildBundle(syncedState, hydrated.coins));
             localStorage.setItem(getActiveSaveStorageKey(), serialized);
             const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
-            telegram.saveCloud(regionCloudKey, serialized);
+            telegram.saveCloud(regionCloudKey, serialized, true);
           } catch {
             // ignore storage errors
           }
@@ -374,7 +404,7 @@ export function useSocialSync({
             const serialized = JSON.stringify(buildBundle(stateToSync, coinsToSync));
             localStorage.setItem(getActiveSaveStorageKey(), serialized);
             const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
-            telegram.saveCloud(regionCloudKey, serialized);
+            telegram.saveCloud(regionCloudKey, serialized, true);
           } catch {
             // ignore storage errors
           }
@@ -407,6 +437,7 @@ export function useSocialSync({
           void bindReferralRemote(stateRef.current.referral.referredByCode);
         }
 
+        void pingPresence(true);
         setSessionReady(true);
         return {
           ok: true,
@@ -447,29 +478,66 @@ export function useSocialSync({
     if (!cloudRaw) return;
     try {
       const localRaw = localStorage.getItem(getActiveSaveStorageKey());
-      if (!localRaw) {
+      const cur = stateRef.current;
+      const localIsUntouchedDefault =
+        !localRaw ||
+        (cur.day <= 1 &&
+          cur.stats.tradesCount === 0 &&
+          cur.stats.futuresOpened === 0 &&
+          cur.stats.p2pDealsCount === 0 &&
+          cur.dailyStats.jobsToday === 0 &&
+          (cur.seasonPassClaimedFree?.length || 0) === 0 &&
+          (cur.seasonPassClaimedPro?.length || 0) === 0 &&
+          (cur.claimedDailyTaskIds?.length || 0) === 0 &&
+          (cur.claimedWeeklyTaskIds?.length || 0) === 0 &&
+          (cur.claimedCareerTierIds?.length || 0) === 0 &&
+          !cur.tutorialDone &&
+          cur.balance <= 150);
+      if (localIsUntouchedDefault) {
         const stayedOnStartScreen =
-          stateRef.current.activeTab === 'market' && stateRef.current.marketTradeTab === 'spot';
+          cur.activeTab === 'market' && cur.marketTradeTab === 'spot';
         const hydrated = hydrateFromRaw(cloudRaw, { resetToStartScreen: stayedOnStartScreen });
         if (hydrated) {
-          setState(
-            stayedOnStartScreen
+          const hs = hydrated.state;
+          const cloudHasProgress =
+            hs.day > 1 ||
+            hs.stats.tradesCount > 0 ||
+            hs.stats.futuresOpened > 0 ||
+            hs.stats.p2pDealsCount > 0 ||
+            hs.dailyStats.jobsToday > 0 ||
+            (hs.seasonPassClaimedFree?.length || 0) > 0 ||
+            (hs.seasonPassClaimedPro?.length || 0) > 0 ||
+            (hs.claimedDailyTaskIds?.length || 0) > 0 ||
+            (hs.claimedWeeklyTaskIds?.length || 0) > 0 ||
+            (hs.claimedCareerTierIds?.length || 0) > 0 ||
+            hs.tutorialDone ||
+            hs.balance > 150;
+          if (!localRaw || cloudHasProgress) {
+            const nextState = stayedOnStartScreen
               ? hydrated.state
               : {
                   ...hydrated.state,
-                  activeTab: stateRef.current.activeTab,
-                  marketTradeTab: stateRef.current.marketTradeTab,
-                  citySubtab: stateRef.current.citySubtab,
-                  socialSubtab: stateRef.current.socialSubtab,
-                }
-          );
-          setCoins(hydrated.coins);
+                  activeTab: cur.activeTab,
+                  marketTradeTab: cur.marketTradeTab,
+                  citySubtab: cur.citySubtab,
+                  socialSubtab: cur.socialSubtab,
+                };
+            stateRef.current = nextState;
+            coinsRef.current = hydrated.coins;
+            setState(nextState);
+            setCoins(hydrated.coins);
+            try {
+              localStorage.setItem(getActiveSaveStorageKey(), cloudRaw);
+            } catch {
+              // ignore storage quota
+            }
+          }
         }
       }
     } catch {
       // Ignore invalid cloud snapshot
     }
-  }, [setCoins, setState, stateRef]);
+  }, [coinsRef, setCoins, setState, stateRef]);
 
   const authenticateTelegramNow = useCallback(
     async (mode: 'auto' | 'login' = 'login'): Promise<boolean> => {
@@ -526,15 +594,25 @@ export function useSocialSync({
         );
         if (parsed.bundle) {
           const hydrated = hydrateState(parsed.bundle);
-          stateRef.current = hydrated.state;
+          const nextState =
+            info.error === 'admin_sync'
+              ? {
+                  ...hydrated.state,
+                  activeTab: stateRef.current.activeTab,
+                  marketTradeTab: stateRef.current.marketTradeTab,
+                  citySubtab: stateRef.current.citySubtab,
+                  socialSubtab: stateRef.current.socialSubtab,
+                }
+              : hydrated.state;
+          stateRef.current = nextState;
           coinsRef.current = hydrated.coins;
-          setState(hydrated.state);
+          setState(nextState);
           setCoins(hydrated.coins);
           try {
-            const serialized = JSON.stringify(buildBundle(hydrated.state, hydrated.coins));
+            const serialized = JSON.stringify(buildBundle(nextState, hydrated.coins));
             localStorage.setItem(getActiveSaveStorageKey(), serialized);
             const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
-            telegram.saveCloud(regionCloudKey, serialized);
+            telegram.saveCloud(regionCloudKey, serialized, true);
           } catch {
             // ignore storage errors
           }
@@ -573,44 +651,201 @@ export function useSocialSync({
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sync invited referrals when opening Referral tab
+  // Sync invited referrals when opening Referral tab (with 15s live online polling)
   useEffect(() => {
     if (state.activeTab !== 'referral' || !sessionReady || !hasSession()) return;
     let cancelled = false;
-    void fetchReferralStatus().then((remoteInvitees) => {
+
+    const loadReferrals = async (initial = false) => {
+      if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const remoteInvitees = await fetchReferralStatus();
       if (cancelled || !remoteInvitees || remoteInvitees.length === 0) return;
-      updateAndSave((prev) => {
-        const localById = new Map(prev.referral.invitees.map((i) => [i.id, i]));
-        const merged = remoteInvitees.map((ri) => {
-          const existing = localById.get(ri.id);
-          const isQualified = ri.qualified || Boolean(existing?.qualified);
-          return {
-            id: ri.id,
-            nick: ri.nick,
-            avatar: ri.avatar,
-            joinedAtMs: ri.joinedAtMs,
-            tradesCount: isQualified ? Math.max(3, existing?.tradesCount ?? 3) : (existing?.tradesCount ?? 0),
-            day: isQualified ? Math.max(2, existing?.day ?? 2) : (existing?.day ?? 1),
-            netWorth: isQualified ? Math.max(150, existing?.netWorth ?? 150) : (existing?.netWorth ?? 100),
-            qualified: isQualified,
-            rewardClaimed: Boolean(existing?.rewardClaimed) || ri.rewardClaimed,
-          };
+
+      const prevInvitees = stateRef.current.referral.invitees;
+      const localById = new Map(prevInvitees.map((i) => [i.id, i]));
+      let durableChanged = false;
+      let anyChanged = false;
+
+      const merged = remoteInvitees.map((ri) => {
+        const existing = localById.get(ri.id);
+        const isQualified = ri.qualified || Boolean(existing?.qualified);
+        const tradesCount =
+          typeof ri.tradesCount === 'number'
+            ? ri.tradesCount
+            : isQualified
+              ? Math.max(3, existing?.tradesCount ?? 3)
+              : (existing?.tradesCount ?? 0);
+        const day =
+          typeof ri.day === 'number'
+            ? ri.day
+            : isQualified
+              ? Math.max(2, existing?.day ?? 2)
+              : (existing?.day ?? 1);
+        const netWorth =
+          typeof ri.netWorth === 'number'
+            ? ri.netWorth
+            : isQualified
+              ? Math.max(150, existing?.netWorth ?? 150)
+              : (existing?.netWorth ?? 100);
+        const rewardClaimed = Boolean(existing?.rewardClaimed) || ri.rewardClaimed;
+
+        if (
+          !existing ||
+          existing.nick !== ri.nick ||
+          existing.avatar !== ri.avatar ||
+          existing.qualified !== isQualified ||
+          existing.rewardClaimed !== rewardClaimed ||
+          existing.tradesCount !== tradesCount ||
+          existing.day !== day ||
+          existing.netWorth !== netWorth
+        ) {
+          durableChanged = true;
+          anyChanged = true;
+        }
+        if (
+          existing?.isOnline !== ri.isOnline ||
+          existing?.lastSeenAt !== ri.lastSeenAt ||
+          existing?.hidden !== ri.hidden
+        ) {
+          anyChanged = true;
+        }
+
+        return {
+          id: ri.id,
+          nick: ri.nick,
+          avatar: ri.avatar,
+          joinedAtMs: ri.joinedAtMs,
+          tradesCount,
+          day,
+          netWorth,
+          qualified: isQualified,
+          rewardClaimed,
+          isOnline: ri.isOnline,
+          lastSeenAt: ri.lastSeenAt,
+          hidden: ri.hidden,
+        };
+      });
+
+      if (!anyChanged) return;
+      const applyMerge = (prev: GameState): GameState => {
+        const curById = new Map(prev.referral.invitees.map((i) => [i.id, i]));
+        const nextMerged = merged.map((m) => {
+          const cur = curById.get(m.id);
+          return cur
+            ? {
+                ...m,
+                qualified: m.qualified || cur.qualified,
+                rewardClaimed: m.rewardClaimed || cur.rewardClaimed,
+              }
+            : m;
         });
-        const remoteIds = new Set(merged.map((m) => m.id));
+        const remoteIds = new Set(nextMerged.map((m) => m.id));
         const localOnly = prev.referral.invitees.filter((i) => !remoteIds.has(i.id));
         return {
           ...prev,
           referral: {
             ...prev.referral,
-            invitees: [...merged, ...localOnly],
+            invitees: [...nextMerged, ...localOnly],
           },
         };
-      });
-    });
+      };
+
+      if (durableChanged) {
+        updateAndSave(applyMerge);
+      } else {
+        setState((prev) => {
+          const updated = applyMerge(prev);
+          stateRef.current = updated;
+          return updated;
+        });
+      }
+    };
+
+    void loadReferrals(true);
+    const id = window.setInterval(() => void loadReferrals(false), 15000);
+    const onResume = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadReferrals(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
     return () => {
       cancelled = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
     };
   }, [state.activeTab, sessionReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Dedicated 25s presence heartbeat + immediate ping & social refresh when returning to the app
+  useEffect(() => {
+    if (!sessionReady || !hasSession()) return;
+    let cancelled = false;
+    void pingPresence(true);
+
+    const heartbeatId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void pingPresence(false);
+    }, 25_000);
+
+    const onAppVisible = () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void pingPresence(true);
+      const cur = stateRef.current;
+      const season = getSeasonClockState(Date.now()).seasonNumber;
+      const viewingTop = cur.activeTab === 'social' && cur.socialSubtab === 'top';
+      const viewingCopy = cur.activeTab === 'market' && cur.marketTradeTab === 'copy';
+      if (viewingTop || viewingCopy) {
+        void fetchLeaderboardSnapshot(season, 200).then((snap) => {
+          if (!cancelled && snap) {
+            setLiveTop(snap.rows);
+            setLiveTopMeta({ totalPlayers: snap.totalPlayers, myRank: snap.myRank, myEntry: snap.myEntry });
+          }
+        });
+        if (viewingTop) {
+          void fetchLeaderboardSnapshot(season, 200, 'all').then((allSnap) => {
+            if (!cancelled && allSnap) {
+              setLiveAllTimeTop(allSnap.rows);
+              setLiveAllTimeTopMeta({
+                totalPlayers: allSnap.totalPlayers,
+                myRank: allSnap.myRank,
+                myEntry: allSnap.myEntry,
+              });
+            }
+          });
+        }
+        if (viewingCopy) {
+          void fetchCopyTraders(season, 12).then((traders) => {
+            if (!cancelled && traders) setLiveCopyTraders(traders);
+          });
+        }
+      }
+      if (cur.activeTab === 'clans' || viewingTop) {
+        void fetchClans().then((list) => {
+          if (!cancelled && list) setLiveClans(list);
+        });
+      }
+      const tag = cur.customSyndicate?.tag || '';
+      if (cur.activeTab === 'clans' && hasClan(cur) && tag) {
+        void fetchClanRosterDetails(tag).then((details) => {
+          if (!cancelled && details && details.isMember !== false) {
+            setLiveClanRoster(details.members);
+          }
+        });
+      }
+    };
+
+    document.addEventListener('visibilitychange', onAppVisible);
+    window.addEventListener('focus', onAppVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(heartbeatId);
+      document.removeEventListener('visibilitychange', onAppVisible);
+      window.removeEventListener('focus', onAppVisible);
+    };
+  }, [sessionReady, stateRef]);
 
   // Live leaderboard & copy-trading pool
   useEffect(() => {
@@ -1109,13 +1344,18 @@ export function useSocialSync({
   }, [inspectedTarget]);
 
   const handleInspectPlayer = useCallback(
-    (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => {
+    (player: { id: string; nick: string; avatar: string; isPlayer: boolean; isOnline?: boolean }) => {
       playSfx('toggle');
       if (player.isPlayer) {
         setProfileOpen(true);
         return;
       }
-      setActionSheetTarget({ id: player.id, nick: player.nick, avatar: player.avatar });
+      setActionSheetTarget({
+        id: player.id,
+        nick: player.nick,
+        avatar: player.avatar,
+        ...(typeof player.isOnline === 'boolean' ? { isOnline: player.isOnline } : {}),
+      });
     },
     [playSfx, setProfileOpen]
   );
@@ -1165,6 +1405,7 @@ export function useSocialSync({
       nick: actionSheetTarget.nick,
       avatar: actionSheetTarget.avatar,
       tag: actionSheetTarget.tag,
+      ...(typeof actionSheetTarget.isOnline === 'boolean' ? { isOnline: actionSheetTarget.isOnline } : {}),
     });
   }, [actionSheetTarget, handleOpenDmWithPeer]);
 

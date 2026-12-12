@@ -3,9 +3,10 @@ import {
   ANTI_CHEAT_BAN_THRESHOLD,
   sanitizeAndVerifySync,
 } from '../src/core/antiCheat';
+import { applyCommand } from '../src/core/commands';
 import { SAVE_VERSION, hydrateState, loadGame, parseSave, serializeSave } from '../src/core/save';
-import { STORAGE_KEY } from '../src/data/gameData';
-import { createInitialCoins, createInitialState } from '../src/utils/gameEngine';
+import { SEASON_PASS_TIERS, STORAGE_KEY } from '../src/data/gameData';
+import { createInitialCoins, createInitialState, getSeasonClockState } from '../src/utils/gameEngine';
 
 const originalLocalStorage = globalThis.localStorage;
 
@@ -439,5 +440,204 @@ describe('server authoritative sync verification', () => {
     expect(forgedFutures.ok).toBe(false);
     expect(forgedFutures.reason).toBe('invalid_payload_values');
     expect(forgedFutures.verifiedState.futuresPos).toBeNull();
+  });
+
+  test('legitimate Season Pass Claim All (Free + PRO 1..30 + boost Vault overflow) passes at activityDelta === 0', () => {
+    const nowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const curSeason = getSeasonClockState(nowMs).seasonNumber;
+    const baseCoins = createInitialCoins();
+    const existingState = {
+      ...createInitialState(),
+      balance: 25_000,
+      seasonStartNetWorth: 100,
+      activeSeasonNumber: curSeason,
+      seasonBonusPoints: 0,
+      stats: { tradesCount: 20, jobsDone: 10, p2pDealsCount: 2, futuresOpened: 2 },
+      donate: {
+        ...createInitialState().donate,
+        activeBoosts: {
+          boost_vip_7d: nowMs + 85 * 86_400_000,
+          boost_trader_24h: nowMs + 28 * 86_400_000,
+        },
+        seasonPassProSeason: curSeason,
+        totalStarsSpent: 500,
+      },
+    };
+
+    // Player clicks "Claim All" across all 30 tiers (Free + PRO + Career Tiers unlocked by payout) with 0 new trades
+    const claimRes = applyCommand(
+      existingState as ReturnType<typeof createInitialState>,
+      {
+        type: 'claimAllSeasonPass',
+        nowMs,
+      },
+      { coins: baseCoins }
+    );
+    expect(claimRes.ok).toBe(true);
+    expect(claimRes.state.seasonPassClaimedFree.length).toBe(SEASON_PASS_TIERS.length);
+    expect(claimRes.state.seasonPassClaimedPro.length).toBe(SEASON_PASS_TIERS.length);
+
+    const verified = sanitizeAndVerifySync({
+      existingState,
+      existingCoins: baseCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: claimRes.state,
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(verified.ok).toBe(true);
+    expect(verified.verifiedState.seasonPassClaimedFree).toEqual(
+      SEASON_PASS_TIERS.map((t) => t.tier)
+    );
+    expect(verified.verifiedState.seasonPassClaimedPro).toEqual(
+      SEASON_PASS_TIERS.map((t) => t.tier)
+    );
+  });
+
+  test('forged seasonPassClaimedFree without earned points still triggers zero_activity_wealth_injection', () => {
+    const nowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const curSeason = getSeasonClockState(nowMs).seasonNumber;
+    const baseCoins = createInitialCoins();
+    const baseState = {
+      ...createInitialState(),
+      balance: 100,
+      seasonStartNetWorth: 100,
+      activeSeasonNumber: curSeason,
+      seasonBonusPoints: 0,
+    };
+
+    const baseline = sanitizeAndVerifySync({
+      existingState: null,
+      existingCoins: null,
+      existingUpdatedAtMs: null,
+      incomingState: baseState,
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs: nowMs - 10_000,
+    });
+    expect(baseline.ok).toBe(true);
+
+    const forged = sanitizeAndVerifySync({
+      existingState: baseline.verifiedState,
+      existingCoins: baseline.verifiedCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...baseline.verifiedState,
+        balance: 8_000,
+        seasonPassClaimedFree: SEASON_PASS_TIERS.map((t) => t.tier),
+      },
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forged.ok).toBe(false);
+    expect(forged.reason).toBe('zero_activity_wealth_injection');
+  });
+
+  test('legitimate Weekly Contract + All-Complete bonus passes at activityDelta === 0 while forged bonus points fail', () => {
+    const nowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const curSeason = getSeasonClockState(nowMs).seasonNumber;
+    const baseCoins = createInitialCoins();
+    const existing = {
+      ...createInitialState(),
+      balance: 200,
+      seasonStartNetWorth: 100,
+      activeSeasonNumber: curSeason,
+      stats: { tradesCount: 25, jobsDone: 5, p2pDealsCount: 5, futuresOpened: 0 },
+      weeklyQuestKey: '2026-W49',
+      claimedWeeklyTaskIds: ['wt_trades', 'wt_minigames'],
+      weeklyStats: {
+        tradesWeek: 25,
+        jobsWeek: 5,
+        minigamesWeek: 3,
+        p2pWeek: 5,
+      },
+    };
+    const baseline = sanitizeAndVerifySync({
+      existingState: null,
+      existingCoins: null,
+      existingUpdatedAtMs: null,
+      incomingState: existing,
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs: nowMs - 10_000,
+    });
+    expect(baseline.ok).toBe(true);
+
+    const claimWeekly = applyCommand(
+      baseline.verifiedState as ReturnType<typeof createInitialState>,
+      { type: 'claimWeeklyTask', taskId: 'wt_p2p', nowMs },
+      { coins: baseCoins }
+    );
+    expect(claimWeekly.ok).toBe(true);
+
+    const verifiedWeekly = sanitizeAndVerifySync({
+      existingState: baseline.verifiedState,
+      existingCoins: baseline.verifiedCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: claimWeekly.state,
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(verifiedWeekly.ok).toBe(true);
+    expect(Number(verifiedWeekly.verifiedState.seasonBonusPoints)).toBe(250);
+
+    // Raw forged seasonBonusPoints without claiming any weekly task is still blocked
+    const forgedWeeklyPts = sanitizeAndVerifySync({
+      existingState: baseline.verifiedState,
+      existingCoins: baseline.verifiedCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...baseline.verifiedState,
+        seasonBonusPoints: 500,
+      },
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forgedWeeklyPts.ok).toBe(false);
+    expect(forgedWeeklyPts.reason).toBe('invalid_payload_values');
+  });
+
+  test('new season allows claiming Tier 1 even when Tier 1 was claimed in previous season', () => {
+    const s1NowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const s2NowMs = s1NowMs + 21 * 86_400_000;
+    const s1Num = getSeasonClockState(s1NowMs).seasonNumber;
+    const s2Num = getSeasonClockState(s2NowMs).seasonNumber;
+    expect(s2Num).toBeGreaterThan(s1Num);
+
+    const baseCoins = createInitialCoins();
+    const s1Existing = {
+      ...createInitialState(),
+      balance: 2_000,
+      seasonStartNetWorth: 100,
+      activeSeasonNumber: s1Num,
+      seasonPassClaimedFree: [1, 2, 3],
+      stats: { tradesCount: 10, jobsDone: 5, p2pDealsCount: 0, futuresOpened: 0 },
+    };
+
+    const rolloverIncoming = {
+      ...s1Existing,
+      activeSeasonNumber: s2Num,
+      seasonStartNetWorth: 1_500,
+      seasonBonusPoints: 0,
+      seasonPassClaimedFree: [1],
+      seasonPassClaimedPro: [],
+      balance: 2_050, // $50 from Tier 1 free cash after rollover
+    };
+
+    const verifiedRollover = sanitizeAndVerifySync({
+      existingState: s1Existing,
+      existingCoins: baseCoins,
+      existingUpdatedAtMs: s2NowMs - 10_000,
+      incomingState: rolloverIncoming,
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs: s2NowMs,
+    });
+    expect(verifiedRollover.ok).toBe(true);
+    expect(verifiedRollover.verifiedState.seasonPassClaimedFree).toEqual([1]);
   });
 });

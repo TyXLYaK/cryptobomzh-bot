@@ -98,7 +98,13 @@ interface ClanPanelProps {
   onSendGlobalClanRecruitment?: (customText: string) => boolean;
   onOpenClanChat: () => void;
   onJumpToWhale: (coinId: CoinId) => void;
-  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onInspectPlayer?: (player: {
+    id: string;
+    nick: string;
+    avatar: string;
+    isPlayer: boolean;
+    isOnline?: boolean;
+  }) => void;
   onRespondClanInvite?: (inviteId: string, accept: boolean) => Promise<void> | void;
   onUpdateClanMotto?: (motto: string) => Promise<boolean>;
   onUpdateClanAnnouncement?: (announcement: string) => Promise<boolean>;
@@ -1856,6 +1862,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                           nick: m.nick,
                           avatar: m.avatar,
                           isPlayer: m.isPlayer,
+                          ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
                         })
                       }
                       className="w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 transition hover:bg-white/[0.02] disabled:cursor-default"

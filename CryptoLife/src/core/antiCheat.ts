@@ -1,5 +1,6 @@
 import {
   AVATARS,
+  CAREER_TIERS,
   CARS,
   CLOTHES,
   COSMETICS,
@@ -12,6 +13,7 @@ import {
   SEASON_DAYS,
   SEASON_EPOCH_MS,
   SEASON_PASS_TIERS,
+  STREAK_REWARDS,
   UPGRADES,
   WEEKLY_ALL_COMPLETE_BONUS,
   WEEKLY_TASKS,
@@ -413,15 +415,26 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
 
   // Validate Season Pass claims & Boost Vault against existing server state
   const validTierSet = new Set<number>(SEASON_PASS_TIERS.map((t) => t.tier));
+  const existingPassSeasonNum = existing
+    ? Math.max(
+        1,
+        Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeasonNow)
+      )
+    : authoritativeSeasonNow;
+  const seasonChangedForPass = Boolean(existing) && existingPassSeasonNum !== authoritativeSeasonNow;
   const existingFreeTiers = new Set<number>(
-    (Array.isArray(existing?.seasonPassClaimedFree) ? existing.seasonPassClaimedFree : [])
-      .map((x) => Math.floor(Number(x)))
-      .filter((n) => validTierSet.has(n))
+    seasonChangedForPass
+      ? []
+      : (Array.isArray(existing?.seasonPassClaimedFree) ? existing.seasonPassClaimedFree : [])
+          .map((x) => Math.floor(Number(x)))
+          .filter((n) => validTierSet.has(n))
   );
   const existingProTiers = new Set<number>(
-    (Array.isArray(existing?.seasonPassClaimedPro) ? existing.seasonPassClaimedPro : [])
-      .map((x) => Math.floor(Number(x)))
-      .filter((n) => validTierSet.has(n))
+    seasonChangedForPass
+      ? []
+      : (Array.isArray(existing?.seasonPassClaimedPro) ? existing.seasonPassClaimedPro : [])
+          .map((x) => Math.floor(Number(x)))
+          .filter((n) => validTierSet.has(n))
   );
   const existingProActive = Number(existingDonate.seasonPassProSeason) === authoritativeSeasonNow;
 
@@ -475,7 +488,11 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     }
   }
 
-  // Daily & Weekly newly claimed task vault allowance
+  // Daily & Weekly newly claimed task vault & progression payout allowances
+  let allowedDailyCash = 0;
+  let allowedWeeklyCash = 0;
+  let allowedWeeklySeasonPts = 0;
+
   const existingDailyClaimed = new Set<string>(
     (Array.isArray(existing?.claimedDailyTaskIds) ? existing.claimedDailyTaskIds : []).filter(
       (x): x is string => typeof x === 'string'
@@ -492,6 +509,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     if (incomingDailyClaimed.includes(task.id) && (dailyDateChanged || !existingDailyClaimed.has(task.id))) {
       allowedVaultEnergyGain += task.rewardFocus;
       allowedVaultStressGain += Math.max(0, -task.rewardStress);
+      allowedDailyCash += Math.ceil(task.rewardCash * 2.25);
     }
   }
   if (DAILY_TASKS.every((dt) => incomingDailyClaimed.includes(dt.id))) {
@@ -499,6 +517,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     if (!wasAllDaily) {
       allowedVaultEnergyGain += DAILY_ALL_COMPLETE_BONUS.focus;
       allowedVaultStressGain += Math.max(0, -DAILY_ALL_COMPLETE_BONUS.stress);
+      allowedDailyCash += Math.ceil(DAILY_ALL_COMPLETE_BONUS.cash * 2.25);
     }
   }
 
@@ -518,6 +537,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     if (incomingWeeklyClaimed.includes(task.id) && (weeklyKeyChanged || !existingWeeklyClaimed.has(task.id))) {
       allowedVaultEnergyGain += task.rewardFocus;
       allowedVaultStressGain += Math.max(0, -task.rewardStress);
+      allowedWeeklyCash += task.rewardCash;
+      allowedWeeklySeasonPts += task.rewardSeasonPts;
     }
   }
   if (WEEKLY_TASKS.every((wt) => incomingWeeklyClaimed.includes(wt.id))) {
@@ -525,6 +546,8 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     if (!wasAllWeekly) {
       allowedVaultEnergyGain += WEEKLY_ALL_COMPLETE_BONUS.focus;
       allowedVaultStressGain += Math.max(0, -WEEKLY_ALL_COMPLETE_BONUS.stress);
+      allowedWeeklyCash += WEEKLY_ALL_COMPLETE_BONUS.cash;
+      allowedWeeklySeasonPts += WEEKLY_ALL_COMPLETE_BONUS.seasonPts;
     }
   }
 
@@ -912,8 +935,83 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const authoritativeSeason =
     Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
 
-  if (existing && !isAdmin) {
-    const prevMetrics = computeGrossAndNetWorth(existing, existingCoinsList);
+  // Compute server-verified season baseline & P2P offset up front so Season Pass tier eligibility is exact
+  const incomingSeasonStart = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
+  let seasonStartNetWorth = Math.max(100, incomingSeasonStart);
+  const rawIncomingP2p = Number(nextState.seasonP2pProfit);
+  let seasonP2pProfit = Number.isFinite(rawIncomingP2p)
+    ? clamp(Number(rawIncomingP2p.toFixed(2)), -10_000_000, 10_000_000)
+    : 0;
+  const prevMetricsForBaseline = existing ? computeGrossAndNetWorth(existing, existingCoinsList) : null;
+
+  if (existing && !isAdmin && prevMetricsForBaseline) {
+    const existingSeasonNum = Math.max(
+      1,
+      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
+    );
+    const existingSeasonStart = Math.max(1, Number(existing.seasonStartNetWorth) || 100);
+    const existingP2p = Number.isFinite(Number(existing.seasonP2pProfit))
+      ? Number(existing.seasonP2pProfit)
+      : 0;
+    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
+    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
+      if (incomingSeasonStart < existingSeasonStart - 1 && nextMetrics.netWorth > incomingSeasonStart + 250) {
+        flag('invalid_payload_values');
+      }
+      seasonStartNetWorth = Math.max(existingSeasonStart, incomingSeasonStart);
+      seasonP2pProfit = Number(Math.max(existingP2p, seasonP2pProfit).toFixed(2));
+    } else if (isHonestReset) {
+      seasonStartNetWorth = Math.max(100, incomingSeasonStart);
+      seasonP2pProfit = 0;
+    } else {
+      seasonStartNetWorth = Math.max(100, prevMetricsForBaseline.netWorth, incomingSeasonStart);
+      seasonP2pProfit = 0;
+    }
+  } else if (isAdmin) {
+    seasonStartNetWorth = incomingSeasonStart;
+  }
+  nextState.seasonStartNetWorth = Number(seasonStartNetWorth.toFixed(2));
+  nextState.activeSeasonNumber = authoritativeSeason;
+  nextState.seasonP2pProfit = seasonP2pProfit;
+
+  // Login streak & season/daily rollover cash allowances
+  const prevStreakDate = typeof existing?.lastStreakClaimDate === 'string' ? existing.lastStreakClaimDate.trim() : '';
+  const nextStreakDate =
+    typeof nextState.lastStreakClaimDate === 'string' ? nextState.lastStreakClaimDate.trim() : '';
+  let allowedStreakCash = 0;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(nextStreakDate) && nextStreakDate !== prevStreakDate) {
+    const prevStreakCount = Math.max(0, Math.floor(Number(existing?.loginStreak) || 0));
+    const nextStreakCount = Math.max(1, Math.floor(Number(nextState.loginStreak) || 1));
+    const boundedStreak = existing && !isAdmin && nextStreakCount > prevStreakCount + 1 ? 1 : nextStreakCount;
+    allowedStreakCash = STREAK_REWARDS[(boundedStreak - 1) % STREAK_REWARDS.length]?.cash ?? 45;
+  }
+
+  let allowedRolloverCash = 0;
+  let allowedDailyTournamentCash = 0;
+  if (existing) {
+    if (existingPassSeasonNum < authoritativeSeason) {
+      allowedRolloverCash = 5_500;
+    }
+    const prevTourDate = typeof existing.dailyTournamentDate === 'string' ? existing.dailyTournamentDate : '';
+    const nextTourDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
+    if (input.isInClan && prevTourDate && nextTourDate && nextTourDate !== prevTourDate) {
+      allowedDailyTournamentCash = 120;
+    }
+  }
+
+  const requestedNewPassCash = SEASON_PASS_TIERS.reduce((sum, tierDef) => {
+    let add = 0;
+    if (incomingFreeTiers.includes(tierDef.tier) && !existingFreeTiers.has(tierDef.tier)) {
+      add += tierDef.free.cash ?? 0;
+    }
+    if (incomingProTiers.includes(tierDef.tier) && !existingProTiers.has(tierDef.tier)) {
+      add += tierDef.pro.cash ?? 0;
+    }
+    return sum + add;
+  }, 0);
+
+  if (existing && !isAdmin && prevMetricsForBaseline) {
+    const prevMetrics = prevMetricsForBaseline;
     const prevDay = Math.max(1, Math.floor(Number(existing.day) || 1));
     const dtSec = Math.max(1, (nowMs - (input.existingUpdatedAtMs || nowMs)) / 1000);
 
@@ -929,29 +1027,16 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     const nextActivity = getActivityScore(nextState);
     const activityDelta = Math.max(0, nextActivity - prevActivity);
     const nwDelta = nextMetrics.netWorth - prevMetrics.netWorth;
-
-    // Zero-activity wealth injection
     const prevExposed = hasAnyOpenExposure(existing, prevMetrics.holdingsSum);
-    if (activityDelta === 0 && !prevExposed && nwDelta > Math.max(1500, prevMetrics.netWorth * 0.7)) {
-      flag('zero_activity_wealth_injection');
-    }
 
-    // Proportional impossible wealth velocity check (blocks 2-sync millionaire jumps)
-    const baseCapital = Math.max(100, prevMetrics.grossAssets);
-    const maxVelocityGain =
-      Math.max(3_500, baseCapital * 4.5) + Math.min(200_000, dtSec * Math.max(120, baseCapital * 0.2));
-    if (nwDelta > maxVelocityGain) {
-      flag('impossible_wealth_velocity');
-    }
-
-    // Bonus points & daily tournament PnL tamper protection
+    // Bonus points & daily tournament PnL tamper protection (allows legitimate Weekly Contracts + trading/clan)
     const prevBonusPts = Math.max(0, Number(existing.seasonBonusPoints) || 0);
     const nextBonusPts = Math.max(0, Number(nextState.seasonBonusPoints) || 0);
     const bonusDelta = nextBonusPts - prevBonusPts;
     const prevClanContrib = Math.max(0, Number(existing.clanContribTotal) || 0);
     const nextClanContrib = Math.max(0, Number(nextState.clanContribTotal) || 0);
     const clanContribDelta = Math.max(0, nextClanContrib - prevClanContrib);
-    const maxAllowedBonusDelta =
+    const tradeClanBonusAllowance =
       activityDelta === 0 && clanContribDelta === 0
         ? 0
         : Math.min(
@@ -959,11 +1044,91 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
             Math.round(Math.max(0, nwDelta) * 0.35 + clanContribDelta * 0.25) +
               (activityDelta > 0 ? 40 : 10)
           );
+    const maxAllowedBonusDelta = allowedWeeklySeasonPts + tradeClanBonusAllowance;
     if (bonusDelta > maxAllowedBonusDelta) {
-      if (bonusDelta > 500 || (activityDelta === 0 && clanContribDelta === 0 && bonusDelta > 5)) {
+      if (
+        bonusDelta > maxAllowedBonusDelta + (activityDelta === 0 && clanContribDelta === 0 ? 5 : 500) ||
+        (activityDelta === 0 && clanContribDelta === 0 && bonusDelta - allowedWeeklySeasonPts > 5)
+      ) {
         flag('invalid_payload_values');
       }
       nextState.seasonBonusPoints = prevBonusPts + Math.max(0, maxAllowedBonusDelta);
+    }
+
+    const verifiedBonusForPass = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
+
+    // Sequentially verify newly claimed Season Pass tiers against pre-pass netWorth & bonus points
+    const prePassBaseNW =
+      activityDelta === 0 && !prevExposed
+        ? prevMetrics.netWorth +
+          allowedDailyCash +
+          allowedWeeklyCash +
+          allowedStreakCash +
+          allowedRolloverCash +
+          allowedDailyTournamentCash
+        : Math.max(prevMetrics.netWorth, nextMetrics.netWorth - requestedNewPassCash);
+    let unlockedPassCashSoFar = 0;
+    let allowedSeasonPassCashGain = 0;
+    for (const tierDef of SEASON_PASS_TIERS) {
+      const isNewFree = incomingFreeTiers.includes(tierDef.tier) && !existingFreeTiers.has(tierDef.tier);
+      const isNewPro = incomingProTiers.includes(tierDef.tier) && !existingProTiers.has(tierDef.tier);
+      if (!isNewFree && !isNewPro) continue;
+      const curPassEligiblePts =
+        Math.max(
+          0,
+          Math.round(prePassBaseNW + unlockedPassCashSoFar - Math.max(0, seasonP2pProfit) - seasonStartNetWorth)
+        ) + verifiedBonusForPass;
+      if (curPassEligiblePts < tierDef.points) continue;
+      if (isNewFree) {
+        const c = tierDef.free.cash ?? 0;
+        allowedSeasonPassCashGain += c;
+        unlockedPassCashSoFar += c;
+      }
+      if (isNewPro) {
+        const c = tierDef.pro.cash ?? 0;
+        allowedSeasonPassCashGain += c;
+        unlockedPassCashSoFar += c;
+      }
+    }
+
+    // Career tiers unlocked cleanly from milestone progression
+    const prevCareerSet = new Set<string>(
+      (Array.isArray(existing.claimedCareerTierIds) ? existing.claimedCareerTierIds : []).filter(
+        (x): x is string => typeof x === 'string'
+      )
+    );
+    const nextCareerArr = (
+      Array.isArray(nextState.claimedCareerTierIds) ? nextState.claimedCareerTierIds : []
+    ).filter((x): x is string => typeof x === 'string');
+    const careerReachableNW = Math.max(prevMetrics.netWorth, prePassBaseNW + allowedSeasonPassCashGain);
+    let allowedCareerCashGain = 0;
+    for (const ct of CAREER_TIERS) {
+      if (nextCareerArr.includes(ct.id) && !prevCareerSet.has(ct.id) && careerReachableNW >= ct.minNetWorth) {
+        allowedCareerCashGain += ct.bonusCash;
+      }
+    }
+
+    const allowedNonTradeCashGain =
+      allowedDailyCash +
+      allowedWeeklyCash +
+      allowedStreakCash +
+      allowedRolloverCash +
+      allowedDailyTournamentCash +
+      allowedSeasonPassCashGain +
+      allowedCareerCashGain;
+
+    // Zero-activity wealth injection (excluding verified non-trade progression payouts)
+    const unexplainedNwDelta = nwDelta - allowedNonTradeCashGain;
+    if (activityDelta === 0 && !prevExposed && unexplainedNwDelta > Math.max(1500, prevMetrics.netWorth * 0.7)) {
+      flag('zero_activity_wealth_injection');
+    }
+
+    // Proportional impossible wealth velocity check (blocks 2-sync millionaire jumps)
+    const baseCapital = Math.max(100, prevMetrics.grossAssets);
+    const maxVelocityGain =
+      Math.max(3_500, baseCapital * 4.5) + Math.min(200_000, dtSec * Math.max(120, baseCapital * 0.2));
+    if (unexplainedNwDelta > maxVelocityGain) {
+      flag('impossible_wealth_velocity');
     }
 
     const prevDailyPnl = Number(existing.dailyTournamentPnl) || 0;
@@ -1010,68 +1175,49 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       const cashSpent =
         Math.max(0, prevMetrics.grossAssets - nextMetrics.grossAssets) +
         Math.max(0, nextMetrics.debt - prevMetrics.debt);
-      const activityBuffer = activityDelta > 0 ? Math.max(1000, prevMetrics.grossAssets * 3) : 500;
+      const activityBuffer =
+        (activityDelta > 0 ? Math.max(1000, prevMetrics.grossAssets * 3) : 500) + allowedNonTradeCashGain;
       if (addedAssetCost > cashSpent + activityBuffer) {
         flag('unearned_asset_injection');
       }
     }
   } else if (!existing && !isAdmin) {
-    // First ever server sync for a player: prevent bootstrapping a brand-new account with millions
+    // First ever server sync for a player: allow verified starter/pass/quest payouts while blocking forged wealth
     const startActivity = getActivityScore(nextState);
-    if (startActivity === 0 && nextMetrics.grossAssets > 2_500) {
+    const startBonus = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
+    const prePassBaseNW = Math.max(0, nextMetrics.netWorth - requestedNewPassCash);
+    let unlockedPassCashSoFar = 0;
+    let allowedSeasonPassCashGain = 0;
+    for (const tierDef of SEASON_PASS_TIERS) {
+      const isNewFree = incomingFreeTiers.includes(tierDef.tier);
+      const isNewPro = incomingProTiers.includes(tierDef.tier);
+      if (!isNewFree && !isNewPro) continue;
+      const curPassEligiblePts =
+        Math.max(
+          0,
+          Math.round(prePassBaseNW + unlockedPassCashSoFar - Math.max(0, seasonP2pProfit) - seasonStartNetWorth)
+        ) + startBonus;
+      if (curPassEligiblePts < tierDef.points) continue;
+      if (isNewFree) {
+        const c = tierDef.free.cash ?? 0;
+        allowedSeasonPassCashGain += c;
+        unlockedPassCashSoFar += c;
+      }
+      if (isNewPro) {
+        const c = tierDef.pro.cash ?? 0;
+        allowedSeasonPassCashGain += c;
+        unlockedPassCashSoFar += c;
+      }
+    }
+    const allowedFirstSyncCash =
+      allowedDailyCash + allowedWeeklyCash + allowedStreakCash + allowedSeasonPassCashGain;
+    const unexplainedStartGross = nextMetrics.grossAssets - allowedFirstSyncCash;
+    if (startActivity === 0 && unexplainedStartGross > 2_500) {
       flag('zero_activity_wealth_injection');
-    } else if (startActivity > 0 && nextMetrics.grossAssets > Math.min(50_000, 2_500 + startActivity * 2_000)) {
+    } else if (startActivity > 0 && unexplainedStartGross > Math.min(50_000, 2_500 + startActivity * 2_000)) {
       flag('impossible_wealth_velocity');
     }
   }
-
-  // Compute server-verified leaderboard aggregates with anti-tamper season baseline
-  const incomingSeasonStart = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
-  let seasonStartNetWorth = Math.max(100, incomingSeasonStart);
-  if (existing && !isAdmin) {
-    const existingSeasonNum = Math.max(
-      1,
-      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
-    );
-    const existingSeasonStart = Math.max(1, Number(existing.seasonStartNetWorth) || 100);
-    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
-    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
-      if (incomingSeasonStart < existingSeasonStart - 1 && nextMetrics.netWorth > incomingSeasonStart + 250) {
-        flag('invalid_payload_values');
-      }
-      seasonStartNetWorth = Math.max(existingSeasonStart, incomingSeasonStart);
-    } else if (isHonestReset) {
-      seasonStartNetWorth = Math.max(100, incomingSeasonStart);
-    } else {
-      const prevMetrics = computeGrossAndNetWorth(existing, existingCoinsList);
-      seasonStartNetWorth = Math.max(100, prevMetrics.netWorth, incomingSeasonStart);
-    }
-  } else if (isAdmin) {
-    seasonStartNetWorth = incomingSeasonStart;
-  }
-  nextState.seasonStartNetWorth = Number(seasonStartNetWorth.toFixed(2));
-  nextState.activeSeasonNumber = authoritativeSeason;
-
-  const rawIncomingP2p = Number(nextState.seasonP2pProfit);
-  let seasonP2pProfit = Number.isFinite(rawIncomingP2p)
-    ? clamp(Number(rawIncomingP2p.toFixed(2)), -10_000_000, 10_000_000)
-    : 0;
-  if (existing && !isAdmin) {
-    const existingSeasonNum = Math.max(
-      1,
-      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
-    );
-    const existingP2p = Number.isFinite(Number(existing.seasonP2pProfit))
-      ? Number(existing.seasonP2pProfit)
-      : 0;
-    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
-    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
-      seasonP2pProfit = Number(Math.max(existingP2p, seasonP2pProfit).toFixed(2));
-    } else {
-      seasonP2pProfit = 0;
-    }
-  }
-  nextState.seasonP2pProfit = seasonP2pProfit;
 
   const seasonBonusPoints = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
   const seasonEffectiveNetWorth = nextMetrics.netWorth - Math.max(0, seasonP2pProfit);

@@ -1383,7 +1383,10 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         Math.min(1, Math.trunc(Number(existing.nickname_changes) || 0))
       );
 
-      await db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid]);
+      await Promise.all([
+        db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid]),
+        db.query(`update players set updated_at = now() where user_id = $1`, [uid]),
+      ]);
 
       return sendJson({
         ok: true,
@@ -1548,10 +1551,16 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         created_at: string | Date;
         display_name: string | null;
         avatar: string | null;
+        updated_at: string | Date | null;
+        net_worth: number | null;
+        first_trades_count: number | null;
+        state: Record<string, unknown> | null;
       }>(
-        `select r.invitee_user_id, r.qualified, r.inviter_reward_claimed, r.created_at, p.display_name, p.avatar
+        `select r.invitee_user_id, r.qualified, r.inviter_reward_claimed, r.created_at,
+                p.display_name, p.avatar, p.updated_at, p.net_worth, p.first_trades_count, s.state
          from referrals r
          left join players p on p.user_id = r.invitee_user_id
+         left join saves s on s.user_id = r.invitee_user_id
          where r.inviter_user_id = $1
          order by r.created_at desc
          limit 50`,
@@ -1559,17 +1568,47 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       ),
     ]);
 
+    const nowMs = Date.now();
     return sendJson({
       myCode: meRes.rows[0]?.referral_code || generateReferralCode(userId),
       referredByCode: bindRes.rows[0]?.referral_code || null,
-      invitees: invitedRes.rows.map((row) => ({
-        id: `tg_${row.invitee_user_id}`,
-        nick: row.display_name || 'CryptoBum',
-        avatar: row.avatar || '👤',
-        joinedAtMs: Date.parse(String(row.created_at)) || Date.now(),
-        qualified: Boolean(row.qualified),
-        rewardClaimed: Boolean(row.inviter_reward_claimed),
-      })),
+      invitees: invitedRes.rows.map((row) => {
+        const snap = row.state && typeof row.state === 'object' ? row.state : null;
+        const hidden = Boolean(snap?.profileHidden);
+        const updMs = row.updated_at
+          ? row.updated_at instanceof Date
+            ? row.updated_at.getTime()
+            : Date.parse(String(row.updated_at))
+          : 0;
+        const isOnline = !hidden && Boolean(updMs && nowMs - updMs <= 120_000);
+        const statsObj =
+          snap?.stats && typeof snap.stats === 'object'
+            ? (snap.stats as Record<string, unknown>)
+            : null;
+        const tradesCount = Math.max(
+          Math.trunc(Number(row.first_trades_count) || 0),
+          Math.trunc(Number(statsObj?.tradesCount) || 0)
+        );
+        const day = Math.max(1, Math.trunc(Number(snap?.day) || (row.qualified ? 2 : 1)));
+        const netWorth = Math.max(
+          0,
+          Math.round(Number(row.net_worth ?? (row.qualified ? 150 : 100)) * 100) / 100
+        );
+        return {
+          id: `tg_${row.invitee_user_id}`,
+          nick: hidden ? 'Скрытый трейдер' : row.display_name || 'CryptoBum',
+          avatar: hidden ? '🕵️' : row.avatar || '👤',
+          joinedAtMs: Date.parse(String(row.created_at)) || Date.now(),
+          qualified: Boolean(row.qualified),
+          rewardClaimed: Boolean(row.inviter_reward_claimed),
+          isOnline,
+          lastSeenAt: hidden ? null : row.updated_at || null,
+          hidden,
+          day,
+          netWorth,
+          tradesCount,
+        };
+      }),
     });
   }
 
@@ -1687,7 +1726,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         nick: String(p.display_name || p.username || `Trader#${uid}`),
         avatar: String(p.avatar || '🥷'),
         tag: String(p.syndicate_tag || ''),
-        isOnline: Boolean(updMs && nowMs - updMs <= 90_000),
+        isOnline: Boolean(updMs && nowMs - updMs <= 120_000),
         isSleeping: isP2PMakerSleeping(updMs, autoSleepMin, manualOffline, nowMs),
         ratingPct:
           !sameSeason || p.p2p_trust_score === null || p.p2p_trust_score === undefined
@@ -3133,8 +3172,12 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       }
 
       const nextStars = currentStars - sku.stars;
+      const prevRev = Number.isFinite(Number(applied.state.adminRevision))
+        ? Math.floor(Number(applied.state.adminRevision))
+        : 0;
       const nextState: GameState = {
         ...applied.state,
+        adminRevision: prevRev + 1,
         donate: {
           ...applied.state.donate,
           starsBalance: nextStars,

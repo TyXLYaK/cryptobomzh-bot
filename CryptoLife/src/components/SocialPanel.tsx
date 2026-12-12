@@ -62,7 +62,13 @@ interface SocialPanelProps {
   onShare: () => void;
   onEquipCosmetic: (cosmeticId: string) => void;
   onEquipMessageFrame?: (frameId: string) => void;
-  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onInspectPlayer?: (player: {
+    id: string;
+    nick: string;
+    avatar: string;
+    isPlayer: boolean;
+    isOnline?: boolean;
+  }) => void;
   onOpenSeasonPass?: () => void;
 }
 
@@ -311,6 +317,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             nick: r.nick,
             avatar: r.avatar,
             isPlayer: r.isPlayer,
+            ...(typeof r.isOnline === 'boolean' ? { isOnline: r.isOnline } : {}),
           })
         }
         className={`w-full text-left flex items-center justify-between gap-2.5 px-3 py-2.5 transition ${
@@ -658,6 +665,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                             nick: r.nick,
                             avatar: r.avatar,
                             isPlayer: r.isPlayer,
+                            ...(typeof r.isOnline === 'boolean' ? { isOnline: r.isOnline } : {}),
                           })
                         }
                         className={`rounded-2xl border px-2 flex flex-col items-center text-center transition active:scale-[0.98] disabled:cursor-default min-w-0 ${podiumStyle} ${

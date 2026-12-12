@@ -370,6 +370,7 @@ let initialAuthSave: RemoteSave | null = null;
 let pending: SyncPayload | null = null;
 let flushTimer: number | null = null;
 let lastFlushAt = 0;
+let inFlightSyncPromise: Promise<boolean> | null = null;
 
 function normalizeRemoteSave(raw: unknown): RemoteSave | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -1132,54 +1133,138 @@ export function setSyncViolationHandler(handler: ((info: SyncViolationInfo) => v
   syncViolationHandler = handler;
 }
 
-async function postSyncPayload(payload: SyncPayload): Promise<boolean> {
-  try {
-    const res = await apiFetch('/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify(payload),
-    });
-    if (res.status === 422 || res.status === 403) {
-      const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
-      if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
-        syncViolationHandler?.(data);
+async function postSyncPayload(payload: SyncPayload, keepalive = false): Promise<boolean> {
+  const activeToken = token;
+  const activeRegion = activeServerRegion;
+  if (!activeToken) return false;
+  const run = (async () => {
+    const body = JSON.stringify(payload);
+    const useKeepalive = keepalive && body.length < 60_000;
+    try {
+      const res = await apiFetch('/sync', {
+        method: 'POST',
+        ...(useKeepalive ? { keepalive: true } : {}),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+          Authorization: `Bearer ${activeToken}`,
+        },
+        body,
+      });
+      // Ignore stale responses if the user signed out or switched server regions mid-flight
+      if (token !== activeToken || activeServerRegion !== activeRegion) {
+        return false;
+      }
+      if (res.status === 422 || res.status === 403) {
+        const data = (await res.json().catch(() => null)) as SyncViolationInfo | null;
+        if (data?.error === 'integrity_violation' || data?.error === 'account_banned') {
+          syncViolationHandler?.(data);
+        }
+        return false;
+      }
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          skippedStale?: boolean;
+          serverState?: Record<string, unknown> | null;
+          serverCoins?: unknown[] | null;
+        } | null;
+        if (data?.skippedStale && data.serverState && typeof data.serverState === 'object') {
+          syncViolationHandler?.({
+            error: 'admin_sync',
+            serverState: data.serverState,
+            serverCoins: Array.isArray(data.serverCoins) ? data.serverCoins : [],
+          });
+        }
+        return true;
       }
       return false;
+    } catch {
+      return false; // ignore network failure in local-first background sync
     }
-    if (res.ok) {
-      const data = (await res.json().catch(() => null)) as {
-        skippedStale?: boolean;
-        serverState?: Record<string, unknown> | null;
-        serverCoins?: unknown[] | null;
-      } | null;
-      if (data?.skippedStale && data.serverState && typeof data.serverState === 'object') {
-        syncViolationHandler?.({
-          error: 'admin_sync',
-          serverState: data.serverState,
-          serverCoins: Array.isArray(data.serverCoins) ? data.serverCoins : [],
-        });
-      }
-      return true;
-    }
-    return false;
-  } catch {
-    return false; // ignore network failure in local-first background sync
+  })();
+
+  if (keepalive) {
+    return run;
   }
+
+  const tracked = run.finally(() => {
+    if (inFlightSyncPromise === tracked) {
+      inFlightSyncPromise = null;
+    }
+    // Strictly drain any newer pending snapshot after this request settles (prevents out-of-order DB overwrites)
+    if (pending && token === activeToken && activeServerRegion === activeRegion && flushTimer == null) {
+      flush();
+    }
+  });
+  inFlightSyncPromise = tracked;
+  return tracked;
+}
+
+export function hasPendingSync(): boolean {
+  return pending !== null || flushTimer !== null || inFlightSyncPromise !== null;
+}
+
+export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<boolean> {
+  if (!token) return false;
+  if (flushTimer != null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  const keepalive = Boolean(opts?.keepalive);
+  if (keepalive) {
+    if (!pending) return true;
+    const payload = pending;
+    pending = null;
+    lastFlushAt = Date.now();
+    return postSyncPayload(payload, true);
+  }
+  let ok = true;
+  let guard = 0;
+  while (token && (inFlightSyncPromise || pending) && guard < 8) {
+    guard += 1;
+    if (inFlightSyncPromise) {
+      await inFlightSyncPromise.catch(() => false);
+      continue;
+    }
+    if (pending) {
+      const payload = pending;
+      pending = null;
+      lastFlushAt = Date.now();
+      ok = await postSyncPayload(payload, false);
+    }
+  }
+  return ok;
 }
 
 function flush(): void {
-  if (!pending) return;
+  if (!pending || !token) return;
+  // Never start a concurrent /sync POST while one is already in flight; the .finally() hook drains `pending` in order.
+  if (inFlightSyncPromise) return;
   const payload = pending;
   pending = null;
   lastFlushAt = Date.now();
-  void postSyncPayload(payload);
+  void postSyncPayload(payload, false);
 }
 
-/** Ставит свежий снимок в очередь; отправка не чаще раз в 5 секунд, всегда последний. */
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const globalSyncHost = window as unknown as { __cryptobomzhSyncFlushBound?: boolean };
+  if (!globalSyncHost.__cryptobomzhSyncFlushBound) {
+    globalSyncHost.__cryptobomzhSyncFlushBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingSync({ keepalive: true });
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      void flushPendingSync({ keepalive: true });
+    });
+    window.addEventListener('beforeunload', () => {
+      void flushPendingSync({ keepalive: true });
+    });
+  }
+}
+
+/** Ставит свежий снимок в очередь; отправка не чаще раз в 5 секунд, строго по порядку, всегда последний. */
 export function queueSync(payload: SyncPayload, immediate = false): void {
   if (!token) return;
   pending = payload;
@@ -1461,6 +1546,12 @@ export interface RemoteInvitee {
   joinedAtMs: number;
   qualified: boolean;
   rewardClaimed: boolean;
+  isOnline?: boolean;
+  lastSeenAt?: string | null;
+  hidden?: boolean;
+  day?: number;
+  netWorth?: number;
+  tradesCount?: number;
 }
 
 /** Binds an inviter's referral code on the backend when online. */
@@ -1489,6 +1580,7 @@ export interface StarsInvoiceResponse {
 
 /** Requests a server-signed Telegram Stars (XTR) invoice link for a catalog SKU. */
 export async function createStarsInvoice(skuId: string): Promise<StarsInvoiceResponse> {
+  if (token) await flushPendingSync();
   try {
     const res = await apiFetch('/stars/create-invoice', {
       method: 'POST',
@@ -1560,6 +1652,7 @@ export interface StarsSpendResponse {
 
 export async function spendInGameStars(skuId: string): Promise<StarsSpendResponse> {
   if (!token) return { ok: false, error: 'unauthorized' };
+  await flushPendingSync();
   try {
     const res = await apiFetch('/stars/spend', {
       method: 'POST',
@@ -1592,6 +1685,7 @@ export interface AdRewardResponse {
 
 export async function claimAdReward(): Promise<AdRewardResponse> {
   if (!token) return { ok: false, error: 'unauthorized' };
+  await flushPendingSync();
   try {
     const res = await apiFetch('/ads/reward', {
       method: 'POST',
@@ -1626,6 +1720,7 @@ export interface PromoRedeemResponse {
 
 export async function redeemPromoCode(code: string): Promise<PromoRedeemResponse> {
   if (!token) return { ok: false, error: 'unauthorized' };
+  await flushPendingSync();
   try {
     const res = await apiFetch('/promo/redeem', {
       method: 'POST',
@@ -1738,6 +1833,7 @@ export interface YooKassaCheckoutResponse {
 /** Creates a Russian RUB checkout (SBP/MIR/cards) via YooKassa on the RU server (RuStore/Web only). */
 export async function createYooKassaPayment(skuId: string): Promise<YooKassaCheckoutResponse> {
   if (!token) return { ok: false, error: 'unauthorized' };
+  await flushPendingSync();
   try {
     const res = await apiFetch('/yookassa/create-payment', {
       method: 'POST',
@@ -1768,6 +1864,7 @@ export interface PaddleCheckoutResponse {
 /** Creates an authenticated Paddle Billing checkout transaction for USD card/Apple Pay/Google Pay. */
 export async function createPaddleCheckout(skuId: string): Promise<PaddleCheckoutResponse> {
   if (!token) return { ok: false, error: 'unauthorized' };
+  await flushPendingSync();
   try {
     const res = await apiFetch('/paddle/create-checkout', {
       method: 'POST',
@@ -1803,6 +1900,7 @@ export interface RemoteChatMessage {
   text: string;
   createdAt: string;
   isSelf?: boolean;
+  isOnline?: boolean;
   messageFrameId?: string;
 }
 
@@ -2327,16 +2425,39 @@ export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
   }
 }
 
-/** Immediately pushes the current save snapshot and waits for server acknowledgement (used before server-escrow P2P actions). */
+/** Immediately pushes the current save snapshot in strict FIFO order and waits for server acknowledgement. */
 export async function syncNow(payload: SyncPayload): Promise<boolean> {
   if (!token) return false;
-  pending = null;
+  pending = payload;
   if (flushTimer != null) {
     window.clearTimeout(flushTimer);
     flushTimer = null;
   }
-  lastFlushAt = Date.now();
-  return postSyncPayload(payload);
+  return flushPendingSync({ keepalive: false });
+}
+
+let lastPresencePingAt = 0;
+
+/** Lightweight presence heartbeat so players stay online even when simulation is paused or tabs are idle. */
+export async function pingPresence(force = false): Promise<boolean> {
+  if (!token) return false;
+  const now = Date.now();
+  if (!force && now - lastPresencePingAt < 15_000) return true;
+  lastPresencePingAt = now;
+  try {
+    const res = await apiFetch('/presence/ping', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: '{}',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export interface RemoteP2POrder {

@@ -44,6 +44,7 @@ export function formatRemoteChatMessage(m: RemoteChatMessage): ChatMessage {
     text: m.text,
     time: `${hh}:${mm}`,
     isSelf: m.isSelf,
+    ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
     ...(m.messageFrameId ? { messageFrameId: m.messageFrameId } : {}),
   };
 }

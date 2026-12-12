@@ -965,5 +965,74 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(workflowSrc.includes('bundleRelease')).toBe(true);
     expect(workflowSrc.includes('CryptoHobo-GooglePlay.aab')).toBe(true);
   });
+
+  test('Online presence heartbeat, 120s window, and Referral/Chat online status stay synchronized across RU, EU, and Client', async () => {
+    const [serverSrc, extraSrc, edgeSrc, apiSrc, socialSyncSrc, refPanelSrc] = await Promise.all([
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/ReferralPanel.tsx', import.meta.url), 'utf8'),
+    ]);
+
+    expect(serverSrc.includes('const ONLINE_WINDOW_MS = 120_000')).toBe(true);
+    expect(edgeSrc.includes('const ONLINE_WINDOW_MS = 120_000')).toBe(true);
+    expect(serverSrc.includes("path === '/api/presence/ping'")).toBe(true);
+    expect(edgeSrc.includes("action === 'presence/ping'")).toBe(true);
+    expect(serverSrc.includes('touchPlayerPresence')).toBe(true);
+    expect(edgeSrc.includes('touchPlayerPresence')).toBe(true);
+    expect(extraSrc.includes('isOnline')).toBe(true);
+    expect(extraSrc.includes('profileHidden')).toBe(true);
+    expect(edgeSrc.includes('isWithinOnlineWindow(prof?.updated_at, nowMs)')).toBe(true);
+    expect(apiSrc.includes("apiFetch('/presence/ping'")).toBe(true);
+    expect(socialSyncSrc.includes('pingPresence(true)')).toBe(true);
+    expect(socialSyncSrc.includes("document.addEventListener('visibilitychange', onAppVisible)")).toBe(true);
+    expect(refPanelSrc.includes('inv.isOnline')).toBe(true);
+  });
+
+  test('Season Pass PRO webhook, anti-cheat reward allowances, adminRevision bump, and keepalive save flushing stay synchronized', async () => {
+    const [webhookSrc, edgeSrc, extraSrc, passPanelSrc, apiSrc, appSrc] = await Promise.all([
+      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+    ]);
+
+    // Webhook supports sku_season_pass & preserves donate.seasonPassProSeason
+    expect(webhookSrc.includes("id: 'sku_season_pass'")).toBe(true);
+    expect(webhookSrc.includes('...donateRaw')).toBe(true);
+    expect(webhookSrc.includes('donateRaw.seasonPassProSeason = curSeason')).toBe(true);
+
+    // RU extraRoutes & EU Edge stars/spend both bump adminRevision
+    expect(extraSrc.includes('adminRevision: prevRev + 1')).toBe(true);
+    expect(edgeSrc.includes('adminRevision: prevRev + 1')).toBe(true);
+
+    // EU Edge mirrors Season Pass / Career / Weekly anti-cheat payout verification
+    expect(edgeSrc.includes('acAllowedPassCash')).toBe(true);
+    expect(edgeSrc.includes('acAllowedCareerCash')).toBe(true);
+    expect(edgeSrc.includes('acAllowedWeeklySeasonPts')).toBe(true);
+    expect(edgeSrc.includes('acSeasonChangedForPass')).toBe(true);
+
+    // SeasonPassPanel prevents scroll-fighting and per-tick matrix re-renders
+    expect(passPanelSrc.includes('SeasonPassTierMatrix')).toBe(true);
+    expect(passPanelSrc.includes('initialScrolledRef')).toBe(true);
+    expect(passPanelSrc.includes('scroll-smooth')).toBe(false);
+
+    // Client flushes pending saves on unload/visibilitychange and before server mutations
+    expect(apiSrc.includes('export async function flushPendingSync')).toBe(true);
+    expect(apiSrc.includes('keepalive: true')).toBe(true);
+    expect(apiSrc.includes("addEventListener('visibilitychange'")).toBe(true);
+    expect(apiSrc.includes('if (inFlightSyncPromise) return;')).toBe(true);
+    expect(appSrc.includes('persistLocalOnly')).toBe(true);
+    expect(appSrc.includes('onSignOutWeb={async () =>')).toBe(true);
+
+    const tgSrc = await readFile(new URL('../src/utils/telegram.ts', import.meta.url), 'utf8');
+    expect(tgSrc.includes('chunks.length > 12')).toBe(true);
+    expect(tgSrc.includes('Math.min(12, Math.max(0, Number(meta.n || 0)))')).toBe(true);
+  });
 });
+
 

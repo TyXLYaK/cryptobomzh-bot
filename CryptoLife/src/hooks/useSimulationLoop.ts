@@ -69,7 +69,7 @@ interface UseSimulationLoopParams {
   setState: React.Dispatch<React.SetStateAction<GameState>>;
   setCoins: React.Dispatch<React.SetStateAction<Coin[]>>;
   setNowMs: React.Dispatch<React.SetStateAction<number>>;
-  persist: (nextState: GameState, nextCoins: Coin[]) => void;
+  persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
   spawnFloater: (text: string, tone: 'emerald' | 'rose' | 'amber' | 'sky') => void;
@@ -476,7 +476,7 @@ export function useSimulationLoop({
         setState(s);
       }
       if (shouldPersistNow) {
-        persist(s, nextCoins);
+        persist(s, nextCoins, true);
       }
     },
     [coinsRef, notify, persist, playSfx, setCoins, setState, spawnFloater, stateRef]
@@ -1257,7 +1257,7 @@ export function useSimulationLoop({
       stateRef.current = s;
       setState(s);
       if (shouldPersistNow || s.daySecLeft % 5 === 0 || s.gameOverReason) {
-        persist(s, nextCoins);
+        persist(s, nextCoins, shouldPersistNow || Boolean(s.gameOverReason));
       }
     }, 1000);
 

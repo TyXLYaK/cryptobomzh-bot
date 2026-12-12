@@ -31,7 +31,13 @@ interface ReferralPanelProps {
   onClaimReferralMilestone: (milestoneId: string) => void;
   onCopyReferralLink: () => void;
   onShareReferralLink: () => void;
-  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onInspectPlayer?: (player: {
+    id: string;
+    nick: string;
+    avatar: string;
+    isPlayer: boolean;
+    isOnline?: boolean;
+  }) => void;
 }
 
 export const ReferralPanel: React.FC<ReferralPanelProps> = ({
@@ -374,13 +380,40 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
             {refState.invitees.map((inv) => {
               const tgNumericId = inv.id.startsWith('tg_') ? inv.id.slice(3) : '';
               const canInspect = Boolean(onInspectPlayer && /^\d+$/.test(tgNumericId));
+              const showOnlineBadge = Boolean(inv.isOnline && !inv.hidden);
+              const showStatusDot = typeof inv.isOnline === 'boolean' && !inv.hidden;
               const detailsRow = (
                 <>
-                  <div className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden flex items-center justify-center shrink-0">
-                    <AvatarDisplay avatar={inv.avatar} emojiClassName="text-base" alt={inv.nick} />
-                  </div>
+                  <span className="relative w-8 h-8 shrink-0">
+                    <span className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden flex items-center justify-center">
+                      <AvatarDisplay avatar={inv.avatar} emojiClassName="text-base" alt={inv.nick} />
+                    </span>
+                    {showStatusDot && (
+                      <span
+                        title={
+                          inv.isOnline
+                            ? isEn
+                              ? 'Online'
+                              : 'Онлайн'
+                            : isEn
+                              ? 'Offline'
+                              : 'Офлайн'
+                        }
+                        className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#070a12] ${
+                          inv.isOnline ? 'bg-emerald-400' : 'bg-slate-600'
+                        }`}
+                      />
+                    )}
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-white truncate">{inv.nick}</div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs font-bold text-white truncate">{inv.nick}</span>
+                      {showOnlineBadge && (
+                        <span className="text-[10px] font-semibold text-emerald-400 shrink-0">
+                          · {isEn ? 'Online' : 'Онлайн'}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-mono-num text-slate-400 mt-0.5">
                       {inv.qualified ? (
                         <>
@@ -428,6 +461,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                           nick: inv.nick,
                           avatar: inv.avatar,
                           isPlayer: false,
+                          ...(typeof inv.isOnline === 'boolean' ? { isOnline: inv.isOnline } : {}),
                         })
                       }
                       className="min-w-0 flex-1 flex items-center gap-2.5 text-left hover:opacity-90 transition"

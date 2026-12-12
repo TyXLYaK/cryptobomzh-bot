@@ -77,6 +77,7 @@ import {
   fetchMinigamesSummary,
   fetchSavedState,
   fetchStarsWallet,
+  flushPendingSync,
   getActiveSaveStorageKey,
   getAuthDisplayName,
   getAuthEmail,
@@ -98,6 +99,7 @@ import {
   setLocalSaveOwnerUserId,
   setSelectedServerRegion,
   spendInGameStars,
+  syncNow,
   transferProgressFromPeerServer,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
@@ -442,7 +444,7 @@ export default function App() {
 
   const authGateBlockedRef = useRef(false);
 
-  const persist = useCallback((nextState: GameState, nextCoins: Coin[]) => {
+  const persistLocalOnly = useCallback((nextState: GameState, nextCoins: Coin[]) => {
     if (isSavingFrozen()) return;
     try {
       const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
@@ -454,12 +456,33 @@ export default function App() {
       const uid = getAuthUserId();
       if (uid) setLocalSaveOwnerUserId(uid);
       const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
-      telegram.saveCloud(regionCloudKey, serialized);
-      queueSync(buildSyncPayload(nextState, nextCoins));
+      telegram.saveCloud(regionCloudKey, serialized, true);
     } catch {
       // Ignore storage quota issues
     }
   }, []);
+
+  const persist = useCallback(
+    (nextState: GameState, nextCoins: Coin[], immediateSync = false) => {
+      if (isSavingFrozen()) return;
+      try {
+        const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
+        if (authGateBlockedRef.current) {
+          // While on the login gate or hydrating cloud save, never overwrite local save owner or push Day-1 to server.
+          return;
+        }
+        localStorage.setItem(getActiveSaveStorageKey(), serialized);
+        const uid = getAuthUserId();
+        if (uid) setLocalSaveOwnerUserId(uid);
+        const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
+        telegram.saveCloud(regionCloudKey, serialized, immediateSync);
+        queueSync(buildSyncPayload(nextState, nextCoins), immediateSync);
+      } catch {
+        // Ignore storage quota issues
+      }
+    },
+    []
+  );
 
   void authProfileTick;
   const playerName =
@@ -560,7 +583,11 @@ export default function App() {
   }, []);
 
   const updateAndSave = useCallback(
-    (updater: (prev: GameState) => GameState, nextCoins = coinsRef.current) => {
+    (
+      updater: (prev: GameState) => GameState,
+      nextCoins = coinsRef.current,
+      immediateSync = false
+    ) => {
       const tickNow = Date.now();
       const prev = stateRef.current;
       const pName =
@@ -578,7 +605,7 @@ export default function App() {
       const finalState = nw > updated.peakNetWorth ? { ...updated, peakNetWorth: nw } : updated;
       stateRef.current = finalState;
       setState(finalState);
-      persist(finalState, nextCoins);
+      persist(finalState, nextCoins, immediateSync);
     },
     [persist]
   );
@@ -622,7 +649,29 @@ export default function App() {
             playSfx('win');
           }
         }
-        updateAndSave(() => nextState);
+        const immediateSync =
+          cmd.type === 'claimSeasonPassTier' ||
+          cmd.type === 'claimAllSeasonPass' ||
+          cmd.type === 'claimTask' ||
+          cmd.type === 'claimWeeklyTask' ||
+          cmd.type === 'claimStreak' ||
+          cmd.type === 'claimInviteeBonus' ||
+          cmd.type === 'claimInviterReward' ||
+          cmd.type === 'claimReferralMilestone' ||
+          cmd.type === 'buyUpgrade' ||
+          cmd.type === 'buyHousing' ||
+          cmd.type === 'buyCar' ||
+          cmd.type === 'buyClothing' ||
+          cmd.type === 'equipClothing' ||
+          cmd.type === 'useVaultEnergy' ||
+          cmd.type === 'useVaultAntistress' ||
+          cmd.type === 'useVaultTicket' ||
+          cmd.type === 'markStorySeen' ||
+          cmd.type === 'equipCosmetic' ||
+          cmd.type === 'equipMessageFrame' ||
+          cmd.type === 'equipAvatar' ||
+          cmd.type === 'bindReferralCode';
+        updateAndSave(() => nextState, coinsRef.current, immediateSync);
       }
       return res;
     },
@@ -769,6 +818,10 @@ export default function App() {
   const handleSwitchServerRegion = useCallback(
     (nextRegion: ServerRegion) => {
       if (nextRegion === getSelectedServerRegion()) return;
+      if (hasSession() && !authGateBlockedRef.current && !isSavingFrozen()) {
+        queueSync(buildSyncPayload(stateRef.current, coinsRef.current), false);
+        void flushPendingSync({ keepalive: true });
+      }
       social.resetSessionState(false);
       const applied = setSelectedServerRegion(nextRegion);
       setServerRegionState(applied);
@@ -852,7 +905,7 @@ export default function App() {
         const uid = getAuthUserId();
         if (uid) setLocalSaveOwnerUserId(uid);
         const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
-        telegram.saveCloud(regionCloudKey, serialized);
+        telegram.saveCloud(regionCloudKey, serialized, true);
       } catch {
         // ignore storage errors
       }
@@ -1801,9 +1854,11 @@ export default function App() {
             state: remote.state as Partial<GameState>,
             coins: remote.coins,
           });
+          stateRef.current = hydrated.state;
+          coinsRef.current = hydrated.coins;
           setState(hydrated.state);
           setCoins(hydrated.coins);
-          persist(hydrated.state, hydrated.coins);
+          persistLocalOnly(hydrated.state, hydrated.coins);
           playSfx('win');
           notify(stateRef.current.lang === 'en' ? successEn : successRu);
           return true;
@@ -1812,7 +1867,7 @@ export default function App() {
       }
       return false;
     },
-    [notify, persist, playSfx]
+    [notify, persistLocalOnly, playSfx]
   );
 
   const storeChannel = getStoreChannel();
@@ -1854,9 +1909,9 @@ export default function App() {
       });
       stateRef.current = hydrated.state;
       setState(hydrated.state);
-      persist(hydrated.state, coinsRef.current);
+      persistLocalOnly(hydrated.state, coinsRef.current);
     },
-    [persist]
+    [persistLocalOnly]
   );
 
   const handleWatchRewardedAd = useCallback(async () => {
@@ -2183,9 +2238,11 @@ export default function App() {
       adminRevision: state.adminRevision,
     };
     const freshCoins = createInitialCoins();
+    stateRef.current = freshState;
+    coinsRef.current = freshCoins;
     setState(freshState);
     setCoins(freshCoins);
-    persist(freshState, freshCoins);
+    persist(freshState, freshCoins, true);
     playSfx('win');
   };
 
@@ -3132,7 +3189,11 @@ export default function App() {
             onAdvanceTutorial={() => {
               playSfx('toggle');
               if (state.tutorialStep >= TUTORIAL_STEPS - 1) {
-                updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
+                updateAndSave(
+                  (s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }),
+                  coinsRef.current,
+                  true
+                );
               } else {
                 const nextStep = state.tutorialStep + 1;
                 const nextCfg = TUTORIAL_CONTENT[nextStep];
@@ -3167,7 +3228,11 @@ export default function App() {
             }}
             onSkipTutorial={() => {
               playSfx('toggle');
-              updateAndSave((s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }));
+              updateAndSave(
+                (s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }),
+                coinsRef.current,
+                true
+              );
             }}
           />
         )}
@@ -3183,12 +3248,16 @@ export default function App() {
               const allIds = STORY_CHAPTERS.map((ch) => ch.id);
               setStoryModalOpen(false);
               setManualStoryChapter(null);
-              updateAndSave((s) => ({
-                ...s,
-                storySeenIds: Array.from(new Set([...(s.storySeenIds || []), ...allIds])),
-                activeTab: s.tutorialDone ? s.activeTab : 'market',
-                ...(s.tutorialDone ? {} : { marketTradeTab: 'spot' as const }),
-              }));
+              updateAndSave(
+                (s) => ({
+                  ...s,
+                  storySeenIds: Array.from(new Set([...(s.storySeenIds || []), ...allIds])),
+                  activeTab: s.tutorialDone ? s.activeTab : 'market',
+                  ...(s.tutorialDone ? {} : { marketTradeTab: 'spot' as const }),
+                }),
+                coinsRef.current,
+                true
+              );
               notify(
                 state.lang === 'en'
                   ? 'Story cutscenes skipped (unlocked chapters remain in the Diary)'
@@ -3200,14 +3269,18 @@ export default function App() {
               playSfx('nav');
               setStoryModalOpen(false);
               setManualStoryChapter(null);
-              updateAndSave((s) => ({
-                ...s,
-                storySeenIds: s.storySeenIds.includes(storyId)
-                  ? s.storySeenIds
-                  : [...s.storySeenIds, storyId],
-                activeTab: 'market',
-                marketTradeTab: 'spot',
-              }));
+              updateAndSave(
+                (s) => ({
+                  ...s,
+                  storySeenIds: s.storySeenIds.includes(storyId)
+                    ? s.storySeenIds
+                    : [...s.storySeenIds, storyId],
+                  activeTab: 'market',
+                  marketTradeTab: 'spot',
+                }),
+                coinsRef.current,
+                true
+              );
             }}
             onClose={() => {
               setStoryModalOpen(false);
@@ -3372,11 +3445,15 @@ export default function App() {
             }}
             onSwitchServerRegion={handleSwitchServerRegion}
             onTransferFromPeerServer={handleTransferFromPeerServer}
-            onSignOutWeb={() => {
+            onSignOutWeb={async () => {
               playSfx('toggle');
               if (hasSession()) {
-                void unregisterApkPushOnSignOut();
-                queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+                await Promise.allSettled([
+                  unregisterApkPushOnSignOut(),
+                  !authGateBlockedRef.current && !isSavingFrozen()
+                    ? syncNow(buildSyncPayload(stateRef.current, coinsRef.current))
+                    : Promise.resolve(true),
+                ]);
               }
               social.resetSessionState(true);
               try {
@@ -3437,7 +3514,7 @@ export default function App() {
               coinsRef.current = freshCoins;
               setState(fresh);
               setCoins(freshCoins);
-              persist(fresh, freshCoins);
+              persist(fresh, freshCoins, true);
               setSettingsOpen(false);
               playSfx('win');
               notify(
@@ -3558,11 +3635,18 @@ export default function App() {
                 state: nextState as Partial<GameState>,
                 coins: opts?.resetAccount ? [] : coinsRef.current,
               });
+              stateRef.current = hydrated.state;
+              if (opts?.resetAccount) {
+                coinsRef.current = hydrated.coins;
+              }
               setState(hydrated.state);
               if (opts?.resetAccount) {
                 setCoins(hydrated.coins);
               }
-              persist(hydrated.state, opts?.resetAccount ? hydrated.coins : coinsRef.current);
+              persistLocalOnly(
+                hydrated.state,
+                opts?.resetAccount ? hydrated.coins : coinsRef.current
+              );
               playSfx('win');
             }}
           />

@@ -1287,6 +1287,7 @@ function applyStarPurchaseToSnapshot(
       return { ok: false, error: 'Сезонный пропуск PRO уже активен в этом сезоне.', state: base };
     }
     donateRaw.seasonPassProSeason = curSeason;
+    base.activeSeasonNumber = Math.max(Number(base.activeSeasonNumber) || 0, curSeason);
   } else {
     return { ok: false, error: 'Некорректный товар.', state: base };
   }
@@ -2239,6 +2240,9 @@ function sanitizeAndVerifySync(input: {
   // Validate Season Pass claims & Boost Vault (mirrors src/core/antiCheat.ts)
   const AC_SEASON_PASS_BOOST_TIERS: ReadonlyArray<{
     tier: number;
+    points: number;
+    freeCash?: number;
+    proCash?: number;
     freeBoost?: [string, number];
     proBoost?: [string, number];
     freeEnergy?: number;
@@ -2246,36 +2250,36 @@ function sanitizeAndVerifySync(input: {
     proEnergy?: number;
     proStress?: number;
   }> = [
-    { tier: 1, freeEnergy: 8, proEnergy: 12, proStress: 8 },
-    { tier: 2, freeStress: 8, proBoost: ['boost_focus_24h', 24] },
-    { tier: 3, freeEnergy: 10, proEnergy: 15, proStress: 10 },
-    { tier: 4, freeStress: 10, proBoost: ['boost_energy_24h', 24] },
-    { tier: 5, freeEnergy: 12, freeStress: 8, proBoost: ['boost_job_24h', 24] },
-    { tier: 6, freeEnergy: 12, proEnergy: 18, proStress: 12 },
-    { tier: 7, freeStress: 12, proBoost: ['boost_trader_24h', 24] },
-    { tier: 8, freeEnergy: 14, proEnergy: 20, proStress: 14 },
-    { tier: 9, freeStress: 12, proBoost: ['boost_focus_24h', 24] },
-    { tier: 10, freeEnergy: 15, freeStress: 12, proBoost: ['boost_vip_7d', 48] },
-    { tier: 11, freeEnergy: 14, proEnergy: 20, proStress: 15 },
-    { tier: 12, freeStress: 14, proBoost: ['boost_energy_24h', 24] },
-    { tier: 13, freeEnergy: 16, proEnergy: 22, proStress: 16 },
-    { tier: 14, freeStress: 15, proBoost: ['boost_job_24h', 24] },
-    { tier: 15, freeBoost: ['boost_energy_24h', 24], proBoost: ['boost_trader_24h', 24] },
-    { tier: 16, freeEnergy: 16, proEnergy: 22, proStress: 18 },
-    { tier: 17, freeStress: 16, proBoost: ['boost_focus_24h', 48] },
-    { tier: 18, freeEnergy: 18, proEnergy: 25, proStress: 20 },
-    { tier: 19, freeStress: 18, proBoost: ['boost_job_24h', 48] },
-    { tier: 20, freeEnergy: 20, freeStress: 18, proBoost: ['boost_vip_7d', 72] },
-    { tier: 21, freeEnergy: 18, proEnergy: 25, proStress: 20 },
-    { tier: 22, freeStress: 20, proBoost: ['boost_energy_24h', 48] },
-    { tier: 23, freeEnergy: 20, proEnergy: 28, proStress: 22 },
-    { tier: 24, freeStress: 20, proBoost: ['boost_trader_24h', 48] },
-    { tier: 25, freeEnergy: 22, freeStress: 20, proBoost: ['boost_focus_24h', 48] },
-    { tier: 26, freeEnergy: 22, proEnergy: 30, proStress: 25 },
-    { tier: 27, freeStress: 22, proBoost: ['boost_job_24h', 48] },
-    { tier: 28, freeEnergy: 24, proBoost: ['boost_trader_24h', 48] },
-    { tier: 29, freeStress: 25, proEnergy: 35, proStress: 30 },
-    { tier: 30, freeEnergy: 30, freeStress: 30, freeBoost: ['boost_trader_24h', 24], proEnergy: 40, proStress: 35, proBoost: ['boost_vip_7d', 168] },
+    { tier: 1, points: 100, freeCash: 40, proCash: 100, freeEnergy: 8, proEnergy: 12, proStress: 8 },
+    { tier: 2, points: 220, freeCash: 50, proCash: 120, freeStress: 8, proBoost: ['boost_focus_24h', 24] },
+    { tier: 3, points: 360, freeCash: 60, proCash: 140, freeEnergy: 10, proEnergy: 15, proStress: 10 },
+    { tier: 4, points: 520, freeCash: 70, proCash: 160, freeStress: 10, proBoost: ['boost_energy_24h', 24] },
+    { tier: 5, points: 700, freeCash: 85, proCash: 180, freeEnergy: 12, freeStress: 8, proBoost: ['boost_job_24h', 24] },
+    { tier: 6, points: 900, freeCash: 95, proCash: 200, freeEnergy: 12, proEnergy: 18, proStress: 12 },
+    { tier: 7, points: 1150, freeCash: 110, proCash: 220, freeStress: 12, proBoost: ['boost_trader_24h', 24] },
+    { tier: 8, points: 1450, freeCash: 125, proCash: 240, freeEnergy: 14, proEnergy: 20, proStress: 14 },
+    { tier: 9, points: 1800, freeCash: 140, proCash: 260, freeStress: 12, proBoost: ['boost_focus_24h', 24] },
+    { tier: 10, points: 2200, freeCash: 160, proCash: 300, freeEnergy: 15, freeStress: 12, proBoost: ['boost_vip_7d', 48] },
+    { tier: 11, points: 2650, freeCash: 175, proCash: 320, freeEnergy: 14, proEnergy: 20, proStress: 15 },
+    { tier: 12, points: 3150, freeCash: 190, proCash: 340, freeStress: 14, proBoost: ['boost_energy_24h', 24] },
+    { tier: 13, points: 3700, freeCash: 210, proCash: 360, freeEnergy: 16, proEnergy: 22, proStress: 16 },
+    { tier: 14, points: 4300, freeCash: 230, proCash: 380, freeStress: 15, proBoost: ['boost_job_24h', 24] },
+    { tier: 15, points: 4950, freeCash: 250, proCash: 420, freeBoost: ['boost_energy_24h', 24], proBoost: ['boost_trader_24h', 24] },
+    { tier: 16, points: 5650, freeCash: 270, proCash: 440, freeEnergy: 16, proEnergy: 22, proStress: 18 },
+    { tier: 17, points: 6400, freeCash: 290, proCash: 460, freeStress: 16, proBoost: ['boost_focus_24h', 48] },
+    { tier: 18, points: 7200, freeCash: 310, proCash: 480, freeEnergy: 18, proEnergy: 25, proStress: 20 },
+    { tier: 19, points: 8050, freeCash: 330, proCash: 500, freeStress: 18, proBoost: ['boost_job_24h', 48] },
+    { tier: 20, points: 8950, freeCash: 360, proCash: 550, freeEnergy: 20, freeStress: 18, proBoost: ['boost_vip_7d', 72] },
+    { tier: 21, points: 9500, freeCash: 380, proCash: 560, freeEnergy: 18, proEnergy: 25, proStress: 20 },
+    { tier: 22, points: 10100, freeCash: 400, proCash: 580, freeStress: 20, proBoost: ['boost_energy_24h', 48] },
+    { tier: 23, points: 10700, freeCash: 420, proCash: 600, freeEnergy: 20, proEnergy: 28, proStress: 22 },
+    { tier: 24, points: 11300, freeCash: 440, proCash: 620, freeStress: 20, proBoost: ['boost_trader_24h', 48] },
+    { tier: 25, points: 11900, freeCash: 470, proCash: 660, freeEnergy: 22, proStress: 20, proBoost: ['boost_focus_24h', 48] },
+    { tier: 26, points: 12500, freeCash: 490, proCash: 680, freeEnergy: 22, proEnergy: 30, proStress: 25 },
+    { tier: 27, points: 13100, freeCash: 520, proCash: 720, freeStress: 22, proBoost: ['boost_job_24h', 48] },
+    { tier: 28, points: 13700, freeCash: 550, proCash: 760, freeEnergy: 24, proBoost: ['boost_trader_24h', 48] },
+    { tier: 29, points: 14350, freeCash: 600, proCash: 820, freeStress: 25, proEnergy: 35, proStress: 30 },
+    { tier: 30, points: 15000, freeCash: 750, proCash: 1200, freeEnergy: 30, freeStress: 30, freeBoost: ['boost_trader_24h', 24], proEnergy: 40, proStress: 35, proBoost: ['boost_vip_7d', 168] },
   ];
   const AC_BOOST_TO_TICKET: Record<string, { ticketId: string; maxStack: number; maxDays: number }> = {
     boost_vip_7d: { ticketId: 'ticket_vip_24h', maxStack: 7, maxDays: 14 },
@@ -2286,16 +2290,27 @@ function sanitizeAndVerifySync(input: {
   };
   const acAuthoritativeSeason =
     Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+  const acExistingPassSeasonNum = existing
+    ? Math.max(
+        1,
+        Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || acAuthoritativeSeason)
+      )
+    : acAuthoritativeSeason;
+  const acSeasonChangedForPass = Boolean(existing) && acExistingPassSeasonNum !== acAuthoritativeSeason;
   const acExistingProActive = Number(existingDonate.seasonPassProSeason) === acAuthoritativeSeason;
   const acExistingFree = new Set<number>(
-    (Array.isArray(existing?.seasonPassClaimedFree) ? existing.seasonPassClaimedFree : [])
-      .map((x) => Math.floor(Number(x)))
-      .filter((n) => n >= 1 && n <= 30)
+    acSeasonChangedForPass
+      ? []
+      : (Array.isArray(existing?.seasonPassClaimedFree) ? existing.seasonPassClaimedFree : [])
+          .map((x) => Math.floor(Number(x)))
+          .filter((n) => n >= 1 && n <= 30)
   );
   const acExistingPro = new Set<number>(
-    (Array.isArray(existing?.seasonPassClaimedPro) ? existing.seasonPassClaimedPro : [])
-      .map((x) => Math.floor(Number(x)))
-      .filter((n) => n >= 1 && n <= 30)
+    acSeasonChangedForPass
+      ? []
+      : (Array.isArray(existing?.seasonPassClaimedPro) ? existing.seasonPassClaimedPro : [])
+          .map((x) => Math.floor(Number(x)))
+          .filter((n) => n >= 1 && n <= 30)
   );
   const acIncomingFree = Array.from(
     new Set<number>(
@@ -2341,6 +2356,82 @@ function sanitizeAndVerifySync(input: {
         const meta = AC_BOOST_TO_TICKET[tr.proBoost[0]];
         if (meta) acAllowedTicketsGain[meta.ticketId] = (acAllowedTicketsGain[meta.ticketId] || 0) + Math.max(1, Math.round(tr.proBoost[1] / 24));
       }
+    }
+  }
+
+  // Daily & Weekly quest payout allowances (mirrors src/core/antiCheat.ts)
+  const AC_DAILY_TASKS_CASH: Record<string, number> = {
+    dt_trades: 75,
+    dt_jobs: 55,
+    dt_p2p: 85,
+    dt_minigame: 65,
+  };
+  const AC_WEEKLY_TASKS: Record<string, { cash: number; pts: number }> = {
+    wt_trades: { cash: 220, pts: 90 },
+    wt_minigames: { cash: 180, pts: 80 },
+    wt_p2p: { cash: 240, pts: 100 },
+  };
+  const AC_STREAK_CASH = [45, 65, 90, 120, 155, 195, 300];
+  const AC_CAREER_TIERS: Array<{ id: string; minNw: number; cash: number }> = [
+    { id: 'tier_1', minNw: 0, cash: 0 },
+    { id: 'tier_2', minNw: 800, cash: 50 },
+    { id: 'tier_3', minNw: 2000, cash: 120 },
+    { id: 'tier_4', minNw: 5000, cash: 250 },
+    { id: 'tier_5', minNw: 12000, cash: 500 },
+    { id: 'tier_6', minNw: 25000, cash: 1000 },
+  ];
+
+  let acAllowedDailyCash = 0;
+  let acAllowedWeeklyCash = 0;
+  let acAllowedWeeklySeasonPts = 0;
+
+  const acExDaily = new Set<string>(
+    (Array.isArray(existing?.claimedDailyTaskIds) ? existing.claimedDailyTaskIds : []).filter(
+      (x): x is string => typeof x === 'string'
+    )
+  );
+  const acInDaily = (
+    Array.isArray(nextState.claimedDailyTaskIds) ? nextState.claimedDailyTaskIds : []
+  ).filter((x): x is string => typeof x === 'string');
+  const acDailyDateChanged =
+    Boolean(existing?.dailyQuestDate) &&
+    typeof nextState.dailyQuestDate === 'string' &&
+    nextState.dailyQuestDate !== existing?.dailyQuestDate;
+  const acDailyIds = Object.keys(AC_DAILY_TASKS_CASH);
+  for (const tid of acDailyIds) {
+    if (acInDaily.includes(tid) && (acDailyDateChanged || !acExDaily.has(tid))) {
+      acAllowedDailyCash += Math.ceil(AC_DAILY_TASKS_CASH[tid] * 2.25);
+    }
+  }
+  if (acDailyIds.every((tid) => acInDaily.includes(tid))) {
+    const wasAllDaily = !acDailyDateChanged && acDailyIds.every((tid) => acExDaily.has(tid));
+    if (!wasAllDaily) acAllowedDailyCash += Math.ceil(60 * 2.25);
+  }
+
+  const acExWeekly = new Set<string>(
+    (Array.isArray(existing?.claimedWeeklyTaskIds) ? existing.claimedWeeklyTaskIds : []).filter(
+      (x): x is string => typeof x === 'string'
+    )
+  );
+  const acInWeekly = (
+    Array.isArray(nextState.claimedWeeklyTaskIds) ? nextState.claimedWeeklyTaskIds : []
+  ).filter((x): x is string => typeof x === 'string');
+  const acWeeklyKeyChanged =
+    Boolean(existing?.weeklyQuestKey) &&
+    typeof nextState.weeklyQuestKey === 'string' &&
+    nextState.weeklyQuestKey !== existing?.weeklyQuestKey;
+  const acWeeklyIds = Object.keys(AC_WEEKLY_TASKS);
+  for (const wid of acWeeklyIds) {
+    if (acInWeekly.includes(wid) && (acWeeklyKeyChanged || !acExWeekly.has(wid))) {
+      acAllowedWeeklyCash += AC_WEEKLY_TASKS[wid].cash;
+      acAllowedWeeklySeasonPts += AC_WEEKLY_TASKS[wid].pts;
+    }
+  }
+  if (acWeeklyIds.every((wid) => acInWeekly.includes(wid))) {
+    const wasAllWeekly = !acWeeklyKeyChanged && acWeeklyIds.every((wid) => acExWeekly.has(wid));
+    if (!wasAllWeekly) {
+      acAllowedWeeklyCash += 250;
+      acAllowedWeeklySeasonPts += 150;
     }
   }
 
@@ -2680,13 +2771,76 @@ function sanitizeAndVerifySync(input: {
         .map((c) => ({ id: String(c.id), price: Math.max(0.000001, Number(c.price) || 1) }))
     : verifiedCoins;
   const nextMetrics = acMetrics(nextState, verifiedCoins);
-  const AC_SEASON_DAYS = 21;
-  const AC_SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
-  const authoritativeSeason =
-    Math.floor(Math.max(0, nowMs - AC_SEASON_EPOCH_MS) / (AC_SEASON_DAYS * 86_400_000)) + 1;
+  const authoritativeSeason = acAuthoritativeSeason;
 
-  if (existing && !isAdmin) {
-    const prevMetrics = acMetrics(existing, existingCoinsList);
+  const incomingSeasonStart = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
+  let seasonStartNW = Math.max(100, incomingSeasonStart);
+  const rawIncomingP2p = Number(nextState.seasonP2pProfit);
+  let seasonP2pProfit = Number.isFinite(rawIncomingP2p)
+    ? acClamp(Number(rawIncomingP2p.toFixed(2)), -10_000_000, 10_000_000)
+    : 0;
+  const prevMetricsForBaseline = existing ? acMetrics(existing, existingCoinsList) : null;
+
+  if (existing && !isAdmin && prevMetricsForBaseline) {
+    const existingSeasonNum = Math.max(
+      1,
+      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
+    );
+    const existingSeasonStart = Math.max(1, Number(existing.seasonStartNetWorth) || 100);
+    const existingP2p = Number.isFinite(Number(existing.seasonP2pProfit))
+      ? Number(existing.seasonP2pProfit)
+      : 0;
+    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
+    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
+      if (incomingSeasonStart < existingSeasonStart - 1 && nextMetrics.netWorth > incomingSeasonStart + 250) {
+        flag('invalid_payload_values');
+      }
+      seasonStartNW = Math.max(existingSeasonStart, incomingSeasonStart);
+      seasonP2pProfit = Number(Math.max(existingP2p, seasonP2pProfit).toFixed(2));
+    } else if (isHonestReset) {
+      seasonStartNW = Math.max(100, incomingSeasonStart);
+      seasonP2pProfit = 0;
+    } else {
+      seasonStartNW = Math.max(100, prevMetricsForBaseline.netWorth, incomingSeasonStart);
+      seasonP2pProfit = 0;
+    }
+  } else if (isAdmin) {
+    seasonStartNW = incomingSeasonStart;
+  }
+  nextState.seasonStartNetWorth = Number(seasonStartNW.toFixed(2));
+  nextState.activeSeasonNumber = authoritativeSeason;
+  nextState.seasonP2pProfit = seasonP2pProfit;
+
+  const acPrevStreakDate =
+    typeof existing?.lastStreakClaimDate === 'string' ? existing.lastStreakClaimDate.trim() : '';
+  const acNextStreakDate =
+    typeof nextState.lastStreakClaimDate === 'string' ? nextState.lastStreakClaimDate.trim() : '';
+  let acAllowedStreakCash = 0;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(acNextStreakDate) && acNextStreakDate !== acPrevStreakDate) {
+    const prevSt = Math.max(0, Math.floor(Number(existing?.loginStreak) || 0));
+    const nextSt = Math.max(1, Math.floor(Number(nextState.loginStreak) || 1));
+    const boundedSt = existing && !isAdmin && nextSt > prevSt + 1 ? 1 : nextSt;
+    acAllowedStreakCash = AC_STREAK_CASH[(boundedSt - 1) % AC_STREAK_CASH.length] ?? 45;
+  }
+
+  let acAllowedRolloverCash = 0;
+  let acAllowedDailyTournamentCash = 0;
+  if (existing) {
+    if (acExistingPassSeasonNum < authoritativeSeason) acAllowedRolloverCash = 5_500;
+    const prevTDate = typeof existing.dailyTournamentDate === 'string' ? existing.dailyTournamentDate : '';
+    const nextTDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
+    if (input.isInClan && prevTDate && nextTDate && nextTDate !== prevTDate) acAllowedDailyTournamentCash = 120;
+  }
+
+  const acRequestedPassCash = AC_SEASON_PASS_BOOST_TIERS.reduce((sum, tr) => {
+    let add = 0;
+    if (acIncomingFree.includes(tr.tier) && !acExistingFree.has(tr.tier)) add += tr.freeCash ?? 0;
+    if (acIncomingPro.includes(tr.tier) && !acExistingPro.has(tr.tier)) add += tr.proCash ?? 0;
+    return sum + add;
+  }, 0);
+
+  if (existing && !isAdmin && prevMetricsForBaseline) {
+    const prevMetrics = prevMetricsForBaseline;
     const prevDay = Math.max(1, Math.floor(Number(existing.day) || 1));
     const dtSec = Math.max(1, (nowMs - (input.existingUpdatedAtMs || nowMs)) / 1000);
     if (safeDay > prevDay && safeDay - prevDay > Math.max(4, Math.ceil(dtSec / 60) + 3)) {
@@ -2703,34 +2857,101 @@ function sanitizeAndVerifySync(input: {
       Boolean(acObj(existing.activeOption) || acObj(existing.activeListing) || acObj(existing.activeCopy)) ||
       (Array.isArray(existing.spotLimitOrders) && existing.spotLimitOrders.length > 0) ||
       (Array.isArray(existing.userP2pOrders) && existing.userP2pOrders.length > 0);
-    if (actDelta === 0 && !prevExposed && nwDelta > Math.max(1500, prevMetrics.netWorth * 0.7)) {
-      flag('zero_activity_wealth_injection');
-    }
-    const baseCapital = Math.max(100, prevMetrics.grossAssets);
-    const maxVelocityGain =
-      Math.max(3_500, baseCapital * 4.5) + Math.min(200_000, dtSec * Math.max(120, baseCapital * 0.2));
-    if (nwDelta > maxVelocityGain) {
-      flag('impossible_wealth_velocity');
-    }
+
     const prevBonusPts = Math.max(0, Number(existing.seasonBonusPoints) || 0);
     const nextBonusPts = Math.max(0, Number(nextState.seasonBonusPoints) || 0);
     const bonusDelta = nextBonusPts - prevBonusPts;
     const prevClanContrib = Math.max(0, Number(existing.clanContribTotal) || 0);
     const nextClanContrib = Math.max(0, Number(nextState.clanContribTotal) || 0);
     const clanContribDelta = Math.max(0, nextClanContrib - prevClanContrib);
-    const maxAllowedBonusDelta =
+    const tradeClanBonusAllowance =
       actDelta === 0 && clanContribDelta === 0
         ? 0
         : Math.min(
             500,
             Math.round(Math.max(0, nwDelta) * 0.35 + clanContribDelta * 0.25) + (actDelta > 0 ? 40 : 10)
           );
+    const maxAllowedBonusDelta = acAllowedWeeklySeasonPts + tradeClanBonusAllowance;
     if (bonusDelta > maxAllowedBonusDelta) {
-      if (bonusDelta > 500 || (actDelta === 0 && clanContribDelta === 0 && bonusDelta > 5)) {
+      if (
+        bonusDelta > maxAllowedBonusDelta + (actDelta === 0 && clanContribDelta === 0 ? 5 : 500) ||
+        (actDelta === 0 && clanContribDelta === 0 && bonusDelta - acAllowedWeeklySeasonPts > 5)
+      ) {
         flag('invalid_payload_values');
       }
       nextState.seasonBonusPoints = prevBonusPts + Math.max(0, maxAllowedBonusDelta);
     }
+
+    const verifiedBonusForPass = acClamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
+    const prePassBaseNW =
+      actDelta === 0 && !prevExposed
+        ? prevMetrics.netWorth +
+          acAllowedDailyCash +
+          acAllowedWeeklyCash +
+          acAllowedStreakCash +
+          acAllowedRolloverCash +
+          acAllowedDailyTournamentCash
+        : Math.max(prevMetrics.netWorth, nextMetrics.netWorth - acRequestedPassCash);
+    let unlockedPassCashSoFar = 0;
+    let acAllowedPassCash = 0;
+    for (const tr of AC_SEASON_PASS_BOOST_TIERS) {
+      const isNewFree = acIncomingFree.includes(tr.tier) && !acExistingFree.has(tr.tier);
+      const isNewPro = acIncomingPro.includes(tr.tier) && !acExistingPro.has(tr.tier);
+      if (!isNewFree && !isNewPro) continue;
+      const curPassPts =
+        Math.max(
+          0,
+          Math.round(prePassBaseNW + unlockedPassCashSoFar - Math.max(0, seasonP2pProfit) - seasonStartNW)
+        ) + verifiedBonusForPass;
+      if (curPassPts < tr.points) continue;
+      if (isNewFree) {
+        const c = tr.freeCash ?? 0;
+        acAllowedPassCash += c;
+        unlockedPassCashSoFar += c;
+      }
+      if (isNewPro) {
+        const c = tr.proCash ?? 0;
+        acAllowedPassCash += c;
+        unlockedPassCashSoFar += c;
+      }
+    }
+
+    const prevCareerSet = new Set<string>(
+      (Array.isArray(existing.claimedCareerTierIds) ? existing.claimedCareerTierIds : []).filter(
+        (x): x is string => typeof x === 'string'
+      )
+    );
+    const nextCareerArr = (
+      Array.isArray(nextState.claimedCareerTierIds) ? nextState.claimedCareerTierIds : []
+    ).filter((x): x is string => typeof x === 'string');
+    const careerReachableNW = Math.max(prevMetrics.netWorth, prePassBaseNW + acAllowedPassCash);
+    let acAllowedCareerCash = 0;
+    for (const ct of AC_CAREER_TIERS) {
+      if (nextCareerArr.includes(ct.id) && !prevCareerSet.has(ct.id) && careerReachableNW >= ct.minNw) {
+        acAllowedCareerCash += ct.cash;
+      }
+    }
+
+    const acAllowedNonTradeCash =
+      acAllowedDailyCash +
+      acAllowedWeeklyCash +
+      acAllowedStreakCash +
+      acAllowedRolloverCash +
+      acAllowedDailyTournamentCash +
+      acAllowedPassCash +
+      acAllowedCareerCash;
+
+    const unexplainedNwDelta = nwDelta - acAllowedNonTradeCash;
+    if (actDelta === 0 && !prevExposed && unexplainedNwDelta > Math.max(1500, prevMetrics.netWorth * 0.7)) {
+      flag('zero_activity_wealth_injection');
+    }
+    const baseCapital = Math.max(100, prevMetrics.grossAssets);
+    const maxVelocityGain =
+      Math.max(3_500, baseCapital * 4.5) + Math.min(200_000, dtSec * Math.max(120, baseCapital * 0.2));
+    if (unexplainedNwDelta > maxVelocityGain) {
+      flag('impossible_wealth_velocity');
+    }
+
     const prevDailyPnl = Number(existing.dailyTournamentPnl) || 0;
     const nextDailyPnl = Number(nextState.dailyTournamentPnl) || 0;
     if (actDelta === 0 && !prevExposed && nextDailyPnl > prevDailyPnl + 50) {
@@ -2768,64 +2989,45 @@ function sanitizeAndVerifySync(input: {
       const cashSpent =
         Math.max(0, prevMetrics.grossAssets - nextMetrics.grossAssets) +
         Math.max(0, nextMetrics.debt - prevMetrics.debt);
-      const buf = actDelta > 0 ? Math.max(1000, prevMetrics.grossAssets * 3) : 500;
+      const buf = (actDelta > 0 ? Math.max(1000, prevMetrics.grossAssets * 3) : 500) + acAllowedNonTradeCash;
       if (addedAssetCost > cashSpent + buf) flag('unearned_asset_injection');
     }
   } else if (!existing && !isAdmin) {
     const startAct = acActivity(nextState);
-    if (startAct === 0 && nextMetrics.grossAssets > 2_500) {
+    const startBonus = acClamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
+    const prePassBaseNW = Math.max(0, nextMetrics.netWorth - acRequestedPassCash);
+    let unlockedPassCashSoFar = 0;
+    let acAllowedPassCash = 0;
+    for (const tr of AC_SEASON_PASS_BOOST_TIERS) {
+      const isNewFree = acIncomingFree.includes(tr.tier);
+      const isNewPro = acIncomingPro.includes(tr.tier);
+      if (!isNewFree && !isNewPro) continue;
+      const curPassPts =
+        Math.max(
+          0,
+          Math.round(prePassBaseNW + unlockedPassCashSoFar - Math.max(0, seasonP2pProfit) - seasonStartNW)
+        ) + startBonus;
+      if (curPassPts < tr.points) continue;
+      if (isNewFree) {
+        const c = tr.freeCash ?? 0;
+        acAllowedPassCash += c;
+        unlockedPassCashSoFar += c;
+      }
+      if (isNewPro) {
+        const c = tr.proCash ?? 0;
+        acAllowedPassCash += c;
+        unlockedPassCashSoFar += c;
+      }
+    }
+    const acFirstSyncCash =
+      acAllowedDailyCash + acAllowedWeeklyCash + acAllowedStreakCash + acAllowedPassCash;
+    const unexplainedStartGross = nextMetrics.grossAssets - acFirstSyncCash;
+    if (startAct === 0 && unexplainedStartGross > 2_500) {
       flag('zero_activity_wealth_injection');
-    } else if (startAct > 0 && nextMetrics.grossAssets > Math.min(50_000, 2_500 + startAct * 2_000)) {
+    } else if (startAct > 0 && unexplainedStartGross > Math.min(50_000, 2_500 + startAct * 2_000)) {
       flag('impossible_wealth_velocity');
     }
   }
-
-  const incomingSeasonStart = Math.max(1, Number(nextState.seasonStartNetWorth) || 100);
-  let seasonStartNW = Math.max(100, incomingSeasonStart);
-  if (existing && !isAdmin) {
-    const existingSeasonNum = Math.max(
-      1,
-      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
-    );
-    const existingSeasonStart = Math.max(1, Number(existing.seasonStartNetWorth) || 100);
-    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
-    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
-      if (incomingSeasonStart < existingSeasonStart - 1 && nextMetrics.netWorth > incomingSeasonStart + 250) {
-        flag('invalid_payload_values');
-      }
-      seasonStartNW = Math.max(existingSeasonStart, incomingSeasonStart);
-    } else if (isHonestReset) {
-      seasonStartNW = Math.max(100, incomingSeasonStart);
-    } else {
-      const prevMetrics = acMetrics(existing, existingCoinsList);
-      seasonStartNW = Math.max(100, prevMetrics.netWorth, incomingSeasonStart);
-    }
-  } else if (isAdmin) {
-    seasonStartNW = incomingSeasonStart;
-  }
-  nextState.seasonStartNetWorth = Number(seasonStartNW.toFixed(2));
-  nextState.activeSeasonNumber = authoritativeSeason;
-
-  const rawIncomingP2p = Number(nextState.seasonP2pProfit);
-  let seasonP2pProfit = Number.isFinite(rawIncomingP2p)
-    ? acClamp(Number(rawIncomingP2p.toFixed(2)), -10_000_000, 10_000_000)
-    : 0;
-  if (existing && !isAdmin) {
-    const existingSeasonNum = Math.max(
-      1,
-      Math.trunc(Number(existing.activeSeasonNumber || existing.seasonNumber) || authoritativeSeason)
-    );
-    const existingP2p = Number.isFinite(Number(existing.seasonP2pProfit))
-      ? Number(existing.seasonP2pProfit)
-      : 0;
-    const isHonestReset = safeDay === 1 && nextMetrics.grossAssets <= 250;
-    if (existingSeasonNum === authoritativeSeason && !isHonestReset) {
-      seasonP2pProfit = Number(Math.max(existingP2p, seasonP2pProfit).toFixed(2));
-    } else {
-      seasonP2pProfit = 0;
-    }
-  }
-  nextState.seasonP2pProfit = seasonP2pProfit;
 
   const seasonBonus = acClamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
   const seasonEffectiveNW = nextMetrics.netWorth - Math.max(0, seasonP2pProfit);
@@ -4536,6 +4738,26 @@ async function expireStaleP2PDealsForUser(uid: number): Promise<void> {
   }
 }
 
+const ONLINE_WINDOW_MS = 120_000;
+
+function isWithinOnlineWindow(updatedAt: unknown, nowMs = Date.now()): boolean {
+  if (!updatedAt) return false;
+  const ms = typeof updatedAt === 'number' ? updatedAt : Date.parse(String(updatedAt));
+  return Number.isFinite(ms) && ms > 0 && nowMs - ms <= ONLINE_WINDOW_MS;
+}
+
+async function touchPlayerPresence(uid: number): Promise<void> {
+  try {
+    await db
+      .from('players')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('user_id', uid)
+      .eq('is_banned', false);
+  } catch {
+    // non-fatal heartbeat update
+  }
+}
+
 Deno.serve(async (request) => {
   const origin = request.headers.get('origin');
   const headers = corsHeaders(origin);
@@ -5480,10 +5702,11 @@ Deno.serve(async (request) => {
           : sanitizeWebDisplayName('', email);
       const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(playerRow?.nickname_changes) || 0)));
 
-      await db
-        .from('web_accounts')
-        .update({ last_login_at: new Date().toISOString() })
-        .eq('user_id', accUid);
+      const nowIso = new Date().toISOString();
+      await Promise.all([
+        db.from('web_accounts').update({ last_login_at: nowIso }).eq('user_id', accUid),
+        db.from('players').update({ updated_at: nowIso }).eq('user_id', accUid),
+      ]);
 
       const [sessionToken, playerSave] = await Promise.all([
         issueSession(accUid),
@@ -5708,7 +5931,10 @@ Deno.serve(async (request) => {
             : sanitizeWebDisplayName(rawMetaName, email);
         const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(playerRow?.nickname_changes) || 0)));
 
-        await db.from('web_accounts').update({ last_login_at: nowIso }).eq('user_id', accUid);
+        await Promise.all([
+          db.from('web_accounts').update({ last_login_at: nowIso }).eq('user_id', accUid),
+          db.from('players').update({ updated_at: nowIso }).eq('user_id', accUid),
+        ]);
 
         const [sessionToken, playerSave] = await Promise.all([
           issueSession(accUid),
@@ -5792,6 +6018,19 @@ Deno.serve(async (request) => {
     // --- Authenticated routes below -----------------------------------------
     const userId = await readSession(request);
     if (!userId) return json({ error: 'unauthorized' }, 401, origin);
+
+    if (action === 'presence/ping' && request.method === 'POST') {
+      const { data: meBan } = await db
+        .from('players')
+        .select('is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (meBan?.is_banned) {
+        return json({ ok: false, error: 'account_banned' }, 403, origin);
+      }
+      await touchPlayerPresence(userId);
+      return json({ ok: true, serverNow: Date.now() }, 200, origin);
+    }
 
     // --- One-time verified import from Moscow (RU) -> EU --------------------
     if (action === 'transfer/import-from-peer' && request.method === 'POST') {
@@ -6021,6 +6260,7 @@ Deno.serve(async (request) => {
       const existingAdminRev = Math.floor(Number(existingState?.adminRevision) || 0);
       const clientAdminRev = Math.floor(Number(snapshotState.adminRevision) || 0);
       if (existingAdminRev > clientAdminRev || serverChargeIds.some((cid) => !clientChargeSet.has(cid))) {
+        await touchPlayerPresence(userId);
         return json(
           {
             ok: true,
@@ -6056,6 +6296,7 @@ Deno.serve(async (request) => {
           !snapshotState.tutorialDone &&
           Number(snapshotState.balance || 0) <= 150;
         if (existingHasProgress && incomingIsUntouchedDay1) {
+          await touchPlayerPresence(userId);
           return json(
             {
               ok: true,
@@ -6522,6 +6763,7 @@ Deno.serve(async (request) => {
 
     // --- Cloud save fetch ---------------------------------------------------
     if (action === 'state' && request.method === 'GET') {
+      await touchPlayerPresence(userId);
       const playerSave = await loadPlayerSave(userId);
       const market = sharedServerMarket.getSnapshot(Date.now(), marketSecret, null);
       const mergedSave = playerSave
@@ -6572,8 +6814,7 @@ Deno.serve(async (request) => {
         net_worth?: number | null;
         updated_at?: string | null;
       }) => {
-        const updatedMs = score.updated_at ? Date.parse(score.updated_at) : 0;
-        const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+        const isOnline = isWithinOnlineWindow(score.updated_at, nowMs);
         return {
           id: String(score.user_id),
           nick: score.display_name || 'CryptoBum',
@@ -6755,7 +6996,7 @@ Deno.serve(async (request) => {
             typeof snap?.equippedCosmeticId === 'string'
               ? snap.equippedCosmeticId.slice(0, 32)
               : 'cos_default',
-          isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+          isOnline: isWithinOnlineWindow(score.updated_at, nowMs),
           points: Number(score.season_points || 0),
           netWorth: Math.max(0, Math.round(Number(score.net_worth || 0) * 100) / 100),
           tradesCount: Math.max(0, Math.trunc(Number(statsObj.tradesCount) || 0)),
@@ -6942,8 +7183,12 @@ Deno.serve(async (request) => {
         applied.state.donate && typeof applied.state.donate === 'object'
           ? (applied.state.donate as Record<string, unknown>)
           : {};
+      const prevRev = Number.isFinite(Number(applied.state.adminRevision))
+        ? Math.floor(Number(applied.state.adminRevision))
+        : 0;
       const nextState: Record<string, unknown> = {
         ...applied.state,
+        adminRevision: prevRev + 1,
         donate: {
           ...prevDonate,
           starsBalance: nextStars,
@@ -7458,33 +7703,74 @@ Deno.serve(async (request) => {
       if (invErr) throw invErr;
 
       const inviteeIds = (invitedRows || []).map((r) => r.invitee_user_id);
-      const playerMap = new Map<number, { display_name: string; avatar: string | null }>();
+      const playerMap = new Map<
+        number,
+        {
+          display_name: string;
+          avatar: string | null;
+          updated_at: string | null;
+          net_worth: number;
+          first_trades_count: number;
+          state: Record<string, unknown> | null;
+        }
+      >();
       if (inviteeIds.length > 0) {
-        const { data: profiles } = await db
-          .from('players')
-          .select('user_id, display_name, avatar')
-          .in('user_id', inviteeIds);
+        const [{ data: profiles }, { data: saves }] = await Promise.all([
+          db
+            .from('players')
+            .select('user_id, display_name, avatar, updated_at, net_worth, first_trades_count')
+            .in('user_id', inviteeIds),
+          db.from('saves').select('user_id, state').in('user_id', inviteeIds),
+        ]);
+        const saveMap = new Map<number, Record<string, unknown>>();
+        for (const s of saves || []) {
+          if (s.state && typeof s.state === 'object' && !Array.isArray(s.state)) {
+            saveMap.set(Number(s.user_id), s.state as Record<string, unknown>);
+          }
+        }
         for (const p of profiles || []) {
           playerMap.set(Number(p.user_id), {
             display_name: p.display_name || 'CryptoBum',
             avatar: p.avatar,
+            updated_at: p.updated_at || null,
+            net_worth: Number(p.net_worth || 0),
+            first_trades_count: Math.max(0, Math.trunc(Number(p.first_trades_count || 0))),
+            state: saveMap.get(Number(p.user_id)) || null,
           });
         }
       }
 
+      const nowMs = Date.now();
       return json(
         {
           myCode: me?.referral_code || generateReferralCode(userId),
           referredByCode: myBind?.referral_code || null,
           invitees: (invitedRows || []).map((row) => {
             const prof = playerMap.get(Number(row.invitee_user_id));
+            const st = prof?.state;
+            const hidden = Boolean(st?.profileHidden);
+            const statsObj =
+              st?.stats && typeof st.stats === 'object' ? (st.stats as Record<string, unknown>) : {};
+            const day = Math.max(1, Math.trunc(Number(st?.day || 1)));
+            const tradesCount = Math.max(
+              prof?.first_trades_count || 0,
+              Math.trunc(Number(statsObj.tradesCount || 0))
+            );
+            const netWorth = Math.max(0, Math.round(Number(prof?.net_worth || st?.balance || 0) * 100) / 100);
+            const isOnline = hidden ? false : isWithinOnlineWindow(prof?.updated_at, nowMs);
             return {
               id: `tg_${row.invitee_user_id}`,
-              nick: prof?.display_name || 'CryptoBum',
-              avatar: prof?.avatar || '👤',
+              nick: hidden ? 'Скрытый трейдер' : prof?.display_name || 'CryptoBum',
+              avatar: hidden ? '🕵️' : prof?.avatar || '👤',
               joinedAtMs: Date.parse(row.created_at) || Date.now(),
               qualified: Boolean(row.qualified),
               rewardClaimed: Boolean(row.inviter_reward_claimed),
+              isOnline,
+              lastSeenAt: hidden ? null : prof?.updated_at || null,
+              hidden,
+              day,
+              netWorth: hidden ? 0 : netWorth,
+              tradesCount: hidden ? 0 : tradesCount,
             };
           }),
         },
@@ -7521,6 +7807,31 @@ Deno.serve(async (request) => {
         .limit(limit);
       if (chatErr) throw chatErr;
 
+      const authorIds = Array.from(
+        new Set((rows || []).map((r) => Number(r.user_id)).filter((n) => Number.isSafeInteger(n) && n > 0))
+      );
+      const authorOnlineMap = new Map<string, boolean>();
+      if (authorIds.length > 0) {
+        const [{ data: authorPlayers }, { data: authorSaves }] = await Promise.all([
+          db.from('players').select('user_id, updated_at').in('user_id', authorIds),
+          db.from('saves').select('user_id, state').in('user_id', authorIds),
+        ]);
+        const hiddenSet = new Set<string>();
+        for (const s of authorSaves || []) {
+          const st = s.state && typeof s.state === 'object' && !Array.isArray(s.state)
+            ? (s.state as Record<string, unknown>)
+            : null;
+          if (st?.profileHidden) hiddenSet.add(String(s.user_id));
+        }
+        const nowMs = Date.now();
+        for (const p of authorPlayers || []) {
+          const uidStr = String(p.user_id);
+          const isSelfAuthor = uidStr === String(userId);
+          const hidden = hiddenSet.has(uidStr) && !isSelfAuthor;
+          authorOnlineMap.set(uidStr, !hidden && isWithinOnlineWindow(p.updated_at, nowMs));
+        }
+      }
+
       const messages = (rows || []).reverse().map((row) => ({
         id: `srv_${row.id}`,
         userId: String(row.user_id),
@@ -7534,6 +7845,7 @@ Deno.serve(async (request) => {
             : 'msg_default',
         createdAt: row.created_at,
         isSelf: String(row.user_id) === String(userId),
+        isOnline: authorOnlineMap.get(String(row.user_id)) ?? false,
       }));
 
       return json({ channel, clanTag, messages }, 200, origin);
@@ -7630,6 +7942,8 @@ Deno.serve(async (request) => {
         .single();
       if (insErr) throw insErr;
 
+      await touchPlayerPresence(userId);
+
       return json(
         {
           ok: true,
@@ -7643,6 +7957,7 @@ Deno.serve(async (request) => {
             messageFrameId: inserted.message_frame_id || 'msg_default',
             createdAt: inserted.created_at,
             isSelf: true,
+            isOnline: true,
           },
         },
         200,
@@ -7727,8 +8042,7 @@ Deno.serve(async (request) => {
         );
       }
 
-      const updatedMs = player.updated_at ? Date.parse(player.updated_at) : 0;
-      const isOnline = Boolean(updatedMs && Date.now() - updatedMs <= 60_000);
+      const isOnline = isWithinOnlineWindow(player.updated_at);
       const statsObj =
         snap?.stats && typeof snap.stats === 'object' ? (snap.stats as Record<string, unknown>) : {};
       const upgradesObj =
@@ -7940,8 +8254,7 @@ Deno.serve(async (request) => {
         }
 
         const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
-        const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
-        const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+        const isOnline = isWithinOnlineWindow(p.updated_at, nowMs);
         const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
         const playerSeasonNum = Number(p.season_number || 1);
         const seasonPtsContribution =
@@ -8053,8 +8366,7 @@ Deno.serve(async (request) => {
           const { roleRu, roleEn } = getRoleDisplayTitles(roleId, roleLabels);
           const contrib = Math.max(0, Math.round(Number(snap?.clanContribTotal || 0)));
           const dailyPnl = Number(snap?.dailyTournamentPnl || 0);
-          const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
-          const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+          const isOnline = isWithinOnlineWindow(m.updated_at, nowMs);
           const joinedAt =
             typeof m.clan_joined_at === 'string'
               ? m.clan_joined_at
@@ -9444,12 +9756,11 @@ Deno.serve(async (request) => {
           .in('user_id', peerIds);
         const nowMs = Date.now();
         for (const p of pRows || []) {
-          const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
           peerMap.set(String(p.user_id), {
             nick: p.display_name || 'CryptoBum',
             avatar: p.avatar || '👤',
             tag: p.syndicate_tag || '',
-            isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+            isOnline: isWithinOnlineWindow(p.updated_at, nowMs),
           });
         }
       }
@@ -9489,6 +9800,7 @@ Deno.serve(async (request) => {
       if (!peerRow) return json({ error: 'player_not_found' }, 404, origin);
 
       const nowIso = new Date().toISOString();
+      await touchPlayerPresence(userId);
       await db
         .from('direct_messages')
         .update({ read_at: nowIso })
@@ -9506,7 +9818,6 @@ Deno.serve(async (request) => {
         .limit(limit);
       if (dmErr) throw dmErr;
 
-      const updatedMs = peerRow.updated_at ? Date.parse(peerRow.updated_at) : 0;
       return json(
         {
           peer: {
@@ -9514,7 +9825,7 @@ Deno.serve(async (request) => {
             nick: peerRow.display_name || 'CryptoBum',
             avatar: peerRow.avatar || '👤',
             tag: peerRow.syndicate_tag || '',
-            isOnline: Boolean(updatedMs && Date.now() - updatedMs <= 60_000),
+            isOnline: isWithinOnlineWindow(peerRow.updated_at),
           },
           messages: (rows || []).reverse().map((row) => ({
             id: `dm_${row.id}`,
@@ -9596,6 +9907,8 @@ Deno.serve(async (request) => {
         .select('id, sender_user_id, recipient_user_id, text, message_frame_id, read_at, created_at')
         .single();
       if (insErr) throw insErr;
+
+      await touchPlayerPresence(userId);
 
       const senderNick = String(senderRow?.display_name || 'Трейдер').slice(0, 28);
       const preview = cleanText.length > 110 ? `${cleanText.slice(0, 107)}...` : cleanText;
@@ -9713,7 +10026,6 @@ Deno.serve(async (request) => {
         {
           players: rows.map((r) => {
             const sum = saveSummaryMap.get(Number(r.user_id));
-            const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
             return {
               id: String(r.user_id),
               username: r.username || '',
@@ -9723,7 +10035,7 @@ Deno.serve(async (request) => {
               balance: sum ? sum.balance : Number(r.balance || 0),
               netWorth: Number(r.net_worth || 0),
               seasonPoints: Number(r.season_points || 0),
-              isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+              isOnline: isWithinOnlineWindow(r.updated_at, nowMs),
               updatedAt: r.updated_at || null,
               avatarsCount: sum?.avatarsCount ?? 0,
               cosmeticsCount: sum?.cosmeticsCount ?? 0,
@@ -10357,7 +10669,7 @@ Deno.serve(async (request) => {
           nick: String(p.display_name || p.username || `Trader#${uid}`),
           avatar: String(p.avatar || '🥷'),
           tag: String(p.syndicate_tag || ''),
-          isOnline: Boolean(updMs && nowMs - updMs <= 90_000) && !manualOffline,
+          isOnline: isWithinOnlineWindow(p.updated_at, nowMs) && !manualOffline,
           isSleeping: isP2PMakerSleeping(updMs, autoSleepMin, manualOffline, nowMs),
           ratingPct:
             p.p2p_trust_score === null || p.p2p_trust_score === undefined

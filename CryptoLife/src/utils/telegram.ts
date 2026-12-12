@@ -207,7 +207,11 @@ class TelegramMiniAppBridge {
     }
   }
 
-  saveCloud(key: string, valueStr: string) {
+  private lastCloudSaveAtMs = 0;
+  private cloudSaveTimer: number | null = null;
+  private pendingCloudSave: { key: string; valueStr: string } | null = null;
+
+  private writeCloudNow(key: string, valueStr: string) {
     const tg = getTg();
     if (!this.isActive() || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.setItem) return;
     try {
@@ -216,34 +220,70 @@ class TelegramMiniAppBridge {
       for (let i = 0; i < valueStr.length; i += chunkSize) {
         chunks.push(valueStr.slice(i, i + chunkSize));
       }
-      if (chunks.length > 4) return;
-      tg.CloudStorage.setItem(`${key}_meta`, JSON.stringify({ n: chunks.length, ts: Date.now() }));
+      // Telegram CloudStorage supports up to 1024 keys x 4096 bytes; 12 chunks (~45.6 KB) fits full saves safely.
+      if (chunks.length === 0 || chunks.length > 12) return;
+      this.lastCloudSaveAtMs = Date.now();
+      // Write payload chunks FIRST and commit _meta LAST so partial/interrupted saves never corrupt reads.
       chunks.forEach((chunk, idx) => {
         tg.CloudStorage?.setItem(`${key}_${idx}`, chunk);
       });
+      tg.CloudStorage.setItem(`${key}_meta`, JSON.stringify({ n: chunks.length, ts: this.lastCloudSaveAtMs }));
     } catch {
       // Ignore
     }
   }
 
-  loadCloud(key: string): Promise<string | null> {
+  saveCloud(key: string, valueStr: string, immediate = false) {
+    const tg = getTg();
+    if (!this.isActive() || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.setItem) return;
+    const now = Date.now();
+    const minIntervalMs = 8000;
+    if (immediate || now - this.lastCloudSaveAtMs >= minIntervalMs) {
+      if (this.cloudSaveTimer != null) {
+        window.clearTimeout(this.cloudSaveTimer);
+        this.cloudSaveTimer = null;
+      }
+      this.pendingCloudSave = null;
+      this.writeCloudNow(key, valueStr);
+      return;
+    }
+    this.pendingCloudSave = { key, valueStr };
+    if (this.cloudSaveTimer != null) return;
+    const delay = Math.max(250, minIntervalMs - (now - this.lastCloudSaveAtMs));
+    this.cloudSaveTimer = window.setTimeout(() => {
+      this.cloudSaveTimer = null;
+      const next = this.pendingCloudSave;
+      this.pendingCloudSave = null;
+      if (next) this.writeCloudNow(next.key, next.valueStr);
+    }, delay);
+  }
+
+  loadCloud(key: string, timeoutMs = 3500): Promise<string | null> {
     return new Promise((resolve) => {
       const tg = getTg();
       if (!this.isActive() || !isVersionAtLeast(tg, '6.9') || !tg?.CloudStorage?.getItem) {
         resolve(null);
         return;
       }
+      let settled = false;
+      const done = (val: string | null) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(val);
+      };
+      const timer = window.setTimeout(() => done(null), timeoutMs);
       try {
         tg.CloudStorage.getItem(`${key}_meta`, (err, metaRaw) => {
           if (err || !metaRaw) {
-            resolve(null);
+            done(null);
             return;
           }
           try {
             const meta = JSON.parse(metaRaw) as { n?: number };
-            const total = Math.min(4, Math.max(0, Number(meta.n || 0)));
+            const total = Math.min(12, Math.max(0, Number(meta.n || 0)));
             if (!total) {
-              resolve(null);
+              done(null);
               return;
             }
             const parts: string[] = new Array(total).fill('');
@@ -256,16 +296,16 @@ class TelegramMiniAppBridge {
                 loaded += 1;
                 if (loaded === total) {
                   const joined = parts.join('');
-                  resolve(joined.length > 0 ? joined : null);
+                  done(joined.length > 0 ? joined : null);
                 }
               });
             }
           } catch {
-            resolve(null);
+            done(null);
           }
         });
       } catch {
-        resolve(null);
+        done(null);
       }
     });
   }

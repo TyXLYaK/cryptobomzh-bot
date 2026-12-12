@@ -217,6 +217,34 @@ function getRoleDisplayTitles(roleId: ClanRoleId, roleLabels: ClanRoleLabels): {
   const def = CLAN_ROLE_DEFAULTS[roleId] || CLAN_ROLE_DEFAULTS.member;
   return { roleRu: custom || def.ru, roleEn: custom || def.en };
 }
+
+const ONLINE_WINDOW_MS = 120_000;
+
+function parseUpdatedAtMs(val: unknown): number {
+  if (!val) return 0;
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : 0;
+  }
+  const ms = Date.parse(String(val));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function isWithinOnlineWindow(updatedAt: unknown, nowMs = Date.now()): boolean {
+  const ms = parseUpdatedAtMs(updatedAt);
+  return Boolean(ms && nowMs - ms <= ONLINE_WINDOW_MS);
+}
+
+async function touchPlayerPresence(uid: number): Promise<void> {
+  try {
+    await db.query(`update players set updated_at = now() where user_id = $1 and is_banned = false`, [uid]);
+  } catch {
+    // non-fatal heartbeat update
+  }
+}
 import type { CoinId, CopyTraderRecentTrade, CopyTraderStyle, GameState } from '../src/types/game';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -1022,7 +1050,10 @@ const server = Bun.serve({
           );
         }
         const uid = Number(row.user_id);
-        await db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid]);
+        await Promise.all([
+          db.query(`update web_accounts set last_login_at = now() where user_id = $1`, [uid]),
+          touchPlayerPresence(uid),
+        ]);
         const nicknameChanges = Math.max(0, Math.min(1, Math.trunc(Number(row.nickname_changes) || 0)));
 
         const saveRes = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
@@ -1104,6 +1135,7 @@ const server = Bun.serve({
         const existingAdminRev = Math.floor(Number(existingState?.adminRevision) || 0);
         const clientAdminRev = Math.floor(Number(snapshotState.adminRevision) || 0);
         if (existingAdminRev > clientAdminRev) {
+          await touchPlayerPresence(uid);
           return sendJson({
             ok: true,
             authoritative: false,
@@ -1130,6 +1162,7 @@ const server = Bun.serve({
             : []
         );
         if (serverChargeIds.some((cid) => !clientChargeSet.has(cid))) {
+          await touchPlayerPresence(uid);
           return sendJson({
             ok: true,
             authoritative: false,
@@ -1161,6 +1194,7 @@ const server = Bun.serve({
             !snapshotState.tutorialDone &&
             Number(snapshotState.balance || 0) <= 150;
           if (existingHasProgress && incomingIsUntouchedDay1) {
+            await touchPlayerPresence(uid);
             return sendJson({
               ok: true,
               authoritative: false,
@@ -1478,13 +1512,34 @@ const server = Bun.serve({
         });
       }
 
+      if (path === '/api/presence/ping' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        const res = await db.query<{ is_banned: boolean; cheat_reason: string | null }>(
+          `select is_banned, cheat_reason from players where user_id = $1`,
+          [uid]
+        );
+        const row = res.rows[0];
+        if (row?.is_banned) {
+          return sendJson(
+            { ok: false, error: 'account_banned', reason: row.cheat_reason || 'integrity_violation' },
+            403
+          );
+        }
+        await db.query(`update players set updated_at = now() where user_id = $1`, [uid]);
+        return sendJson({ ok: true, serverNow: new Date().toISOString() });
+      }
+
       if (path === '/api/state' && req.method === 'GET') {
         const uid = authUserId(req);
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
-        const result = await db.query<{ state: unknown; coins: unknown; updated_at: string }>(
-          `select state, coins, updated_at from saves where user_id = $1`,
-          [uid]
-        );
+        const [result] = await Promise.all([
+          db.query<{ state: unknown; coins: unknown; updated_at: string }>(
+            `select state, coins, updated_at from saves where user_id = $1`,
+            [uid]
+          ),
+          touchPlayerPresence(uid),
+        ]);
         const save = result.rows[0] ?? null;
         const market = sharedServerMarket.getSnapshot(Date.now(), MARKET_SECRET, null);
         return sendJson({
@@ -1569,7 +1624,6 @@ const server = Bun.serve({
           syndicate_tag: string | null;
           updated_at: string;
         }) => {
-          const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
           return {
             id: String(r.user_id),
             nick: r.display_name,
@@ -1579,7 +1633,7 @@ const server = Bun.serve({
             netWorth: Number(r.net_worth) || 0,
             leagueId: r.league_id,
             isPlayer: uid != null && String(r.user_id) === String(uid),
-            isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+            isOnline: isWithinOnlineWindow(r.updated_at, nowMs),
             lastSeenAt: r.updated_at || null,
           };
         };
@@ -1741,7 +1795,6 @@ const server = Bun.serve({
             histClosed >= 3
               ? Math.round((histWins / histClosed) * 100)
               : Math.round(styleParams.winProb * 100);
-          const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
 
           traders.push({
             id: String(r.user_id),
@@ -1753,7 +1806,7 @@ const server = Bun.serve({
               typeof snap?.equippedCosmeticId === 'string'
                 ? snap.equippedCosmeticId.slice(0, 32)
                 : 'cos_default',
-            isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+            isOnline: isWithinOnlineWindow(r.updated_at, nowMs),
             points: Number(r.season_points) || 0,
             netWorth: Math.max(0, Math.round(Number(r.net_worth || 0) * 100) / 100),
             tradesCount: Math.max(0, Math.trunc(Number(statsObj.tradesCount) || 0)),
@@ -2230,6 +2283,30 @@ const server = Bun.serve({
           [channel, clanTag, limit]
         );
 
+        const authorIds = Array.from(
+          new Set(msgRes.rows.map((r) => Number(r.user_id)).filter((n) => Number.isSafeInteger(n) && n > 0))
+        );
+        const onlineMap = new Map<string, boolean>();
+        if (authorIds.length > 0) {
+          const pRes = await db.query<{
+            user_id: string;
+            updated_at: string;
+            profile_hidden: boolean | null;
+          }>(
+            `select p.user_id, p.updated_at, coalesce((s.state->>'profileHidden')::boolean, false) as profile_hidden
+             from players p
+             left join saves s on s.user_id = p.user_id
+             where p.user_id = any($1::bigint[])`,
+            [authorIds]
+          );
+          const nowMs = Date.now();
+          for (const p of pRes.rows) {
+            const isSelfRow = String(p.user_id) === String(uid);
+            const hidden = Boolean(p.profile_hidden) && !isSelfRow;
+            onlineMap.set(String(p.user_id), !hidden && isWithinOnlineWindow(p.updated_at, nowMs));
+          }
+        }
+
         return sendJson({
           channel,
           clanTag,
@@ -2246,6 +2323,7 @@ const server = Bun.serve({
                 : 'msg_default',
             createdAt: row.created_at,
             isSelf: String(row.user_id) === String(uid),
+            isOnline: Boolean(onlineMap.get(String(row.user_id))),
           })),
         });
       }
@@ -2343,6 +2421,7 @@ const server = Bun.serve({
           ]
         );
         const row = inserted.rows[0];
+        await touchPlayerPresence(uid);
         return sendJson({
           ok: true,
           message: {
@@ -2355,6 +2434,7 @@ const server = Bun.serve({
             messageFrameId: row.message_frame_id || 'msg_default',
             createdAt: row.created_at,
             isSelf: true,
+            isOnline: true,
           },
         });
       }
@@ -2436,8 +2516,7 @@ const server = Bun.serve({
           });
         }
 
-        const updatedMs = player.updated_at ? Date.parse(player.updated_at) : 0;
-        const isOnline = Boolean(updatedMs && Date.now() - updatedMs <= 60_000);
+        const isOnline = isWithinOnlineWindow(player.updated_at);
         const statsObj =
           snap?.stats && typeof snap.stats === 'object' ? (snap.stats as Record<string, unknown>) : {};
         const upgradesObj =
@@ -2549,8 +2628,7 @@ const server = Bun.serve({
           const tag = (m.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
           if (!tag) continue;
           const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
-          const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
-          const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+          const isOnline = isWithinOnlineWindow(m.updated_at, nowMs);
           const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
           statsMap.set(tag, {
             members: prev.members + 1,
@@ -2658,8 +2736,7 @@ const server = Bun.serve({
             const { roleRu, roleEn } = getRoleDisplayTitles(roleId, roleLabels);
             const contrib = Math.max(0, Math.round(Number(m.state?.clanContribTotal || 0)));
             const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
-            const updatedMs = m.updated_at ? Date.parse(m.updated_at) : 0;
-            const isOnline = Boolean(updatedMs && nowMs - updatedMs <= 60_000);
+            const isOnline = isWithinOnlineWindow(m.updated_at, nowMs);
 
             return {
               id: String(m.user_id),
@@ -3808,12 +3885,11 @@ const server = Bun.serve({
           );
           const nowMs = Date.now();
           for (const p of pRes.rows) {
-            const updatedMs = p.updated_at ? Date.parse(p.updated_at) : 0;
             peerMap.set(String(p.user_id), {
               nick: p.display_name || 'CryptoBum',
               avatar: p.avatar || '👤',
               tag: p.syndicate_tag || '',
-              isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+              isOnline: isWithinOnlineWindow(p.updated_at, nowMs),
             });
           }
         }
@@ -3885,14 +3961,14 @@ const server = Bun.serve({
           [uid, peerId, limit]
         );
 
-        const updatedMs = peerRow.updated_at ? Date.parse(peerRow.updated_at) : 0;
+        await touchPlayerPresence(uid);
         return sendJson({
           peer: {
             id: String(peerRow.user_id),
             nick: peerRow.display_name || 'CryptoBum',
             avatar: peerRow.avatar || '👤',
             tag: peerRow.syndicate_tag || '',
-            isOnline: Boolean(updatedMs && Date.now() - updatedMs <= 60_000),
+            isOnline: isWithinOnlineWindow(peerRow.updated_at),
           },
           messages: msgRes.rows.reverse().map((row) => ({
             id: `dm_${row.id}`,
@@ -3970,6 +4046,7 @@ const server = Bun.serve({
           [uid, peerId, cleanText, messageFrameId]
         );
         const row = ins.rows[0];
+        await touchPlayerPresence(uid);
         const senderMeta = await db
           .query<{ display_name: string | null }>(
             `select display_name from players where user_id = $1`,
@@ -4094,7 +4171,6 @@ const server = Bun.serve({
         return sendJson({
           players: filtered.map((r) => {
             const sum = saveSummaryMap.get(Number(r.user_id));
-            const updatedMs = r.updated_at ? Date.parse(r.updated_at) : 0;
             return {
               id: String(r.user_id),
               username: r.username || '',
@@ -4104,7 +4180,7 @@ const server = Bun.serve({
               balance: sum ? sum.balance : Number(r.balance || 0),
               netWorth: Number(r.net_worth || 0),
               seasonPoints: Number(r.season_points || 0),
-              isOnline: Boolean(updatedMs && nowMs - updatedMs <= 60_000),
+              isOnline: isWithinOnlineWindow(r.updated_at, nowMs),
               updatedAt: r.updated_at || null,
               avatarsCount: sum?.avatarsCount ?? 0,
               cosmeticsCount: sum?.cosmeticsCount ?? 0,

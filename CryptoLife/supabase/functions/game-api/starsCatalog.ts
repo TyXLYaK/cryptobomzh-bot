@@ -581,6 +581,7 @@ export function applyStarPurchaseToSnapshot(
       return { ok: false, error: 'Сезонный пропуск PRO уже активен в этом сезоне.', state: base };
     }
     donateRaw.seasonPassProSeason = curSeason;
+    base.activeSeasonNumber = Math.max(Number(base.activeSeasonNumber) || 0, curSeason);
   } else {
     return { ok: false, error: 'Некорректный товар.', state: base };
   }

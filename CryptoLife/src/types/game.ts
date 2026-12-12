@@ -523,6 +523,9 @@ export interface ReferralInvitee {
   netWorth: number;
   qualified: boolean;
   rewardClaimed: boolean;
+  isOnline?: boolean;
+  lastSeenAt?: string | null;
+  hidden?: boolean;
 }
 
 export interface ReferralMilestoneDef {
@@ -694,6 +697,7 @@ export interface ChatMessage {
   time: string;
   role?: string;
   isSelf?: boolean;
+  isOnline?: boolean;
   messageFrameId?: string;
 }
 

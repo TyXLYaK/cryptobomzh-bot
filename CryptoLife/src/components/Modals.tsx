@@ -2544,6 +2544,7 @@ export interface PlayerActionTarget {
   nick: string;
   avatar: string;
   tag?: string;
+  isOnline?: boolean;
 }
 
 interface PlayerActionModalProps {
@@ -2582,8 +2583,17 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
       <div className="w-full sm:max-w-xs rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 overflow-hidden shadow-2xl">
         <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden inline-flex items-center justify-center shrink-0">
-              <AvatarDisplay avatar={target.avatar} emojiClassName="text-xl" alt={target.nick} />
+            <span className="relative w-10 h-10 shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden inline-flex items-center justify-center">
+                <AvatarDisplay avatar={target.avatar} emojiClassName="text-xl" alt={target.nick} />
+              </span>
+              {typeof target.isOnline === 'boolean' && (
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#070a12] ${
+                    target.isOnline ? 'bg-emerald-400' : 'bg-slate-500'
+                  }`}
+                />
+              )}
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -2594,8 +2604,18 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-slate-400">
-                {isEn ? 'Choose an action' : 'Выбери действие'}
+              <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                {typeof target.isOnline === 'boolean' ? (
+                  <>
+                    <span className={target.isOnline ? 'text-emerald-400 font-semibold' : 'text-slate-400'}>
+                      {target.isOnline ? (isEn ? 'Online' : 'Онлайн') : isEn ? 'Offline' : 'Офлайн'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{isEn ? 'Action' : 'Действие'}</span>
+                  </>
+                ) : (
+                  <span>{isEn ? 'Choose an action' : 'Выбери действие'}</span>
+                )}
               </div>
             </div>
           </div>
@@ -2685,7 +2705,13 @@ interface ChatModalProps {
   onJoinClanTagFromChat?: (tag: string) => void;
   onJoinMafiaCodeFromChat?: (code: string) => void;
   onJoinBattleshipCodeFromChat?: (code: string) => void;
-  onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
+  onInspectPlayer?: (player: {
+    id: string;
+    nick: string;
+    avatar: string;
+    isPlayer: boolean;
+    isOnline?: boolean;
+  }) => void;
   onSelectDmPeer?: (peer: DmPeer | null) => void;
   onOpenDmPeerProfile?: (peer: DmPeer) => void;
   onSendDm?: (peerId: string, text: string) => void;
@@ -2992,16 +3018,22 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 </div>
                 <div
                   className={`text-[10px] font-semibold ${
-                    activeDmPeer.isOnline ? 'text-emerald-400' : 'text-slate-400'
+                    activeDmPeer.isOnline
+                      ? 'text-emerald-400'
+                      : activeDmPeer.isOnline === undefined && dmLoading
+                        ? 'text-slate-500'
+                        : 'text-slate-400'
                   }`}
                 >
                   {activeDmPeer.isOnline
                     ? isEn
                       ? 'Online'
                       : 'Онлайн'
-                    : isEn
-                      ? 'Offline'
-                      : 'Офлайн'}
+                    : activeDmPeer.isOnline === undefined && dmLoading
+                      ? '...'
+                      : isEn
+                        ? 'Offline'
+                        : 'Офлайн'}
                 </div>
               </div>
             </div>
@@ -3204,8 +3236,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               const headerRow = (
                 <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center shrink-0">
-                      <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
+                    <span className="relative w-5 h-5 shrink-0">
+                      <span className="w-5 h-5 rounded-md bg-slate-900 border border-slate-800 overflow-hidden inline-flex items-center justify-center">
+                        <AvatarDisplay avatar={m.avatar} emojiClassName="text-xs" />
+                      </span>
+                      {m.isOnline && !(m.isSelf && state.profileHidden) && (
+                        <span
+                          title={isEn ? 'Online' : 'Онлайн'}
+                          className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-1 ring-[#070a12]"
+                        />
+                      )}
                     </span>
                     <span
                       className={`font-bold truncate ${
@@ -3330,6 +3370,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                             nick: m.sender,
                             avatar: m.avatar,
                             isPlayer: Boolean(m.isSelf),
+                            ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
                           })
                         }
                         className="w-full text-left"
@@ -3381,6 +3422,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                       nick: m.sender,
                       avatar: m.avatar,
                       isPlayer: Boolean(m.isSelf),
+                      ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
                     })
                   }
                   className={`w-full text-left rounded-xl border p-2.5 transition active:scale-[0.99] ${boxClass}`}

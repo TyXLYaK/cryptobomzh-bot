@@ -8,7 +8,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 // Kept self-contained inside supabase/functions/game-api so Deno deploys cleanly,
 // and verified against src/core/donate.ts by automated tests in server/schema.test.ts.
 
-export type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash';
+export type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass';
 export type StarBoostId = 'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d';
 
 export interface ServerStarSku {
@@ -23,6 +23,7 @@ export interface ServerStarSku {
   boostId?: StarBoostId;
   durationHours?: number;
   cashAmount?: number;
+  seasonPass?: boolean;
 }
 
 export const MAX_CASH_PACKS_PER_UTC_DAY = 3;
@@ -410,6 +411,16 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     ruDesc: 'Бонус +40% максимальной выгоды.',
     cashAmount: 18750,
   },
+
+  // Season Pass PRO
+  {
+    id: 'sku_season_pass',
+    category: 'pass',
+    stars: 500,
+    ruTitle: 'Сезонный пропуск PRO',
+    ruDesc: 'Премиум-трек 30 уровней на текущий 21-дневный сезон: бонус кэша, энергия, антистресс и VIP-бусты.',
+    seasonPass: true,
+  },
 ];
 
 export const SERVER_STAR_MAP: Record<string, ServerStarSku> = Object.fromEntries(
@@ -540,6 +551,15 @@ export function applyStarPurchaseToSnapshot(
     dailyCount += 1;
     const prevBalance = typeof base.balance === 'number' && Number.isFinite(base.balance) ? base.balance : 100;
     base.balance = Number((prevBalance + sku.cashAmount).toFixed(2));
+  } else if (sku.category === 'pass' && sku.seasonPass) {
+    const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
+    const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (21 * 86_400_000)) + 1;
+    const activePassSeason = Math.floor(Number(donateRaw.seasonPassProSeason) || 0);
+    if (activePassSeason === curSeason) {
+      return { ok: false, error: 'Сезонный пропуск PRO уже активен в этом сезоне.', state: base };
+    }
+    donateRaw.seasonPassProSeason = curSeason;
+    base.activeSeasonNumber = Math.max(Number(base.activeSeasonNumber) || 0, curSeason);
   } else {
     return { ok: false, error: 'Некорректный товар.', state: base };
   }
@@ -550,6 +570,7 @@ export function applyStarPurchaseToSnapshot(
       : 0;
 
   base.donate = {
+    ...donateRaw,
     activeBoosts: activeBoostsRaw,
     dailyCashPacksDate: todayUtc,
     dailyCashPacksCount: dailyCount,
