@@ -1091,6 +1091,14 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(don.dailyAdsCount).toBe(0);
       expect(don.dailyAdsDate).toBe('');
     }
+
+    // Cross-platform sync parity: Server & Edge enforce monotonic saveSeq rejection on /sync
+    expect(serverSrc.includes('existingSaveSeq > incomingSaveSeq')).toBe(true);
+    expect(edgeSrc.includes('existingSaveSeq > incomingSaveSeq')).toBe(true);
+
+    // useSocialSync wake reconciliation on app resume and login/guest progress adoption
+    expect(socialSyncSrc.includes('lastWakeCheckMsRef')).toBe(true);
+    expect(socialSyncSrc.includes('(remoteHasProgress && (!isSameOwner || mode === \'login\'))')).toBe(true);
   });
 });
 

@@ -1172,8 +1172,22 @@ const server = Bun.serve({
           });
         }
 
-        // Guard against an untouched fresh Day-1 client accidentally overwriting a real cloud save
+        // Guard against stale saves from another device or stale background session
         if (existingState) {
+          const existingSaveSeq = Math.max(0, Math.floor(Number(existingState.saveSeq) || 0));
+          const incomingSaveSeq = Math.max(0, Math.floor(Number(snapshotState.saveSeq) || 0));
+          if (existingSaveSeq > incomingSaveSeq) {
+            await touchPlayerPresence(uid);
+            return sendJson({
+              ok: true,
+              authoritative: false,
+              skippedStale: true,
+              serverState: existingState,
+              serverCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : [],
+            });
+          }
+
+          // Guard against an untouched fresh Day-1 client accidentally overwriting a real cloud save
           const existingStats =
             existingState.stats && typeof existingState.stats === 'object'
               ? (existingState.stats as Record<string, unknown>)

@@ -179,6 +179,8 @@ export function useSocialSync({
     global: null,
     clan: null,
   });
+  const lastWakeCheckMsRef = useRef<number>(0);
+  const handleSyncViolationRef = useRef<(info: SyncViolationInfo) => void>(() => {});
   const lastChatSentAtRef = useRef(0);
   const lastDmSentAtRef = useRef(0);
   const globalChatBaselineDoneRef = useRef(false);
@@ -255,11 +257,17 @@ export function useSocialSync({
         const isDifferentOwner = Boolean(currentUid && localOwnerUid && localOwnerUid !== currentUid);
 
         let localSavedAtMs = 0;
+        let localStoredSeq = 0;
         try {
           const localRaw = localStorage.getItem(getActiveSaveStorageKey());
-          if (localRaw) localSavedAtMs = Number(parseSave(localRaw).bundle?.savedAtMs) || 0;
+          if (localRaw) {
+            const parsed = parseSave(localRaw);
+            localSavedAtMs = Number(parsed.bundle?.savedAtMs) || 0;
+            localStoredSeq = Number(parsed.bundle?.state?.saveSeq) || 0;
+          }
         } catch {
           localSavedAtMs = 0;
+          localStoredSeq = 0;
         }
 
         const remoteSavedAtMs = remote ? Date.parse(remote.updated_at) || 0 : 0;
@@ -273,7 +281,11 @@ export function useSocialSync({
             : {};
         const remoteAdminRev = Math.floor(Number(remoteStateObj?.adminRevision) || 0);
         const localAdminRev = Math.floor(Number(stateRef.current.adminRevision) || 0);
-        const localSaveSeq = Math.max(0, Math.floor(Number(stateRef.current.saveSeq) || 0));
+        const localSaveSeq = Math.max(
+          0,
+          Math.floor(Number(stateRef.current.saveSeq) || 0),
+          Math.floor(localStoredSeq)
+        );
         const remoteSaveSeq = Math.max(0, Math.floor(Number(remoteStateObj?.saveSeq) || 0));
         const remoteDonateObj =
           remoteStateObj?.donate && typeof remoteStateObj.donate === 'object'
@@ -352,9 +364,10 @@ export function useSocialSync({
           (isDifferentOwner ||
             remoteAdminRev > localAdminRev ||
             serverHasMissingChargeIds ||
+            (remoteHasProgress && (!isSameOwner || mode === 'login')) ||
             (remoteHasProgress && !localHasProgress) ||
             (mode === 'login' && (localUntouched || !localHasProgress)) ||
-            (!isSameOwner && localUntouched) ||
+            (!isSameOwner && (localUntouched || remoteHasProgress)) ||
             remoteNewerByOrderOrClock);
 
         let loadedRemote = false;
@@ -607,26 +620,8 @@ export function useSocialSync({
     [hydrateAfterAuth, loadCloudForActiveRegion]
   );
 
-  // Telegram Init, Auth & CloudStorage Hydration
-  useEffect(() => {
-    telegram.init(() => {
-      onTelegramBackRef.current();
-    });
-    if (telegram.isActive()) {
-      preloadAdsgramSdk();
-    }
-
-    if (!deferAutoAuthRef.current) {
-      if (telegram.isActive() || hasSession()) {
-        void authenticateTelegramNow('auto');
-      } else {
-        setHydratingAuth(false);
-      }
-    } else {
-      setHydratingAuth(false);
-    }
-
-    const handleSyncViolation = (info: SyncViolationInfo) => {
+  const handleSyncViolation = useCallback(
+    (info: SyncViolationInfo) => {
       if (info.serverState && typeof info.serverState === 'object') {
         const parsed = parseSave(
           JSON.stringify({
@@ -680,7 +675,30 @@ export function useSocialSync({
             : '🛡️ Прогресс синхронизирован с сервером'
         );
       }
-    };
+    },
+    [coinsRef, notify, setCoins, setState, stateRef]
+  );
+  handleSyncViolationRef.current = handleSyncViolation;
+
+  // Telegram Init, Auth & CloudStorage Hydration
+  useEffect(() => {
+    telegram.init(() => {
+      onTelegramBackRef.current();
+    });
+    if (telegram.isActive()) {
+      preloadAdsgramSdk();
+    }
+
+    if (!deferAutoAuthRef.current) {
+      if (telegram.isActive() || hasSession()) {
+        void authenticateTelegramNow('auto');
+      } else {
+        setHydratingAuth(false);
+      }
+    } else {
+      setHydratingAuth(false);
+    }
+
     setSyncViolationHandler(handleSyncViolation);
 
     const unlockAudio = () => soundFx.ensureContext();
@@ -835,6 +853,64 @@ export function useSocialSync({
       if (cancelled) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void pingPresence(true);
+
+      // On waking up from background / minimizing, check if remote cloud save advanced on another client
+      const now = Date.now();
+      if (now - lastWakeCheckMsRef.current >= 4000 && !hydratingAuth) {
+        lastWakeCheckMsRef.current = now;
+        void fetchSavedStateWithStatus().then((remoteRes) => {
+          if (cancelled || !remoteRes.ok || !remoteRes.save) return;
+          const remote = remoteRes.save;
+          const remoteStateObj =
+            remote.state && typeof remote.state === 'object'
+              ? (remote.state as Record<string, unknown>)
+              : null;
+          if (!remoteStateObj) return;
+
+          const remoteSaveSeq = Math.max(0, Math.floor(Number(remoteStateObj.saveSeq) || 0));
+          const localSaveSeq = Math.max(0, Math.floor(Number(stateRef.current.saveSeq) || 0));
+          const remoteAdminRev = Math.max(0, Math.floor(Number(remoteStateObj.adminRevision) || 0));
+          const localAdminRev = Math.max(0, Math.floor(Number(stateRef.current.adminRevision) || 0));
+
+          const remoteDonateObj =
+            remoteStateObj.donate && typeof remoteStateObj.donate === 'object'
+              ? (remoteStateObj.donate as Record<string, unknown>)
+              : null;
+          const remoteChargeIds = Array.isArray(remoteDonateObj?.claimedChargeIds)
+            ? remoteDonateObj.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+            : [];
+          const localChargeSet = new Set(stateRef.current.donate?.claimedChargeIds || []);
+          const serverHasMissingChargeIds = remoteChargeIds.some((cid) => !localChargeSet.has(cid));
+
+          let localSavedAtMs = 0;
+          try {
+            const localRaw = localStorage.getItem(getActiveSaveStorageKey());
+            if (localRaw) localSavedAtMs = Number(parseSave(localRaw).bundle?.savedAtMs) || 0;
+          } catch {
+            localSavedAtMs = 0;
+          }
+          const remoteSavedAtMs = remote.updated_at ? Date.parse(remote.updated_at) || 0 : 0;
+
+          const remoteIsNewer =
+            remoteAdminRev > localAdminRev ||
+            serverHasMissingChargeIds ||
+            (localSaveSeq > 0 && remoteSaveSeq > 0
+              ? remoteSaveSeq > localSaveSeq ||
+                (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 10_000)
+              : remoteSaveSeq > 0 && localSaveSeq === 0
+                ? true
+                : remoteSavedAtMs > localSavedAtMs + 10_000);
+
+          if (remoteIsNewer) {
+            handleSyncViolationRef.current({
+              error: 'admin_sync',
+              serverState: remoteStateObj,
+              serverCoins: Array.isArray(remote.coins) ? remote.coins : [],
+            });
+          }
+        });
+      }
+
       const cur = stateRef.current;
       const season = getSeasonClockState(Date.now()).seasonNumber;
       const viewingTop = cur.activeTab === 'social' && cur.socialSubtab === 'top';
@@ -887,7 +963,7 @@ export function useSocialSync({
       document.removeEventListener('visibilitychange', onAppVisible);
       window.removeEventListener('focus', onAppVisible);
     };
-  }, [sessionReady, stateRef]);
+  }, [hydratingAuth, sessionReady, stateRef]);
 
   // Live leaderboard & copy-trading pool
   useEffect(() => {
