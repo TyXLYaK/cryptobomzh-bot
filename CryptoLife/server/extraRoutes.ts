@@ -3086,7 +3086,9 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
   if (path === '/api/stars/wallet' && req.method === 'GET') {
     const uid = authUserId(req);
     if (!uid) return sendJson({ error: 'unauthorized' }, 401);
-    const todayUtc = getUtcDateKey();
+    const nowMs = Date.now();
+    const todayUtc = getUtcDateKey(nowMs);
+    const todayMsk = getUtcDateKey(nowMs + 3 * 3600 * 1000);
     const res = await db.query<{
       stars_balance: number;
       daily_ads_date: string;
@@ -3100,12 +3102,15 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     );
     const row = res.rows[0];
     if (!row) return sendJson({ ok: false, error: 'player_not_found' }, 404);
-    const adsUsed = row.daily_ads_date === todayUtc ? Math.max(0, Number(row.daily_ads_count) || 0) : 0;
+    const isSameDay = row.daily_ads_date === todayUtc || row.daily_ads_date === todayMsk;
+    const adsUsed = isSameDay ? Math.max(0, Number(row.daily_ads_count) || 0) : 0;
     const lastMs = row.last_ad_reward_at ? Date.parse(String(row.last_ad_reward_at)) : 0;
     const cooldownRemainingSec =
-      Number.isFinite(lastMs) && lastMs > 0
-        ? Math.max(0, Math.ceil((lastMs + AD_REWARD_CONFIG.cooldownSec * 1000 - Date.now()) / 1000))
-        : 0;
+      !isSameDay
+        ? 0
+        : Number.isFinite(lastMs) && lastMs > 0
+          ? Math.max(0, Math.ceil((lastMs + AD_REWARD_CONFIG.cooldownSec * 1000 - nowMs) / 1000))
+          : 0;
     return sendJson({
       ok: true,
       starsBalance: Math.max(0, Number(row.stars_balance) || 0),
@@ -3222,6 +3227,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     if (!uid) return sendJson({ error: 'unauthorized' }, 401);
     const nowMs = Date.now();
     const todayUtc = getUtcDateKey(nowMs);
+    const todayMsk = getUtcDateKey(nowMs + 3 * 3600 * 1000);
 
     const txResult = await withTransaction(async (tx) => {
       const pRes = await tx.query<{
@@ -3239,12 +3245,13 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       if (!pRow) return { ok: false as const, status: 404, error: 'player_not_found' };
       if (pRow.is_banned) return { ok: false as const, status: 403, error: 'account_banned' };
 
-      const usedToday = pRow.daily_ads_date === todayUtc ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
+      const isSameDay = pRow.daily_ads_date === todayUtc || pRow.daily_ads_date === todayMsk;
+      const usedToday = isSameDay ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
       if (usedToday >= AD_REWARD_CONFIG.maxPerUtcDay) {
         return { ok: false as const, status: 429, error: 'ad_daily_limit_reached' };
       }
       const lastMs = pRow.last_ad_reward_at ? Date.parse(String(pRow.last_ad_reward_at)) : 0;
-      if (Number.isFinite(lastMs) && lastMs > 0) {
+      if (isSameDay && Number.isFinite(lastMs) && lastMs > 0) {
         const remSec = Math.ceil((lastMs + AD_REWARD_CONFIG.cooldownSec * 1000 - nowMs) / 1000);
         if (remSec > 0) {
           return { ok: false as const, status: 429, error: 'ad_cooldown', cooldownRemainingSec: remSec };
@@ -3253,6 +3260,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
 
       const nextStars = Math.max(0, Number(pRow.stars_balance) || 0) + AD_REWARD_CONFIG.rewardStars;
       const nextCount = usedToday + 1;
+      const dateToStore = todayMsk;
 
       const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
         `select state, coins from saves where user_id = $1 for update`,
@@ -3271,7 +3279,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         donate: {
           ...hydrated.state.donate,
           starsBalance: nextStars,
-          dailyAdsDate: todayUtc,
+          dailyAdsDate: dateToStore,
           dailyAdsCount: nextCount,
         },
       };
@@ -3284,7 +3292,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
              last_ad_reward_at = now(),
              updated_at = now()
          where user_id = $1`,
-        [uid, nextStars, todayUtc, nextCount]
+        [uid, nextStars, dateToStore, nextCount]
       );
       await tx.query(
         `insert into saves (user_id, state, coins, updated_at)

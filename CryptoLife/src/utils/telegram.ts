@@ -120,6 +120,23 @@ class TelegramMiniAppBridge {
     }
   }
 
+  onActivated(handler: () => void): () => void {
+    const tg = getTg();
+    if (!tg) return () => {};
+    try {
+      tg.onEvent?.('activated', handler);
+      return () => {
+        try {
+          tg.offEvent?.('activated', handler);
+        } catch {
+          // Ignore
+        }
+      };
+    } catch {
+      return () => {};
+    }
+  }
+
   isActive() {
     if (this.active) return true;
     const tg = getTg();

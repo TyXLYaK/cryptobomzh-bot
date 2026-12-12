@@ -387,6 +387,7 @@ export default function App() {
   const [dailyAdsUsed, setDailyAdsUsed] = useState<number>(0);
   const [dailyAdsLimit, setDailyAdsLimit] = useState<number>(AD_REWARD_CONFIG.maxPerUtcDay);
   const [adCooldownSec, setAdCooldownSec] = useState<number>(0);
+  const adCooldownTargetMsRef = useRef<number>(0);
   const [adCountdownSec, setAdCountdownSec] = useState<number>(0);
   const [adBusy, setAdBusy] = useState<boolean>(false);
   const [promoBusy, setPromoBusy] = useState<boolean>(false);
@@ -1894,7 +1895,9 @@ export default function App() {
     setStarsWalletBalance(wallet.starsBalance);
     setDailyAdsUsed(wallet.dailyAdsUsed);
     setDailyAdsLimit(wallet.dailyAdsLimit);
-    setAdCooldownSec(wallet.cooldownRemainingSec);
+    const sec = Math.max(0, Number(wallet.cooldownRemainingSec) || 0);
+    adCooldownTargetMsRef.current = sec > 0 ? Date.now() + sec * 1000 : 0;
+    setAdCooldownSec(sec);
     setRubPaymentsEnabled(wallet.rubPaymentsEnabled);
   }, [social.sessionReady]);
 
@@ -1905,10 +1908,20 @@ export default function App() {
 
   useEffect(() => {
     if (adCooldownSec <= 0) return;
-    const id = window.setInterval(() => {
-      setAdCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
+    const syncRemaining = () => {
+      const rem = Math.max(0, Math.ceil((adCooldownTargetMsRef.current - Date.now()) / 1000));
+      setAdCooldownSec(rem);
+    };
+    syncRemaining();
+    const id = window.setInterval(syncRemaining, 1000);
+    const onWake = () => syncRemaining();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+    };
   }, [adCooldownSec]);
 
   const applyServerMutatedState = useCallback(
@@ -1989,11 +2002,13 @@ export default function App() {
               : `Дневной лимит рекламы (${dailyAdsLimit}/${dailyAdsLimit}) исчерпан.`
           );
         } else if (claim.error === 'ad_cooldown') {
-          setAdCooldownSec(claim.cooldownRemainingSec || AD_REWARD_CONFIG.cooldownSec);
+          const sec = Math.max(0, Number(claim.cooldownRemainingSec || AD_REWARD_CONFIG.cooldownSec) || 0);
+          adCooldownTargetMsRef.current = sec > 0 ? Date.now() + sec * 1000 : 0;
+          setAdCooldownSec(sec);
           notify(
             stateRef.current.lang === 'en'
-              ? `Please wait ${claim.cooldownRemainingSec || 60}s before next ad.`
-              : `Подожди ${claim.cooldownRemainingSec || 60} сек. до следующего просмотра.`
+              ? `Please wait ${sec}s before next ad.`
+              : `Подожди ${sec} сек. до следующего просмотра.`
           );
         } else {
           notify(
@@ -2008,7 +2023,9 @@ export default function App() {
       applyServerMutatedState(claim.state, claim.starsBalance);
       if (typeof claim.dailyAdsUsed === 'number') setDailyAdsUsed(claim.dailyAdsUsed);
       if (typeof claim.dailyAdsLimit === 'number') setDailyAdsLimit(claim.dailyAdsLimit);
-      setAdCooldownSec(claim.cooldownRemainingSec ?? AD_REWARD_CONFIG.cooldownSec);
+      const cdSec = Math.max(0, Number(claim.cooldownRemainingSec ?? AD_REWARD_CONFIG.cooldownSec) || 0);
+      adCooldownTargetMsRef.current = cdSec > 0 ? Date.now() + cdSec * 1000 : 0;
+      setAdCooldownSec(cdSec);
       playSfx('cash');
       notify(
         stateRef.current.lang === 'en'
@@ -3676,6 +3693,7 @@ export default function App() {
                 const don = nextState.donate as Record<string, unknown>;
                 if (don.dailyAdsCount === 0 || !don.dailyAdsDate) {
                   setDailyAdsUsed(0);
+                  adCooldownTargetMsRef.current = 0;
                   setAdCooldownSec(0);
                 }
               }

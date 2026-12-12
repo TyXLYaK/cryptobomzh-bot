@@ -352,12 +352,12 @@ export function useSocialSync({
         const bothHaveSeq = localSaveSeq > 0 && remoteSaveSeq > 0;
         const remoteNewerByOrderOrClock = bothHaveSeq
           ? remoteSaveSeq > localSaveSeq ||
-            (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 10_000)
+            (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 1_000)
           : remoteSaveSeq > 0 && localSaveSeq === 0
             ? true
             : localSaveSeq > 0 && remoteSaveSeq === 0
               ? false
-              : remoteSavedAtMs > localSavedAtMs + 10_000;
+              : remoteSavedAtMs > localSavedAtMs + 1_000;
 
         const shouldAdoptRemote =
           Boolean(remote) &&
@@ -554,6 +554,11 @@ export function useSocialSync({
             hs.tutorialDone ||
             hs.balance > 150;
           if (!localRaw || cloudHasProgress) {
+            const cloudSeq = Math.max(0, Math.floor(Number(hydrated.state.saveSeq) || 0));
+            const curSeq = Math.max(0, Math.floor(Number(cur.saveSeq) || 0));
+            if (curSeq > 0 && cloudSeq < curSeq) {
+              return;
+            }
             const nextState = stayedOnStartScreen
               ? hydrated.state
               : {
@@ -847,7 +852,8 @@ export function useSocialSync({
     const heartbeatId = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void pingPresence(false);
-    }, 25_000);
+      onAppVisible();
+    }, 15_000);
 
     const onAppVisible = () => {
       if (cancelled) return;
@@ -896,10 +902,10 @@ export function useSocialSync({
             serverHasMissingChargeIds ||
             (localSaveSeq > 0 && remoteSaveSeq > 0
               ? remoteSaveSeq > localSaveSeq ||
-                (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 10_000)
+                (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 1_000)
               : remoteSaveSeq > 0 && localSaveSeq === 0
                 ? true
-                : remoteSavedAtMs > localSavedAtMs + 10_000);
+                : remoteSavedAtMs > localSavedAtMs + 1_000);
 
           if (remoteIsNewer) {
             handleSyncViolationRef.current({
@@ -955,13 +961,17 @@ export function useSocialSync({
       }
     };
 
+    const tgActivatedCleanup = telegram.onActivated(onAppVisible);
     document.addEventListener('visibilitychange', onAppVisible);
     window.addEventListener('focus', onAppVisible);
+    window.addEventListener('pageshow', onAppVisible);
     return () => {
       cancelled = true;
       window.clearInterval(heartbeatId);
+      tgActivatedCleanup();
       document.removeEventListener('visibilitychange', onAppVisible);
       window.removeEventListener('focus', onAppVisible);
+      window.removeEventListener('pageshow', onAppVisible);
     };
   }, [hydratingAuth, sessionReady, stateRef]);
 

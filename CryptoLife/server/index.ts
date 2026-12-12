@@ -1176,7 +1176,7 @@ const server = Bun.serve({
         if (existingState) {
           const existingSaveSeq = Math.max(0, Math.floor(Number(existingState.saveSeq) || 0));
           const incomingSaveSeq = Math.max(0, Math.floor(Number(snapshotState.saveSeq) || 0));
-          if (existingSaveSeq > incomingSaveSeq) {
+          if (existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0) {
             await touchPlayerPresence(uid);
             return sendJson({
               ok: true,

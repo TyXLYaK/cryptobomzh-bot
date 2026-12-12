@@ -6410,7 +6410,7 @@ Deno.serve(async (request) => {
       if (existingState) {
         const existingSaveSeq = Math.max(0, Math.floor(Number(existingState.saveSeq) || 0));
         const incomingSaveSeq = Math.max(0, Math.floor(Number(snapshotState.saveSeq) || 0));
-        if (existingSaveSeq > incomingSaveSeq) {
+        if (existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0) {
           await touchPlayerPresence(userId);
           return json(
             {
@@ -7227,7 +7227,9 @@ Deno.serve(async (request) => {
       typeof raw === 'string' ? raw.trim().toUpperCase().replace(/\s+/g, '') : '';
 
     if (action === 'stars/wallet' && request.method === 'GET') {
-      const todayUtc = new Date().toISOString().slice(0, 10);
+      const nowMs = Date.now();
+      const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+      const todayMsk = new Date(nowMs + 3 * 3600 * 1000).toISOString().slice(0, 10);
       const { data: pRow, error: pErr } = await db
         .from('players')
         .select('stars_balance, daily_ads_date, daily_ads_count, last_ad_reward_at, is_banned')
@@ -7252,13 +7254,15 @@ Deno.serve(async (request) => {
       }
       if (pErr) throw pErr;
       if (!pRow) return json({ ok: false, error: 'player_not_found' }, 404, origin);
-      const adsUsed =
-        pRow.daily_ads_date === todayUtc ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
+      const isSameDay = pRow.daily_ads_date === todayUtc || pRow.daily_ads_date === todayMsk;
+      const adsUsed = isSameDay ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
       const lastMs = pRow.last_ad_reward_at ? Date.parse(String(pRow.last_ad_reward_at)) : 0;
       const cooldownRemainingSec =
-        Number.isFinite(lastMs) && lastMs > 0
-          ? Math.max(0, Math.ceil((lastMs + AD_COOLDOWN_SEC * 1000 - Date.now()) / 1000))
-          : 0;
+        !isSameDay
+          ? 0
+          : Number.isFinite(lastMs) && lastMs > 0
+            ? Math.max(0, Math.ceil((lastMs + AD_COOLDOWN_SEC * 1000 - nowMs) / 1000))
+            : 0;
       return json(
         {
           ok: true,
@@ -7364,6 +7368,7 @@ Deno.serve(async (request) => {
     if (action === 'ads/reward' && request.method === 'POST') {
       const nowMs = Date.now();
       const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+      const todayMsk = new Date(nowMs + 3 * 3600 * 1000).toISOString().slice(0, 10);
       const { data: pRow, error: pErr } = await db
         .from('players')
         .select('stars_balance, daily_ads_date, daily_ads_count, last_ad_reward_at, is_banned')
@@ -7376,13 +7381,13 @@ Deno.serve(async (request) => {
       if (!pRow) return json({ ok: false, error: 'player_not_found' }, 404, origin);
       if (pRow.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
 
-      const usedToday =
-        pRow.daily_ads_date === todayUtc ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
+      const isSameDay = pRow.daily_ads_date === todayUtc || pRow.daily_ads_date === todayMsk;
+      const usedToday = isSameDay ? Math.max(0, Number(pRow.daily_ads_count) || 0) : 0;
       if (usedToday >= AD_DAILY_LIMIT) {
         return json({ ok: false, error: 'ad_daily_limit_reached' }, 429, origin);
       }
       const lastMs = pRow.last_ad_reward_at ? Date.parse(String(pRow.last_ad_reward_at)) : 0;
-      if (Number.isFinite(lastMs) && lastMs > 0) {
+      if (isSameDay && Number.isFinite(lastMs) && lastMs > 0) {
         const remSec = Math.ceil((lastMs + AD_COOLDOWN_SEC * 1000 - nowMs) / 1000);
         if (remSec > 0) {
           return json({ ok: false, error: 'ad_cooldown', cooldownRemainingSec: remSec }, 429, origin);
@@ -7393,12 +7398,13 @@ Deno.serve(async (request) => {
       const nextStars = currentStars + AD_REWARD_STARS;
       const nextCount = usedToday + 1;
       const nowIso = new Date(nowMs).toISOString();
+      const dateToStore = todayMsk;
 
       let updQuery = db
         .from('players')
         .update({
           stars_balance: nextStars,
-          daily_ads_date: todayUtc,
+          daily_ads_date: dateToStore,
           daily_ads_count: nextCount,
           last_ad_reward_at: nowIso,
           updated_at: nowIso,

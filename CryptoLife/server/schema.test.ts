@@ -1093,12 +1093,13 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     }
 
     // Cross-platform sync parity: Server & Edge enforce monotonic saveSeq rejection on /sync
-    expect(serverSrc.includes('existingSaveSeq > incomingSaveSeq')).toBe(true);
-    expect(edgeSrc.includes('existingSaveSeq > incomingSaveSeq')).toBe(true);
+    expect(serverSrc.includes('existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
+    expect(edgeSrc.includes('existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
 
     // useSocialSync wake reconciliation on app resume and login/guest progress adoption
     expect(socialSyncSrc.includes('lastWakeCheckMsRef')).toBe(true);
     expect(socialSyncSrc.includes('(remoteHasProgress && (!isSameOwner || mode === \'login\'))')).toBe(true);
+    expect(socialSyncSrc.includes('telegram.onActivated(onAppVisible)')).toBe(true);
   });
 });
 
