@@ -38,7 +38,7 @@ export const STREET_EVENT_DURATION_SEC = 35;
 export const SIDE_JOB_MAX_GROSS_ASSETS = 400;
 export const BANK_LOAN_LIMIT = 1000;
 export const BANKRUPTCY_DEBT_LIMIT = 1800;
-export const TUTORIAL_STEPS = 4;
+export const TUTORIAL_STEPS = 5;
 export const SEASON_DAYS = 21;
 export const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
 
@@ -2403,13 +2403,13 @@ export interface TutorialContentItem {
 
 export const TUTORIAL_CONTENT: TutorialContentItem[] = [
   {
-    ruTitle: '1/4 · Как ловить спад и пик на графике',
-    enTitle: '1/4 · Catch the Dip & Sell the Peak',
+    ruTitle: '1/5 · Как ловить спад и пик на графике',
+    enTitle: '1/5 · Catch the Dip & Sell the Peak',
     ruBody:
-      'Потренируйся на учебном мини-графике: купи монету на спаде (25% баланса), дождись роста и продай на пике до отката.',
+      'Потренируйся на мини-графике: купи монету на спаде (25% баланса), дождись роста и продай на пике.',
     enBody:
-      'Practice on a local mini-chart: buy the dip (25% of balance), ride the wave up, and sell at the peak before it drops.',
-    ruAction: 'Пройди мини-сделку на графике ниже — это учебный симулятор.',
+      'Practice on a mini-chart: buy the dip (25% of balance), ride the wave up, and sell at the peak.',
+    ruAction: 'Пройди учебную сделку ниже — твой баланс не тратится.',
     enAction: 'Complete the quick demo trade below — local simulator only.',
     ruTerms: [
       { sym: '25%/50%', label: 'доля баланса на сделку' },
@@ -2425,16 +2425,16 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     practiceScenario: 'spot',
   },
   {
-    ruTitle: '2/4 · Живая панель Биржи (пробный вход)',
-    enTitle: '2/4 · Live Exchange Panel (Sandbox)',
+    ruTitle: '2/5 · Живая панель Биржи (пробный вход)',
+    enTitle: '2/5 · Live Exchange Panel (Sandbox)',
     ruBody:
-      'Вот твои реальные кнопки: 25%/50%/ALL-IN задают сумму, а переключатель Купить/Продать меняет сторону. Продажа всегда 0⚡.',
+      'Кнопки 25%/50%/ALL-IN задают сумму, а Купить/Продать меняет сторону. Продажа всегда 0⚡.',
     enBody:
-      'Here are your live controls: 25%/50%/ALL-IN set size, Buy/Sell switches side. Selling always costs 0⚡.',
+      '25%/50%/ALL-IN set order size, Buy/Sell switches side. Selling always costs 0⚡.',
     ruWhat: 'Нажми 25% в полосе (или «Тестовый старт» ниже)',
     enWhat: 'Tap 25% in the bar (or Test Buy below)',
-    ruWhy: 'Заходи частями, чтобы оставался кэш на усреднение или подстраховку.',
-    enWhy: 'Enter in portions so you always keep spare cash on hand.',
+    ruWhy: 'Заходи частями — так всегда остаётся кэш на усреднение.',
+    enWhy: 'Enter in portions so you always keep spare cash for dips.',
     ruAction: 'Нажми 25% или «Тестовый старт» — баланс не пострадает.',
     enAction: 'Tap 25% or Test Buy — your real balance stays untouched.',
     ruTerms: [
@@ -2451,21 +2451,21 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     requiresAction: true,
   },
   {
-    ruTitle: '3/4 · Шпаргалка наставника по графику',
-    enTitle: '3/4 · Mentor Guide to Reading Charts',
+    ruTitle: '3/5 · Шпаргалка наставника по графику',
+    enTitle: '3/5 · Mentor Guide to Reading Charts',
     ruBody:
-      'Если не знаешь, что означают значения на графике и как понять, куда курс пойдёт дальше — нажми на кнопку «Как анализировать рынок». Там всё разложено по полочкам простым языком.',
+      'Под графиком есть кнопка «Как анализировать рынок» — внутри 4 быстрые подсказки: таймфреймы, линия EMA, RSI и новости.',
     enBody:
-      'Not sure what the chart indicators mean or how to judge where price may head next? Tap "How to analyze the market" anytime — our mentor guide breaks it down simply.',
+      'Tap "How to analyze the market" below the chart anytime for 4 visual clues: timeframes, EMA line, RSI, and news.',
     ruWhat: 'Кнопка «Как анализировать рынок» под биржей',
     enWhat: '"How to analyze the market" button below the terminal',
-    ruWhy: 'Таймфреймы, линия EMA, RSI и новости помогают входить осознанно, а не наугад.',
-    enWhy: 'Timeframes, EMA, RSI, and news signals help you trade with confidence instead of guessing.',
-    ruAction: 'Можешь открыть шпаргалку в любой момент — жми «Далее».',
+    ruWhy: 'Помогает входить по тренду и отскокам, а не наугад.',
+    enWhy: 'Helps you catch trends and bounces instead of guessing.',
+    ruAction: 'Шпаргалка всегда под рукой — жми «Далее».',
     enAction: 'Open the guide anytime — tap Next to continue.',
     ruTerms: [
       { sym: 'EMA', label: 'жёлтая линия направления тренда' },
-      { sym: 'RSI', label: 'подсказка перегрева или зоны отскока' },
+      { sym: 'RSI', label: 'зона перегрева или отскока' },
     ],
     enTerms: [
       { sym: 'EMA', label: 'amber trend direction line' },
@@ -2477,18 +2477,18 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     requiresAction: false,
   },
   {
-    ruTitle: '4/4 · Энергия ⚡, Стресс 🧠 и Подработки',
-    enTitle: '4/4 · Energy ⚡, Stress 🧠 & Side Jobs',
+    ruTitle: '4/5 · Энергия ⚡, Стресс 🧠 и Подработки',
+    enTitle: '4/5 · Energy ⚡, Stress 🧠 & Side Jobs',
     ruBody:
-      'Покупки тратят Энергию, продажа — 0⚡. Раз в день спи бесплатно (10с), а стартовые доллары без риска бери в «Город → Подработки».',
+      'Покупки тратят Энергию, продажа — 0⚡. Раз в день спи бесплатно (10с), а стартовый кэш без риска бери в «Город → Подработки».',
     enBody:
-      'Buys use Energy, sells cost 0⚡. Sleep free once per day (10s), or earn risk-free cash in City → Side Jobs.',
-    ruWhat: 'Шкалы Энергии ⚡, Стресса 🧠 и кнопка сна 🌙',
+      'Buys use Energy, sells cost 0⚡. Sleep free once a day (10s), or earn risk-free cash in City → Side Jobs.',
+    ruWhat: 'Шкалы ⚡, 🧠 и кнопка сна 🌙',
     enWhat: 'Energy ⚡, Stress 🧠 bars & Sleep 🌙 button',
-    ruWhy: 'Новые режимы (Лимитки, Опционы, Фьючерсы, Кланы) будут открываться сами по мере сделок.',
-    enWhy: 'New modes (Limits, Options, Futures, Clans) unlock step by step as you trade.',
-    ruAction: 'Жми «Начать!» — теперь Биржа твоя.',
-    enAction: 'Tap Start! — the exchange is yours.',
+    ruWhy: 'Лимитки, Опционы, Фьючерсы и Кланы открываются по мере сделок.',
+    enWhy: 'Limits, Options, Futures, and Clans unlock step by step as you trade.',
+    ruAction: 'Дальше — как хранить награды и VIP на Складе бустов.',
+    enAction: 'Next — how to save & activate rewards in Boost Vault.',
     ruTerms: [
       { sym: '⚡', label: 'энергия на сделки и подработки' },
       { sym: '🧠', label: 'стресс — на 100% риски закрыты' },
@@ -2498,6 +2498,33 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
       { sym: '⚡', label: 'energy for trades & side jobs' },
       { sym: '🧠', label: 'stress — at 100% risky trades lock' },
       { sym: '🌙', label: 'sleep — restores ⚡ & lowers 🧠' },
+    ],
+    tab: 'market',
+    tour: 'header-stats',
+    requiresAction: false,
+  },
+  {
+    ruTitle: '5/5 · Склад бустов: ⚡, 🧠 и билеты VIP',
+    enTitle: '5/5 · Boost Vault: ⚡, 🧠 & VIP Tickets',
+    ruBody:
+      '⚡ и 🧠 из заданий/пропуска не сгорают при полной шкале, а копятся на Складе (трата до 100⚡ и -80🧠 в день). Суточные VIP и бусты лежат на паузе до нажатия «Включить».',
+    enBody:
+      '⚡ & 🧠 from Quests and Season Pass never waste at full bars — they store in Boost Vault (100⚡ / -80🧠 daily cap). 24h VIP & boost tickets stay paused until you tap Activate.',
+    ruWhat: 'Вход: тапни ⚡/🧠 сверху ИЛИ Портфель → Склад',
+    enWhat: 'Access: tap ⚡/🧠 up top OR Portfolio → Boosts',
+    ruWhy: 'С телефона полный склад открывается через «Ещё → Портфель → Склад бустов» (или кнопкой «Склад» в шторке ⚡/🧠).',
+    enWhy: 'On mobile, open More → Portfolio → Boost Vault (or hit Vault inside the top ⚡/🧠 bar).',
+    ruAction: 'Жми «Начать!» — теперь Биржа и Склад твои.',
+    enAction: 'Tap Start! — Exchange and Boost Vault are yours.',
+    ruTerms: [
+      { sym: '⚡/🧠 сверху', label: 'быстрый склад с любого экрана' },
+      { sym: 'Портфель → Склад', label: 'полный склад (на телефоне: Ещё)' },
+      { sym: '24ч билеты', label: 'таймер стартует только по клику' },
+    ],
+    enTerms: [
+      { sym: 'Top ⚡/🧠', label: 'quick vault from any screen' },
+      { sym: 'Portfolio → Boosts', label: 'full vault (mobile: More tab)' },
+      { sym: '24h tickets', label: 'timer starts only on Activate' },
     ],
     tab: 'market',
     tour: 'header-stats',
@@ -2591,6 +2618,28 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       tour: 'home-cta',
       requiresAction: true,
     },
+    {
+      ruTitle: '4. Склад бустов (⚡, 🧠 и VIP)',
+      enTitle: '4. Boost Vault (⚡, 🧠 & VIP)',
+      ruBody:
+        'Запасы ⚡/🧠 и суточные билеты VIP хранятся на Складе и не тратятся впустую. Быстрый вход — тап по ⚡ или 🧠 сверху; полный — Портфель → Склад бустов (на телефоне: Ещё → Портфель).',
+      enBody:
+        'Saved ⚡/🧠 reserves and 24h VIP tickets stay safe in Boost Vault without wasting at full bars. Tap ⚡ or 🧠 up top for quick access, or open Portfolio → Boost Vault (mobile: More → Portfolio).',
+      ruWhat: 'Шкалы ⚡/🧠 сверху или Ещё → Портфель → Склад',
+      enWhat: 'Top ⚡/🧠 bars or More → Portfolio → Boost Vault',
+      ruWhy: 'Суточные билеты активируются только по нажатию — таймер не сгорает зря.',
+      enWhy: '24h tickets stay paused until you tap Activate — zero wasted timer.',
+      ruTerms: [
+        { sym: '100⚡ / -80🧠', label: 'дневной лимит со Склада' },
+        { sym: 'Портфель', label: 'полный склад билетов VIP/бустов' },
+      ],
+      enTerms: [
+        { sym: '100⚡ / -80🧠', label: 'daily Vault usage cap' },
+        { sym: 'Portfolio', label: 'full VIP & boost ticket storage' },
+      ],
+      tour: 'header-stats',
+      requiresAction: false,
+    },
   ],
   'market:spot': [
     {
@@ -2654,13 +2703,13 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '4. Шпаргалка «Как анализировать рынок»',
       enTitle: '4. "How to analyze the market" Guide',
       ruBody:
-        'Если не знаешь, что делать со значениями на графике и как понять, куда он пойдёт дальше — нажми на эту кнопку, там всё просто и понятно объяснят.',
+        'Короткий гайд по индикаторам под графиком: таймфреймы, жёлтая линия EMA, RSI и новости без сложной математики.',
       enBody:
-        'If you are unsure what the chart readings mean or how to judge where price may head next, tap this button for a simple mentor walkthrough.',
+        'A quick visual guide below the terminal: timeframes, yellow EMA line, RSI, and news timing without complex math.',
       ruWhat: 'Кнопка «Как анализировать рынок» под панелью биржи',
       enWhat: '"How to analyze the market" button below the terminal',
-      ruWhy: 'Внутри разобраны таймфреймы, жёлтая линия EMA, RSI и новости без сложной математики.',
-      enWhy: 'Explains timeframes, EMA, RSI, and news timing in plain language.',
+      ruWhy: 'Достаточно 4 ориентиров перед входом, чтобы торговать осознанно.',
+      enWhy: 'Four quick signals before entry help you trade with confidence.',
       tour: 'market-guide-btn',
       fallbackTour: 'market-chart',
       requiresAction: false,
@@ -3065,9 +3114,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '1. Сезон 21 день и призы',
       enTitle: '1. 21-Day Season & Rewards',
       ruBody:
-        'Здесь твоя лига, таймер цикла и все эксклюзивные призы за Топ-10 игроков и кланов.',
+        'Здесь твоя лига, таймер цикла и эксклюзивные призы за Топ-10 игроков и кланов.',
       enBody:
-        'Your current league, cycle countdown, and all Top-10 player & clan exclusive rewards.',
+        'Your current league, cycle timer, and exclusive Top-10 player & clan rewards.',
       ruWhat: 'Карточка сезона и уровни наград',
       enWhat: 'Season summary & reward tiers',
       ruWhy: 'Нажми на любой уровень приза, чтобы примерить рамку профиля и чата.',
@@ -3080,6 +3129,20 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
         { sym: 'League', label: 'your tier by season pts' },
         { sym: 'Medal', label: 'permanent profile trophy' },
       ],
+      tour: 'social-content',
+      requiresAction: false,
+    },
+    {
+      ruTitle: '2. Награды пропуска → Склад бустов',
+      enTitle: '2. Pass Rewards → Boost Vault',
+      ruBody:
+        '⚡, 🧠 и билеты VIP/бустов (24ч) из пропуска падают на Склад и лежат на паузе. Включай в нужный момент: тап ⚡/🧠 сверху или Портфель → Склад бустов.',
+      enBody:
+        '⚡, 🧠, and 24h VIP/boost tickets from Pass go into Boost Vault paused until use. Activate anytime via top ⚡/🧠 or Portfolio → Boost Vault.',
+      ruWhat: 'Тап ⚡/🧠 сверху или Ещё → Портфель → Склад бустов',
+      enWhat: 'Top ⚡/🧠 bar or More → Portfolio → Boost Vault',
+      ruWhy: 'Склад бережёт награды, когда энергия уже полная, а лимит трат 100⚡ / -80🧠 в день держит честный баланс.',
+      enWhy: 'Saves energy when bars are full; 100⚡ / -80🧠 daily usage caps keep seasons fair.',
       tour: 'social-content',
       requiresAction: false,
     },
@@ -3105,16 +3168,16 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '1. Кланы до 20 уровня и состав',
       enTitle: '1. Lv.20 Clans & Squad Roles',
       ruBody:
-        'Вступи в клан или создай свой ($50). При уходе главы лидерство переходит заму со стажем, а уровень казны никогда не откатывается.',
+        'Вступи в клан или создай свой ($50). Уровень казны не сгорает, а при уходе главы роль переходит заму.',
       enBody:
-        'Join a clan or found your own ($50). Leadership auto-passes to the senior deputy if the leader leaves, and treasury progress never rolls back.',
+        'Join a clan or found your own ($50). Treasury progress stays permanent, and leadership passes to the senior deputy.',
       ruWhat: 'Штаб клана и вкладки управления',
       enWhat: 'Clan HQ & management tabs',
-      ruWhy: 'Ветки казны снижают комиссии и повышают потолок ⚡ и 🧠 до 220.',
-      enWhy: 'Treasury perks cut trading fees and raise ⚡/🧠 caps up to 220.',
+      ruWhy: 'Ветки казны снижают комиссии и поднимают потолок ⚡ и 🧠 до 220.',
+      enWhy: 'Treasury perks cut fees and raise ⚡/🧠 caps up to 220.',
       ruTerms: [
         { sym: 'Казна', label: 'общий фонд для баффов клана' },
-        { sym: 'XP', label: 'опыт за взносы и сделки от $10+' },
+        { sym: 'XP', label: 'опыт за взносы и сделки $10+' },
       ],
       enTerms: [
         { sym: 'Treasury', label: 'shared fund for clan perks' },
@@ -3127,13 +3190,13 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '2. Опыт клана и Волна китов',
       enTitle: '2. Clan XP & Whale Waves',
       ruBody:
-        'Пополняй казну и закрывай прибыльные сделки от $10 — опыт и очки волн китов двигают клан в Топ-10 сезона.',
+        'Взносы в казну и прибыльные сделки от $10 качают уровень клана и очки гонки за Топ-10 сезона.',
       enBody:
-        'Fund the treasury and close profitable $10+ trades to earn Clan XP and push into Season Top-10.',
+        'Treasury donations and $10+ winning trades earn Clan XP and score points for the Season Top-10.',
       ruWhat: 'Казна, исследования и клановая гонка',
       enWhat: 'Treasury, perks & seasonal race',
-      ruWhy: 'Лидер может управлять ролями, приглашать игроков и при желании распустить клан.',
-      enWhy: 'Leaders manage roles, invites, and can disband the clan with confirmation.',
+      ruWhy: 'Глава управляет ролями, инвайтами и политикой клана.',
+      enWhy: 'Leaders manage roles, invites, and clan settings.',
       tour: 'social-join',
       requiresAction: false,
     },
@@ -3335,15 +3398,22 @@ export const GLOSSARY: GlossaryEntry[] = [
     id: 'focus',
     ruTerm: '⚡ Энергия (Фокус)',
     enTerm: '⚡ Energy (Focus)',
-    ruBody: 'Целое число: база 100, в магазине до 150, с веткой клана до 220, с бустами до 300. Восстанавливается от +1 каждые 2.5 мин на старте до +3 каждые 2 мин в клане и +4 каждые 1.5 мин с бустами. Открытый фьючерс тратит -5 каждые 20 сек; закрытие сделок всегда бесплатно.',
-    enBody: 'Whole number: base 100, 150 via shop, 220 with clan, up to 300 with boosts. Recovers from +1 every 2.5 min at start to +3 every 2 min with clan and +4 every 1.5 min with boosts. Open futures cost -5 every 20s; exits cost 0.',
+    ruBody: 'База 100 (до 150 в магазине, 220 в клане, 300 с бустами). Реген от +1/2.5м; открытый фьючерс тратит -5/20с, закрытие сделок всегда 0⚡.',
+    enBody: 'Base 100 (up to 150 via shop, 220 clan, 300 boosts). Regen starts at +1/2.5m; open futures cost -5/20s, exits always cost 0⚡.',
   },
   {
     id: 'stress',
     ruTerm: '🧠 Стресс',
     enTerm: '🧠 Stress',
-    ruBody: 'Целое число: база 100, в магазине до 150, с веткой клана до 220, с бустами до 300. Растёт от риска, проигрышей и фьючерсов (+3 каждые 20 сек). Спадает от -1 каждые 3 мин на старте до -2 каждые 1.5 мин в клане и -3 каждые 75 сек с бустами.',
-    enBody: 'Whole number: base 100, 150 via shop, 220 with clan, up to 300 with boosts. Grows from risk, losses, and futures (+3 every 20s). Cools from -1 every 3 min at start to -2 every 1.5 min with clan and -3 every 75s with boosts.',
+    ruBody: 'База 100 (до 150 магазин, 220 клан, 300 бусты). Растёт от риска и фьючерсов (+3/20с); спадает сам, во сне или со Склада.',
+    enBody: 'Base 100 (up to 150 shop, 220 clan, 300 boosts). Grows from risk & futures (+3/20s); drops over time, via sleep, or Boost Vault.',
+  },
+  {
+    id: 'boost_vault',
+    ruTerm: '📦 Склад бустов',
+    enTerm: '📦 Boost Vault',
+    ruBody: 'Хранит ⚡ (до 120), 🧠 (до 100) и 24ч билеты VIP/бустов на паузе. Лимит трат: 100⚡ и -80🧠 в день. Вход: тап ⚡/🧠 сверху или Портфель → Склад (на телефоне: Ещё → Портфель).',
+    enBody: 'Stores ⚡ (up to 120), 🧠 (up to 100), and paused 24h VIP/boost tickets. Daily cap: 100⚡ & -80🧠. Open: tap ⚡/🧠 up top or Portfolio → Boosts (mobile: More → Portfolio).',
   },
   {
     id: 'bankruptcy',

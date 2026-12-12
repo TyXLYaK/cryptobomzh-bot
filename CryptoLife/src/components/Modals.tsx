@@ -467,63 +467,105 @@ interface HelpModalProps {
 export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onReplayTutorial }) => {
   if (!open) return null;
   const t = I18N[lang];
+  const en = lang === 'en';
 
-  const sections =
-    lang === 'en'
-      ? [
-          {
-            title: '9-Stage Beginner Progression',
-            tone: 'text-emerald-300',
-            body: 'Start simple with Spot, Shop, and Side Jobs. Bank, P2P, Limit Orders, Options, Top, Listings, Futures, Copy Trade, and Clans unlock step-by-step with built-in guides.',
-          },
-          {
-            title: 'Market (Spot, Limits, Options, Listing, Futures & Copy)',
-            tone: 'text-emerald-300',
-            body: 'Trade Spot (0.4% base fee) or set Limit Orders, predict 30s/60s Turbo Options, catch Launchpad Listings, open x2–x50 Futures, or mirror top leaders via Copy Trade.',
-          },
-          {
-            title: 'P2P Exchange',
-            tone: 'text-indigo-300',
-            body: 'Escrow sellers have daily volume caps. Custom orders (±2.2% market band, 0.25% escrow fee) auto-fill when price is in range. Risky P2P carries real scam risk.',
-          },
-          {
-            title: 'City: Shop, Bank & Side Jobs',
-            tone: 'text-amber-300',
-            body: 'Buy upgrades, housing & cars (raising bank credit & limit slots with weekly upkeep). Side jobs open risk-free at gross assets ≤ $400; debt compounds 5%/day (bankruptcy at $1,800).',
-          },
-          {
-            title: 'Seasons, 20-Level Clans & Chat Frames',
-            tone: 'text-sky-300',
-            body: '21-day seasons award eternal medals. Join or found a 20-level clan with custom role names, invites from chat/profiles, treasury buffs, and daily Whale Wave tournaments.',
-          },
-        ]
-      : [
-          {
-            title: 'Пошаговое открытие (9 этапов)',
-            tone: 'text-emerald-300',
-            body: 'Новички начинают только с базы: Спот, Магазин и Подработки. Далее по очереди открываются Банк, P2P, Лимитки, Опционы, Топ, Листинг, Фьючерсы, Копитрейд и Кланы.',
-          },
-          {
-            title: 'Рынок (Спот, Лимитки, Опционы, Листинг, Фьючерсы и Копитрейд)',
-            tone: 'text-emerald-300',
-            body: 'Покупай по рынку (от 0.4%) или ставь лимитки, играй на коротких Опционах 30с/60с, входи в Листинги токенов, открывай Фьючерсы до x50 и копируй сделки лидеров рейтинга.',
-          },
-          {
-            title: 'P2P-обменник',
-            tone: 'text-indigo-300',
-            body: 'У эскроу-продавцов есть дневной лимит объёма. Свои ордера (±2.2% от рынка, комиссия 0.25%) исполняются сами. «Рисковые P2P» дают дисконт с шансом кидка.',
-          },
-          {
-            title: 'Город: Магазин, Банк и Подработки',
-            tone: 'text-amber-300',
-            body: 'Покупай апгрейды, жильё и авто (растят кредитный лимит и слоты лимиток с расходами/нед). Подработки открыты при активах ≤ $400, банкротство при долге $1,800 (+5%/день).',
-          },
-          {
-            title: 'Сезоны, Кланы (20 ур.) и Движуха китов',
-            tone: 'text-sky-300',
-            body: 'Раз в 3 недели сезон даёт вечные медали. Вступай или создай клан до 20 уровня (роли, приглашения, девиз, баффы казны), ставь донатные рамки в чат и лови волну китов.',
-          },
-        ];
+  const sections = en
+    ? [
+        {
+          icon: <GraduationCap className="w-3.5 h-3.5 text-emerald-300" />,
+          badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
+          title: '9-Stage Progression',
+          tone: 'text-emerald-300',
+          body: 'Start with Spot, Shop & Side Jobs. Bank, P2P, Limits, Options, Top, Listings, Futures, Copy Trade & Clans unlock as you trade.',
+        },
+        {
+          icon: <Package className="w-3.5 h-3.5 text-amber-300" />,
+          badgeBg: 'bg-amber-500/15 border-amber-400/35',
+          title: 'Boost Vault (⚡, 🧠 & 24h Tickets)',
+          tone: 'text-amber-300',
+          body: '⚡/🧠 from Quests & Pass store safely instead of wasting at full bars (use cap 100⚡ / -80🧠/day). 24h VIP & boost tickets wait paused until Activate.',
+          chips: ['Tap ⚡/🧠 up top', 'Portfolio → Boosts (More tab)'],
+        },
+        {
+          icon: <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-300" />,
+          badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
+          title: 'Exchange & P2P',
+          tone: 'text-emerald-300',
+          body: 'Spot (0.4% base fee), Limits, 30s/60s Options, Listings, Futures (x2–x50), Copy Trade & Escrow P2P (±2.2% band, 0.25% fee). Risky P2P carries scam risk.',
+        },
+        {
+          icon: <Briefcase className="w-3.5 h-3.5 text-sky-300" />,
+          badgeBg: 'bg-sky-500/15 border-sky-400/35',
+          title: 'City: Shop, Bank & Jobs',
+          tone: 'text-sky-300',
+          body: 'Upgrades, housing & cars cut fees, add limit slots & raise Bank credit. Side jobs pay risk-free at assets ≤ $400; debt grows 5%/day (bankrupt at $1,800).',
+        },
+        {
+          icon: <Trophy className="w-3.5 h-3.5 text-indigo-300" />,
+          badgeBg: 'bg-indigo-500/15 border-indigo-400/35',
+          title: 'Seasons, Lv.20 Clans & Whales',
+          tone: 'text-indigo-300',
+          body: '21-day seasons award eternal medals & frames. Join/found a 20-level clan for treasury buffs and catch hourly Whale Waves.',
+        },
+      ]
+    : [
+        {
+          icon: <GraduationCap className="w-3.5 h-3.5 text-emerald-300" />,
+          badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
+          title: 'Пошаговое открытие (9 этапов)',
+          tone: 'text-emerald-300',
+          body: 'Старт со Спота, Магазина и Подработок. Дальше по сделкам открываются Банк, P2P, Лимитки, Опционы, Топ, Листинг, Фьючерсы, Копитрейд и Кланы.',
+        },
+        {
+          icon: <Package className="w-3.5 h-3.5 text-amber-300" />,
+          badgeBg: 'bg-amber-500/15 border-amber-400/35',
+          title: 'Склад бустов (⚡, 🧠 и билеты 24ч)',
+          tone: 'text-amber-300',
+          body: '⚡ и 🧠 с квестов/пропуска не сгорают при полной шкале (лимит трат 100⚡ и -80🧠 в день). Суточные VIP и бусты лежат на паузе до кнопки «Включить».',
+          chips: ['Тап ⚡/🧠 сверху', 'Ещё → Портфель → Склад'],
+        },
+        {
+          icon: <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-300" />,
+          badgeBg: 'bg-emerald-500/15 border-emerald-400/35',
+          title: 'Биржа и P2P',
+          tone: 'text-emerald-300',
+          body: 'Спот (от 0.4%), Лимитки, Опционы 30с/60с, Листинг, Фьючерсы до x50, Копитрейд и P2P через эскроу (±2.2%, ком. 0.25%). В «Рисковом P2P» есть шанс скама.',
+        },
+        {
+          icon: <Briefcase className="w-3.5 h-3.5 text-sky-300" />,
+          badgeBg: 'bg-sky-500/15 border-sky-400/35',
+          title: 'Город: Магазин, Банк и Подработки',
+          tone: 'text-sky-300',
+          body: 'Жильё, авто и апгрейды режут комиссии и повышают кредит/лимитки. Подработки без риска при активах ≤ $400; долг +5%/день, банкротство на $1,800.',
+        },
+        {
+          icon: <Trophy className="w-3.5 h-3.5 text-indigo-300" />,
+          badgeBg: 'bg-indigo-500/15 border-indigo-400/35',
+          title: 'Сезоны, Кланы (20 ур.) и Киты',
+          tone: 'text-indigo-300',
+          body: 'Сезон 21 день даёт вечные медали и рамки. Качай клан за баффы казны, дерись в турнирах и лови часовую Волну китов.',
+        },
+      ];
+
+  const glossaryIcons: Record<string, string> = {
+    spot: '📈',
+    limit_orders: '📋',
+    options: '⏱️',
+    listing: '🚀',
+    futures: '⚡',
+    copytrade: '🤝',
+    leverage: '⚖️',
+    focus: '⚡',
+    stress: '🧠',
+    boost_vault: '📦',
+    bankruptcy: '💀',
+    escrow: '🛡️',
+    pnl: '💹',
+    slip: '📉',
+    syndicate: '🏴',
+    gross: '💼',
+    whale: '🐳',
+  };
 
   return (
     <div
@@ -557,9 +599,26 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
           )}
 
           {sections.map((s) => (
-            <div key={s.title} className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-              <div className={`font-bold ${s.tone}`}>{s.title}</div>
+            <div key={s.title} className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 ${s.badgeBg}`}>
+                  {s.icon}
+                </span>
+                <div className={`font-bold ${s.tone}`}>{s.title}</div>
+              </div>
               <div className="text-slate-300 leading-relaxed">{s.body}</div>
+              {'chips' in s && Array.isArray(s.chips) && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {s.chips.map((chip) => (
+                    <span
+                      key={chip}
+                      className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-400/35 text-[10px] font-bold text-amber-200"
+                    >
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
 
@@ -572,10 +631,13 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
               {GLOSSARY.map((g) => (
                 <div
                   key={g.id}
-                  className="border-b border-slate-800/60 last:border-b-0 pb-1.5 last:pb-0"
+                  className="border-b border-slate-800/60 last:border-b-0 pb-1.5 last:pb-0 flex items-start gap-2"
                 >
-                  <div className="font-bold text-slate-100">{lang === 'en' ? g.enTerm : g.ruTerm}</div>
-                  <div className="text-slate-300 leading-relaxed">{lang === 'en' ? g.enBody : g.ruBody}</div>
+                  <span className="text-sm leading-none mt-0.5 shrink-0">{glossaryIcons[g.id] ?? '•'}</span>
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-100">{en ? g.enTerm : g.ruTerm}</div>
+                    <div className="text-slate-300 leading-relaxed">{en ? g.enBody : g.ruBody}</div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -2155,9 +2217,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5">
-                  {en
-                    ? '1 claim per real calendar day · missing a day resets streak'
-                    : '1 раз в реальный день · пропуск дня сбрасывает серию'}
+                  {en ? '1 claim/day · missing resets' : '1 раз/день · пропуск сбрасывает'}
                 </div>
               </div>
               {streakAvailable ? (
@@ -2209,6 +2269,15 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
             <p className="text-[11px] text-slate-300 leading-snug">
               {en ? dailyEv.enDesc : dailyEv.ruDesc}
             </p>
+          </div>
+
+          <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 px-2.5 py-2 flex items-center gap-2 text-[11px] text-amber-100">
+            <Package className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>
+              {en
+                ? '⚡ & 🧠 rewards store in Boost Vault — tap ⚡/🧠 up top or Portfolio → Boosts'
+                : 'Награды ⚡ и 🧠 уходят на Склад бустов — тап ⚡/🧠 сверху или Портфель → Склад'}
+            </span>
           </div>
 
           {/* Daily Quests List */}
@@ -2312,10 +2381,13 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
 
           {questTab === 'weekly' && (
             <div className="space-y-2.5">
-              <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 p-2.5 text-[11px] text-amber-100/90 leading-snug">
-                {en
-                  ? 'Weekly contracts reset every Monday at 00:00 and award both cash and Season Points.'
-                  : 'Недельные контракты обновляются каждый понедельник в 00:00 и дают кэш + очки сезона.'}
+              <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 px-2.5 py-2 flex items-center gap-2 text-[11px] text-amber-100/90 leading-snug">
+                <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>
+                  {en
+                    ? 'Resets Mon 00:00 · awards cash, Season pts & ⚡ Vault'
+                    : 'Сброс Пн 00:00 · кэш, очки сезона и ⚡ на Склад'}
+                </span>
               </div>
 
               {WEEKLY_TASKS.map((wt) => {
@@ -3424,16 +3496,16 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
           {jobMeta?.icon ?? '💼'}
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="font-extrabold text-base text-white flex items-center justify-center gap-1.5">
             <Briefcase className="w-4 h-4 text-amber-300 shrink-0" />
             <span>{jobLabel}</span>
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            {isEn
-              ? 'You are on the clock — trading and shopping are paused until the shift ends. Only chat is available.'
-              : 'Ты сейчас на смене — биржа и покупки недоступны до конца работы. Пока можно только общаться в чате.'}
-          </p>
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] text-slate-300">
+            <span>⏸️ {isEn ? 'Market paused' : 'Биржа на паузе'}</span>
+            <span className="text-slate-600">·</span>
+            <span>💬 {isEn ? 'Chat open' : 'Чат открыт'}</span>
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -3488,11 +3560,10 @@ export const SleepOverlay: React.FC<SleepOverlayProps> = ({ state }) => {
         <div className="font-extrabold text-base text-white">
           {state.lang === 'en' ? 'Napping on the block...' : 'Сон на районе...'}
         </div>
-        <p className="text-xs text-slate-300 leading-relaxed">
-          {state.lang === 'en'
-            ? 'Market quotes and day clock keep running in real time.'
-            : 'Время суток и котировки продолжают идти в реальном времени.'}
-        </p>
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] text-slate-300">
+          <Clock className="w-3 h-3 text-sky-300 shrink-0" />
+          <span>{state.lang === 'en' ? 'Market runs live' : 'Рынок идёт в реальном времени'}</span>
+        </div>
         <div className="text-3xl font-extrabold text-sky-300 font-mono-num">{state.sleepSecLeft}s</div>
         <div className="text-xs text-emerald-300 font-bold font-mono-num">
           ⚡ +{focusGain} · 🧠 -{stressRelief}

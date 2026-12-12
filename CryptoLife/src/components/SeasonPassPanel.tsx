@@ -544,12 +544,18 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
       </div>
 
       {/* 3. Season Info & Link to Leagues/Rankings */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[11px] text-slate-400 leading-relaxed flex-1 min-w-[200px]">
-          {isEn
-            ? 'Season Points grow with your net worth above $100 plus bonuses from daily/weekly quests, clan tournaments, and PvP mini-games. PRO unlocks all 30 upper rewards retroactively.'
-            : 'Сезонные очки растут с твоим капиталом выше $100 и бонусами за задания, турниры клана и мини-игры. Покупка PRO открывает все пройденные награды задним числом.'}
-        </p>
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[200px] text-[11px] text-slate-300">
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800">
+            💰 {isEn ? 'Capital > $100' : 'Капитал > $100'}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800">
+            🎯 {isEn ? 'Quests & Clan' : 'Квесты и клан'}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-400/30 text-amber-200">
+            📦 {isEn ? 'VIP/⚡/🧠 → Boost Vault' : 'VIP/⚡/🧠 → Склад (⚡/🧠 сверху)'}
+          </span>
+        </div>
         <button
           type="button"
           onClick={onOpenSeasonTab}

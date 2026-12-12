@@ -19,6 +19,8 @@ import {
   Minimize2,
   BookOpen,
   ChevronRight,
+  Compass,
+  ShieldCheck,
 } from 'lucide-react';
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -2794,85 +2796,173 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             </div>
 
             <div className="p-3.5 space-y-2.5 overflow-y-auto custom-scroll text-xs leading-relaxed text-slate-200">
-              <div className="rounded-xl bg-sky-950/30 border border-sky-500/30 px-3 py-2 text-[11px] text-sky-100">
-                {state.lang === 'en'
-                  ? 'Relax — you do not need to memorize formulas. Just glance at 4 simple clues before clicking Buy or Sell.'
-                  : 'Не пугайся кнопок и графиков — здесь не нужно знать математику. Достаточно за пару секунд проверить 4 простые подсказки перед сделкой.'}
+              <div className="rounded-xl bg-sky-950/30 border border-sky-500/30 px-3 py-2.5 flex items-start gap-2.5 text-[11px] text-sky-100 leading-snug">
+                <Compass className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+                <span>
+                  {state.lang === 'en'
+                    ? 'You do not need complex formulas or Wall Street math. Before clicking Buy or Sell, walk through these 5 visual checks right on the chart — they take seconds and protect your bankroll.'
+                    : 'Тебе не нужны сложные формулы и биржевая математика. Перед тем как нажать «Купить» или «Продать», просто проверь по очереди 5 ориентиров прямо на экране — это занимает пару секунд и бережёт депозит.'}
+                </span>
               </div>
 
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
+              {/* 1. Timeframes */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono-num font-bold text-emerald-300">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                    <CandlestickChart className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="font-bold text-white flex-1">
+                    {state.lang === 'en' ? '1. Timeframes: big picture → entry' : '1. Таймфреймы: общий фон → точный вход'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono-num font-bold text-emerald-300 shrink-0">
                     2м · 15м · 1ч · 4ч
                   </span>
-                  <span className="font-bold text-white">
-                    {state.lang === 'en' ? '1. Zoom out first' : '1. Сначала смотри шире'}
-                  </span>
                 </div>
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-slate-300 leading-snug">
                   {state.lang === 'en'
-                    ? 'A 2-minute chart only shows local noise. Tap 1h or 4h to see the bigger mood of the coin, then switch back to 2m or 15m to pick a calm entry.'
-                    : 'На 2-минутном графике видна только мелкая суета. Сначала переключись на 1ч или 4ч, чтобы понять общее настроение монеты, а уже потом возвращайся на 2м или 15м и лови удобный момент для входа.'}
+                    ? 'A 2-minute chart only shows frantic short-term noise. Always check 1h or 4h first to see whether the coin is climbing or sliding overall, then drop back to 2m or 15m to catch a local pullback inside that trend.'
+                    : 'На графике 2м видна только быстрая суета — там легко ошибиться. Сначала переключись на 1ч или 4ч, чтобы понять, куда монета движется в целом, а уже потом возвращайся на 2м или 15м и лови удобную просадку для входа.'}
                 </p>
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
+                    🔭 <span className="font-bold text-white">1ч / 4ч:</span>{' '}
+                    {state.lang === 'en' ? 'shows main trend' : 'главное направление'}
+                  </div>
+                  <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
+                    🎯 <span className="font-bold text-white">2м / 15м:</span>{' '}
+                    {state.lang === 'en' ? 'sharpens entry point' : 'точная цена входа'}
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
+              {/* 2. Yellow EMA Line */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-[10px] font-mono-num font-bold text-amber-300">
+                  <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/45 text-amber-300 flex items-center justify-center shrink-0">
+                    <TrendingUp className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="font-bold text-white flex-1">
+                    {state.lang === 'en' ? '2. Yellow trend line (EMA)' : '2. Жёлтая линия тренда (EMA)'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-[10px] font-mono-num font-bold text-amber-300 shrink-0">
                     EMA
                   </span>
-                  <span className="font-bold text-white">
-                    {state.lang === 'en' ? '2. The yellow trend compass' : '2. Жёлтая линия — твой компас'}
-                  </span>
                 </div>
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-slate-300 leading-snug">
                   {state.lang === 'en'
-                    ? 'Think of the yellow line as the backbone of the move. Price above a rising yellow line means buyers are in charge. Price below it means sellers are pushing — wait before buying.'
-                    : 'Представь, что жёлтая линия на графике — это направление ветра. Если цена держится выше неё и линия тянется вверх — сейчас рулят покупатели. Если цена под ней — рынок давят вниз, лучше не спешить с покупкой.'}
+                    ? 'The yellow curve tracks average recent price and acts like a wind vane. When candles stay above a rising line, pullbacks down to the line often bounce. When price sits under a falling line, sellers control the tape — wait until candles break back above it.'
+                    : 'Жёлтая кривая показывает среднюю цену последних свечей — как флюгер для направления ветра. Если свечи держатся над растущей линией, откаты к ней часто выкупают. Если курс под падающей линией, рынок давят вниз — не спеши ловить падение до разворота.'}
                 </p>
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-2 py-1 text-emerald-200 leading-snug">
+                    ▲ {state.lang === 'en' ? 'Above rising EMA → buyers rule' : 'Над растущей EMA → сильнее покупатели'}
+                  </div>
+                  <div className="rounded-lg bg-rose-500/10 border border-rose-500/25 px-2 py-1 text-rose-200 leading-snug">
+                    ▼ {state.lang === 'en' ? 'Below falling EMA → wait for reversal' : 'Под падающей EMA → жди пробоя вверх'}
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
+              {/* 3. RSI & 24h Range Thermometer */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-mono-num font-bold text-sky-300">
-                    RSI · L—H
+                  <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/40 text-sky-300 flex items-center justify-center shrink-0 text-xs">
+                    🌡️
                   </span>
-                  <span className="font-bold text-white">
-                    {state.lang === 'en' ? '3. Market thermometer' : '3. Термометр рынка под графиком'}
+                  <span className="font-bold text-white flex-1">
+                    {state.lang === 'en' ? '3. Market thermometer (RSI & L—H)' : '3. Термометр рынка (RSI и шкала L—H)'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-mono-num font-bold text-sky-300 shrink-0">
+                    RSI · 0–100
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-slate-300 leading-snug">
                   {state.lang === 'en'
-                    ? 'Green hints ("Oversold / 24h Low") and a dot near L mean the coin already dropped hard and often bounces back. Red hints ("Overbought / 24h High") near H mean it is heated — safer to take profit than chase.'
-                    : 'Зелёная подсказка («Перепродано» или метка «Дно 24ч» и точка у края L) говорит: монету уже сильно продавили, часто скоро бывает отскок вверх. Красная («Перегрето» или «Пик 24ч» у края H) — цена уже высоко, здесь лучше забирать плюс, а не залетать в покупку.'}
+                    ? 'RSI shows how stretched a move is, while the L—H bar beneath the chart shows where price sits between the 24h Low (L) and High (H).'
+                    : 'RSI показывает, насколько сильно цена устала от падения или роста, а полоса L—H под графиком отмечает, где курс находится прямо сейчас между минимумом (L) и пиком (H) за 24 часа.'}
                 </p>
+                <div className="space-y-1 text-[10px]">
+                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-2 py-1 text-emerald-200 leading-snug">
+                    🟢 <span className="font-bold">RSI &lt; 35 / {state.lang === 'en' ? 'Near L' : 'у края L'}:</span>{' '}
+                    {state.lang === 'en'
+                      ? 'Oversold / 24h Low — sellers are exhausted, bounce odds rise.'
+                      : '«Перепродано / Дно 24ч» — монету уже сильно продавили, часто бывает отскок.'}
+                  </div>
+                  <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300 leading-snug">
+                    🟡 <span className="font-bold">RSI 35–65:</span>{' '}
+                    {state.lang === 'en'
+                      ? 'Calm middle zone — follow the EMA trend and news.'
+                      : 'Спокойная середина без перекоса — ориентируйся по EMA и новостям.'}
+                  </div>
+                  <div className="rounded-lg bg-rose-500/10 border border-rose-500/25 px-2 py-1 text-rose-200 leading-snug">
+                    🔴 <span className="font-bold">RSI &gt; 68 / {state.lang === 'en' ? 'Near H' : 'у края H'}:</span>{' '}
+                    {state.lang === 'en'
+                      ? 'Overbought / 24h High — risky to buy late; better lock profits.'
+                      : '«Перегрето / Пик 24ч» — входить поздно и опасно, лучше забирать прибыль.'}
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
+              {/* 4. Candles, News & BTC */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/40 text-[10px] font-mono-num font-bold text-indigo-200">
-                    ⚡ BTC & News
+                  <span className="w-6 h-6 rounded-lg bg-indigo-500/15 border border-indigo-400/40 text-indigo-300 flex items-center justify-center shrink-0">
+                    <Newspaper className="w-3.5 h-3.5" />
                   </span>
-                  <span className="font-bold text-white">
-                    {state.lang === 'en' ? '4. News waves & BTC mood' : '4. Новости и оглядка на BTC'}
+                  <span className="font-bold text-white flex-1">
+                    {state.lang === 'en' ? '4. Candle tails, News & BTC weather' : '4. Хвосты свечей, Новости и BTC'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/40 text-[10px] font-mono-num font-bold text-indigo-200 shrink-0">
+                    ⚡ $15
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-300">
-                  {state.lang === 'en'
-                    ? 'When fresh news pops up ("Signal"), tap Analyze ($15) to see which coins are affected and jump straight into the wave. On altcoins, glance at the BTC 1h badge — when Bitcoin slides, altcoins usually follow.'
-                    : 'Когда выходит новость со статусом «Сигнал», жми «Анализ» за $15 — сразу увидишь кликабельные монеты и успеешь в основную «⚡ Волну». А торгуя альтами, поглядывай на плашку BTC 1ч: если Биткоин падает, остальные монеты часто тянет за ним.'}
-                </p>
+                <div className="space-y-1 text-[11px] text-slate-300 leading-snug">
+                  <p>
+                    🕯️{' '}
+                    {state.lang === 'en'
+                      ? 'Long lower wick after a drop means buyers stepped in fast and rejected lower prices. Long upper wick at the top warns sellers are dumping into the rally.'
+                      : 'Длинный нижний фитиль (хвост) после падения — просадку быстро выкупили, продавцы слабеют. Длинный верхний фитиль на хаях — рост встречают продажами.'}
+                  </p>
+                  <p>
+                    📰{' '}
+                    {state.lang === 'en'
+                      ? 'When news flashes "Signal", tap Analyze ($15) to reveal the affected coins and jump straight into the wave.'
+                      : 'Когда в ленте загорается новость «Сигнал», жми «Анализ» за $15 — откроются нужные монеты и направление «⚡ Волны».'}
+                  </p>
+                  <p>
+                    ₿{' '}
+                    {state.lang === 'en'
+                      ? 'Always glance at the BTC 1h badge before buying altcoins: when Bitcoin drops sharply, altcoins almost always follow harder.'
+                      : 'Торгуя альтами (ETH, SOL, мемы), смотри на плашку BTC 1ч: если Биткоин резко валится вниз, альты обычно летят ещё сильнее.'}
+                  </p>
+                </div>
               </div>
 
-              <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 p-3 space-y-1">
-                <div className="font-bold text-emerald-200">
-                  {state.lang === 'en' ? 'Mentor’s Golden Rule' : 'Золотое правило наставника'}
+              {/* 5. Golden Rules */}
+              <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 p-3 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-bold text-emerald-200">
+                    {state.lang === 'en' ? '5. Three Golden Rules' : '5. Три золотых правила входа'}
+                  </div>
+                  <ul className="text-[11px] text-emerald-100/90 space-y-1 leading-snug list-disc pl-4">
+                    <li>
+                      {state.lang === 'en'
+                        ? 'Enter in 25–50% slices — spare cash lets you average down calmly instead of praying.'
+                        : 'Заходи по 25–50%, а не ALL-IN — свободный кэш позволит спокойно докупить ниже.'}
+                    </li>
+                    <li>
+                      {state.lang === 'en'
+                        ? 'Never chase a vertical green rocket candle; wait for a small pullback toward the yellow EMA.'
+                        : 'Не догоняй улетевшую вертикальную свечу — дождись спокойного отката к жёлтой EMA.'}
+                    </li>
+                    <li>
+                      {state.lang === 'en'
+                        ? 'Spot sells always cost 0⚡ — lock in green profits with Market or Limit orders and watch your stress 🧠.'
+                        : 'Продажа на Споте всегда стоит 0⚡ — не жадничай, фиксируй плюс по рынку или Лимиткой.'}
+                    </li>
+                  </ul>
                 </div>
-                <p className="text-[11px] text-emerald-100/90">
-                  {state.lang === 'en'
-                    ? 'Never go all-in on one guess (25–50% leaves room to breathe), never chase a candle that already rocketed up, and lock in profit while it is green.'
-                    : 'Не заходи на весь баланс в одну сделку (25–50% — самый спокойный темп), не догоняй свечу, которая уже улетела в космос, и не жадничай — фиксируй прибыль, когда уже в хорошем плюсе.'}
-                </p>
               </div>
             </div>
 

@@ -1854,28 +1854,40 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 </button>
               )}
             </div>
-            <ul className="text-[11px] text-slate-300 space-y-1 list-disc pl-4">
-              <li>
-                {en
-                  ? 'Formula: 65% completion reliability + 35% response speed − 15% per server-verified scam strike.'
-                  : 'Формула: 65% надёжность (доля закрытых сделок) + 35% скорость ответа − 15% за каждый доказанный скам.'}
-              </li>
-              <li>
-                {en
-                  ? 'Speed tiers (measured only on your turn): ≤5m = 100%, 5–15m = 95%, 15–30m = 90%, 30–60m = 80%, 60–90m = 70%, 90–120m = 55%.'
-                  : 'Скорость (только ваш ход): ≤5 мин = 100%, 5–15 мин = 95%, 15–30 мин = 90%, 30–60 мин = 80%, 60–90 мин = 70%, 90–120 мин = 55%.'}
-              </li>
-              <li>
-                {en
-                  ? '2-hour window per stage: if expired, deal cancels & all frozen escrows return automatically; only the stalling party gets a reliability hit.'
-                  : '2 часа на перевод и 2 часа на подтверждение: при просрочке сделка отменяется, эскроу возвращается, а штраф получает только виновник.'}
-              </li>
-              <li>
-                {en
-                  ? 'Resets every 21-day season (5-deal calibration; ≥75% last season keeps $1,200 limit). Written 👍/👎 reviews never affect rating or buffs.'
-                  : 'Обновляется каждый сезон (калибровка 5 сделок; при ≥75% в прошлом сезоне сохраняется лимит $1,200). Отзывы 👍/👎 не влияют на рейтинг и бафы.'}
-              </li>
-            </ul>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-300">
+              <div className="rounded-lg bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-start gap-2">
+                <span className="shrink-0">📊</span>
+                <span>
+                  {en
+                    ? 'Score: 65% completion + 35% speed − 15% per scam'
+                    : 'Формула: 65% сделки + 35% скорость − 15% скам'}
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-start gap-2">
+                <span className="shrink-0">⚡</span>
+                <span>
+                  {en
+                    ? 'Speed (your turn): ≤5m 100% · 15m 95% · 30m 90%'
+                    : 'Скорость (ваш ход): ≤5м 100% · 15м 95% · 30м 90%'}
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-start gap-2">
+                <span className="shrink-0">⏳</span>
+                <span>
+                  {en
+                    ? '2h per step — timeout refunds escrow safely'
+                    : '2ч на шаг — при таймауте эскроу вернётся'}
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5 flex items-start gap-2">
+                <span className="shrink-0">🔄</span>
+                <span>
+                  {en
+                    ? '21d season reset (≥75% keeps $1,200). Reviews = visual'
+                    : 'Сброс раз в сезон (≥75% → $1,200). Отзывы — визуал'}
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* Trust Tiers & Game-Wide Buffs/Debuffs Table */}

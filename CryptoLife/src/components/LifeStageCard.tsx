@@ -84,10 +84,10 @@ export const LifeStageCard: React.FC<LifeStageCardProps> = ({
             <h1 className="text-lg sm:text-xl font-extrabold text-white tracking-tight leading-tight text-balance">
               {en ? art.enHookTitle : art.ruHookTitle}
             </h1>
-            <p className="text-xs text-slate-300 leading-relaxed max-w-[36ch]">
+            <p className="text-xs text-slate-300 leading-relaxed max-w-[34ch]">
               {en
-                ? 'Buy your first coin with zero liquidation risk and start climbing toward a dorm room ($500).'
-                : 'Купи первую монету без риска ликвидации и начни путь от коробки до общаги ($500).'}
+                ? 'First spot trade with zero liquidation risk — climb toward a dorm ($500).'
+                : 'Первая сделка без риска ликвидации — курс на общагу ($500).'}
             </p>
           </div>
 

@@ -129,9 +129,9 @@ grant select, insert, update, delete on public.promo_redemptions to service_role
    - Скопируй **Ad Unit ID** (формат `R-M-XXXXXX-1`).
 4. Для монетизации Европы подключи **Медиацию Яндекса** в том же кабинете (вкладка «Медиация» → добавь адаптеры Unity Ads / Mintegral / Bigo Ads).
 
-### Как уже настроено в проекте (`R-M-20630866-1`)
+### Как уже настроено в проекте (`R-M-20643736-1`)
 Нативный **Yandex Mobile Ads SDK (`com.yandex.android:mobileads:7.18.7`)** уже встроен в `.github/workflows/build-android-apk.yml` и подключён к мосту в `src/utils/ads.ts`:
-- По умолчанию в обе Android-сборки (`CryptoHobo.apk` и `CryptoHobo-GooglePlay.aab`) вшит твой блок **`R-M-20630866-1`** (при желании его можно переопределить в GitHub Actions переменной `YANDEX_REWARDED_AD_UNIT_ID`).
+- По умолчанию в обе Android-сборки (`CryptoHobo.apk` и `CryptoHobo-GooglePlay.aab`) вшит твой блок **`R-M-20643736-1`** (при желании его можно переопределить в GitHub Actions переменной `YANDEX_REWARDED_AD_UNIT_ID`).
 - `MainActivity.java` автоматически инициализирует SDK при запуске игры, заранее предзагружает ролик и связывает его с игрой через `@JavascriptInterface` (`CryptoBomzhAndroidAds.requestRewardedAd`).
 - Награда `+5 ⭐` и `+10 ⚡` начисляется на сервере только после реального события `onRewarded()` и закрытия ролика (лимит 5/день, защита от накрутки).
 - **Важно для Google Play Console:** в разделе **Контент приложения → Рекламный идентификатор (Advertising ID)** выбери **«Да»** и отметь галочку **«Реклама или маркетинг»** — это требуется для Yandex Mobile Ads SDK.

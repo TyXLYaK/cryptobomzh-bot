@@ -1159,8 +1159,8 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     }
   });
 
-  test('provides 4 live beginner tutorial steps and context tours for all 20 screens', () => {
-    expect(TUTORIAL_STEPS).toBe(4);
+  test('provides 5 live beginner tutorial steps (including Boost Vault) and context tours for all 20 screens', () => {
+    expect(TUTORIAL_STEPS).toBe(5);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
       expect(item.ruTitle.length).toBeGreaterThan(5);
@@ -1168,6 +1168,8 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
       expect(item.ruBody.length).toBeGreaterThan(20);
       expect(item.enBody.length).toBeGreaterThan(20);
     }
+    expect(TUTORIAL_CONTENT[4].ruTitle).toContain('Склад');
+    expect(TUTORIAL_CONTENT[4].enTitle).toContain('Boost Vault');
     const contexts = Object.values(CONTEXT_TOURS);
     expect(contexts.length).toBe(20);
     for (const steps of contexts) {
@@ -1180,6 +1182,8 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
         expect(s.tour.length).toBeGreaterThan(2);
       }
     }
+    expect(CONTEXT_TOURS.home.some((s) => s.ruTitle.includes('Склад'))).toBe(true);
+    expect(CONTEXT_TOURS['social:season'].some((s) => s.ruTitle.includes('Склад'))).toBe(true);
     expect(TUTORIAL_CONTENT[0].practiceScenario).toBe('spot');
     expect(CONTEXT_TOURS['market:spot'].some((s) => s.practiceScenario === 'spot')).toBe(true);
     expect(CONTEXT_TOURS['market:limit'].some((s) => s.practiceScenario === 'limit')).toBe(true);

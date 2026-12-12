@@ -119,7 +119,6 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   const isGooglePlay = storeChannel === 'google_play';
   const isTelegram = storeChannel === 'telegram';
   const canUseRubCheckout = !isGooglePlay && !isTelegram && rubPaymentsEnabled;
-  const formatPriceLabel = (sku: DonateSkuDef) => `${sku.stars} ⭐`;
   const formatBuyButtonLabel = (sku: DonateSkuDef, extend = false) => {
     const prefix = extend ? (isEn ? 'Extend · ' : 'Продлить · ') : '';
     if (starsBalance >= sku.stars) {
@@ -536,9 +535,6 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         <span className={`font-semibold leading-tight truncate ${rarityColor}`}>
                           {isEn ? sku.enTag : sku.ruTag}
                         </span>
-                        <span className="font-extrabold text-amber-300 shrink-0 whitespace-nowrap">
-                          {formatPriceLabel(sku)}
-                        </span>
                       </div>
                     </div>
                   </div>
@@ -672,12 +668,10 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         <div className="text-xs font-bold text-white leading-[1.3] min-h-[32px] line-clamp-2 flex items-center justify-center">
                           {isEn ? sku.enTitle : sku.ruTitle}
                         </div>
-                        <div className="flex items-center justify-center gap-1.5 text-[11px] font-mono-num mt-0.5">
+                        <div className="flex items-center justify-center text-[11px] font-mono-num mt-0.5">
                           <span className={sku.previewAccentClass || 'text-slate-400'}>
                             {isEn ? sku.enTag : sku.ruTag}
                           </span>
-                          <span className="text-slate-600" aria-hidden="true">·</span>
-                          <span className="font-extrabold text-amber-300">{formatPriceLabel(sku)}</span>
                         </div>
                       </div>
                     </button>
@@ -805,9 +799,6 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                         <div className="min-h-[34px] flex items-start justify-between gap-1.5">
                           <span className="text-xs font-bold text-white leading-[1.3] line-clamp-2">
                             {isEn ? sku.enTitle : sku.ruTitle}
-                          </span>
-                          <span className="text-[11px] font-extrabold font-mono-num text-amber-300 shrink-0 leading-[1.3]">
-                            {formatPriceLabel(sku)}
                           </span>
                         </div>
                         <div
@@ -992,9 +983,6 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                           +{sku.bonusPct}%
                         </span>
                       )}
-                    </div>
-                    <div className="text-[11px] font-bold font-mono-num text-amber-300/90">
-                      {formatPriceLabel(sku)}
                     </div>
                   </div>
 

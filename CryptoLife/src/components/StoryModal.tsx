@@ -12,7 +12,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { getStageArt } from '../data/stageArt';
+import { getStorySceneArt } from '../data/stageArt';
 import {
   getUnlockedStoryChapters,
   isStoryChapterUnlocked,
@@ -108,6 +108,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
   const [typedLen, setTypedLen] = useState(0);
   const [pickedChoices, setPickedChoices] = useState<Record<string, string>>({});
   const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
+  const [sceneImgFailed, setSceneImgFailed] = useState(false);
 
   // Smooth CSS crossfade buffer for transparent cutout character sprites (no video/GIF)
   const [shownSpeaker, setShownSpeaker] = useState<StoryCharacterVisual | null>(null);
@@ -214,12 +215,16 @@ export const StoryModal: React.FC<StoryModalProps> = ({
     };
   }, [open, viewMode, chapter.id, safeSlideIdx, fullText]);
 
+  useEffect(() => {
+    setSceneImgFailed(false);
+  }, [chapter.id]);
+
   if (!open) return null;
 
   const isLastSlide = safeSlideIdx >= slides.length - 1;
   const isTyping = typedLen < fullText.length;
   const displayedText = fullText.slice(0, typedLen);
-  const art = getStageArt(chapter.backdropHomeId);
+  const art = getStorySceneArt(chapter.id, chapter.backdropHomeId);
   const moodStyle = MOOD_META[currentSlide.mood] || MOOD_META.determined;
   const moodExpr =
     MOOD_EXPRESSION_FILTERS[currentSlide.mood] || MOOD_EXPRESSION_FILTERS.determined;
@@ -339,6 +344,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               const unlocked = isStoryChapterUnlocked(state, ch);
               const isSeen = seenSet.has(ch.id);
               const isCurrent = ch.id === chapter.id;
+              const chArt = getStorySceneArt(ch.id, ch.backdropHomeId);
 
               return (
                 <button
@@ -350,7 +356,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                     setSlideIdx(0);
                     setViewMode('reader');
                   }}
-                  className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between gap-2.5 transition ${
+                  className={`w-full p-2 rounded-xl border text-left flex items-center justify-between gap-2.5 transition ${
                     !unlocked
                       ? 'bg-[#070a12]/60 border-slate-800/60 text-slate-500 opacity-75 cursor-not-allowed'
                       : isCurrent
@@ -358,20 +364,38 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                         : 'bg-[#070a12] hover:bg-slate-900/80 border-slate-800/90 text-slate-200'
                   }`}
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="text-[10px] font-mono-num text-amber-300/90 flex items-center gap-1.5">
-                      <span>{en ? `#${ch.order}` : `№${ch.order}`}</span>
-                      <span>·</span>
-                      <span className="truncate">{en ? ch.badgeEn : ch.badgeRu}</span>
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div
+                      className={`relative w-14 h-10 rounded-lg overflow-hidden border shrink-0 bg-gradient-to-br ${chArt.fallbackBg} ${
+                        unlocked ? 'border-slate-700/80' : 'border-slate-800/60'
+                      }`}
+                    >
+                      <img
+                        src={chArt.src}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className={`w-full h-full object-cover ${!unlocked ? 'opacity-35 grayscale' : ''}`}
+                      />
+                      <span className="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-950/85 text-[9px] font-mono-num font-black text-amber-300 leading-tight">
+                        {ch.order}
+                      </span>
                     </div>
-                    <div className="text-xs font-extrabold truncate">
-                      {unlocked
-                        ? en
-                          ? ch.titleEn
-                          : ch.titleRu
-                        : en
-                          ? 'Locked — keep upgrading in the Shop'
-                          : 'Закрыто — продолжай подниматься в Магазине'}
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[10px] font-mono-num text-amber-300/90 truncate">
+                        {en ? ch.badgeEn : ch.badgeRu}
+                      </div>
+                      <div className="text-xs font-extrabold truncate">
+                        {unlocked
+                          ? en
+                            ? ch.titleEn
+                            : ch.titleRu
+                          : en
+                            ? 'Upgrade in Shop to unlock'
+                            : 'Откроется по мере покупок в Магазине'}
+                      </div>
                     </div>
                   </div>
                   <div className="shrink-0">
@@ -397,12 +421,16 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               className={`relative h-48 sm:h-56 rounded-2xl overflow-hidden border border-slate-600/85 bg-gradient-to-br ${art.fallbackBg} select-none cursor-pointer`}
             >
               {/* Location Background */}
-              <img
-                src={art.src}
-                alt={en ? chapter.titleEn : chapter.titleRu}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center scale-[1.04] transition-transform duration-700"
-              />
+              {!sceneImgFailed && (
+                <img
+                  key={art.src}
+                  src={art.src}
+                  alt={en ? chapter.titleEn : chapter.titleRu}
+                  referrerPolicy="no-referrer"
+                  onError={() => setSceneImgFailed(true)}
+                  className="w-full h-full object-cover object-center scale-[1.04] transition-transform duration-700"
+                />
+              )}
               <div className="absolute inset-0 bg-gradient-to-t from-[#070a12] via-[#070a12]/35 to-[#070a12]/30" />
               <div
                 className={`pointer-events-none absolute inset-0 bg-gradient-to-t ${activePortrait.auraClass} opacity-65 transition-all duration-500`}
@@ -680,10 +708,10 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                   <h4 className="text-sm font-extrabold text-white">
                     {en ? 'Skip Story Cutscenes?' : 'Пропустить сюжет?'}
                   </h4>
-                  <p className="text-xs text-slate-300 leading-relaxed mt-1">
+                  <p className="text-xs text-slate-300 leading-snug mt-1">
                     {en
-                      ? 'Story scenes explain your climb and crypto basics. Skipping hides popups, while every unlocked chapter stays readable anytime in the Diary.'
-                      : 'Сюжетные вставки знакомят с историей и основами биржи. Если пропустишь, всплывающие сцены не будут мешать, но все открытые главы всегда можно перечитать в «Дневнике» на Главной.'}
+                      ? 'Popups will stop appearing automatically, while all unlocked chapters remain in your Home Diary.'
+                      : 'Новые сцены не будут всплывать сами — все открытые главы останутся в «Дневнике» на Главной.'}
                   </p>
                 </div>
               </div>
