@@ -16,8 +16,10 @@ import {
   X,
   LifeBuoy,
   Gamepad2,
+  Award,
 } from 'lucide-react';
-import { DAILY_TASKS, I18N, WEEKLY_TASKS } from '../data/gameData';
+import { DAILY_TASKS, I18N, SEASON_PASS_TIERS, WEEKLY_TASKS } from '../data/gameData';
+import { hasSeasonPassPro } from '../core/donate';
 import type {
   CitySubtab,
   Coin,
@@ -28,6 +30,8 @@ import type {
 } from '../types/game';
 import {
   canClaimStreakToday,
+  getNetWorth,
+  getSeasonPoints,
   hasClan,
   hasUnreadClanAnnouncement,
 } from '../utils/gameEngine';
@@ -107,17 +111,41 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         ((state.weeklyStats?.[task.statKey] ?? 0) >= task.target)
     ).length;
   const readyTotalCount = readyTasksCount + (canClaimStreakToday(state) ? 1 : 0);
+  const seasonPoints = getSeasonPoints(state, getNetWorth(state, props.coins));
+  const passProActive = hasSeasonPassPro(state);
+  const claimedFree = state.seasonPassClaimedFree ?? [];
+  const claimedPro = state.seasonPassClaimedPro ?? [];
+  const reachedPassCount = SEASON_PASS_TIERS.filter((tr) => seasonPoints >= tr.points).length;
+  const nextPassTier = SEASON_PASS_TIERS.find((tr) => seasonPoints < tr.points) ?? null;
+  const prevPassPts = reachedPassCount > 0 ? SEASON_PASS_TIERS[reachedPassCount - 1].points : 0;
+  const levelStepPct = nextPassTier
+    ? Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(((seasonPoints - prevPassPts) / Math.max(1, nextPassTier.points - prevPassPts)) * 100)
+        )
+      )
+    : 100;
+  const claimablePassCount = SEASON_PASS_TIERS.reduce((acc, tr) => {
+    if (seasonPoints < tr.points) return acc;
+    let add = 0;
+    if (!claimedFree.includes(tr.tier)) add += 1;
+    if (passProActive && !claimedPro.includes(tr.tier)) add += 1;
+    return acc + add;
+  }, 0);
   const inClan = hasClan(state);
   const unreadClanAnn = inClan && hasUnreadClanAnnouncement(state);
   const hasClanAlert =
     unlockedFeatures.clans &&
     (pendingClanInvitesCount > 0 || (inClan && (state.unreadClanChat || unreadClanAnn)));
-  const hasMoreAlert = readyTotalCount > 0 || claimableReferralCount > 0;
+  const hasMoreAlert = readyTotalCount > 0 || claimableReferralCount > 0 || claimablePassCount > 0;
 
   const isMoreActive =
     moreMenuOpen ||
     settingsOpen ||
     supportOpen ||
+    state.activeTab === 'pass' ||
     state.activeTab === 'minigames' ||
     state.activeTab === 'social' ||
     state.activeTab === 'referral' ||
@@ -125,6 +153,64 @@ function useNavMenuElements(props: NavMenusSharedProps) {
 
   const moreMenuGrid = (
     <div className="grid grid-cols-3 gap-2">
+      <button
+        type="button"
+        data-tour="nav-pass"
+        onClick={() => onSwitchTab('pass')}
+        className={`col-span-3 relative px-3 py-2.5 rounded-xl border flex flex-col gap-2 transition active:scale-[0.98] ${
+          state.activeTab === 'pass'
+            ? 'bg-gradient-to-r from-amber-500/20 to-emerald-500/15 border-amber-400/60 text-amber-100'
+            : 'bg-gradient-to-r from-[#13120b] to-[#0a1314] hover:brightness-110 border-amber-500/40 text-slate-100'
+        }`}
+      >
+        <div className="w-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4 text-amber-300" />
+            </div>
+            <div className="text-left min-w-0">
+              <div className="text-xs font-extrabold leading-tight truncate">
+                {state.lang === 'en' ? 'Season Pass' : 'Сезонный пропуск'}
+              </div>
+              <div className="text-[11px] font-mono-num text-amber-200/85 leading-tight mt-0.5">
+                {state.lang === 'en'
+                  ? `Tier ${reachedPassCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO ⭐' : 'Standard'}`
+                  : `Ур. ${reachedPassCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO ⭐' : 'Стандартный'}`}
+              </div>
+            </div>
+          </div>
+          {claimablePassCount > 0 ? (
+            <span className="min-w-[24px] h-6 px-2 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black font-mono-num flex items-center justify-center shadow-sm shadow-emerald-500/30 shrink-0">
+              {claimablePassCount}
+            </span>
+          ) : (
+            <span className="text-xs font-bold text-amber-300 shrink-0">→</span>
+          )}
+        </div>
+
+        <div className="w-full space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-slate-400">
+            <span>
+              {nextPassTier
+                ? state.lang === 'en'
+                  ? `Next: Tier ${nextPassTier.tier}`
+                  : `До ур. ${nextPassTier.tier}`
+                : 'MAX'}
+            </span>
+            <span className="text-slate-300 font-bold">
+              {nextPassTier
+                ? `${seasonPoints.toLocaleString('en-US')} / ${nextPassTier.points.toLocaleString('en-US')} pts`
+                : '30 / 30'}
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full bg-slate-900/90 border border-slate-800/80 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all"
+              style={{ width: `${levelStepPct}%` }}
+            />
+          </div>
+        </div>
+      </button>
       <button
         type="button"
         data-tour="nav-minigames"

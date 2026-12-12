@@ -433,9 +433,9 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
   {
     id: 'sku_season_pass',
     category: 'pass',
-    stars: 120,
+    stars: 500,
     ruTitle: 'Сезонный пропуск PRO',
-    ruDesc: 'Открывает PRO-ветку всех 10 уровней текущего сезона.',
+    ruDesc: 'Открывает PRO-ветку всех 30 уровней текущего сезона.',
     seasonPass: true,
   },
 ];

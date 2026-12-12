@@ -168,6 +168,9 @@ const ReferralPanel = lazyRetry(() =>
 const SocialPanel = lazyRetry(() =>
   import('./components/SocialPanel').then((m) => ({ default: m.SocialPanel }))
 );
+const SeasonPassPanel = lazyRetry(() =>
+  import('./components/SeasonPassPanel').then((m) => ({ default: m.SeasonPassPanel }))
+);
 const ClanPanel = lazyRetry(() =>
   import('./components/ClanPanel').then((m) => ({ default: m.ClanPanel }))
 );
@@ -259,6 +262,7 @@ function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'mafia'):
     if (s.socialSubtab === 'medals') return 'social:medals';
     return 'social:top';
   }
+  if (s.activeTab === 'pass') return 'social:season';
   if (s.activeTab === 'clans') return 'clans';
   if (s.activeTab === 'minigames') return activeMinigame === 'battleship' ? 'battleship' : activeMinigame === 'race' ? 'race' : 'mafia';
   if (s.activeTab === 'donate') return 'donate';
@@ -1673,7 +1677,9 @@ export default function App() {
   const handleClaimTask = (taskId: string) => dispatch({ type: 'claimTask', taskId });
   const handleClaimWeeklyTask = (taskId: string) => dispatch({ type: 'claimWeeklyTask', taskId });
   const handleClaimSeasonPassTier = (tier: number, track: 'free' | 'pro') =>
-    dispatch({ type: 'claimSeasonPassTier', tier, track });
+    dispatch({ type: 'claimSeasonPassTier', tier, track, nowMs: Date.now() });
+  const handleClaimAllSeasonPass = () =>
+    dispatch({ type: 'claimAllSeasonPass', nowMs: Date.now() });
   const handleBuySeasonPassPro = () => {
     const sku = getDonateSku('sku_season_pass');
     if (sku) void handleBuyDonateSku(sku);
@@ -2903,9 +2909,20 @@ export default function App() {
                   onEquipCosmetic={handleEquipCosmetic}
                   onEquipMessageFrame={handleEquipMessageFrame}
                   onInspectPlayer={social.handleInspectPlayer}
-                  onClaimSeasonPassTier={handleClaimSeasonPassTier}
-                  onBuySeasonPassPro={handleBuySeasonPassPro}
-                  seasonPassBusy={busyDonateSkuId === 'sku_season_pass'}
+                  onOpenSeasonPass={() => handleSwitchTab('pass')}
+                />
+              )}
+
+              {state.activeTab === 'pass' && (
+                <SeasonPassPanel
+                  state={state}
+                  coins={coins}
+                  nowMs={nowMs}
+                  onClaimTier={handleClaimSeasonPassTier}
+                  onClaimAll={handleClaimAllSeasonPass}
+                  onBuyPro={handleBuySeasonPassPro}
+                  onOpenSeasonTab={() => handleSwitchTab('social', undefined, 'season')}
+                  busy={busyDonateSkuId === 'sku_season_pass'}
                 />
               )}
 

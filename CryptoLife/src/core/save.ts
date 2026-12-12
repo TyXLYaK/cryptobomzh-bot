@@ -125,7 +125,7 @@ export function computeBundleIntegritySig(bundle: Omit<SavedBundle, 'sig'>): str
   return `${h1}.${h2}`;
 }
 
-const VALID_TABS = new Set(['home', 'market', 'p2p', 'city', 'social', 'clans', 'minigames', 'donate', 'referral']);
+const VALID_TABS = new Set(['home', 'market', 'p2p', 'city', 'social', 'pass', 'clans', 'minigames', 'donate', 'referral']);
 
 export function hydrateState(
   parsed: SavedBundle | null,
@@ -339,10 +339,10 @@ export function hydrateState(
             ? parsed.state.claimedWeeklyTaskIds.filter((x): x is string => typeof x === 'string')
             : [],
         seasonPassClaimedFree: Array.isArray(parsed.state.seasonPassClaimedFree)
-          ? Array.from(new Set(parsed.state.seasonPassClaimedFree.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 20)))
+          ? Array.from(new Set(parsed.state.seasonPassClaimedFree.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 30)))
           : [],
         seasonPassClaimedPro: Array.isArray(parsed.state.seasonPassClaimedPro)
-          ? Array.from(new Set(parsed.state.seasonPassClaimedPro.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 20)))
+          ? Array.from(new Set(parsed.state.seasonPassClaimedPro.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 30)))
           : [],
       };
     })(),

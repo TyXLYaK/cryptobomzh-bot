@@ -30,7 +30,7 @@ import {
   type SeasonTopRewardTier,
 } from '../data/gameData';
 import { hasSeasonPassPro } from '../core/donate';
-import type { Coin, GameState, SeasonPassReward, SocialSubtab } from '../types/game';
+import type { Coin, GameState, SocialSubtab } from '../types/game';
 import {
   formatUsd,
   getCareerProgress,
@@ -63,9 +63,7 @@ interface SocialPanelProps {
   onEquipCosmetic: (cosmeticId: string) => void;
   onEquipMessageFrame?: (frameId: string) => void;
   onInspectPlayer?: (player: { id: string; nick: string; avatar: string; isPlayer: boolean }) => void;
-  onClaimSeasonPassTier?: (tier: number, track: 'free' | 'pro') => void;
-  onBuySeasonPassPro?: () => void;
-  seasonPassBusy?: boolean;
+  onOpenSeasonPass?: () => void;
 }
 
 type TopRow = {
@@ -121,14 +119,11 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   onEquipCosmetic,
   onEquipMessageFrame,
   onInspectPlayer,
-  onClaimSeasonPassTier,
-  onBuySeasonPassPro,
-  seasonPassBusy = false,
+  onOpenSeasonPass,
 }) => {
   const t = I18N[state.lang];
   const isEn = state.lang === 'en';
   const [showAchievements, setShowAchievements] = useState(false);
-  const [showAllPassTiers, setShowAllPassTiers] = useState(false);
   const [showFullPlayers, setShowFullPlayers] = useState(false);
   const [showFullClans, setShowFullClans] = useState(false);
   const [topBoardMode, setTopBoardMode] = useState<'players' | 'all_time' | 'clans'>('players');
@@ -136,22 +131,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   const [previewModal, setPreviewModal] = useState<RewardPreviewModalState | null>(null);
 
   const passProActive = hasSeasonPassPro(state);
-  const formatPassRewardShort = (r: SeasonPassReward) => {
-    const parts: string[] = [];
-    if (r.cash) parts.push(`$${r.cash}`);
-    if (r.focus) parts.push(`+${r.focus}⚡`);
-    if (r.stress) parts.push(`${r.stress}🧠`);
-    if (r.boostId && r.boostHours) {
-      parts.push(
-        r.boostId === 'boost_vip_7d'
-          ? 'VIP 7д'
-          : isEn
-            ? `Boost ${r.boostHours}h`
-            : `Буст ${r.boostHours}ч`
-      );
-    }
-    return parts.join(' · ');
-  };
 
   const playerSyndicate = getPlayerSyndicateInfo(state);
   const playerInClan = hasClan(state);
@@ -962,12 +941,12 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             </div>
           </div>
 
-          {/* 1.5 Season Pass (Free + PRO 120 Stars Track) */}
+          {/* 1.5 Season Pass Shortcut Card */}
           {(() => {
             const claimedFree = state.seasonPassClaimedFree ?? [];
             const claimedPro = state.seasonPassClaimedPro ?? [];
             const reachedCount = SEASON_PASS_TIERS.filter((tr) => seasonPoints >= tr.points).length;
-            const maxPts = SEASON_PASS_TIERS[SEASON_PASS_TIERS.length - 1]?.points || 5000;
+            const maxPts = SEASON_PASS_TIERS[SEASON_PASS_TIERS.length - 1]?.points || 15000;
             const overallPct = Math.min(100, Math.round((seasonPoints / maxPts) * 100));
             const claimableCount = SEASON_PASS_TIERS.reduce((acc, tr) => {
               if (seasonPoints < tr.points) return acc;
@@ -976,24 +955,18 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
               if (passProActive && !claimedPro.includes(tr.tier)) add += 1;
               return acc + add;
             }, 0);
-            const firstUnfinishedIdx = SEASON_PASS_TIERS.findIndex(
-              (tr) =>
-                seasonPoints < tr.points ||
-                !claimedFree.includes(tr.tier) ||
-                (passProActive && !claimedPro.includes(tr.tier))
-            );
-            const startIdx = Math.max(0, firstUnfinishedIdx < 0 ? SEASON_PASS_TIERS.length - 3 : firstUnfinishedIdx);
-            const visibleTiers = showAllPassTiers
-              ? SEASON_PASS_TIERS
-              : SEASON_PASS_TIERS.slice(startIdx, startIdx + 3);
 
             return (
-              <div className="rounded-2xl bg-[#0c101b] border border-amber-500/35 p-3.5 space-y-3">
-                <div className="flex items-start justify-between gap-2">
+              <div className="rounded-2xl bg-gradient-to-r from-[#13120a] via-[#0c101b] to-[#0b1315] border border-amber-500/35 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-sm font-extrabold text-white">
                       <span>🎖️</span>
-                      <span>{isEn ? `Season Pass #${seasonClock.seasonNumber}` : `Сезонный пропуск #${seasonClock.seasonNumber}`}</span>
+                      <span>
+                        {isEn
+                          ? `Season Pass #${seasonClock.seasonNumber}`
+                          : `Сезонный пропуск #${seasonClock.seasonNumber}`}
+                      </span>
                       {claimableCount > 0 && (
                         <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-mono-num text-emerald-300">
                           +{claimableCount}
@@ -1002,30 +975,19 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                     </div>
                     <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
                       {isEn
-                        ? `Tier ${reachedCount}/${SEASON_PASS_TIERS.length} · ${seasonPoints.toLocaleString('en-US')} / ${maxPts.toLocaleString('en-US')} pts`
-                        : `Уровень ${reachedCount}/${SEASON_PASS_TIERS.length} · ${seasonPoints.toLocaleString('en-US')} / ${maxPts.toLocaleString('en-US')} pts`}
+                        ? `Tier ${reachedCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO ⭐' : 'Standard'}`
+                        : `Уровень ${reachedCount}/${SEASON_PASS_TIERS.length} · ${passProActive ? 'PRO ⭐' : 'Стандартный'}`}
                     </div>
                   </div>
 
-                  {passProActive ? (
-                    <span className="px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/45 text-[11px] font-black text-amber-200 shrink-0">
-                      PRO ✓
-                    </span>
-                  ) : (
-                    onBuySeasonPassPro && (
-                      <button
-                        type="button"
-                        disabled={seasonPassBusy}
-                        onClick={onBuySeasonPassPro}
-                        className="h-8 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-105 text-slate-950 text-[11px] font-black shrink-0 transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
-                      >
-                        {seasonPassBusy
-                          ? '...'
-                          : isEn
-                            ? 'PRO · 120 ⭐'
-                            : 'PRO · 120 ⭐'}
-                      </button>
-                    )
+                  {onOpenSeasonPass && (
+                    <button
+                      type="button"
+                      onClick={onOpenSeasonPass}
+                      className="h-8 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black shrink-0 transition active:scale-95 whitespace-nowrap"
+                    >
+                      {isEn ? 'Open Pass →' : 'Открыть →'}
+                    </button>
                   )}
                 </div>
 
@@ -1035,102 +997,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                     style={{ width: `${overallPct}%` }}
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  {visibleTiers.map((tr) => {
-                    const unlocked = seasonPoints >= tr.points;
-                    const freeDone = claimedFree.includes(tr.tier);
-                    const proDone = claimedPro.includes(tr.tier);
-                    const canClaimFree = unlocked && !freeDone;
-                    const canClaimPro = unlocked && passProActive && !proDone;
-
-                    return (
-                      <div
-                        key={tr.tier}
-                        className={`rounded-xl border p-2.5 space-y-2 ${
-                          unlocked
-                            ? 'bg-[#070a12] border-emerald-500/35'
-                            : 'bg-[#070a12]/70 border-slate-800/80 opacity-85'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-extrabold text-white font-mono-num">
-                            {isEn ? `Tier ${tr.tier}` : `Уровень ${tr.tier}`}
-                          </span>
-                          <span className={`font-mono-num font-bold ${unlocked ? 'text-emerald-300' : 'text-slate-400'}`}>
-                            {tr.points.toLocaleString('en-US')} pts {unlocked ? '✓' : ''}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {/* Free Track */}
-                          <div className="rounded-lg bg-slate-900/75 border border-slate-800/90 px-2 py-1.5 flex items-center justify-between gap-1.5 min-w-0">
-                            <div className="min-w-0">
-                              <div className="text-[9px] uppercase tracking-wider font-bold text-slate-400">
-                                FREE
-                              </div>
-                              <div className="text-[11px] font-bold text-emerald-300 font-mono-num truncate">
-                                {formatPassRewardShort(tr.free)}
-                              </div>
-                            </div>
-                            {freeDone ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            ) : canClaimFree && onClaimSeasonPassTier ? (
-                              <button
-                                type="button"
-                                onClick={() => onClaimSeasonPassTier(tr.tier, 'free')}
-                                className="px-2 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black shrink-0"
-                              >
-                                {isEn ? 'Claim' : 'Взять'}
-                              </button>
-                            ) : (
-                              <Lock className="w-3 h-3 text-slate-600 shrink-0" />
-                            )}
-                          </div>
-
-                          {/* PRO Track */}
-                          <div className="rounded-lg bg-amber-950/20 border border-amber-500/30 px-2 py-1.5 flex items-center justify-between gap-1.5 min-w-0">
-                            <div className="min-w-0">
-                              <div className="text-[9px] uppercase tracking-wider font-black text-amber-300">
-                                PRO ⭐
-                              </div>
-                              <div className="text-[11px] font-bold text-amber-100 font-mono-num truncate">
-                                {formatPassRewardShort(tr.pro)}
-                              </div>
-                            </div>
-                            {proDone ? (
-                              <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                            ) : canClaimPro && onClaimSeasonPassTier ? (
-                              <button
-                                type="button"
-                                onClick={() => onClaimSeasonPassTier(tr.tier, 'pro')}
-                                className="px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black shrink-0"
-                              >
-                                {isEn ? 'Claim' : 'Взять'}
-                              </button>
-                            ) : (
-                              <Lock className="w-3 h-3 text-amber-500/50 shrink-0" />
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAllPassTiers((v) => !v)}
-                  className="w-full py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-[11px] font-bold text-slate-300 transition"
-                >
-                  {showAllPassTiers
-                    ? isEn
-                      ? 'Show compact view'
-                      : 'Свернуть уровни'
-                    : isEn
-                      ? `Show all ${SEASON_PASS_TIERS.length} tiers`
-                      : `Показать все ${SEASON_PASS_TIERS.length} уровней`}
-                </button>
               </div>
             );
           })()}

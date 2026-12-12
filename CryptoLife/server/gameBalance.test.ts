@@ -50,7 +50,8 @@ import {
 } from '../src/core/balance';
 import { evaluateAchievements } from '../src/core/achievements';
 import { applyCommand } from '../src/core/commands';
-import { DONATE_CATALOG } from '../src/core/donate';
+import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
+import { hydrateState } from '../src/core/save';
 import { COPY_STYLE_PARAMS, computeCopySessionState } from '../src/core/copytrade';
 import { getListingRoundOutcome } from '../src/core/listing';
 import {
@@ -1201,7 +1202,9 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const dupWeekly = applyCommand(ws, { type: 'claimWeeklyTask', taskId: WEEKLY_TASKS[0].id, nowMs }, { coins });
     expect(dupWeekly.ok).toBe(false);
 
-    // 2. Season Pass: Free tier works when points met, PRO rejected until sku_season_pass purchased
+    // 2. Season Pass: 30 tiers, 500 Stars PRO, claimAllSeasonPass & save hydration for tiers 21-30
+    expect(SEASON_PASS_TIERS.length).toBe(30);
+    expect(getDonateSku('sku_season_pass')?.stars).toBe(500);
     const t1 = SEASON_PASS_TIERS[0];
     // nowMs = 2026-12-14 -> 28 days after SEASON_EPOCH_MS (2026-11-16) => Season #2
     const ps = {
@@ -1230,6 +1233,27 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const proOk = applyCommand(boughtPro.state, { type: 'claimSeasonPassTier', tier: t1.tier, track: 'pro', nowMs }, { coins });
     expect(proOk.ok).toBe(true);
     expect(proOk.state.seasonPassClaimedPro).toContain(t1.tier);
+
+    // claimAllSeasonPass collects all remaining unlocked tiers across Free + PRO up to tier 30
+    const allUnlockedState = {
+      ...proOk.state,
+      activeTab: 'pass' as const,
+      seasonBonusPoints: 15000,
+    };
+    const claimAllRes = applyCommand(allUnlockedState, { type: 'claimAllSeasonPass', nowMs }, { coins });
+    expect(claimAllRes.ok).toBe(true);
+    expect(claimAllRes.state.seasonPassClaimedFree?.length).toBe(30);
+    expect(claimAllRes.state.seasonPassClaimedPro?.length).toBe(30);
+    expect(claimAllRes.state.seasonPassClaimedPro).toContain(30);
+    expect((claimAllRes.state.donate?.activeBoosts?.boost_vip_7d ?? 0)).toBeGreaterThan(nowMs);
+    const claimAllAgain = applyCommand(claimAllRes.state, { type: 'claimAllSeasonPass', nowMs }, { coins });
+    expect(claimAllAgain.ok).toBe(false);
+
+    // Save hydration preserves pass tab and claimed tiers 21..30
+    const hydratedPass = hydrateState({ state: claimAllRes.state, coins }, nowMs);
+    expect(hydratedPass.state.activeTab).toBe('pass');
+    expect(hydratedPass.state.seasonPassClaimedFree).toContain(30);
+    expect(hydratedPass.state.seasonPassClaimedPro).toContain(30);
 
     // 3. computeTraderStats accurately computes winrate, net PnL, best & worst
     const stats = computeTraderStats([

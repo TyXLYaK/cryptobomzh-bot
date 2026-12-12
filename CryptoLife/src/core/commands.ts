@@ -130,6 +130,7 @@ export type GameCommand =
   | { type: 'claimTask'; taskId: string; nowMs?: number }
   | { type: 'claimWeeklyTask'; taskId: string; nowMs?: number }
   | { type: 'claimSeasonPassTier'; tier: number; track: 'free' | 'pro'; nowMs?: number }
+  | { type: 'claimAllSeasonPass'; nowMs?: number }
   | { type: 'buyRiskyP2P'; offerId: string; amountUsd: number }
   | { type: 'resolveStreetEvent'; choice: 'a' | 'b' }
   | { type: 'spotTrade'; side: SpotSide; qty: number; nowMs: number }
@@ -764,6 +765,94 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             cmd.track === 'free' ? [...claimedFree, tierDef.tier] : claimedFree,
           seasonPassClaimedPro:
             cmd.track === 'pro' ? [...claimedPro, tierDef.tier] : claimedPro,
+        },
+      };
+    }
+
+    case 'claimAllSeasonPass': {
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const nw = getNetWorth(state, ctx.coins);
+      const seasonPts = getSeasonPoints(state, nw);
+      const proActive = hasSeasonPassPro(state);
+      const nextFree = [...(state.seasonPassClaimedFree ?? [])];
+      const nextPro = [...(state.seasonPassClaimedPro ?? [])];
+      const nextBoosts = { ...state.donate.activeBoosts };
+
+      let totalCash = 0;
+      let totalFocus = 0;
+      let totalStress = 0;
+      let totalBoostHours = 0;
+      let claimedCount = 0;
+      let hasBoost = false;
+
+      const applyReward = (reward: { cash?: number; focus?: number; stress?: number; boostId?: keyof typeof nextBoosts; boostHours?: number }) => {
+        totalCash += reward.cash ?? 0;
+        totalFocus += reward.focus ?? 0;
+        totalStress += reward.stress ?? 0;
+        if (reward.boostId && reward.boostHours) {
+          hasBoost = true;
+          totalBoostHours += reward.boostHours;
+          const curUntil = Math.max(nowMs, nextBoosts[reward.boostId] ?? 0);
+          nextBoosts[reward.boostId] = curUntil + reward.boostHours * 3_600_000;
+        }
+        claimedCount += 1;
+      };
+
+      for (const tierDef of SEASON_PASS_TIERS) {
+        if (seasonPts < tierDef.points) continue;
+        if (!nextFree.includes(tierDef.tier)) {
+          nextFree.push(tierDef.tier);
+          applyReward(tierDef.free);
+        }
+        if (proActive && !nextPro.includes(tierDef.tier)) {
+          nextPro.push(tierDef.tier);
+          applyReward(tierDef.pro);
+        }
+      }
+
+      if (claimedCount === 0) {
+        return fail(state, 'already', {
+          ru: 'Нет доступных наград для сбора',
+          en: 'No unlocked rewards to claim',
+        });
+      }
+
+      const partsRu: string[] = [];
+      const partsEn: string[] = [];
+      if (totalCash > 0) {
+        partsRu.push(`+$${round2(totalCash)}`);
+        partsEn.push(`+$${round2(totalCash)}`);
+      }
+      if (totalFocus > 0) {
+        partsRu.push(`+${totalFocus}⚡`);
+        partsEn.push(`+${totalFocus}⚡`);
+      }
+      if (totalStress < 0) {
+        partsRu.push(`${totalStress}🧠`);
+        partsEn.push(`${totalStress}🧠`);
+      }
+      if (totalBoostHours > 0) {
+        partsRu.push(`+${totalBoostHours}ч бустов`);
+        partsEn.push(`+${totalBoostHours}h boosts`);
+      }
+
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `Сезонный пропуск (${claimedCount}): ${partsRu.join(' · ')}`,
+          en: `Season Pass (${claimedCount}): ${partsEn.join(' · ')}`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance + totalCash),
+          focus: totalFocus !== 0 ? clampFocus(state, state.focus + totalFocus) : state.focus,
+          stress: totalStress !== 0 ? clampStress(state, state.stress + totalStress) : state.stress,
+          donate: hasBoost
+            ? { ...state.donate, activeBoosts: nextBoosts }
+            : state.donate,
+          seasonPassClaimedFree: nextFree,
+          seasonPassClaimedPro: nextPro,
         },
       };
     }
