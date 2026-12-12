@@ -70,7 +70,28 @@ export function getSafeTelegramCommunityUrl(): string {
   return '';
 }
 
+type AdsgramController = {
+  show: () => Promise<{ done: boolean; description?: string; state?: string; error?: boolean }>;
+};
+
 let adsgramScriptPromise: Promise<boolean> | null = null;
+const adsgramControllers = new Map<string, AdsgramController>();
+
+function isTelegramAdContext(): boolean {
+  if (telegram.isActive()) return true;
+  try {
+    const w = window as unknown as {
+      Telegram?: { WebApp?: { initData?: string; initDataUnsafe?: { user?: unknown } } };
+    };
+    return Boolean(w?.Telegram?.WebApp?.initData || w?.Telegram?.WebApp?.initDataUnsafe?.user);
+  } catch {
+    return false;
+  }
+}
+
+function getConfiguredAdsgramBlockId(): string {
+  return String(import.meta.env?.VITE_ADSGRAM_BLOCK_ID || '').trim();
+}
 
 function ensureAdsgramScriptLoaded(): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false);
@@ -80,23 +101,86 @@ function ensureAdsgramScriptLoaded(): Promise<boolean> {
   if (adsgramScriptPromise) return adsgramScriptPromise;
 
   adsgramScriptPromise = new Promise<boolean>((resolve) => {
+    let settled = false;
     const existing = document.querySelector<HTMLScriptElement>('script[data-adsgram-sdk="1"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.Adsgram)));
-      existing.addEventListener('error', () => resolve(false));
-      return;
+    const script = existing || document.createElement('script');
+
+    const cleanupFailure = (removeElement: boolean) => {
+      adsgramScriptPromise = null;
+      if (removeElement) {
+        try {
+          script.remove();
+        } catch {
+          // ignore DOM removal issues
+        }
+      }
+    };
+
+    const finish = (ok: boolean, removeOnFail = true) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (!ok) cleanupFailure(removeOnFail);
+      resolve(ok);
+    };
+
+    const timer = window.setTimeout(() => {
+      const ok = Boolean(window.Adsgram && typeof window.Adsgram.init === 'function');
+      finish(ok, !ok);
+    }, 8000);
+
+    script.addEventListener(
+      'load',
+      () => {
+        const ok = Boolean(window.Adsgram && typeof window.Adsgram.init === 'function');
+        finish(ok, !ok);
+      },
+      { once: true }
+    );
+    script.addEventListener(
+      'error',
+      () => {
+        finish(false, true);
+      },
+      { once: true }
+    );
+
+    if (!existing) {
+      script.src = 'https://sad.adsgram.ai/js/sad.min.js';
+      script.async = true;
+      script.dataset.adsgramSdk = '1';
+      document.head.appendChild(script);
     }
-    const script = document.createElement('script');
-    script.src = 'https://sad.adsgram.ai/js/sad.min.js';
-    script.async = true;
-    script.dataset.adsgramSdk = '1';
-    script.onload = () => resolve(Boolean(window.Adsgram));
-    script.onerror = () => resolve(false);
-    document.head.appendChild(script);
-    window.setTimeout(() => resolve(Boolean(window.Adsgram)), 6000);
   });
 
   return adsgramScriptPromise;
+}
+
+function getOrCreateAdsgramController(blockId: string): AdsgramController | null {
+  if (!blockId || typeof window === 'undefined' || !window.Adsgram?.init) return null;
+  const cached = adsgramControllers.get(blockId);
+  if (cached) return cached;
+  try {
+    const controller = window.Adsgram.init({ blockId });
+    adsgramControllers.set(blockId, controller);
+    return controller;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Warms up the Adsgram SDK & block controller in Telegram Mini App so rewarded
+ * video playback starts immediately inside the user's tap gesture.
+ */
+export function preloadAdsgramSdk(): void {
+  const adsgramBlockId = getConfiguredAdsgramBlockId();
+  if (!adsgramBlockId || !isTelegramAdContext()) return;
+  void ensureAdsgramScriptLoaded().then((loaded) => {
+    if (loaded) {
+      getOrCreateAdsgramController(adsgramBlockId);
+    }
+  });
 }
 
 export interface RewardedAdRunResult {
@@ -158,22 +242,31 @@ function runAndroidYandexRewardedAd(): Promise<'rewarded' | 'cancelled' | 'no_fi
 export async function runRewardedAd(options?: {
   onCountdownTick?: (secondsLeft: number) => void;
 }): Promise<RewardedAdRunResult> {
-  const adsgramBlockId = String(import.meta.env?.VITE_ADSGRAM_BLOCK_ID || '').trim();
+  const adsgramBlockId = getConfiguredAdsgramBlockId();
 
-  if (telegram.isActive() && adsgramBlockId) {
-    const loaded = await ensureAdsgramScriptLoaded();
+  if (isTelegramAdContext() && adsgramBlockId) {
+    const loaded =
+      Boolean(window.Adsgram?.init) || (await ensureAdsgramScriptLoaded());
     if (loaded && window.Adsgram) {
       try {
-        const controller = window.Adsgram.init({ blockId: adsgramBlockId });
+        const controller =
+          getOrCreateAdsgramController(adsgramBlockId) ||
+          window.Adsgram.init({ blockId: adsgramBlockId });
         const result = await controller.show();
         if (result && result.done && !result.error) {
           return { ok: true, provider: 'adsgram' };
         }
+        if (result?.error) {
+          adsgramControllers.delete(adsgramBlockId);
+          return { ok: false, provider: 'adsgram', error: 'no_fill' };
+        }
         return { ok: false, provider: 'adsgram', error: 'cancelled' };
       } catch {
+        adsgramControllers.delete(adsgramBlockId);
         return { ok: false, provider: 'adsgram', error: 'no_fill' };
       }
     }
+    return { ok: false, provider: 'adsgram', error: 'unavailable' };
   }
 
   if (

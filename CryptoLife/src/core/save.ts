@@ -513,6 +513,7 @@ export function hydrateState(
       ? parsed.state.unlockedAvatars.filter((x): x is string => typeof x === 'string')
       : [],
     adminRevision: Math.max(0, Math.floor(Number(parsed.state.adminRevision) || 0)),
+    saveSeq: Math.max(0, Math.floor(Number(parsed.state.saveSeq) || 0)),
     syndicateId:
       typeof parsed.state.syndicateId === 'string' &&
       !['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale'].includes(parsed.state.syndicateId) &&

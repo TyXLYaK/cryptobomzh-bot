@@ -447,11 +447,18 @@ export default function App() {
   const persistLocalOnly = useCallback((nextState: GameState, nextCoins: Coin[]) => {
     if (isSavingFrozen()) return;
     try {
-      const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
       if (authGateBlockedRef.current) {
         // While on the login gate or hydrating cloud save, never overwrite local save owner or push Day-1 to server.
         return;
       }
+      const nextSeq =
+        Math.max(
+          Math.floor(Number(stateRef.current.saveSeq) || 0),
+          Math.floor(Number(nextState.saveSeq) || 0)
+        ) + 1;
+      const stampedState: GameState = { ...nextState, saveSeq: nextSeq };
+      stateRef.current = stampedState;
+      const serialized = JSON.stringify(buildBundle(stampedState, nextCoins));
       localStorage.setItem(getActiveSaveStorageKey(), serialized);
       const uid = getAuthUserId();
       if (uid) setLocalSaveOwnerUserId(uid);
@@ -466,17 +473,24 @@ export default function App() {
     (nextState: GameState, nextCoins: Coin[], immediateSync = false) => {
       if (isSavingFrozen()) return;
       try {
-        const serialized = JSON.stringify(buildBundle(nextState, nextCoins));
         if (authGateBlockedRef.current) {
           // While on the login gate or hydrating cloud save, never overwrite local save owner or push Day-1 to server.
           return;
         }
+        const nextSeq =
+          Math.max(
+            Math.floor(Number(stateRef.current.saveSeq) || 0),
+            Math.floor(Number(nextState.saveSeq) || 0)
+          ) + 1;
+        const stampedState: GameState = { ...nextState, saveSeq: nextSeq };
+        stateRef.current = stampedState;
+        const serialized = JSON.stringify(buildBundle(stampedState, nextCoins));
         localStorage.setItem(getActiveSaveStorageKey(), serialized);
         const uid = getAuthUserId();
         if (uid) setLocalSaveOwnerUserId(uid);
         const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
         telegram.saveCloud(regionCloudKey, serialized, immediateSync);
-        queueSync(buildSyncPayload(nextState, nextCoins), immediateSync);
+        queueSync(buildSyncPayload(stampedState, nextCoins), immediateSync);
       } catch {
         // Ignore storage quota issues
       }
@@ -924,7 +938,7 @@ export default function App() {
   const tgServerGateActive = telegram.isActive() && tgServerPromptState !== 'done';
   const showStartupAuthGate =
     !telegram.isActive() && !authGatePassed && (!social.sessionReady || social.hydratingAuth);
-  authGateBlockedRef.current = showStartupAuthGate || tgServerGateActive;
+  authGateBlockedRef.current = showStartupAuthGate || tgServerGateActive || social.hydratingAuth;
 
   useEffect(() => {
     if (telegram.isActive()) return;
@@ -1907,9 +1921,19 @@ export default function App() {
         state: rawState as Partial<GameState>,
         coins: coinsRef.current,
       });
-      stateRef.current = hydrated.state;
-      setState(hydrated.state);
-      persistLocalOnly(hydrated.state, coinsRef.current);
+      const prevUi = stateRef.current;
+      const mergedState: GameState = {
+        ...hydrated.state,
+        activeTab: prevUi.activeTab,
+        marketTradeTab: prevUi.marketTradeTab,
+        citySubtab: prevUi.citySubtab,
+        socialSubtab: prevUi.socialSubtab,
+        clanSubtab: prevUi.clanSubtab,
+        saveSeq: Math.max(Math.floor(Number(prevUi.saveSeq) || 0), Math.floor(Number(hydrated.state.saveSeq) || 0)),
+      };
+      stateRef.current = mergedState;
+      setState(mergedState);
+      persistLocalOnly(mergedState, coinsRef.current);
     },
     [persistLocalOnly]
   );
@@ -2236,6 +2260,7 @@ export default function App() {
       referral: state.referral,
       donate: state.donate,
       adminRevision: state.adminRevision,
+      saveSeq: state.saveSeq,
     };
     const freshCoins = createInitialCoins();
     stateRef.current = freshState;

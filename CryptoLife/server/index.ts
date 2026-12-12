@@ -1181,7 +1181,10 @@ const server = Bun.serve({
           const existingHasProgress =
             Number(existingState.day || 1) >= 2 ||
             Number(existingStats.tradesCount || 0) >= 2 ||
+            Number(existingStats.p2pDealsCount || 0) >= 1 ||
             Number(existingStats.jobsDone || 0) >= 1 ||
+            (Array.isArray(existingState.seasonPassClaimedFree) && existingState.seasonPassClaimedFree.length > 0) ||
+            Number(existingState.balance || 0) > 150 ||
             Boolean(existingState.tutorialDone);
           const incomingStats =
             snapshotState.stats && typeof snapshotState.stats === 'object'

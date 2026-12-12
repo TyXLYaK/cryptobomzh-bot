@@ -640,4 +640,118 @@ describe('server authoritative sync verification', () => {
     expect(verifiedRollover.ok).toBe(true);
     expect(verifiedRollover.verifiedState.seasonPassClaimedFree).toEqual([1]);
   });
+
+  test('closing profitable futures (> $4k PnL) at capped tradeHistory & midnight daily reset pass while forged bonus points fail', () => {
+    const nowMs = Date.UTC(2026, 11, 1, 0, 5, 0);
+    const baseCoins = createInitialCoins();
+    const btcPrice = baseCoins.find((c) => c.id === 'BTC')?.price || 50_000;
+
+    // Capped 30-item tradeHistory from earlier trades
+    const cappedHistory = Array.from({ length: 30 }, (_, idx) => ({
+      id: `tr_old_${30 - idx}`,
+      ts: nowMs - (idx + 1) * 60_000,
+      coinId: 'BTC',
+      type: 'spot_buy',
+      summary: 'Bought BTC',
+      pnl: 0,
+    }));
+
+    // Existing state ALREADY reflects unrealized PnL inside futuresPos before closing & midnight date rolled
+    const existingWithOpenFutures = {
+      ...createInitialState(),
+      balance: 2_000,
+      seasonStartNetWorth: 100,
+      seasonBonusPoints: 100,
+      dailyTournamentDate: '2026-11-30',
+      dailyTournamentPnl: 0,
+      dailyQuestDate: '2026-11-30',
+      claimedDailyTaskIds: ['dt_1', 'dt_2', 'dt_3', 'dt_4'],
+      dailyStats: {
+        tradesToday: 12,
+        jobsToday: 5,
+        p2pDealsToday: 1,
+        p2pUserOrdersToday: 0,
+        minigamesToday: 1,
+      },
+      stats: { tradesCount: 40, jobsDone: 15, p2pDealsCount: 2, futuresOpened: 8 },
+      tradeHistory: cappedHistory,
+      futuresPos: {
+        coinId: 'BTC',
+        side: 'long',
+        entryPrice: btcPrice * 0.5,
+        margin: 1_500,
+        leverage: 3,
+        tpPct: null,
+        slPct: null,
+      },
+    };
+
+    // Midnight rolled ('2026-11-30' -> '2026-12-01'), futures closed (+$4,500 PnL, nwDelta ≈ 0),
+    // head of capped 30-item tradeHistory shifts, seasonBonusPoints jumps +1200 legitimately
+    const nextAfterCloseAndMidnight = {
+      ...existingWithOpenFutures,
+      balance: 8_000,
+      futuresPos: null,
+      dailyQuestDate: '2026-12-01',
+      claimedDailyTaskIds: [],
+      dailyStats: {
+        tradesToday: 1,
+        jobsToday: 0,
+        p2pDealsToday: 0,
+        p2pUserOrdersToday: 0,
+        minigamesToday: 0,
+      },
+      dailyTournamentDate: '2026-12-01',
+      dailyTournamentPnl: 4_500,
+      seasonBonusPoints: 1_300,
+      tradeHistory: [
+        {
+          id: 'tr_fut_close_big',
+          ts: nowMs - 1_000,
+          coinId: 'BTC',
+          type: 'futures_close',
+          summary: 'Closed BTC long +$4500',
+          pnl: 4_500,
+        },
+        ...cappedHistory.slice(0, 29),
+      ],
+    };
+
+    const legitClose = sanitizeAndVerifySync({
+      existingState: existingWithOpenFutures,
+      existingCoins: baseCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: nextAfterCloseAndMidnight,
+      incomingCoins: baseCoins,
+      isInClan: true,
+      nowMs,
+    });
+    expect(legitClose.ok).toBe(true);
+    expect(legitClose.verifiedState.futuresPos).toBeNull();
+    expect(Number(legitClose.verifiedState.seasonBonusPoints)).toBe(1_300);
+
+    // Forged raw seasonBonusPoints without any trade/exposure activity must still be blocked
+    const idleBaseline = {
+      ...createInitialState(),
+      balance: 250,
+      seasonStartNetWorth: 100,
+      seasonBonusPoints: 0,
+      stats: { tradesCount: 2, jobsDone: 1, p2pDealsCount: 0, futuresOpened: 0 },
+    };
+    const forgedBonus = sanitizeAndVerifySync({
+      existingState: idleBaseline,
+      existingCoins: baseCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...idleBaseline,
+        seasonBonusPoints: 2_000,
+      },
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forgedBonus.ok).toBe(false);
+    expect(forgedBonus.reason).toBe('invalid_payload_values');
+  });
 });
+

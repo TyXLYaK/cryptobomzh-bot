@@ -1033,6 +1033,40 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(tgSrc.includes('chunks.length > 12')).toBe(true);
     expect(tgSrc.includes('Math.min(12, Math.max(0, Number(meta.n || 0)))')).toBe(true);
   });
+
+  test('Telegram dynamic App boot, Adsgram preload/retry, saveSeq monotonic sync, and Edge acActivityDelta stay intact', async () => {
+    const [mainSrc, adsSrc, socialSyncSrc, appSrc, edgeSrc, serverSrc] = await Promise.all([
+      readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/ads.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+    ]);
+
+    // main.tsx must dynamically import App.tsx AFTER ensureTelegramSdkIfMiniApp() settles
+    expect(mainSrc.includes("await import('./App.tsx')")).toBe(true);
+    expect(/^import\s+App\s+from\s+['"]\.\/App/m.test(mainSrc)).toBe(false);
+
+    // ads.ts exports preloadAdsgramSdk and clears failed script promise so retries recover
+    expect(adsSrc.includes('export function preloadAdsgramSdk')).toBe(true);
+    expect(adsSrc.includes('adsgramScriptPromise = null;')).toBe(true);
+
+    // useSocialSync preloads Adsgram in Telegram and compares monotonic saveSeq with clock-skew grace
+    expect(socialSyncSrc.includes('preloadAdsgramSdk()')).toBe(true);
+    expect(socialSyncSrc.includes('remoteSaveSeq')).toBe(true);
+    expect(socialSyncSrc.includes('localSaveSeq')).toBe(true);
+
+    // App.tsx blocks saves during social.hydratingAuth and increments monotonic saveSeq
+    expect(appSrc.includes('authGateBlockedRef.current = showStartupAuthGate || tgServerGateActive || social.hydratingAuth')).toBe(true);
+    expect(appSrc.includes('saveSeq: nextSeq')).toBe(true);
+
+    // Server /sync Day-1 overwrite guard and Edge acActivityDelta remain synchronized
+    expect(serverSrc.includes('Number(existingStats.p2pDealsCount || 0) >= 1')).toBe(true);
+    expect(edgeSrc.includes('function acActivityDelta(')).toBe(true);
+    expect(edgeSrc.includes('Number(existingStats.p2pDealsCount || 0) >= 1')).toBe(true);
+  });
 });
+
 
 

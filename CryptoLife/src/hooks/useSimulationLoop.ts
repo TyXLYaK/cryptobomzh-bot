@@ -699,8 +699,8 @@ export function useSimulationLoop({
         return;
       }
 
-      // If connected to server recently (< 10s), stay synced to server feed without local drift
-      if (sm.connected && tickNowMs - sm.lastContactMs < 10_000) {
+      // If connected to server recently (< 30s), stay synced to server feed without local drift
+      if (sm.connected && tickNowMs - sm.lastContactMs < 30_000) {
         return;
       }
 
@@ -819,7 +819,7 @@ export function useSimulationLoop({
       let nextNewsHistory = prevS.newsHistory;
 
       const serverNewsActive =
-        serverMarketRef.current.connected && tickNowMs - serverMarketRef.current.lastContactMs < 10_000;
+        serverMarketRef.current.connected && tickNowMs - serverMarketRef.current.lastContactMs < 30_000;
       if (!serverNewsActive) {
         if (nextNewsSec <= 0) {
           pendingNewsShockRef.current = true;

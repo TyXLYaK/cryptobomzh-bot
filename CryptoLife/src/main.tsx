@@ -1,5 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
 import './index.css';
 import { reloadOnceForChunkError } from './utils/lazyRetry';
 
@@ -22,19 +21,44 @@ function loadFontsAsync() {
   }
 }
 
+function looksLikeTelegramLaunch(): boolean {
+  try {
+    const w = window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean };
+      Telegram?: { WebApp?: unknown };
+      TelegramWebviewProxy?: unknown;
+      TelegramGameProxy?: unknown;
+      TelegramGameProxy_receiveEvent?: unknown;
+      external?: { notify?: unknown };
+    };
+    if (w.Capacitor?.isNativePlatform?.()) return false;
+    if (w.Telegram?.WebApp) return true;
+    const href = window.location.href || '';
+    const ref = document.referrer || '';
+    const ua = navigator.userAgent || '';
+    return (
+      Boolean(w.TelegramWebviewProxy) ||
+      Boolean(w.TelegramGameProxy) ||
+      Boolean(w.TelegramGameProxy_receiveEvent) ||
+      Boolean(w.external && 'notify' in w.external) ||
+      /[?&#]tgWebApp(?:Data|Version|Platform|StartParam)=/i.test(href) ||
+      /telegram\.org|t\.me/i.test(ref) ||
+      /Telegram/i.test(ua) ||
+      (window.self !== window.top && /tgWebApp/i.test(href))
+    );
+  } catch {
+    return false;
+  }
+}
+
 // Only load Telegram Mini App SDK when actually launched inside Telegram;
 // prevents APK and mobile browsers in restricted networks from hanging on telegram.org
 function ensureTelegramSdkIfMiniApp(): Promise<void> {
   const w = window as unknown as {
     Telegram?: { WebApp?: unknown };
-    TelegramWebviewProxy?: unknown;
   };
   if (w.Telegram?.WebApp) return Promise.resolve();
-
-  const href = window.location.href || '';
-  const insideTelegram =
-    Boolean(w.TelegramWebviewProxy) || /[?&#]tgWebApp(?:Data|Version|Platform)=/i.test(href);
-  if (!insideTelegram) return Promise.resolve();
+  if (!looksLikeTelegramLaunch()) return Promise.resolve();
 
   return new Promise((resolve) => {
     let settled = false;
@@ -43,7 +67,7 @@ function ensureTelegramSdkIfMiniApp(): Promise<void> {
       settled = true;
       resolve();
     };
-    const timer = window.setTimeout(finish, 1200);
+    const timer = window.setTimeout(finish, 3500);
     const script = document.createElement('script');
     script.src = 'https://telegram.org/js/telegram-web-app.js';
     script.async = true;
@@ -60,6 +84,7 @@ function ensureTelegramSdkIfMiniApp(): Promise<void> {
 }
 
 loadFontsAsync();
-void ensureTelegramSdkIfMiniApp().then(() => {
+void ensureTelegramSdkIfMiniApp().then(async () => {
+  const { default: App } = await import('./App.tsx');
   createRoot(document.getElementById('root')!).render(<App />);
 });

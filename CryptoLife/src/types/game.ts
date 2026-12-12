@@ -849,6 +849,7 @@ export interface GameState {
   seenFeatureTutorials: FeatureUnlockId[];
   storySeenIds: string[];
   adminRevision?: number;
+  saveSeq?: number;
   lastPassiveAtMs?: number;
   lastSpotTradeAtMs?: number;
   p2pTrust?: {

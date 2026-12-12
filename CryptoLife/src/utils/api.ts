@@ -137,8 +137,10 @@ export function getAvailableServerRegions(): ServerRegion[] {
 
 function isRunningInsideTelegramWebApp(): boolean {
   try {
-    const w = window as unknown as { Telegram?: { WebApp?: { initData?: string } } };
-    return Boolean(w?.Telegram?.WebApp?.initData);
+    const w = window as unknown as {
+      Telegram?: { WebApp?: { initData?: string; initDataUnsafe?: { user?: unknown } } };
+    };
+    return Boolean(w?.Telegram?.WebApp?.initData || w?.Telegram?.WebApp?.initDataUnsafe?.user);
   } catch {
     return false;
   }

@@ -2103,12 +2103,17 @@ function acMetrics(stateObj: Record<string, unknown>, coins: Array<{ id: string;
 function acActivity(stateObj: Record<string, unknown>): number {
   const stats = acObj(stateObj.stats) || {};
   const daily = acObj(stateObj.dailyStats) || {};
+  const weekly = acObj(stateObj.weeklyStats) || {};
   return (
     Math.max(0, Number(stats.tradesCount) || 0) +
     Math.max(0, Number(stats.futuresOpened) || 0) +
     Math.max(0, Number(stats.p2pDealsCount) || 0) +
     Math.max(0, Number(stats.streetEventsResolved) || 0) +
+    Math.max(0, Number(stats.mafiaGames) || 0) +
+    Math.max(0, Number(stats.battleshipGames) || 0) +
+    Math.max(0, Number(stats.raceGames) || 0) +
     Math.max(0, Number(daily.jobsToday) || 0) +
+    Math.max(0, Number(weekly.jobsWeek) || 0) +
     (Array.isArray(stateObj.optionHistory) ? stateObj.optionHistory.length : 0) +
     (Array.isArray(stateObj.listingHistory) ? stateObj.listingHistory.length : 0) +
     (Array.isArray(stateObj.copyHistory) ? stateObj.copyHistory.length : 0) +
@@ -2116,6 +2121,94 @@ function acActivity(stateObj: Record<string, unknown>): number {
     (Array.isArray(stateObj.crashBetHistory) ? stateObj.crashBetHistory.length : 0) +
     (Array.isArray(stateObj.claimedDailyTaskIds) ? stateObj.claimedDailyTaskIds.length : 0) +
     Math.max(0, Math.floor(Number(stateObj.rngCounter) || 0))
+  );
+}
+
+function acHistHeadId(arr: unknown): string {
+  if (!Array.isArray(arr) || arr.length === 0) return '';
+  const head = acObj(arr[0]);
+  return typeof head?.id === 'string' ? head.id : '';
+}
+
+function acActivityDelta(prev: Record<string, unknown>, next: Record<string, unknown>): number {
+  const prevStats = acObj(prev.stats) || {};
+  const nextStats = acObj(next.stats) || {};
+  const prevDaily = acObj(prev.dailyStats) || {};
+  const nextDaily = acObj(next.dailyStats) || {};
+  const prevWeekly = acObj(prev.weeklyStats) || {};
+  const nextWeekly = acObj(next.weeklyStats) || {};
+
+  const posDiff = (a: unknown, b: unknown) =>
+    Math.max(0, Math.floor(Number(b) || 0) - Math.floor(Number(a) || 0));
+
+  const dailyDateChanged =
+    Boolean(prev.dailyQuestDate) &&
+    typeof next.dailyQuestDate === 'string' &&
+    next.dailyQuestDate !== prev.dailyQuestDate;
+  const weeklyKeyChanged =
+    Boolean(prev.weeklyQuestKey) &&
+    typeof next.weeklyQuestKey === 'string' &&
+    next.weeklyQuestKey !== prev.weeklyQuestKey;
+
+  const dailyDelta = dailyDateChanged
+    ? Math.max(0, Math.floor(Number(nextDaily.jobsToday) || 0)) +
+      Math.max(0, Math.floor(Number(nextDaily.tradesToday) || 0)) +
+      Math.max(0, Math.floor(Number(nextDaily.p2pDealsToday) || 0)) +
+      Math.max(0, Math.floor(Number(nextDaily.minigamesToday) || 0)) +
+      (Array.isArray(next.claimedDailyTaskIds) ? next.claimedDailyTaskIds.length : 0)
+    : posDiff(prevDaily.jobsToday, nextDaily.jobsToday) +
+      posDiff(prevDaily.tradesToday, nextDaily.tradesToday) +
+      posDiff(prevDaily.p2pDealsToday, nextDaily.p2pDealsToday) +
+      posDiff(prevDaily.minigamesToday, nextDaily.minigamesToday) +
+      posDiff(
+        Array.isArray(prev.claimedDailyTaskIds) ? prev.claimedDailyTaskIds.length : 0,
+        Array.isArray(next.claimedDailyTaskIds) ? next.claimedDailyTaskIds.length : 0
+      );
+
+  const weeklyDelta = weeklyKeyChanged
+    ? Math.max(0, Math.floor(Number(nextWeekly.tradesWeek) || 0)) +
+      Math.max(0, Math.floor(Number(nextWeekly.jobsWeek) || 0)) +
+      Math.max(0, Math.floor(Number(nextWeekly.p2pWeek) || 0)) +
+      Math.max(0, Math.floor(Number(nextWeekly.minigamesWeek) || 0))
+    : posDiff(prevWeekly.tradesWeek, nextWeekly.tradesWeek) +
+      posDiff(prevWeekly.jobsWeek, nextWeekly.jobsWeek) +
+      posDiff(prevWeekly.p2pWeek, nextWeekly.p2pWeek) +
+      posDiff(prevWeekly.minigamesWeek, nextWeekly.minigamesWeek);
+
+  const histDelta = (key: string) => {
+    const pArr = Array.isArray(prev[key]) ? prev[key] : [];
+    const nArr = Array.isArray(next[key]) ? next[key] : [];
+    const lenGain = Math.max(0, nArr.length - pArr.length);
+    if (lenGain > 0) return lenGain;
+    const pHead = acHistHeadId(pArr);
+    const nHead = acHistHeadId(nArr);
+    return nHead && nHead !== pHead ? 1 : 0;
+  };
+
+  const closedPosDelta =
+    (acObj(prev.futuresPos) && !acObj(next.futuresPos) ? 1 : 0) +
+    (acObj(prev.activeOption) && !acObj(next.activeOption) ? 1 : 0) +
+    (acObj(prev.activeListing) && !acObj(next.activeListing) ? 1 : 0) +
+    (acObj(prev.activeCopy) && !acObj(next.activeCopy) ? 1 : 0) +
+    (posDiff(prev.listingLastSettledRoundId, next.listingLastSettledRoundId) > 0 ? 1 : 0);
+
+  return (
+    posDiff(prevStats.tradesCount, nextStats.tradesCount) +
+    posDiff(prevStats.futuresOpened, nextStats.futuresOpened) +
+    posDiff(prevStats.p2pDealsCount, nextStats.p2pDealsCount) +
+    posDiff(prevStats.streetEventsResolved, nextStats.streetEventsResolved) +
+    posDiff(prevStats.mafiaGames, nextStats.mafiaGames) +
+    posDiff(prevStats.battleshipGames, nextStats.battleshipGames) +
+    posDiff(prevStats.raceGames, nextStats.raceGames) +
+    posDiff(prev.rngCounter, next.rngCounter) +
+    dailyDelta +
+    weeklyDelta +
+    histDelta('tradeHistory') +
+    histDelta('optionHistory') +
+    histDelta('listingHistory') +
+    histDelta('copyHistory') +
+    histDelta('crashBetHistory') +
+    closedPosDelta
   );
 }
 
@@ -2203,7 +2296,7 @@ function sanitizeAndVerifySync(input: {
       if (!Number.isFinite(rp) || rp <= 0 || rp < floor * 0.75 || rp > ceiling * 1.25) {
         flag('invalid_payload_values');
       } else if (corridor && !isAdmin && dtSinceExistingSec <= 120) {
-        if (rp < corridor.min * 0.92 || rp > corridor.max * 1.08) {
+        if (rp < corridor.min * 0.78 || rp > corridor.max * 1.25) {
           flag('price_tamper_detected');
         }
       }
@@ -2656,7 +2749,7 @@ function sanitizeAndVerifySync(input: {
         String(prevFut.coinId || '') !== fCoin ||
         Math.abs((Number(prevFut.entryPrice) || 0) - fEntry) > 1e-8;
       const corridor = authMarket.corridors[fCoin as MarketCoinId];
-      if (isNewOrChangedFut && corridor && (fEntry < corridor.min * 0.96 || fEntry > corridor.max * 1.04)) {
+      if (isNewOrChangedFut && corridor && (fEntry < corridor.min * 0.85 || fEntry > corridor.max * 1.15)) {
         flag('forged_trade_price');
         nextState.futuresPos = null;
       }
@@ -2741,7 +2834,7 @@ function sanitizeAndVerifySync(input: {
       nextState.activeOption = null;
     } else if (authMarket && !isAdmin && AC_VALID_COIN_SET.has(oCoin) && Number.isFinite(oEntry) && oEntry > 0) {
       const corridor = authMarket.corridors[oCoin as MarketCoinId];
-      if (corridor && (oEntry < corridor.min * 0.96 || oEntry > corridor.max * 1.04)) {
+      if (corridor && (oEntry < corridor.min * 0.85 || oEntry > corridor.max * 1.15)) {
         flag('forged_trade_price');
         nextState.activeOption = null;
       }
@@ -2846,9 +2939,7 @@ function sanitizeAndVerifySync(input: {
     if (safeDay > prevDay && safeDay - prevDay > Math.max(4, Math.ceil(dtSec / 60) + 3)) {
       flag('time_warp_detected');
     }
-    const prevAct = acActivity(existing);
-    const nextAct = acActivity(nextState);
-    const actDelta = Math.max(0, nextAct - prevAct);
+    const actDelta = acActivityDelta(existing, nextState);
     const nwDelta = nextMetrics.netWorth - prevMetrics.netWorth;
     const prevExposed =
       prevMetrics.holdingsSum > 0 ||
@@ -2858,24 +2949,53 @@ function sanitizeAndVerifySync(input: {
       (Array.isArray(existing.spotLimitOrders) && existing.spotLimitOrders.length > 0) ||
       (Array.isArray(existing.userP2pOrders) && existing.userP2pOrders.length > 0);
 
+    const existingInvMap = new Map<string, { qualified: boolean; rewardClaimed: boolean }>();
+    if (existingRef && Array.isArray(existingRef.invitees)) {
+      for (const rawInv of existingRef.invitees) {
+        const inv = acObj(rawInv);
+        if (inv && typeof inv.id === 'string') {
+          existingInvMap.set(inv.id, {
+            qualified: Boolean(inv.qualified),
+            rewardClaimed: Boolean(inv.rewardClaimed),
+          });
+        }
+      }
+    }
+    let verifiedNewInvClaimCount = 0;
+    if (Array.isArray(incomingRef.invitees)) {
+      for (const rawInv of incomingRef.invitees) {
+        const inv = acObj(rawInv);
+        const iid = inv && typeof inv.id === 'string' ? inv.id : '';
+        const prevInv = iid ? existingInvMap.get(iid) : undefined;
+        if (inv && prevInv && prevInv.qualified && !prevInv.rewardClaimed && Boolean(inv.rewardClaimed)) {
+          verifiedNewInvClaimCount += 1;
+        }
+      }
+    }
+    const cappedNewInvClaims = Math.min(3, verifiedNewInvClaimCount);
+    const acAllowedReferralBonusPts = cappedNewInvClaims * 120;
+    const acAllowedReferralCash = cappedNewInvClaims * 200;
+
     const prevBonusPts = Math.max(0, Number(existing.seasonBonusPoints) || 0);
     const nextBonusPts = Math.max(0, Number(nextState.seasonBonusPoints) || 0);
     const bonusDelta = nextBonusPts - prevBonusPts;
     const prevClanContrib = Math.max(0, Number(existing.clanContribTotal) || 0);
     const nextClanContrib = Math.max(0, Number(nextState.clanContribTotal) || 0);
     const clanContribDelta = Math.max(0, nextClanContrib - prevClanContrib);
-    const tradeClanBonusAllowance =
-      actDelta === 0 && clanContribDelta === 0
-        ? 0
-        : Math.min(
-            500,
-            Math.round(Math.max(0, nwDelta) * 0.35 + clanContribDelta * 0.25) + (actDelta > 0 ? 40 : 10)
-          );
-    const maxAllowedBonusDelta = acAllowedWeeklySeasonPts + tradeClanBonusAllowance;
+    const hasTradeOrExposureAct = actDelta > 0 || clanContribDelta > 0 || prevExposed;
+    const realizedProfitBase = Math.max(0, nwDelta, prevExposed ? prevMetrics.grossAssets * 2 : 0);
+    const tradeClanBonusAllowance = !hasTradeOrExposureAct
+      ? 0
+      : Math.min(
+          25_000,
+          Math.round(realizedProfitBase * 0.55 + clanContribDelta * 0.25) +
+            (actDelta > 0 || prevExposed ? 60 : 15)
+        );
+    const maxAllowedBonusDelta = acAllowedWeeklySeasonPts + acAllowedReferralBonusPts + tradeClanBonusAllowance;
     if (bonusDelta > maxAllowedBonusDelta) {
       if (
-        bonusDelta > maxAllowedBonusDelta + (actDelta === 0 && clanContribDelta === 0 ? 5 : 500) ||
-        (actDelta === 0 && clanContribDelta === 0 && bonusDelta - acAllowedWeeklySeasonPts > 5)
+        bonusDelta > maxAllowedBonusDelta + (!hasTradeOrExposureAct ? 5 : 500) ||
+        (!hasTradeOrExposureAct && bonusDelta - acAllowedWeeklySeasonPts - acAllowedReferralBonusPts > 5)
       ) {
         flag('invalid_payload_values');
       }
@@ -2938,6 +3058,7 @@ function sanitizeAndVerifySync(input: {
       acAllowedStreakCash +
       acAllowedRolloverCash +
       acAllowedDailyTournamentCash +
+      acAllowedReferralCash +
       acAllowedPassCash +
       acAllowedCareerCash;
 
@@ -6283,7 +6404,10 @@ Deno.serve(async (request) => {
         const existingHasProgress =
           Number(existingState.day || 1) >= 2 ||
           Number(existingStats.tradesCount || 0) >= 2 ||
+          Number(existingStats.p2pDealsCount || 0) >= 1 ||
           Number(existingStats.jobsDone || 0) >= 1 ||
+          (Array.isArray(existingState.seasonPassClaimedFree) && existingState.seasonPassClaimedFree.length > 0) ||
+          Number(existingState.balance || 0) > 150 ||
           Boolean(existingState.tutorialDone);
         const incomingStats =
           snapshotState.stats && typeof snapshotState.stats === 'object'

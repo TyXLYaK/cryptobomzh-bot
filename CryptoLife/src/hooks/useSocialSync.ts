@@ -75,6 +75,7 @@ import {
   getSeasonClockState,
   hasClan,
 } from '../utils/gameEngine';
+import { preloadAdsgramSdk } from '../utils/ads';
 import { soundFx, type SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 
@@ -141,7 +142,9 @@ export function useSocialSync({
   const deferAutoAuthRef = useRef(deferAutoAuth);
   deferAutoAuthRef.current = deferAutoAuth;
   const [sessionReady, setSessionReady] = useState(() => hasSession());
-  const [hydratingAuth, setHydratingAuth] = useState(false);
+  const [hydratingAuth, setHydratingAuth] = useState(
+    () => !deferAutoAuth && (telegram.isActive() || hasSession())
+  );
   const [chatChannel, setChatChannel] = useState<'global' | 'clan' | 'dm'>('global');
   const [dmThreads, setDmThreads] = useState<DmThread[]>([]);
   const [dmUnreadCount, setDmUnreadCount] = useState(0);
@@ -270,6 +273,17 @@ export function useSocialSync({
             : {};
         const remoteAdminRev = Math.floor(Number(remoteStateObj?.adminRevision) || 0);
         const localAdminRev = Math.floor(Number(stateRef.current.adminRevision) || 0);
+        const localSaveSeq = Math.max(0, Math.floor(Number(stateRef.current.saveSeq) || 0));
+        const remoteSaveSeq = Math.max(0, Math.floor(Number(remoteStateObj?.saveSeq) || 0));
+        const remoteDonateObj =
+          remoteStateObj?.donate && typeof remoteStateObj.donate === 'object'
+            ? (remoteStateObj.donate as Record<string, unknown>)
+            : null;
+        const remoteChargeIds = Array.isArray(remoteDonateObj?.claimedChargeIds)
+          ? remoteDonateObj.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+          : [];
+        const localChargeSet = new Set(stateRef.current.donate?.claimedChargeIds || []);
+        const serverHasMissingChargeIds = remoteChargeIds.some((cid) => !localChargeSet.has(cid));
         const localPassClaimed =
           (stateRef.current.seasonPassClaimedFree?.length || 0) +
           (stateRef.current.seasonPassClaimedPro?.length || 0) +
@@ -313,21 +327,35 @@ export function useSocialSync({
           remoteStateObj &&
             (Number(remoteStateObj.day || 1) > 1 ||
               Number(remoteStatsObj.tradesCount || 0) > 0 ||
+              Number(remoteStatsObj.p2pDealsCount || 0) > 0 ||
               Number(remoteStatsObj.jobsDone || 0) > 0 ||
               remotePassClaimed > 0 ||
               Boolean(remoteStateObj.tutorialDone) ||
               Number(remoteStateObj.balance || 0) > 150)
         );
 
-        // Always prefer the cloud save when logging into an account whose ID does not match local cache,
-        // or when the cloud save is newer / has real progress over an untouched Day-1 local state.
+        // Compare monotonic saveSeq first so device clock skew or an interrupted background sync
+        // never overwrites newer local progress on the same account; fall back to a 10s timestamp
+        // buffer for legacy saves without saveSeq.
+        const bothHaveSeq = localSaveSeq > 0 && remoteSaveSeq > 0;
+        const remoteNewerByOrderOrClock = bothHaveSeq
+          ? remoteSaveSeq > localSaveSeq ||
+            (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 10_000)
+          : remoteSaveSeq > 0 && localSaveSeq === 0
+            ? true
+            : localSaveSeq > 0 && remoteSaveSeq === 0
+              ? false
+              : remoteSavedAtMs > localSavedAtMs + 10_000;
+
         const shouldAdoptRemote =
           Boolean(remote) &&
-          (!isSameOwner ||
-            remoteSavedAtMs >= localSavedAtMs ||
+          (isDifferentOwner ||
             remoteAdminRev > localAdminRev ||
+            serverHasMissingChargeIds ||
             (remoteHasProgress && !localHasProgress) ||
-            (mode === 'login' && (localUntouched || !localHasProgress)));
+            (mode === 'login' && (localUntouched || !localHasProgress)) ||
+            (!isSameOwner && localUntouched) ||
+            remoteNewerByOrderOrClock);
 
         let loadedRemote = false;
 
@@ -542,32 +570,39 @@ export function useSocialSync({
   const authenticateTelegramNow = useCallback(
     async (mode: 'auto' | 'login' = 'login'): Promise<boolean> => {
       const mySeq = ++autoAuthSeqRef.current;
-      const initData = telegram.getInitData();
-      const retryDelays = initData ? [0, 1500, 3000, 5000] : [0];
-      let authenticated = hasSession();
-      for (let i = 0; i < retryDelays.length && !authenticated; i++) {
-        if (autoAuthSeqRef.current !== mySeq) return false;
-        if (retryDelays[i] > 0) {
-          await new Promise((r) => window.setTimeout(r, retryDelays[i]));
+      setHydratingAuth(true);
+      try {
+        const initData = telegram.getInitData();
+        const retryDelays = initData ? [0, 1500, 3000, 5000] : [0];
+        let authenticated = hasSession();
+        for (let i = 0; i < retryDelays.length && !authenticated; i++) {
           if (autoAuthSeqRef.current !== mySeq) return false;
+          if (retryDelays[i] > 0) {
+            await new Promise((r) => window.setTimeout(r, retryDelays[i]));
+            if (autoAuthSeqRef.current !== mySeq) return false;
+          }
+          authenticated = await auth(
+            initData,
+            telegram.getUserInfo()?.displayName,
+            extractIncomingTrafficSource(telegram.getStartParam())
+          );
         }
-        authenticated = await auth(
-          initData,
-          telegram.getUserInfo()?.displayName,
-          extractIncomingTrafficSource(telegram.getStartParam())
-        );
-      }
-      if (autoAuthSeqRef.current !== mySeq || (!authenticated && !hasSession())) {
+        if (autoAuthSeqRef.current !== mySeq || (!authenticated && !hasSession())) {
+          return false;
+        }
+        const cloudPromise = loadCloudForActiveRegion();
+        cloudLoadPromiseRef.current = cloudPromise;
+        await hydrateAfterAuth(mode, cloudPromise, () => autoAuthSeqRef.current !== mySeq);
+        if (autoAuthSeqRef.current === mySeq && hasSession()) {
+          onAutoAuthenticatedRef.current?.();
+          return true;
+        }
         return false;
+      } finally {
+        if (autoAuthSeqRef.current === mySeq) {
+          setHydratingAuth(false);
+        }
       }
-      const cloudPromise = loadCloudForActiveRegion();
-      cloudLoadPromiseRef.current = cloudPromise;
-      await hydrateAfterAuth(mode, cloudPromise, () => autoAuthSeqRef.current !== mySeq);
-      if (autoAuthSeqRef.current === mySeq && hasSession()) {
-        onAutoAuthenticatedRef.current?.();
-        return true;
-      }
-      return false;
     },
     [hydrateAfterAuth, loadCloudForActiveRegion]
   );
@@ -577,11 +612,18 @@ export function useSocialSync({
     telegram.init(() => {
       onTelegramBackRef.current();
     });
+    if (telegram.isActive()) {
+      preloadAdsgramSdk();
+    }
 
     if (!deferAutoAuthRef.current) {
       if (telegram.isActive() || hasSession()) {
         void authenticateTelegramNow('auto');
+      } else {
+        setHydratingAuth(false);
       }
+    } else {
+      setHydratingAuth(false);
     }
 
     const handleSyncViolation = (info: SyncViolationInfo) => {
