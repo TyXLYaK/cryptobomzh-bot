@@ -877,11 +877,15 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     >
                       <Lock className="w-3 h-3 shrink-0" />
                       <span>
-                        {prevCloth
+                        {gate.requiredNameRu
                           ? en
-                            ? `Need: ${prevCloth.enName}`
-                            : `Сначала: ${prevCloth.ruName}`
-                          : `$${cloth.price}`}
+                            ? `Need #${gate.requiredStepNum}: ${gate.requiredNameEn}`
+                            : `Сначала #${gate.requiredStepNum}: ${gate.requiredNameRu}`
+                          : prevCloth
+                            ? en
+                              ? `Need: ${prevCloth.enName}`
+                              : `Сначала: ${prevCloth.ruName}`
+                            : `$${cloth.price}`}
                       </span>
                     </button>
                   )}

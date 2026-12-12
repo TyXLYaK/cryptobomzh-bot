@@ -1270,19 +1270,39 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     expect(cooldownBlocked.error).toBe('busy');
   });
 
-  test('enforces strict story-interleaved purchases for housing and cars, plus sequential clothes and economy-free story', () => {
+  test('enforces strict story-interleaved purchases across clothing, housing, and cars plus economy-free story', () => {
     const coins = createInitialCoins();
     const s0 = { ...createInitialState(), balance: 1_000_000 };
     expect(s0.activeTab).toBe('home');
 
-    // Cannot buy 2nd housing (#2 home_basement) before 2nd car (#2 car_moped) by story chapter order
+    // Cannot buy 2nd car (#2 car_moped) or 2nd housing (#2 home_basement) before Ch.2 clothing (cloth_hoodie)
+    const prematureMoped = applyCommand(s0, { type: 'buyCar', id: 'car_moped' }, { coins });
+    expect(prematureMoped.ok).toBe(false);
+    expect(prematureMoped.error).toBe('locked');
+
     const prematureHome = applyCommand(s0, { type: 'buyHousing', id: 'home_basement' }, { coins });
     expect(prematureHome.ok).toBe(false);
     expect(prematureHome.error).toBe('locked');
 
-    // Cannot skip from car_none directly to car_beater (#3) or car_hyper (#8)
-    expect(applyCommand(s0, { type: 'buyCar', id: 'car_beater' }, { coins }).ok).toBe(false);
-    const c1 = applyCommand(s0, { type: 'buyCar', id: 'car_moped' }, { coins });
+    // Cannot skip from cloth_rags directly to cloth_hoodie or cloth_street
+    expect(applyCommand(s0, { type: 'buyClothing', id: 'cloth_hoodie' }, { coins }).ok).toBe(false);
+    expect(applyCommand(s0, { type: 'buyClothing', id: 'cloth_street' }, { coins }).ok).toBe(false);
+
+    const cl1 = applyCommand(s0, { type: 'buyClothing', id: 'cloth_beanie' }, { coins });
+    expect(cl1.ok).toBe(true);
+    expect(cl1.state.clothingId).toBe('cloth_beanie');
+    expect(cl1.state.ownedClothingIds).toContain('cloth_beanie');
+
+    // Still blocked until cloth_hoodie (Ch.2) is bought
+    expect(applyCommand(cl1.state, { type: 'buyCar', id: 'car_moped' }, { coins }).ok).toBe(false);
+
+    const cl2 = applyCommand(cl1.state, { type: 'buyClothing', id: 'cloth_hoodie' }, { coins });
+    expect(cl2.ok).toBe(true);
+    expect(cl2.state.clothingId).toBe('cloth_hoodie');
+
+    // Cannot skip from car_none directly to car_beater (#3); car_moped (#2, Ch.3) unlocks now
+    expect(applyCommand(cl2.state, { type: 'buyCar', id: 'car_beater' }, { coins }).ok).toBe(false);
+    const c1 = applyCommand(cl2.state, { type: 'buyCar', id: 'car_moped' }, { coins });
     expect(c1.ok).toBe(true);
     expect(c1.state.carId).toBe('car_moped');
 
@@ -1303,18 +1323,11 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     expect(c2.ok).toBe(true);
     expect(c2.state.carId).toBe('car_beater');
 
-    // Cannot skip from cloth_rags directly to cloth_street
-    expect(applyCommand(c2.state, { type: 'buyClothing', id: 'cloth_street' }, { coins }).ok).toBe(false);
-    const cl1 = applyCommand(c2.state, { type: 'buyClothing', id: 'cloth_beanie' }, { coins });
-    expect(cl1.ok).toBe(true);
-    expect(cl1.state.clothingId).toBe('cloth_beanie');
-    expect(cl1.state.ownedClothingIds).toContain('cloth_beanie');
-
     // Can re-equip previously owned clothing without losing highest tier bonus
-    const eq0 = applyCommand(cl1.state, { type: 'equipClothing', id: 'cloth_rags' }, { coins });
+    const eq0 = applyCommand(c2.state, { type: 'equipClothing', id: 'cloth_rags' }, { coins });
     expect(eq0.ok).toBe(true);
     expect(eq0.state.clothingId).toBe('cloth_rags');
-    expect(getShopBonuses(eq0.state).maxFocusBonus).toBe(getShopBonuses(cl1.state).maxFocusBonus);
+    expect(getShopBonuses(eq0.state).maxFocusBonus).toBe(getShopBonuses(c2.state).maxFocusBonus);
 
     // Story chapters have zero economy impact
     const beforeBal = eq0.state.balance;

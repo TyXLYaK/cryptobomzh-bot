@@ -1045,22 +1045,59 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(BALANCE.p2p.userOrderFeeRate).toBeLessThan(BALANCE.spot.baseFeeRate);
   });
 
-  test('story purchase gate redirects between cars and housing in exact story chapter order', () => {
+  test('story purchase gate redirects across clothing, cars, and housing in exact story chapter order', () => {
     const s0 = createInitialState();
 
-    // At start (home_box #1 + car_none #1): Car #2 (car_moped) is ready, Housing #2 (home_basement) redirects to Cars
-    const gMoped = getStoryPurchaseGate(s0, 'car', 'car_moped');
+    // At start (home_box #1 + car_none #1 + cloth_rags #1):
+    // Story Ch.2 (cloth_hoodie #3) comes before Ch.3 (car_moped #2) & Ch.4 (home_basement #2),
+    // so cloth_beanie (#2) is ready, cloth_hoodie (#3) requires cloth_beanie, and cars/housing redirect to Clothing!
+    const gBeanie = getStoryPurchaseGate(s0, 'clothing', 'cloth_beanie');
+    expect(gBeanie.allowed).toBe(true);
+    expect(gBeanie.status).toBe('ready');
+
+    const gHoodieBlockedByBeanie = getStoryPurchaseGate(s0, 'clothing', 'cloth_hoodie');
+    expect(gHoodieBlockedByBeanie.allowed).toBe(false);
+    expect(gHoodieBlockedByBeanie.status).toBe('blocked_by_same_category');
+    expect(gHoodieBlockedByBeanie.requiredId).toBe('cloth_beanie');
+
+    const gMopedBeforeHoodie = getStoryPurchaseGate(s0, 'car', 'car_moped');
+    expect(gMopedBeforeHoodie.allowed).toBe(false);
+    expect(gMopedBeforeHoodie.status).toBe('blocked_by_other_category');
+    expect(gMopedBeforeHoodie.redirectCategory).toBe('clothing');
+    expect(gMopedBeforeHoodie.requiredId).toBe('cloth_beanie');
+
+    const gBasementBeforeHoodie = getStoryPurchaseGate(s0, 'housing', 'home_basement');
+    expect(gBasementBeforeHoodie.allowed).toBe(false);
+    expect(gBasementBeforeHoodie.status).toBe('blocked_by_other_category');
+    expect(gBasementBeforeHoodie.redirectCategory).toBe('clothing');
+    expect(gBasementBeforeHoodie.requiredId).toBe('cloth_beanie');
+
+    // After buying cloth_beanie (#2): cloth_hoodie (#3) is ready; car_moped still redirects to cloth_hoodie
+    const sWithBeanie = { ...s0, ownedClothingIds: ['cloth_rags', 'cloth_beanie'] };
+    const gHoodieReady = getStoryPurchaseGate(sWithBeanie, 'clothing', 'cloth_hoodie');
+    expect(gHoodieReady.allowed).toBe(true);
+    expect(gHoodieReady.status).toBe('ready');
+
+    const gMopedBlockedByHoodie = getStoryPurchaseGate(sWithBeanie, 'car', 'car_moped');
+    expect(gMopedBlockedByHoodie.allowed).toBe(false);
+    expect(gMopedBlockedByHoodie.status).toBe('blocked_by_other_category');
+    expect(gMopedBlockedByHoodie.redirectCategory).toBe('clothing');
+    expect(gMopedBlockedByHoodie.requiredId).toBe('cloth_hoodie');
+
+    // After buying cloth_hoodie (#3): Car #2 (car_moped) is ready, Housing #2 (home_basement) redirects to Cars
+    const sWithHoodie = { ...sWithBeanie, ownedClothingIds: ['cloth_rags', 'cloth_beanie', 'cloth_hoodie'] };
+    const gMoped = getStoryPurchaseGate(sWithHoodie, 'car', 'car_moped');
     expect(gMoped.allowed).toBe(true);
     expect(gMoped.status).toBe('ready');
 
-    const gBasementBeforeMoped = getStoryPurchaseGate(s0, 'housing', 'home_basement');
+    const gBasementBeforeMoped = getStoryPurchaseGate(sWithHoodie, 'housing', 'home_basement');
     expect(gBasementBeforeMoped.allowed).toBe(false);
     expect(gBasementBeforeMoped.status).toBe('blocked_by_other_category');
     expect(gBasementBeforeMoped.redirectCategory).toBe('cars');
     expect(gBasementBeforeMoped.requiredId).toBe('car_moped');
 
     // After buying Moped (#2): Car #3 (car_beater) redirects to Housing #2 (home_basement)
-    const afterMoped = { ...s0, carId: 'car_moped' };
+    const afterMoped = { ...sWithHoodie, carId: 'car_moped' };
     const gBeaterBeforeBasement = getStoryPurchaseGate(afterMoped, 'car', 'car_beater');
     expect(gBeaterBeforeBasement.allowed).toBe(false);
     expect(gBeaterBeforeBasement.status).toBe('blocked_by_other_category');
@@ -1071,32 +1108,47 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(gBasementAfterMoped.allowed).toBe(true);
     expect(gBasementAfterMoped.status).toBe('ready');
 
-    // Clothing gating:
-    // cloth_beanie (#2) is starter tier and allowed immediately
-    const gBeanie = getStoryPurchaseGate(s0, 'clothing', 'cloth_beanie');
-    expect(gBeanie.allowed).toBe(true);
-
-    // cloth_hoodie (#3) requires car_moped (#2)
-    const sWithBeanie = { ...s0, ownedClothingIds: ['cloth_rags', 'cloth_beanie'] };
-    const gHoodieBlocked = getStoryPurchaseGate(sWithBeanie, 'clothing', 'cloth_hoodie');
-    expect(gHoodieBlocked.allowed).toBe(false);
-    expect(gHoodieBlocked.status).toBe('blocked_by_other_category');
-    expect(gHoodieBlocked.redirectCategory).toBe('cars');
-    expect(gHoodieBlocked.requiredId).toBe('car_moped');
-
-    // After buying car_moped, cloth_hoodie is ready
-    const sWithMopedAndBeanie = { ...sWithBeanie, carId: 'car_moped' };
-    const gHoodieReady = getStoryPurchaseGate(sWithMopedAndBeanie, 'clothing', 'cloth_hoodie');
-    expect(gHoodieReady.allowed).toBe(true);
-    expect(gHoodieReady.status).toBe('ready');
-
     // cloth_jacket (#4) requires home_basement (#2)
-    const sWithHoodie = { ...sWithMopedAndBeanie, ownedClothingIds: ['cloth_rags', 'cloth_beanie', 'cloth_hoodie'] };
-    const gJacketBlocked = getStoryPurchaseGate(sWithHoodie, 'clothing', 'cloth_jacket');
+    const gJacketBlocked = getStoryPurchaseGate(afterMoped, 'clothing', 'cloth_jacket');
     expect(gJacketBlocked.allowed).toBe(false);
     expect(gJacketBlocked.status).toBe('blocked_by_other_category');
     expect(gJacketBlocked.redirectCategory).toBe('housing');
     expect(gJacketBlocked.requiredId).toBe('home_basement');
+
+    // At home_studio (#5) + car_sedan (#5) + cloth_hoodie (#3): Ch.12 (cloth_founder #7) blocks Ch.13 (car_crossover #6) & Ch.14 (home_loft #6)
+    const atStudio = { ...sWithHoodie, housingId: 'home_studio', carId: 'car_sedan' };
+    const gCrossoverBlocked = getStoryPurchaseGate(atStudio, 'car', 'car_crossover');
+    expect(gCrossoverBlocked.allowed).toBe(false);
+    expect(gCrossoverBlocked.status).toBe('blocked_by_other_category');
+    expect(gCrossoverBlocked.redirectCategory).toBe('clothing');
+    expect(gCrossoverBlocked.requiredId).toBe('cloth_jacket');
+
+    const atStudioWithFounder = {
+      ...atStudio,
+      ownedClothingIds: ['cloth_rags', 'cloth_beanie', 'cloth_hoodie', 'cloth_jacket', 'cloth_street', 'cloth_casual', 'cloth_founder'],
+    };
+    const gCrossoverReady = getStoryPurchaseGate(atStudioWithFounder, 'car', 'car_crossover');
+    expect(gCrossoverReady.allowed).toBe(true);
+    expect(gCrossoverReady.status).toBe('ready');
+
+    // Final Ch.19 (cloth_tux #10) requires Ch.18 (home_penthouse #8)
+    const beforePenthouse = {
+      ...s0,
+      housingId: 'home_villa',
+      carId: 'car_hyper',
+      ownedClothingIds: [
+        'cloth_rags', 'cloth_beanie', 'cloth_hoodie', 'cloth_jacket',
+        'cloth_street', 'cloth_casual', 'cloth_founder', 'cloth_suit', 'cloth_italian',
+      ],
+    };
+    const gTuxBlocked = getStoryPurchaseGate(beforePenthouse, 'clothing', 'cloth_tux');
+    expect(gTuxBlocked.allowed).toBe(false);
+    expect(gTuxBlocked.status).toBe('blocked_by_other_category');
+    expect(gTuxBlocked.redirectCategory).toBe('housing');
+    expect(gTuxBlocked.requiredId).toBe('home_penthouse');
+
+    const atPenthouse = { ...beforePenthouse, housingId: 'home_penthouse' };
+    expect(getStoryPurchaseGate(atPenthouse, 'clothing', 'cloth_tux').allowed).toBe(true);
   });
 
   test('real-calendar-day streak, real-day daily quests all-complete bonus, daily events, and Weekend Sprint', () => {

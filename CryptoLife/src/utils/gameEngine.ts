@@ -888,15 +888,18 @@ export interface StoryPurchaseGate {
 }
 
 /**
- * Enforces strict Story Chapter interleaving between Cars, Clothing, and Housing:
+ * Enforces strict Story Chapter interleaving between Clothing, Cars, and Housing:
  * Start: home_box (#1) + car_none (#1) + cloth_rags (#1)
- * -> Car #2 (car_moped) -> Clothing #3 (cloth_hoodie) -> Housing #2 (home_basement)
- * -> Car #3 (car_beater) -> Clothing #4 (cloth_street) -> Housing #3 (home_dorm)
- * -> Car #4 (car_sedan_old) -> Housing #4 (home_pod) -> Clothing #7 (cloth_founder)
- * -> Car #5 (car_sedan) -> Housing #5 (home_studio)
- * -> Car #6 (car_crossover) -> Housing #6 (home_loft)
- * -> Car #7 (car_coupe) -> Housing #7 (home_villa) -> Clothing #10 (cloth_tux)
- * -> Car #8 (car_hyper) -> Housing #8 (home_penthouse)
+ * -> Clothing #2 (cloth_beanie) -> Clothing #3 (cloth_hoodie, Ch.2)
+ * -> Car #2 (car_moped, Ch.3) -> Housing #2 (home_basement, Ch.4)
+ * -> Car #3 (car_beater, Ch.5) -> Housing #3 (home_dorm, Ch.6)
+ * -> Car #4 (car_sedan_old, Ch.8) -> Housing #4 (home_pod, Ch.9)
+ * -> Car #5 (car_sedan, Ch.10) -> Housing #5 (home_studio, Ch.11)
+ * -> Clothing #4..#7 (cloth_jacket -> cloth_street -> cloth_casual -> cloth_founder, Ch.12)
+ * -> Car #6 (car_crossover, Ch.13) -> Housing #6 (home_loft, Ch.14)
+ * -> Car #7 (car_coupe, Ch.15) -> Housing #7 (home_villa, Ch.16)
+ * -> Car #8 (car_hyper, Ch.17) -> Housing #8 (home_penthouse, Ch.18)
+ * -> Clothing #8..#10 (cloth_suit -> cloth_italian -> cloth_tux, Ch.19)
  */
 export function getStoryPurchaseGate(
   state: GameState,
@@ -926,6 +929,19 @@ export function getStoryPurchaseGate(
     return { allowed: false, status: 'blocked_by_same_category' };
   }
 
+  const nextBuyableCloth = CLOTHES[maxClothIdx + 1] || CLOTHES[CLOTHES.length - 1];
+  const clothingBlock = (): StoryPurchaseGate => ({
+    allowed: false,
+    status: 'blocked_by_other_category',
+    redirectCategory: 'clothing',
+    requiredId: nextBuyableCloth.id,
+    requiredStepNum: maxClothIdx + 2,
+    requiredNameRu: nextBuyableCloth.ruName,
+    requiredNameEn: nextBuyableCloth.enName,
+    requiredPrice: nextBuyableCloth.price,
+    requiredIcon: nextBuyableCloth.icon,
+  });
+
   if (kind === 'clothing') {
     if (targetIdx <= maxClothIdx || ownedClothesSet.has(targetId)) {
       return { allowed: false, status: 'owned' };
@@ -946,22 +962,7 @@ export function getStoryPurchaseGate(
       };
     }
     // Target is maxClothIdx + 1: Check story prerequisites
-    // Index 1 (cloth_beanie, $75): Starter tier, always allowed
-    // Index 2 (cloth_hoodie, $170): Story Chapter 2 -> requires Car #2 (car_moped, carIdx >= 1)
-    if (targetIdx === 2 && carIdx < 1) {
-      const reqCar = CARS[1] || CARS[0]; // car_moped
-      return {
-        allowed: false,
-        status: 'blocked_by_other_category',
-        redirectCategory: 'cars',
-        requiredId: reqCar.id,
-        requiredStepNum: 2,
-        requiredNameRu: reqCar.ruName,
-        requiredNameEn: reqCar.enName,
-        requiredPrice: reqCar.price,
-        requiredIcon: reqCar.icon,
-      };
-    }
+    // Index 1 (cloth_beanie, $75) & Index 2 (cloth_hoodie, $170 — Story Ch.2): unlocked before Car #2 (car_moped)
     // Index 3 (cloth_jacket, $310): requires Housing #2 (home_basement, homeIdx >= 1)
     if (targetIdx === 3 && homeIdx < 1) {
       const reqHome = HOUSING[1]; // home_basement
@@ -1007,23 +1008,8 @@ export function getStoryPurchaseGate(
         requiredIcon: reqHome.icon,
       };
     }
-    // Index 6 (cloth_founder, $1250): Story Chapter 12 -> requires Housing #4 (home_pod, homeIdx >= 3)
-    if (targetIdx === 6 && homeIdx < 3) {
-      const reqHome = HOUSING[3]; // home_pod
-      return {
-        allowed: false,
-        status: 'blocked_by_other_category',
-        redirectCategory: 'housing',
-        requiredId: reqHome.id,
-        requiredStepNum: 4,
-        requiredNameRu: reqHome.ruName,
-        requiredNameEn: reqHome.enName,
-        requiredPrice: reqHome.price,
-        requiredIcon: reqHome.icon,
-      };
-    }
-    // Index 7 (cloth_suit, $1950): requires Housing #5 (home_studio, homeIdx >= 4)
-    if (targetIdx === 7 && homeIdx < 4) {
+    // Index 6 (cloth_founder, $1250): Story Ch.12 -> requires Housing #5 (home_studio, homeIdx >= 4)
+    if (targetIdx === 6 && homeIdx < 4) {
       const reqHome = HOUSING[4]; // home_studio
       return {
         allowed: false,
@@ -1037,8 +1023,8 @@ export function getStoryPurchaseGate(
         requiredIcon: reqHome.icon,
       };
     }
-    // Index 8 (cloth_italian, $3100): requires Housing #6 (home_loft, homeIdx >= 5)
-    if (targetIdx === 8 && homeIdx < 5) {
+    // Index 7 (cloth_suit, $1950): requires Housing #6 (home_loft, homeIdx >= 5)
+    if (targetIdx === 7 && homeIdx < 5) {
       const reqHome = HOUSING[5]; // home_loft
       return {
         allowed: false,
@@ -1052,8 +1038,8 @@ export function getStoryPurchaseGate(
         requiredIcon: reqHome.icon,
       };
     }
-    // Index 9 (cloth_tux, $4800): Story Chapter 19 -> requires Housing #7 (home_villa, homeIdx >= 6)
-    if (targetIdx === 9 && homeIdx < 6) {
+    // Index 8 (cloth_italian, $3100): requires Housing #7 (home_villa, homeIdx >= 6)
+    if (targetIdx === 8 && homeIdx < 6) {
       const reqHome = HOUSING[6]; // home_villa
       return {
         allowed: false,
@@ -1061,6 +1047,21 @@ export function getStoryPurchaseGate(
         redirectCategory: 'housing',
         requiredId: reqHome.id,
         requiredStepNum: 7,
+        requiredNameRu: reqHome.ruName,
+        requiredNameEn: reqHome.enName,
+        requiredPrice: reqHome.price,
+        requiredIcon: reqHome.icon,
+      };
+    }
+    // Index 9 (cloth_tux, $4800): Story Ch.19 -> requires Housing #8 (home_penthouse, homeIdx >= 7)
+    if (targetIdx === 9 && homeIdx < 7) {
+      const reqHome = HOUSING[7]; // home_penthouse
+      return {
+        allowed: false,
+        status: 'blocked_by_other_category',
+        redirectCategory: 'housing',
+        requiredId: reqHome.id,
+        requiredStepNum: 8,
         requiredNameRu: reqHome.ruName,
         requiredNameEn: reqHome.enName,
         requiredPrice: reqHome.price,
@@ -1076,7 +1077,24 @@ export function getStoryPurchaseGate(
   }
 
   if (kind === 'car') {
-    // To buy the next car (targetIdx >= 1), player must have completed housing tier (targetIdx - 1)
+    if (targetIdx > carIdx + 1) {
+      const reqCar = CARS[carIdx + 1] || CARS[CARS.length - 1];
+      return {
+        allowed: false,
+        status: 'blocked_by_same_category',
+        requiredId: reqCar.id,
+        requiredStepNum: carIdx + 2,
+        requiredNameRu: reqCar.ruName,
+        requiredNameEn: reqCar.enName,
+        requiredPrice: reqCar.price,
+        requiredIcon: reqCar.icon,
+      };
+    }
+    // Chapter 2 (cloth_hoodie, index 2) must precede Chapter 3 (car_moped, carIdx 1+)
+    if (targetIdx >= 1 && maxClothIdx < 2) {
+      return clothingBlock();
+    }
+    // To buy the next car (targetIdx >= 2), player must have completed housing tier (carIdx)
     if (homeIdx < carIdx) {
       const reqHome = HOUSING[homeIdx + 1] || HOUSING[HOUSING.length - 1];
       return {
@@ -1091,23 +1109,36 @@ export function getStoryPurchaseGate(
         requiredIcon: reqHome.icon,
       };
     }
-    if (targetIdx === carIdx + 1) {
-      return { allowed: true, status: 'ready' };
+    // Chapter 12 (cloth_founder, index 6) must precede Chapter 13 (car_crossover, carIdx 5+)
+    if (targetIdx >= 5 && maxClothIdx < 6) {
+      return clothingBlock();
     }
-    const reqCar = CARS[carIdx + 1] || CARS[CARS.length - 1];
+    return { allowed: true, status: 'ready' };
+  }
+
+  // kind === 'housing'
+  if (targetIdx > homeIdx + 1) {
+    const reqHome = HOUSING[homeIdx + 1] || HOUSING[HOUSING.length - 1];
     return {
       allowed: false,
       status: 'blocked_by_same_category',
-      requiredId: reqCar.id,
-      requiredStepNum: carIdx + 2,
-      requiredNameRu: reqCar.ruName,
-      requiredNameEn: reqCar.enName,
-      requiredPrice: reqCar.price,
-      requiredIcon: reqCar.icon,
+      requiredId: reqHome.id,
+      requiredStepNum: homeIdx + 2,
+      requiredNameRu: reqHome.ruName,
+      requiredNameEn: reqHome.enName,
+      requiredPrice: reqHome.price,
+      requiredIcon: reqHome.icon,
     };
   }
-
-  // kind === 'housing': to buy the next housing (targetIdx >= 1), player must first own car tier (targetIdx)
+  // Chapter 2 (cloth_hoodie, index 2) must precede Chapter 4 (home_basement, homeIdx 1+)
+  if (targetIdx >= 1 && maxClothIdx < 2) {
+    return clothingBlock();
+  }
+  // Chapter 12 (cloth_founder, index 6) must precede Chapter 14 (home_loft, homeIdx 5+)
+  if (targetIdx >= 5 && maxClothIdx < 6) {
+    return clothingBlock();
+  }
+  // To buy the next housing (targetIdx >= 1), player must first own car tier (targetIdx)
   if (carIdx <= homeIdx) {
     const reqCar = CARS[carIdx + 1] || CARS[CARS.length - 1];
     return {
@@ -1122,20 +1153,7 @@ export function getStoryPurchaseGate(
       requiredIcon: reqCar.icon,
     };
   }
-  if (targetIdx === homeIdx + 1) {
-    return { allowed: true, status: 'ready' };
-  }
-  const reqHome = HOUSING[homeIdx + 1] || HOUSING[HOUSING.length - 1];
-  return {
-    allowed: false,
-    status: 'blocked_by_same_category',
-    requiredId: reqHome.id,
-    requiredStepNum: homeIdx + 2,
-    requiredNameRu: reqHome.ruName,
-    requiredNameEn: reqHome.enName,
-    requiredPrice: reqHome.price,
-    requiredIcon: reqHome.icon,
-  };
+  return { allowed: true, status: 'ready' };
 }
 
 export function getGrossAssets(state: GameState, coins: Coin[], nowMs = Date.now()): number {

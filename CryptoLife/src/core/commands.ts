@@ -372,9 +372,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (gate.status === 'owned') return fail(state, 'already', undefined, 'click');
       if (!gate.allowed) {
         if (gate.status === 'blocked_by_other_category') {
+          const isCloth = gate.redirectCategory === 'clothing';
           return fail(state, 'locked', {
-            ru: `По очереди сюжета сначала купи транспорт #${gate.requiredStepNum}: «${gate.requiredNameRu}»`,
-            en: `By story order, buy vehicle #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`,
+            ru: isCloth
+              ? `По очереди сюжета сначала купи одежду #${gate.requiredStepNum}: «${gate.requiredNameRu}»`
+              : `По очереди сюжета сначала купи транспорт #${gate.requiredStepNum}: «${gate.requiredNameRu}»`,
+            en: isCloth
+              ? `By story order, unlock outfit #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`
+              : `By story order, buy vehicle #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`,
           });
         }
         return fail(state, 'locked', {
@@ -402,9 +407,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (gate.status === 'owned') return fail(state, 'already', undefined, 'click');
       if (!gate.allowed) {
         if (gate.status === 'blocked_by_other_category') {
+          const isCloth = gate.redirectCategory === 'clothing';
           return fail(state, 'locked', {
-            ru: `По очереди сюжета сначала улучши жильё #${gate.requiredStepNum}: «${gate.requiredNameRu}»`,
-            en: `By story order, upgrade housing #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`,
+            ru: isCloth
+              ? `По очереди сюжета сначала купи одежду #${gate.requiredStepNum}: «${gate.requiredNameRu}»`
+              : `По очереди сюжета сначала улучши жильё #${gate.requiredStepNum}: «${gate.requiredNameRu}»`,
+            en: isCloth
+              ? `By story order, unlock outfit #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`
+              : `By story order, upgrade housing #${gate.requiredStepNum} first: "${gate.requiredNameEn}"`,
           });
         }
         return fail(state, 'locked', {
