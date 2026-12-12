@@ -818,12 +818,12 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               {state.lang === 'en' ? currentNews.en : currentNews.ru}
             </p>
             <span
-              className={`px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 whitespace-nowrap border ${
+              className={`text-[10px] font-bold shrink-0 whitespace-nowrap ${
                 state.newsSecLeft >= 29
-                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                  ? 'text-sky-300'
                   : state.newsSecLeft >= 6
-                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                    : 'bg-slate-800/80 border-slate-700/80 text-slate-400'
+                    ? 'text-emerald-300'
+                    : 'text-slate-500'
               }`}
             >
               {state.newsSecLeft >= 29
@@ -1161,7 +1161,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               className={`h-6 px-2 rounded-md border text-[10px] font-mono-num font-bold transition ${
                 showEma
                   ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  : 'bg-[#070a12] border-slate-800 text-slate-500 hover:text-slate-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
               EMA
@@ -1181,7 +1181,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               className={`h-6 px-2 rounded-md border text-[10px] font-mono-num font-bold transition ${
                 showAnalytics
                   ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                  : 'bg-[#070a12] border-slate-800 text-slate-500 hover:text-slate-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
               RSI
@@ -1197,60 +1197,59 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           <canvas ref={canvasRef} className="w-full h-full block" />
         </div>
 
-        {/* Ultra-Compact 1-Row Technical Analytics Strip (tap to expand 1h/24h & BTC driver) */}
+        {/* Clean Single-Row Market Signal & 24h Position Strip (tap for details) */}
         {showAnalytics && !isRookieMarket && (
-          <div className="rounded-xl bg-[#070a12]/90 border border-slate-800/80 px-2 py-1 space-y-1">
+          <div className="rounded-xl bg-[#070a12]/90 border border-slate-800/80 px-2.5 py-1.5 space-y-1.5">
             <button
               type="button"
               onClick={() => {
                 playSfx?.('toggle');
                 setAnalyticsExpanded((v) => !v);
               }}
-              className="w-full flex items-center justify-between gap-1.5 text-[10px] text-left"
+              className="w-full flex items-center justify-between gap-2 text-[11px] text-left"
             >
-              <div className="flex items-center gap-1 min-w-0 shrink">
+              <div className="flex items-center gap-1.5 min-w-0 shrink">
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-bold truncate max-w-[140px] sm:max-w-none ${
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     trendSignal.tone === 'emerald'
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                      ? 'bg-emerald-400'
                       : trendSignal.tone === 'rose'
-                        ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                        ? 'bg-rose-400'
                         : trendSignal.tone === 'amber'
-                          ? 'bg-amber-500/15 border-amber-400/35 text-amber-200'
-                          : 'bg-slate-800/80 border-slate-700 text-slate-300'
+                          ? 'bg-amber-400'
+                          : 'bg-slate-400'
+                  }`}
+                />
+                <span
+                  className={`font-bold truncate ${
+                    trendSignal.tone === 'emerald'
+                      ? 'text-emerald-300'
+                      : trendSignal.tone === 'rose'
+                        ? 'text-rose-300'
+                        : trendSignal.tone === 'amber'
+                          ? 'text-amber-200'
+                          : 'text-slate-200'
                   }`}
                 >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      trendSignal.tone === 'emerald'
-                        ? 'bg-emerald-400'
-                        : trendSignal.tone === 'rose'
-                          ? 'bg-rose-400'
-                          : trendSignal.tone === 'amber'
-                            ? 'bg-amber-400'
-                            : 'bg-slate-400'
-                    }`}
-                  />
-                  <span className="truncate">
-                    {state.lang === 'en' ? trendSignal.enLabel : trendSignal.ruLabel}
-                  </span>
+                  {state.lang === 'en' ? trendSignal.enLabel : trendSignal.ruLabel}
                 </span>
+                <span className="text-slate-600 shrink-0">·</span>
                 <span
-                  className={`font-mono-num font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${
+                  className={`font-mono-num font-bold shrink-0 ${
                     rsiZone === 'oversold'
-                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                      ? 'text-emerald-300'
                       : rsiZone === 'overbought'
-                        ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
-                        : 'bg-slate-900 border-slate-800 text-slate-300'
+                        ? 'text-rose-300'
+                        : 'text-slate-300'
                   }`}
                 >
                   RSI {rsiValue ?? '--'}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 min-w-0 flex-1 justify-end font-mono-num">
-                <span className="text-slate-500 shrink-0">L</span>
-                <div className="relative flex-1 max-w-[78px] sm:max-w-[140px] h-1.5 rounded-full bg-slate-800 overflow-visible">
+              <div className="flex items-center gap-1.5 min-w-0 justify-end font-mono-num shrink-0">
+                <span className="text-[10px] text-slate-400 font-bold shrink-0">L</span>
+                <div className="relative w-14 sm:w-24 h-1.5 rounded-full bg-slate-800 overflow-visible">
                   <div
                     className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-emerald-500/70 via-amber-400/70 to-rose-500/70"
                     style={{ width: `${rangePosPct}%` }}
@@ -1266,10 +1265,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     style={{ left: `${rangePosPct}%` }}
                   />
                 </div>
-                <span className="text-slate-500 shrink-0">H</span>
-                <span className="text-slate-300 font-bold shrink-0">{rangePosPct}%</span>
+                <span className="text-[10px] text-slate-400 font-bold shrink-0">H</span>
+                <span className="text-[10.5px] text-slate-200 font-bold shrink-0">{rangePosPct}%</span>
                 <ChevronDown
-                  className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
+                  className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
                     analyticsExpanded ? 'rotate-180' : ''
                   }`}
                 />
@@ -1277,10 +1276,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             </button>
 
             {analyticsExpanded && (
-              <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10px] font-mono-num">
-                <div className="flex items-center gap-2 shrink-0">
+              <div className="pt-1.5 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10.5px] font-mono-num flex-wrap">
+                <div className="flex items-center gap-2.5 shrink-0">
                   <span className="text-slate-400">
-                    {state.lang === 'en' ? '1h' : '1ч'}{' '}
+                    {state.lang === 'en' ? '1h:' : '1ч:'}{' '}
                     <strong
                       className={
                         activeCoinStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -1291,7 +1290,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     </strong>
                   </span>
                   <span className="text-slate-400">
-                    {state.lang === 'en' ? '24h' : '24ч'}{' '}
+                    {state.lang === 'en' ? '24h:' : '24ч:'}{' '}
                     <strong
                       className={
                         activeCoinStats.change24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -1307,7 +1306,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectCoin('BTC')}
-                    className="font-mono-num text-[10px] px-1.5 py-0.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 inline-flex items-center gap-1 transition shrink-0"
+                    className="font-mono-num text-[10.5px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition shrink-0"
                   >
                     <span className="text-amber-300 font-bold">BTC</span>
                     <span className="text-slate-500">{state.lang === 'en' ? '1h' : '1ч'}</span>
@@ -1321,7 +1320,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     </span>
                   </button>
                 ) : (
-                  <span className="text-slate-500 truncate">
+                  <span className="text-slate-400 truncate">
                     {formatUsdUnit(activeCoinStats.low24h)} — {formatUsdUnit(activeCoinStats.high24h)}
                   </span>
                 )}

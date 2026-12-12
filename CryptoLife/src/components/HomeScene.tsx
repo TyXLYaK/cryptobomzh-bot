@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, Car, Home, Shirt, Wrench } from 'lucide-react';
+import { BookOpen, ChevronRight, Home, Wrench } from 'lucide-react';
 import { CARS, CLOTHES, HOUSING, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
@@ -1202,52 +1202,29 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
         </svg>
       </div>
 
-      {/* Bottom Equipped Loadout Strip BELOW the canvas — clean 3-column interactive bar */}
-      <div className="grid grid-cols-3 divide-x divide-slate-800/80 bg-[#080c16] border-t border-slate-800/80">
-        <button
-          type="button"
-          onClick={() => onOpenShopCategory('clothes')}
-          className="px-2 sm:px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0 flex flex-col justify-start"
-        >
-          <div className="flex items-center gap-1 text-[10px] text-slate-400">
-            <Shirt className="w-3 h-3 text-fuchsia-300 shrink-0" />
-            <span>{en ? 'Outfit' : 'Одежда'}</span>
-          </div>
-          <div className="text-[11px] font-bold text-slate-100 leading-snug mt-0.5 break-words">
-            {currentCloth.icon} {en ? currentCloth.enName : currentCloth.ruName}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenShopCategory('cars')}
-          className="px-2 sm:px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0 flex flex-col justify-start"
-        >
-          <div className="flex items-center gap-1 text-[10px] text-slate-400">
-            <Car className="w-3 h-3 text-emerald-300 shrink-0" />
-            <span>{en ? 'Transport' : 'Транспорт'}</span>
-          </div>
-          <div className="text-[11px] font-bold text-slate-100 leading-snug mt-0.5 break-words">
-            {currentCar.icon} {en ? currentCar.enName : currentCar.ruName}
-          </div>
-        </button>
-
+      {/* Slim Setup & Scene Hint Bar — avoids duplicating Outfit/Car above Social Ladder */}
+      <div className="px-3 py-2 bg-[#080c16] border-t border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
         <button
           type="button"
           onClick={() => onOpenShopCategory('upgrades')}
-          className="px-2 sm:px-2.5 py-2 text-left hover:bg-slate-900/80 transition min-w-0 flex flex-col justify-start"
+          className="inline-flex items-center gap-1.5 text-slate-200 hover:text-indigo-200 font-bold transition min-w-0"
         >
-          <div className="flex items-center gap-1 text-[10px] text-slate-400">
-            <Wrench className="w-3 h-3 text-indigo-300 shrink-0" />
-            <span>{en ? 'Setup' : 'Сетап'}</span>
-          </div>
-          <div className="text-[11px] font-bold text-indigo-200 font-mono-num leading-snug mt-0.5">
-            {ownedUpgrades.length}/{UPGRADES.length}{' '}
-            <span className="font-sans">
-              {ownedUpgrades.slice(-2).map((u) => u.icon).join('')}
+          <Wrench className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+          <span>{en ? 'Setup' : 'Сетап'}:</span>
+          <span className="font-mono-num text-indigo-300">
+            {ownedUpgrades.length}/{UPGRADES.length}
+          </span>
+          {ownedUpgrades.length > 0 && (
+            <span className="truncate text-xs">
+              {ownedUpgrades.slice(-3).map((u) => u.icon).join('')}
             </span>
-          </div>
+          )}
+          <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
         </button>
+
+        <span className="text-[10px] text-slate-500 truncate">
+          {en ? 'Tap hero or vehicle' : 'Нажми на героя или авто'}
+        </span>
       </div>
     </div>
   );

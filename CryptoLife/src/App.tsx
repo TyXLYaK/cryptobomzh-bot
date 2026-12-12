@@ -2343,7 +2343,7 @@ export default function App() {
   }
 
   return (
-    <div className={`min-h-screen bg-[#070910] text-slate-100 safe-pt ${stressShaking ? 'screen-shake' : ''}`}>
+    <div className={`min-h-screen bg-[#070910] text-slate-100 ${stressShaking ? 'screen-shake' : ''}`}>
       {loadingSplashNode}
       {toast && (
         <div
@@ -2393,52 +2393,53 @@ export default function App() {
         ))}
       </div>
 
+      <HeaderBar
+        state={state}
+        coins={coins}
+        playerName={playerName}
+        tgActive={telegram.isActive()}
+        forceExpanded={false}
+        hiddenOnMobile={hideMobileHeaderForTour}
+        unreadDmCount={social.dmUnreadCount}
+        starsBalance={starsWalletBalance}
+        focusRegenSecLeft={focusRegenSecLeft}
+        stressReliefSecLeft={stressReliefSecLeft}
+        futuresDrainSecLeft={futuresDrainSecLeft}
+        onOpenProfile={() => {
+          playSfx('toggle');
+          setProfileOpen(true);
+        }}
+        onOpenTour={() => {
+          playSfx('toggle');
+          setMoreMenuOpen(false);
+          setOpenNavMenu(null);
+          launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
+        }}
+        onOpenChat={openChatRouting}
+        onOpenDonate={() => handleSwitchTab('donate')}
+        onSleep={handleSleep}
+        onOpenRoadmap={() => {
+          playSfx('toggle');
+          setRoadmapOpen(true);
+        }}
+        onOpenHousingShop={() => {
+          playSfx('nav');
+          setShopJumpRequest((prev) => ({
+            category: 'housing',
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+          handleSwitchTab('city', 'shop');
+        }}
+        onUseVaultEnergy={handleUseVaultEnergy}
+        onUseVaultAntistress={handleUseVaultAntistress}
+        onOpenBoostVault={handleOpenBoostVault}
+      />
+
       <div
-        className={`max-w-6xl mx-auto px-2.5 sm:px-4 pt-1.5 sm:pt-3 space-y-1.5 sm:space-y-3 ${
-          hideMobileNavForTour ? 'pb-3 lg:pb-6' : 'safe-pb'
-        }`}
+        className={`max-w-6xl mx-auto px-2.5 sm:px-4 pt-2 sm:pt-3 space-y-2 sm:space-y-3 ${
+          hideMobileHeaderForTour ? 'safe-pt lg:pt-3 ' : ''
+        }${hideMobileNavForTour ? 'pb-3 lg:pb-6' : 'safe-pb'}`}
       >
-        <HeaderBar
-          state={state}
-          coins={coins}
-          playerName={playerName}
-          tgActive={telegram.isActive()}
-          forceExpanded={false}
-          hiddenOnMobile={hideMobileHeaderForTour}
-          unreadDmCount={social.dmUnreadCount}
-          starsBalance={starsWalletBalance}
-          focusRegenSecLeft={focusRegenSecLeft}
-          stressReliefSecLeft={stressReliefSecLeft}
-          futuresDrainSecLeft={futuresDrainSecLeft}
-          onOpenProfile={() => {
-            playSfx('toggle');
-            setProfileOpen(true);
-          }}
-          onOpenTour={() => {
-            playSfx('toggle');
-            setMoreMenuOpen(false);
-            setOpenNavMenu(null);
-            launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
-          }}
-          onOpenChat={openChatRouting}
-          onOpenDonate={() => handleSwitchTab('donate')}
-          onSleep={handleSleep}
-          onOpenRoadmap={() => {
-            playSfx('toggle');
-            setRoadmapOpen(true);
-          }}
-          onOpenHousingShop={() => {
-            playSfx('nav');
-            setShopJumpRequest((prev) => ({
-              category: 'housing',
-              seq: (prev?.seq ?? 0) + 1,
-            }));
-            handleSwitchTab('city', 'shop');
-          }}
-          onUseVaultEnergy={handleUseVaultEnergy}
-          onUseVaultAntistress={handleUseVaultAntistress}
-          onOpenBoostVault={handleOpenBoostVault}
-        />
 
         {/* Desktop 2-column cockpit / Mobile single column */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-3 items-start">
@@ -2487,8 +2488,7 @@ export default function App() {
               }}
             />
 
-            {(state.activeTab === 'home' ||
-              state.activeTab === 'market' ||
+            {(state.activeTab === 'market' ||
               (state.activeTab === 'city' && state.citySubtab !== 'shop')) && (
               <SmartMilestoneBanner
                 state={state}
@@ -2654,12 +2654,12 @@ export default function App() {
                         key={m.key}
                         type="button"
                         onClick={m.onClick}
-                        className={`relative min-h-[44px] sm:min-h-[40px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1.5 px-1 sm:px-2 rounded-lg sm:rounded-xl text-[10.5px] sm:text-xs font-extrabold leading-tight transition ${
+                        className={`relative min-h-[42px] sm:min-h-[38px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1 px-1 sm:px-2 rounded-lg sm:rounded-xl text-[10.5px] sm:text-xs font-extrabold leading-tight transition ${
                           !m.unlocked
-                            ? 'text-slate-500 bg-slate-900/50 border border-slate-800/70'
+                            ? 'text-slate-500 hover:text-slate-300'
                             : m.active
-                              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                              : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
+                              ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20'
+                              : 'text-slate-300 hover:bg-slate-900/70'
                         }`}
                       >
                         <span className="text-sm sm:text-xs leading-none shrink-0">{m.icon}</span>
@@ -2788,7 +2788,7 @@ export default function App() {
               {state.activeTab === 'city' && (
                 <div className="space-y-2 sm:space-y-2.5">
                   {/* 1-tap City Mode Switcher */}
-                  <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1.5">
+                  <div className="grid grid-cols-3 gap-1 rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1 sm:p-1.5">
                     {([
                       {
                         key: 'shop' as const,
@@ -2819,12 +2819,12 @@ export default function App() {
                         key={m.key}
                         type="button"
                         onClick={m.onClick}
-                        className={`relative min-h-[44px] sm:min-h-[40px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1.5 px-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold leading-tight transition ${
+                        className={`relative min-h-[42px] sm:min-h-[38px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-extrabold leading-tight transition ${
                           !m.unlocked
-                            ? 'text-slate-500 bg-slate-900/50 border border-slate-800/70'
+                            ? 'text-slate-500 hover:text-slate-300'
                             : m.active
-                              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                              : 'text-slate-300 bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800/80'
+                              ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20'
+                              : 'text-slate-300 hover:bg-slate-900/70'
                         }`}
                       >
                         <span className="text-sm sm:text-xs leading-none shrink-0">{m.icon}</span>

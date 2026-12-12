@@ -216,12 +216,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       : 'Развернуть верхнюю панель';
 
   return (
-    <div
+    <header
       className={`${
         hiddenOnMobile ? 'hidden lg:block ' : ''
-      }sticky top-0 z-30 -mx-2.5 px-2.5 sm:-mx-4 sm:px-4 pt-1 sm:pt-2 pb-2.5 -mt-1 sm:-mt-2 bg-gradient-to-b from-[#070910] via-[#070910]/95 to-transparent`}
+      }sticky top-0 inset-x-0 z-30 w-full bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
     >
-      <header className="relative rounded-2xl bg-gradient-to-b from-[#182544] via-[#121c33] to-[#0c1424] backdrop-blur-xl border border-sky-400/40 px-2.5 py-1.5 sm:p-2.5 space-y-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.85),_0_0_24px_rgba(56,189,248,0.18)] ring-1 ring-sky-300/30 before:pointer-events-none before:absolute before:inset-x-3 before:top-0 before:h-[2px] before:rounded-t-2xl before:bg-gradient-to-r before:from-transparent before:via-sky-300/80 before:to-transparent">
+      <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-1.5 pb-2 space-y-1.5">
         {/* Row 1: Character + day/time + quick actions + expand toggle */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
@@ -386,7 +386,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {/* Row 2: Crisp 3-column Balance, Focus & Stress HUD strip */}
         <div
           data-tour="header-stats"
-          className="grid grid-cols-3 divide-x divide-slate-800/90 rounded-xl bg-[#060a14]/95 border border-slate-700/60 shadow-[inset_0_1px_4px_rgba(0,0,0,0.6)] overflow-hidden"
+          className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden"
         >
           {/* Column 1: Balance, Stars & Rent */}
           <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">
@@ -408,7 +408,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 onClick={onOpenDonate}
                 title={en ? 'Stars balance — open Shop & Ads' : 'Баланс звёзд — в Донат-магазин и рекламу'}
                 aria-label={en ? `Stars balance ${starsBalance}, open Donate Shop` : `Баланс звёзд ${starsBalance}, открыть Донат-магазин`}
-                className="inline-flex items-center gap-0.5 px-1.5 py-[3px] rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-[10px] font-extrabold leading-none font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
+                className="inline-flex items-center gap-0.5 px-1.5 py-[2px] rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] font-extrabold leading-none font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
               >
                 <span aria-hidden="true">⭐</span>
                 <span>{starsBalance}</span>
@@ -460,21 +460,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   }`}
                 >
                   <span>{focusVal}</span>
-                  <span className="px-[1px] text-slate-400/80 font-semibold">/</span>
-                  <span className="text-slate-300/90 font-bold">{m.maxFocus}</span>
+                  <span className="px-[1px] text-slate-500 font-semibold">/</span>
+                  <span className="text-slate-300 font-bold">{m.maxFocus}</span>
                 </span>
               </span>
-              {vault.energyPool > 0 ? (
-                <span className="px-1 py-[1px] rounded bg-amber-400/20 border border-amber-400/40 text-[9px] font-mono-num font-extrabold text-amber-200 shrink-0 leading-none">
+              {vault.energyPool > 0 && (
+                <span className="text-[9.5px] font-mono-num font-bold text-amber-300 shrink-0 leading-none">
                   +{vault.energyPool}
                 </span>
-              ) : (
-                displayFocusRegenSec === 0 &&
-                displayFuturesDrainSec === 0 && (
-                  <span className="text-[9px] font-mono-num font-bold text-emerald-400/80 shrink-0">
-                    {en ? 'MAX' : 'МАКС'}
-                  </span>
-                )
               )}
             </div>
 
@@ -488,24 +481,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
               {displayFuturesDrainSec > 0 ? (
                 <>
-                  <span className="px-1 py-[1px] rounded bg-rose-500/20 text-rose-200 font-extrabold shrink-0">
-                    -5⚡
-                  </span>
-                  <span className="text-rose-300 font-bold shrink-0">
+                  <span className="text-rose-300 font-bold shrink-0">-5⚡</span>
+                  <span className="text-rose-300/90 font-semibold shrink-0">
                     {displayFuturesDrainSec}{secSuffix}
                   </span>
                 </>
               ) : displayFocusRegenSec > 0 ? (
                 <>
-                  <span className="px-1 py-[1px] rounded bg-emerald-500/20 text-emerald-200 font-extrabold shrink-0">
+                  <span className="text-emerald-300 font-bold shrink-0">
                     +{passiveRates.focusRegenAmount}⚡
                   </span>
-                  <span className="text-emerald-300 font-bold shrink-0">
+                  <span className="text-slate-400 font-semibold shrink-0">
                     {formatCompactClock(displayFocusRegenSec)}
                   </span>
                 </>
               ) : (
-                <span className="text-[9px] text-slate-400 font-semibold">
+                <span className="text-[9.5px] text-slate-400 font-medium">
                   {en ? 'Full' : 'Полная'}
                 </span>
               )}
@@ -545,21 +536,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   }`}
                 >
                   <span>{stressVal}</span>
-                  <span className="px-[1px] text-slate-400/80 font-semibold">/</span>
-                  <span className="text-slate-300/90 font-bold">{m.maxStress}</span>
+                  <span className="px-[1px] text-slate-500 font-semibold">/</span>
+                  <span className="text-slate-300 font-bold">{m.maxStress}</span>
                 </span>
               </span>
-              {vault.antistressPool > 0 ? (
-                <span className="px-1 py-[1px] rounded bg-sky-400/20 border border-sky-400/40 text-[9px] font-mono-num font-extrabold text-sky-200 shrink-0 leading-none">
+              {vault.antistressPool > 0 && (
+                <span className="text-[9.5px] font-mono-num font-bold text-sky-300 shrink-0 leading-none">
                   -{vault.antistressPool}
                 </span>
-              ) : (
-                displayStressReliefSec === 0 &&
-                displayFuturesDrainSec === 0 && (
-                  <span className="text-[9px] font-mono-num font-bold text-sky-400/80 shrink-0">
-                    {en ? 'OK' : 'ОК'}
-                  </span>
-                )
               )}
             </div>
 
@@ -573,24 +557,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
               {displayFuturesDrainSec > 0 ? (
                 <>
-                  <span className="px-1 py-[1px] rounded bg-rose-500/20 text-rose-200 font-extrabold shrink-0">
-                    +3🧠
-                  </span>
-                  <span className="text-rose-300 font-bold shrink-0">
+                  <span className="text-rose-300 font-bold shrink-0">+3🧠</span>
+                  <span className="text-rose-300/90 font-semibold shrink-0">
                     {displayFuturesDrainSec}{secSuffix}
                   </span>
                 </>
               ) : displayStressReliefSec > 0 ? (
                 <>
-                  <span className="px-1 py-[1px] rounded bg-sky-500/20 text-sky-200 font-extrabold shrink-0">
+                  <span className="text-sky-300 font-bold shrink-0">
                     -{passiveRates.stressReliefAmount}🧠
                   </span>
-                  <span className="text-sky-300 font-bold shrink-0">
+                  <span className="text-slate-400 font-semibold shrink-0">
                     {formatCompactClock(displayStressReliefSec)}
                   </span>
                 </>
               ) : (
-                <span className="text-[9px] text-slate-400 font-semibold">
+                <span className="text-[9.5px] text-slate-400 font-medium">
                   {en ? 'Calm' : 'Норма'}
                 </span>
               )}
@@ -757,7 +739,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           </div>
         )}
-      </header>
-    </div>
+      </div>
+    </header>
   );
 };

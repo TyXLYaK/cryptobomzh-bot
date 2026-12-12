@@ -701,57 +701,51 @@ export const QuickNextStepStrip: React.FC<{
 
   return (
     <div
-      className={`rounded-2xl border p-2.5 sm:p-3 space-y-2 ${
+      className={`rounded-2xl border px-3 py-2.5 space-y-2 ${
         nextStep.urgent
-          ? 'bg-gradient-to-r from-rose-950/55 via-[#0c101b] to-[#0c101b] border-rose-500/50'
-          : 'bg-gradient-to-r from-emerald-950/40 via-[#0c101b] to-[#0c101b] border-emerald-500/35'
+          ? 'bg-gradient-to-r from-rose-950/45 via-[#0c101b] to-[#0c101b] border-rose-500/45'
+          : 'bg-[#0c101b] border-slate-800/90'
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onOpenRoadmap}
-          className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 hover:text-emerald-200 transition"
-        >
-          <Sparkles className={`w-3 h-3 ${nextStep.urgent ? 'text-rose-300' : 'text-emerald-300'}`} />
-          <span className={nextStep.urgent ? 'text-rose-300' : 'text-emerald-300'}>
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className={`inline-flex items-center gap-1.5 font-bold ${nextStep.urgent ? 'text-rose-300' : 'text-emerald-300'}`}>
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>
             {nextStep.urgent
               ? en
                 ? 'Urgent Priority'
                 : 'Срочный шаг'
               : en
-                ? `Next Step · ${doneCount}/${totalCount}`
+                ? `Next step · ${doneCount}/${totalCount}`
                 : `Следующий шаг · ${doneCount}/${totalCount}`}
           </span>
+        </span>
+        <button
+          type="button"
+          onClick={onOpenRoadmap}
+          className="text-[11px] font-semibold text-slate-400 hover:text-slate-200 inline-flex items-center gap-0.5 shrink-0 transition"
+        >
+          <span>{en ? `Guide (${pct}%)` : `Весь путь (${pct}%)`}</span>
+          <ChevronRight className="w-3 h-3" />
         </button>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[10px] font-mono-num font-bold text-slate-400">{nextStep.progressText}</span>
-          <button
-            type="button"
-            onClick={onOpenRoadmap}
-            className="text-[10px] font-bold text-slate-300 hover:text-white underline underline-offset-2"
-          >
-            {en ? `Path (${pct}%)` : `Весь путь (${pct}%)`}
-          </button>
-        </div>
       </div>
 
       <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div
-            className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
               nextStep.urgent
                 ? 'bg-rose-500/20 border-rose-400/50'
-                : 'bg-emerald-500/15 border-emerald-400/40'
+                : 'bg-[#070a12] border-slate-800/90'
             }`}
           >
             {nextStep.icon}
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-extrabold text-white leading-snug truncate">
+            <div className="text-xs sm:text-[13px] font-extrabold text-white leading-snug truncate">
               {en ? nextStep.enTitle : nextStep.ruTitle}
             </div>
-            <div className="text-[10.5px] text-slate-400 leading-snug truncate">
+            <div className="text-[11px] text-slate-400 leading-snug truncate">
               {en ? nextStep.enDesc : nextStep.ruDesc}
             </div>
           </div>
@@ -765,7 +759,7 @@ export const QuickNextStepStrip: React.FC<{
               shopCategory: nextStep.target.shopCategory,
             })
           }
-          className={`h-8 px-2.5 sm:px-3 rounded-xl text-[11px] font-black inline-flex items-center gap-0.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+          className={`h-8 px-3 rounded-xl text-[11px] font-black inline-flex items-center gap-0.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
             nextStep.urgent
               ? 'bg-rose-500 hover:bg-rose-400 text-white'
               : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
