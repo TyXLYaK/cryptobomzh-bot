@@ -1918,6 +1918,17 @@ function applyAdminGrantToSnapshot(
     changed = true;
   }
 
+  if (payload.resetAdsLimit === true) {
+    const donateRaw =
+      base.donate && typeof base.donate === 'object' && !Array.isArray(base.donate)
+        ? { ...(base.donate as Record<string, unknown>) }
+        : {};
+    donateRaw.dailyAdsDate = '';
+    donateRaw.dailyAdsCount = 0;
+    base.donate = donateRaw;
+    changed = true;
+  }
+
   if (payload.addSeasonBonusPoints !== undefined) {
     const pts = Math.trunc(Number(payload.addSeasonBonusPoints));
     if (!Number.isFinite(pts) || pts <= 0 || pts > 100_000) {
@@ -10364,6 +10375,11 @@ Deno.serve(async (request) => {
       if (body.setBanned === true) {
         playerPatch.is_banned = true;
         playerPatch.score_verified = false;
+      }
+      if (body.resetAdsLimit === true) {
+        playerPatch.daily_ads_date = null;
+        playerPatch.daily_ads_count = 0;
+        playerPatch.last_ad_reward_at = null;
       }
       await db.from('players').update(playerPatch).eq('user_id', targetUserId);
 

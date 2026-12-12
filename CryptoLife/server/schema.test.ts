@@ -8,6 +8,7 @@ import {
   isValidPromoCode,
   normalizePromoCode,
 } from '../src/core/promosAndAds';
+import { applyAdminGrantToSnapshot } from '../src/core/admin';
 import {
   applyStarPurchaseToSnapshot,
   getServerStarSku,
@@ -1065,6 +1066,31 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(serverSrc.includes('Number(existingStats.p2pDealsCount || 0) >= 1')).toBe(true);
     expect(edgeSrc.includes('function acActivityDelta(')).toBe(true);
     expect(edgeSrc.includes('Number(existingStats.p2pDealsCount || 0) >= 1')).toBe(true);
+
+    // Admin reset rewarded ads limit parity
+    const adminModalSrc = await readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8');
+    expect(adminModalSrc.includes('resetAdsLimit: true')).toBe(true);
+    expect(serverSrc.includes('body.resetAdsLimit === true')).toBe(true);
+    expect(edgeSrc.includes('body.resetAdsLimit === true')).toBe(true);
+
+    const snapshotWithMaxAds = {
+      day: 3,
+      balance: 1000,
+      donate: {
+        dailyAdsDate: '2026-12-12',
+        dailyAdsCount: 5,
+      },
+    };
+    const grantRes = applyAdminGrantToSnapshot(snapshotWithMaxAds, {
+      targetUserId: 12345,
+      resetAdsLimit: true,
+    });
+    expect(grantRes.ok).toBe(true);
+    if (grantRes.ok) {
+      const don = grantRes.state.donate as Record<string, unknown>;
+      expect(don.dailyAdsCount).toBe(0);
+      expect(don.dailyAdsDate).toBe('');
+    }
   });
 });
 

@@ -1299,19 +1299,35 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 <span>{isEn ? 'Full Oligarch Pack' : 'Фулл-набор + $50k'}</span>
               </button>
             </div>
-            <button
-              type="button"
-              disabled={busy || !effectiveTargetId}
-              onClick={() =>
-                void runGrant(
-                  { resetDebtAndStress: true },
-                  isEn ? 'Debt & stress cleared' : 'Долг и стресс сняты'
-                )
-              }
-              className="w-full min-h-[40px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold disabled:opacity-50"
-            >
-              🧘 {isEn ? 'Clear Debt & Stress' : 'Сброс долга/стресса'}
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { resetDebtAndStress: true },
+                    isEn ? 'Debt & stress cleared' : 'Долг и стресс сняты'
+                  )
+                }
+                className="min-h-[40px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold disabled:opacity-50"
+              >
+                🧘 {isEn ? 'Clear Debt/Stress' : 'Сброс долга/стресса'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !effectiveTargetId}
+                onClick={() =>
+                  void runGrant(
+                    { resetAdsLimit: true },
+                    isEn ? 'Ad limit reset (0/5)' : 'Лимит рекламы сброшен (0/5)'
+                  )
+                }
+                className="min-h-[40px] px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>{isEn ? 'Reset Ads Limit' : 'Сброс рекламы (0/5)'}</span>
+              </button>
+            </div>
           </div>
 
           {/* 3. Balance & Crypto */}

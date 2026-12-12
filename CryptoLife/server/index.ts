@@ -4372,6 +4372,18 @@ const server = Bun.serve({
           [targetUserId, nextAvatar, nextBalance, clearStrikes, banSet]
         );
 
+        if (body.resetAdsLimit === true) {
+          await db.query(
+            `update players
+             set daily_ads_date = null,
+                 daily_ads_count = 0,
+                 last_ad_reward_at = null,
+                 updated_at = now()
+             where user_id = $1`,
+            [targetUserId]
+          );
+        }
+
         return sendJson({ ok: true, targetUserId, state: applied.state });
       }
 

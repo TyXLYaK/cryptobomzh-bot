@@ -41,6 +41,7 @@ export interface AdminGrantPayload {
   setBanned?: boolean;
   clearStrikes?: boolean;
   resetAccount?: boolean;
+  resetAdsLimit?: boolean;
 }
 
 export interface AdminPlayerRow {
@@ -365,6 +366,17 @@ export function applyAdminGrantToSnapshot(
     base.debt = 0;
     base.stress = 0;
     base.focus = 100;
+    changed = true;
+  }
+
+  if (payload.resetAdsLimit === true) {
+    const donateRaw =
+      base.donate && typeof base.donate === 'object' && !Array.isArray(base.donate)
+        ? { ...(base.donate as Record<string, unknown>) }
+        : {};
+    donateRaw.dailyAdsDate = '';
+    donateRaw.dailyAdsCount = 0;
+    base.donate = donateRaw;
     changed = true;
   }
 

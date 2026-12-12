@@ -3672,6 +3672,14 @@ export default function App() {
                 hydrated.state,
                 opts?.resetAccount ? hydrated.coins : coinsRef.current
               );
+              if (nextState?.donate && typeof nextState.donate === 'object') {
+                const don = nextState.donate as Record<string, unknown>;
+                if (don.dailyAdsCount === 0 || !don.dailyAdsDate) {
+                  setDailyAdsUsed(0);
+                  setAdCooldownSec(0);
+                }
+              }
+              void refreshStarsWallet();
               playSfx('win');
             }}
           />
