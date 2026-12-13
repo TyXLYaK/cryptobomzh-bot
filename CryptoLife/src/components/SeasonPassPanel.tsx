@@ -443,7 +443,18 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
     return TOTAL_TIERS;
   }, [unlockedMask, claimedFree, claimedPro, passProActive, nextTargetTier]);
 
-  const overallPct = Math.min(100, Math.round((seasonPoints / MAX_PASS_PTS) * 100));
+  const prevTierPoints = useMemo(() => {
+    if (!nextTargetTier) return MAX_PASS_PTS;
+    const idx = SEASON_PASS_TIERS.findIndex((tr) => tr.tier === nextTargetTier.tier);
+    return idx > 0 ? SEASON_PASS_TIERS[idx - 1].points : 0;
+  }, [nextTargetTier]);
+
+  const tierProgressPct = useMemo(() => {
+    if (!nextTargetTier) return 100;
+    const span = Math.max(1, nextTargetTier.points - prevTierPoints);
+    const gained = Math.max(0, seasonPoints - prevTierPoints);
+    return Math.min(100, Math.max(0, Math.round((gained / span) * 100)));
+  }, [nextTargetTier, prevTierPoints, seasonPoints]);
 
   const scrollToTier = useCallback((tier: number, behavior: ScrollBehavior = 'smooth') => {
     const container = scrollerRef.current;
@@ -556,12 +567,12 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
                     ? 'All 30 Season Pass tiers unlocked!'
                     : 'Все 30 уровней пропуска открыты!'}
               </span>
-              <span className="font-bold text-amber-300">{overallPct}%</span>
+              <span className="font-bold text-amber-300">{tierProgressPct}%</span>
             </div>
             <div className="h-2.5 rounded-full bg-slate-900/90 border border-slate-800 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
-                style={{ width: `${overallPct}%` }}
+                style={{ width: `${tierProgressPct}%` }}
               />
             </div>
           </div>

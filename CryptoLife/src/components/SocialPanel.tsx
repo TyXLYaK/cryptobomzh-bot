@@ -954,8 +954,18 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             const claimedFree = state.seasonPassClaimedFree ?? [];
             const claimedPro = state.seasonPassClaimedPro ?? [];
             const reachedCount = SEASON_PASS_TIERS.filter((tr) => seasonPoints >= tr.points).length;
-            const maxPts = SEASON_PASS_TIERS[SEASON_PASS_TIERS.length - 1]?.points || 15000;
-            const overallPct = Math.min(100, Math.round((seasonPoints / maxPts) * 100));
+            const nextTierIdx = SEASON_PASS_TIERS.findIndex((tr) => seasonPoints < tr.points);
+            const overallPct =
+              nextTierIdx < 0
+                ? 100
+                : (() => {
+                    const prevPts = nextTierIdx > 0 ? SEASON_PASS_TIERS[nextTierIdx - 1].points : 0;
+                    const nextPts = SEASON_PASS_TIERS[nextTierIdx].points;
+                    return Math.min(
+                      100,
+                      Math.max(0, Math.round(((seasonPoints - prevPts) / Math.max(1, nextPts - prevPts)) * 100))
+                    );
+                  })();
             const claimableCount = SEASON_PASS_TIERS.reduce((acc, tr) => {
               if (seasonPoints < tr.points) return acc;
               let add = 0;

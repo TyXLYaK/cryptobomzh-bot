@@ -2440,6 +2440,38 @@ export async function grantAdminRewards(payload: AdminGrantPayload): Promise<{
   }
 }
 
+export async function reconcileLeaderboardAdmin(): Promise<{
+  ok: boolean;
+  updatedCount?: number;
+  seasonNumber?: number;
+  error?: string;
+}> {
+  if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await apiFetch('/admin/reconcile-leaderboard', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      updatedCount?: number;
+      seasonNumber?: number;
+      error?: string;
+    } | null;
+    if (res.ok && data?.ok) {
+      return { ok: true, updatedCount: data.updatedCount ?? 0, seasonNumber: data.seasonNumber };
+    }
+    return { ok: false, error: data?.error || 'reconcile_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
 /** Immediately pushes the current save snapshot in strict FIFO order and waits for server acknowledgement. */
 export async function syncNow(payload: SyncPayload): Promise<boolean> {
   if (!token) return false;

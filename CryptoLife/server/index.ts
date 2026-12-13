@@ -40,7 +40,11 @@ import { applyCommand } from '../src/core/commands';
 import { hydrateState, type SavedCoin } from '../src/core/save';
 import { ADMIN_ALL_MESSAGE_FRAME_IDS, applyAdminGrantToSnapshot, parseAdminUserIds } from '../src/core/admin';
 import { normalizeTrafficSourceTag } from '../src/core/attribution';
-import { ANTI_CHEAT_BAN_THRESHOLD, sanitizeAndVerifySync } from '../src/core/antiCheat';
+import {
+  ANTI_CHEAT_BAN_THRESHOLD,
+  computeSnapshotLeaderboardMetrics,
+  sanitizeAndVerifySync,
+} from '../src/core/antiCheat';
 import { sharedServerMarket } from '../src/core/marketFeed';
 import { PRICE_TICK_MS } from '../src/core/world';
 import {
@@ -1270,9 +1274,9 @@ const server = Bun.serve({
           authoritativeMarket,
         });
 
-        if (!verified.ok) {
+        if (!verified.ok && !isAdminUser(uid)) {
           const nextStrikes = (Number(playerRow?.cheat_strikes) || 0) + 1;
-          const nowBanned = !isAdminUser(uid) && nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
+          const nowBanned = nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
           await db.query(
             `update players
              set cheat_strikes = $2,
@@ -4456,27 +4460,44 @@ const server = Bun.serve({
           [targetUserId, JSON.stringify(applied.state), JSON.stringify(coinsJson)]
         );
 
-        const nextAvatar =
-          typeof applied.state.avatar === 'string' && applied.state.avatar
-            ? applied.state.avatar.slice(0, 64)
-            : null;
-        const nextBalance =
-          typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)
-            ? applied.state.balance
-            : null;
-        const clearStrikes = Boolean(body.clearStrikes) || body.setBanned === false;
+        const nowGrantMs = Date.now();
+        const grantMarketSnap = sharedServerMarket.getSnapshot(nowGrantMs, MARKET_SECRET);
+        const liveMarketCoins = grantMarketSnap.mode === 'full' ? grantMarketSnap.coins : [];
+        const grantMetrics = computeSnapshotLeaderboardMetrics(
+          applied.state,
+          liveMarketCoins.length > 0 ? liveMarketCoins : (coinsJson as Array<{ id?: unknown; price?: unknown }>),
+          nowGrantMs
+        );
+        const nextAvatar = grantMetrics.avatar;
+        const nextBalance = grantMetrics.balance;
+        const clearStrikes =
+          Boolean(body.clearStrikes) || body.setBanned === false || isAdminUser(targetUserId);
         const banSet = body.setBanned === true ? true : body.setBanned === false ? false : null;
         await db.query(
           `update players
            set avatar = coalesce($2, avatar),
-               balance = coalesce($3, balance),
-               cheat_strikes = case when $4 then 0 else cheat_strikes end,
-               cheat_reason = case when $4 then null else cheat_reason end,
-               is_banned = coalesce($5, is_banned),
-               score_verified = case when $5 = true then false when $4 then true else score_verified end,
+               balance = $3,
+               net_worth = $4,
+               season_points = $5,
+               season_number = $6,
+               league_id = $7,
+               cheat_strikes = case when $8 then 0 else cheat_strikes end,
+               cheat_reason = case when $8 then null else cheat_reason end,
+               is_banned = coalesce($9, is_banned),
+               score_verified = case when $9 = true then false when $8 then true else score_verified end,
                updated_at = now()
            where user_id = $1`,
-          [targetUserId, nextAvatar, nextBalance, clearStrikes, banSet]
+          [
+            targetUserId,
+            nextAvatar,
+            nextBalance,
+            grantMetrics.netWorth,
+            grantMetrics.seasonPoints,
+            grantMetrics.seasonNumber,
+            grantMetrics.leagueId,
+            clearStrikes,
+            banSet,
+          ]
         );
 
         if (body.resetAdsLimit === true) {
@@ -4492,6 +4513,62 @@ const server = Bun.serve({
         }
 
         return sendJson({ ok: true, targetUserId, state: applied.state });
+      }
+
+      if (path === '/api/admin/reconcile-leaderboard' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+        if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+
+        const nowMs = Date.now();
+        const reconcileMarketSnap = sharedServerMarket.getSnapshot(nowMs, MARKET_SECRET);
+        const liveMarketCoins = reconcileMarketSnap.mode === 'full' ? reconcileMarketSnap.coins : [];
+        const saveRowsRes = await db.query<{
+          user_id: string | number;
+          state: Record<string, unknown> | null;
+          coins: Array<{ id?: unknown; price?: unknown }> | null;
+        }>(`select user_id, state, coins from saves`);
+
+        let updatedCount = 0;
+        let activeSeasonNumber = 1;
+        for (const row of saveRowsRes.rows) {
+          const targetId = Number(row.user_id);
+          if (!Number.isSafeInteger(targetId) || targetId <= 0 || !row.state) continue;
+          const metrics = computeSnapshotLeaderboardMetrics(
+            row.state,
+            liveMarketCoins.length > 0 ? liveMarketCoins : row.coins,
+            nowMs
+          );
+          activeSeasonNumber = metrics.seasonNumber;
+          const isTargetAdmin = isAdminUser(targetId);
+          await db.query(
+            `update players
+             set balance = $2,
+                 net_worth = $3,
+                 season_points = $4,
+                 season_number = $5,
+                 league_id = $6,
+                 avatar = coalesce($7, avatar),
+                 cheat_strikes = case when $8 then 0 else cheat_strikes end,
+                 cheat_reason = case when $8 then null else cheat_reason end,
+                 is_banned = case when $8 then false else is_banned end,
+                 score_verified = case when $8 then true else score_verified end
+             where user_id = $1`,
+            [
+              targetId,
+              metrics.balance,
+              metrics.netWorth,
+              metrics.seasonPoints,
+              metrics.seasonNumber,
+              metrics.leagueId,
+              metrics.avatar,
+              isTargetAdmin,
+            ]
+          );
+          updatedCount += 1;
+        }
+
+        return sendJson({ ok: true, updatedCount, seasonNumber: activeSeasonNumber });
       }
 
       if (path === '/api/support/my' && req.method === 'GET') {

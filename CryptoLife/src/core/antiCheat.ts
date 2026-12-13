@@ -241,6 +241,70 @@ function computeGrossAndNetWorth(
   return { grossAssets, netWorth, balance, debt, holdingsSum };
 }
 
+export interface SnapshotLeaderboardMetrics {
+  balance: number;
+  netWorth: number;
+  grossAssets: number;
+  seasonPoints: number;
+  seasonNumber: number;
+  leagueId: string;
+  avatar: string | null;
+}
+
+/**
+ * Recomputes authoritative leaderboard columns (`balance`, `net_worth`, `season_points`,
+ * `season_number`, `league_id`, `avatar`) directly from a saved game snapshot and live
+ * server market coins. Used by `admin/grant` and `admin/reconcile-leaderboard` so `players`
+ * never drifts out of sync with `saves`.
+ */
+export function computeSnapshotLeaderboardMetrics(
+  stateObj: Record<string, unknown>,
+  coins: Array<{ id?: unknown; price?: unknown }> | null | undefined,
+  nowMs = Date.now()
+): SnapshotLeaderboardMetrics {
+  const normalizedCoins: Array<{ id: CoinId; price: number }> = [];
+  if (Array.isArray(coins)) {
+    for (const raw of coins) {
+      const obj = asObj(raw);
+      if (!obj) continue;
+      const cid = String(obj.id || '');
+      const price = Number(obj.price);
+      if (VALID_COIN_SET.has(cid) && Number.isFinite(price) && price > 0) {
+        normalizedCoins.push({ id: cid as CoinId, price });
+      }
+    }
+  }
+  const metrics = computeGrossAndNetWorth(stateObj, normalizedCoins);
+  const authoritativeSeason =
+    Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+  const savedSeasonNum = Math.max(
+    1,
+    Math.trunc(Number(stateObj.activeSeasonNumber || stateObj.seasonNumber) || authoritativeSeason)
+  );
+  let seasonPoints = 0;
+  if (savedSeasonNum >= authoritativeSeason) {
+    const seasonStartNetWorth = clamp(Number(stateObj.seasonStartNetWorth) || 0, 0, 1_000_000_000);
+    const seasonP2pProfit = clamp(Number(stateObj.seasonP2pProfit) || 0, -1_000_000_000, 1_000_000_000);
+    const seasonBonusPoints = clamp(Math.round(Number(stateObj.seasonBonusPoints) || 0), 0, 100_000);
+    const seasonEffectiveNetWorth = metrics.netWorth - Math.max(0, seasonP2pProfit);
+    seasonPoints = clamp(
+      Math.max(0, Math.round(seasonEffectiveNetWorth - seasonStartNetWorth)) + seasonBonusPoints,
+      0,
+      10_000_000
+    );
+  }
+  const rawAvatar = typeof stateObj.avatar === 'string' ? stateObj.avatar.trim().slice(0, 64) : '';
+  return {
+    balance: metrics.balance,
+    netWorth: metrics.netWorth,
+    grossAssets: metrics.grossAssets,
+    seasonPoints,
+    seasonNumber: authoritativeSeason,
+    leagueId: resolveLeagueId(seasonPoints),
+    avatar: rawAvatar || null,
+  };
+}
+
 function getActivityScore(stateObj: Record<string, unknown>): number {
   const stats = asObj(stateObj.stats) || {};
   const daily = asObj(stateObj.dailyStats) || {};
@@ -378,6 +442,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
 
   let violation: SyncViolationReason | undefined;
   const flag = (reason: SyncViolationReason) => {
+    if (isAdmin) return;
     if (!violation) violation = reason;
   };
 
@@ -857,12 +922,17 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const incomingAvatars = (Array.isArray(nextState.unlockedAvatars) ? nextState.unlockedAvatars : []).filter(
     (x): x is string => typeof x === 'string'
   );
+  const cleanStarAvatars = new Set<string>(existingStarAvatars);
   for (const av of incomingAvatars) {
-    if (STARS_AVATAR_SET.has(av) && !existingStarAvatars.has(av) && !isAdmin) {
-      flag('unauthorized_stars_tamper');
+    if (STARS_AVATAR_SET.has(av)) {
+      if (isAdmin) {
+        cleanStarAvatars.add(av);
+      } else if (!existingStarAvatars.has(av)) {
+        flag('unauthorized_stars_tamper');
+      }
     }
   }
-  nextState.unlockedAvatars = Array.from(existingStarAvatars);
+  nextState.unlockedAvatars = Array.from(cleanStarAvatars);
 
   const existingStarCosmetics = new Set<string>(
     [
@@ -876,7 +946,11 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const cleanCosmetics = new Set<string>(['cos_default', 'cos_bronze', ...existingStarCosmetics]);
   for (const cos of incomingCosmetics) {
     if (STARS_COSMETIC_SET.has(cos)) {
-      if (!existingStarCosmetics.has(cos) && !isAdmin) flag('unauthorized_stars_tamper');
+      if (isAdmin) {
+        cleanCosmetics.add(cos);
+      } else if (!existingStarCosmetics.has(cos)) {
+        flag('unauthorized_stars_tamper');
+      }
     } else if (EARNABLE_COSMETIC_SET.has(cos)) {
       cleanCosmetics.add(cos);
     }
@@ -894,7 +968,11 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const cleanFrames = new Set<string>(['msg_default', ...existingStarFrames]);
   for (const fr of incomingFrames) {
     if (STARS_MESSAGE_FRAME_SET.has(fr)) {
-      if (!existingStarFrames.has(fr) && !isAdmin) flag('unauthorized_stars_tamper');
+      if (isAdmin) {
+        cleanFrames.add(fr);
+      } else if (!existingStarFrames.has(fr)) {
+        flag('unauthorized_stars_tamper');
+      }
     } else if (FREE_MESSAGE_FRAME_SET.has(fr)) {
       cleanFrames.add(fr);
     }
@@ -942,7 +1020,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   // Validate equipped avatar / cosmetic / message frame against verified ownership
   const rawAvatar = typeof nextState.avatar === 'string' ? nextState.avatar.trim().slice(0, 64) : '';
   const safeAvatar =
-    FREE_AVATAR_SET.has(rawAvatar) || existingStarAvatars.has(rawAvatar)
+    FREE_AVATAR_SET.has(rawAvatar) || cleanStarAvatars.has(rawAvatar)
       ? rawAvatar
       : FREE_AVATAR_IDS[0];
   nextState.avatar = safeAvatar;

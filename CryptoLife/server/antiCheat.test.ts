@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   ANTI_CHEAT_BAN_THRESHOLD,
+  computeSnapshotLeaderboardMetrics,
   sanitizeAndVerifySync,
 } from '../src/core/antiCheat';
 import { applyCommand } from '../src/core/commands';
@@ -949,6 +950,85 @@ describe('server authoritative sync verification', () => {
     const syncPayload = buildSyncPayload(noisyState, coins);
     expect(syncPayload.state.chatMessages).toEqual([]);
     expect(syncPayload.state.clanChatMessages).toEqual([]);
+  });
+
+  test('admin accounts are completely exempt from anti-cheat rejections and retain admin-unlocked avatars, cosmetics, and frames', () => {
+    const nowMs = Date.UTC(2026, 11, 13, 12, 0, 0);
+    const coins = createInitialCoins();
+    const existing = {
+      ...createInitialState(),
+      balance: 250,
+      seasonStartNetWorth: 100,
+      unlockedAvatars: [],
+      unlockedCosmetics: ['cos_default', 'cos_bronze'],
+      unlockedMessageFrames: ['msg_default'],
+    };
+    const adminIncoming = {
+      ...existing,
+      balance: 250_000,
+      seasonBonusPoints: 8_500,
+      avatar: '👑',
+      unlockedAvatars: ['👑'],
+      unlockedCosmetics: ['cos_default', 'cos_bronze', 'cos_star_satoshi'],
+      equippedCosmeticId: 'cos_star_satoshi',
+      unlockedMessageFrames: ['msg_default', 'msg_star_satoshi'],
+      equippedMessageFrameId: 'msg_star_satoshi',
+    };
+
+    const res = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: adminIncoming,
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+      isAdmin: true,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.reason).toBeUndefined();
+    expect(res.balance).toBe(250_000);
+    expect(res.verifiedState.unlockedCosmetics).toContain('cos_star_satoshi');
+    expect(res.verifiedState.equippedCosmeticId).toBe('cos_star_satoshi');
+    expect(res.verifiedState.unlockedMessageFrames).toContain('msg_star_satoshi');
+    expect(res.verifiedState.equippedMessageFrameId).toBe('msg_star_satoshi');
+  });
+
+  test('computeSnapshotLeaderboardMetrics computes live net worth, season points, and resets stale past-season points to 0', () => {
+    const s2NowMs = Date.UTC(2026, 11, 13, 12, 0, 0); // Season #2
+    const coins = [
+      { id: 'BTC', price: 60_000 },
+      { id: 'ETH', price: 3_000 },
+    ];
+    const currentSeasonState = {
+      ...createInitialState(),
+      balance: 304.58,
+      debt: 0,
+      holdings: { BTC: 0.01 }, // $600
+      activeSeasonNumber: 2,
+      seasonStartNetWorth: 862.58,
+      seasonP2pProfit: 0,
+      seasonBonusPoints: 0,
+      avatar: '👻',
+    };
+    const m = computeSnapshotLeaderboardMetrics(currentSeasonState, coins, s2NowMs);
+    expect(m.balance).toBe(304.58);
+    expect(m.netWorth).toBe(904.58);
+    expect(m.seasonNumber).toBe(2);
+    expect(m.seasonPoints).toBe(42);
+    expect(m.leagueId).toBe('league_bronze');
+    expect(m.avatar).toBe('👻');
+
+    // Past season save (Season #1 while server is in Season #2) should report 0 season points
+    const staleSeasonState = {
+      ...currentSeasonState,
+      activeSeasonNumber: 1,
+      seasonBonusPoints: 500,
+    };
+    const staleMetrics = computeSnapshotLeaderboardMetrics(staleSeasonState, coins, s2NowMs);
+    expect(staleMetrics.seasonNumber).toBe(2);
+    expect(staleMetrics.seasonPoints).toBe(0);
+    expect(staleMetrics.netWorth).toBe(904.58);
   });
 });
 

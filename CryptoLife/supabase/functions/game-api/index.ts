@@ -1280,8 +1280,7 @@ function applyStarPurchaseToSnapshot(
     const prevBalance = typeof base.balance === 'number' && Number.isFinite(base.balance) ? base.balance : 100;
     base.balance = Number((prevBalance + sku.cashAmount).toFixed(2));
   } else if (sku.category === 'pass' && sku.seasonPass) {
-    const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
-    const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (21 * 86_400_000)) + 1;
+    const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
     const activePassSeason = Math.floor(Number(donateRaw.seasonPassProSeason) || 0);
     if (activePassSeason === curSeason) {
       return { ok: false, error: 'Сезонный пропуск PRO уже активен в этом сезоне.', state: base };
@@ -2021,6 +2020,8 @@ const AC_STARS_FRAME_SET = new Set([
 const AC_VALID_COIN_SET = new Set(ADMIN_ALL_COIN_IDS);
 const AC_VALID_LEVERAGES = new Set([2, 5, 10, 25, 50]);
 const AC_LEGACY_CLANS = new Set(['syn_moon', 'syn_p2p', 'syn_degen', 'syn_whale']);
+const SEASON_DAYS = 21;
+const SEASON_EPOCH_MS = Date.UTC(2026, 10, 16, 0, 0, 0);
 const AC_LEAGUES = [
   { id: 'league_bronze', min: 0 },
   { id: 'league_silver', min: 400 },
@@ -2113,6 +2114,58 @@ function acMetrics(stateObj: Record<string, unknown>, coins: Array<{ id: string;
   );
   const netWorth = acClamp(Math.round((grossAssets - debt) * 100) / 100, 0, 1_000_000_000);
   return { grossAssets, netWorth, balance, debt, holdingsSum };
+}
+
+function computeSnapshotLeaderboardMetrics(
+  stateObj: Record<string, unknown>,
+  coins: Array<{ id?: unknown; price?: unknown }> | null | undefined,
+  nowMs = Date.now()
+) {
+  const normalizedCoins: Array<{ id: string; price: number }> = [];
+  if (Array.isArray(coins)) {
+    for (const raw of coins) {
+      const obj = acObj(raw);
+      if (!obj) continue;
+      const cid = String(obj.id || '');
+      const price = Number(obj.price);
+      if (AC_VALID_COIN_SET.has(cid) && Number.isFinite(price) && price > 0) {
+        normalizedCoins.push({ id: cid, price });
+      }
+    }
+  }
+  const metrics = acMetrics(stateObj, normalizedCoins);
+  const authoritativeSeason =
+    Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+  const savedSeasonNum = Math.max(
+    1,
+    Math.trunc(Number(stateObj.activeSeasonNumber || stateObj.seasonNumber) || authoritativeSeason)
+  );
+  let seasonPoints = 0;
+  if (savedSeasonNum >= authoritativeSeason) {
+    const seasonStartNW = acClamp(Number(stateObj.seasonStartNetWorth) || 0, 0, 1_000_000_000);
+    const seasonP2pProfit = acClamp(Number(stateObj.seasonP2pProfit) || 0, -1_000_000_000, 1_000_000_000);
+    const seasonBonus = acClamp(Math.round(Number(stateObj.seasonBonusPoints) || 0), 0, 100_000);
+    const seasonEffectiveNW = metrics.netWorth - Math.max(0, seasonP2pProfit);
+    seasonPoints = acClamp(
+      Math.max(0, Math.round(seasonEffectiveNW - seasonStartNW)) + seasonBonus,
+      0,
+      10_000_000
+    );
+  }
+  let leagueId = AC_LEAGUES[0].id;
+  for (const lg of AC_LEAGUES) {
+    if (seasonPoints >= lg.min) leagueId = lg.id;
+  }
+  const rawAvatar = typeof stateObj.avatar === 'string' ? stateObj.avatar.trim().slice(0, 64) : '';
+  return {
+    balance: metrics.balance,
+    netWorth: metrics.netWorth,
+    grossAssets: metrics.grossAssets,
+    seasonPoints,
+    seasonNumber: authoritativeSeason,
+    leagueId,
+    avatar: rawAvatar || null,
+  };
 }
 
 function acActivity(stateObj: Record<string, unknown>): number {
@@ -2250,6 +2303,7 @@ function sanitizeAndVerifySync(input: {
   const nextState: Record<string, unknown> = structuredClone(input.incomingState);
   let violation: string | undefined;
   const flag = (r: string) => {
+    if (isAdmin) return;
     if (!violation) violation = r;
   };
 
@@ -2734,12 +2788,17 @@ function sanitizeAndVerifySync(input: {
       ...(Array.isArray(existing?.ownedAvatars) ? existing.ownedAvatars : []),
     ].filter((x): x is string => typeof x === 'string' && AC_STARS_AVATAR_SET.has(x))
   );
+  const cleanStarAvatars = new Set<string>(existingStarAvatars);
   for (const av of Array.isArray(nextState.unlockedAvatars) ? nextState.unlockedAvatars : []) {
-    if (typeof av === 'string' && AC_STARS_AVATAR_SET.has(av) && !existingStarAvatars.has(av) && !isAdmin) {
-      flag('unauthorized_stars_tamper');
+    if (typeof av === 'string' && AC_STARS_AVATAR_SET.has(av)) {
+      if (isAdmin) {
+        cleanStarAvatars.add(av);
+      } else if (!existingStarAvatars.has(av)) {
+        flag('unauthorized_stars_tamper');
+      }
     }
   }
-  nextState.unlockedAvatars = Array.from(existingStarAvatars);
+  nextState.unlockedAvatars = Array.from(cleanStarAvatars);
 
   const existingStarCosmetics = new Set<string>(
     [
@@ -2751,7 +2810,11 @@ function sanitizeAndVerifySync(input: {
   for (const cos of Array.isArray(nextState.unlockedCosmetics) ? nextState.unlockedCosmetics : []) {
     if (typeof cos !== 'string') continue;
     if (AC_STARS_COSMETIC_SET.has(cos)) {
-      if (!existingStarCosmetics.has(cos) && !isAdmin) flag('unauthorized_stars_tamper');
+      if (isAdmin) {
+        cleanCosmetics.add(cos);
+      } else if (!existingStarCosmetics.has(cos)) {
+        flag('unauthorized_stars_tamper');
+      }
     } else if (AC_EARNABLE_COSMETIC_SET.has(cos)) {
       cleanCosmetics.add(cos);
     }
@@ -2767,7 +2830,11 @@ function sanitizeAndVerifySync(input: {
   for (const fr of Array.isArray(nextState.unlockedMessageFrames) ? nextState.unlockedMessageFrames : []) {
     if (typeof fr !== 'string') continue;
     if (AC_STARS_FRAME_SET.has(fr)) {
-      if (!existingStarFrames.has(fr) && !isAdmin) flag('unauthorized_stars_tamper');
+      if (isAdmin) {
+        cleanFrames.add(fr);
+      } else if (!existingStarFrames.has(fr)) {
+        flag('unauthorized_stars_tamper');
+      }
     } else if (AC_EARNABLE_FRAME_SET.has(fr)) {
       cleanFrames.add(fr);
     }
@@ -2813,7 +2880,7 @@ function sanitizeAndVerifySync(input: {
 
   const rawAvatar = typeof nextState.avatar === 'string' ? nextState.avatar.trim().slice(0, 64) : '';
   const safeAvatar =
-    AC_FREE_AVATAR_SET.has(rawAvatar) || existingStarAvatars.has(rawAvatar) ? rawAvatar : ADMIN_FREE_AVATARS[0];
+    AC_FREE_AVATAR_SET.has(rawAvatar) || cleanStarAvatars.has(rawAvatar) ? rawAvatar : ADMIN_FREE_AVATARS[0];
   nextState.avatar = safeAvatar;
 
   const rawCos = typeof nextState.equippedCosmeticId === 'string' ? nextState.equippedCosmeticId.trim() : '';
@@ -6634,9 +6701,9 @@ Deno.serve(async (request) => {
         authoritativeMarket,
       });
 
-      if (!verified.ok) {
+      if (!verified.ok && !isAdminUser(userId)) {
         const nextStrikes = (Number(playerRow?.cheat_strikes) || 0) + 1;
-        const nowBanned = !isAdminUser(userId) && nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
+        const nowBanned = nextStrikes >= ANTI_CHEAT_BAN_THRESHOLD;
         await db
           .from('players')
           .update({
@@ -10579,20 +10646,35 @@ Deno.serve(async (request) => {
         return json({ ok: true, targetUserId, state: applied.state, resetAccount: true }, 200, origin);
       }
 
-      const playerPatch: Record<string, unknown> = { updated_at: nowIso };
-      if (typeof applied.state.avatar === 'string' && applied.state.avatar) {
-        playerPatch.avatar = applied.state.avatar.slice(0, 64);
+      const grantMarketSnap = sharedServerMarket.getSnapshot(nowMs, marketSecret, null);
+      const liveMarketCoins = grantMarketSnap.mode === 'full' ? grantMarketSnap.coins : [];
+      const grantMetrics = computeSnapshotLeaderboardMetrics(
+        applied.state,
+        liveMarketCoins.length > 0
+          ? liveMarketCoins
+          : Array.isArray(saveRow?.coins)
+            ? (saveRow.coins as Array<{ id?: unknown; price?: unknown }>)
+            : [],
+        nowMs
+      );
+      const playerPatch: Record<string, unknown> = {
+        updated_at: nowIso,
+        balance: grantMetrics.balance,
+        net_worth: grantMetrics.netWorth,
+        season_points: grantMetrics.seasonPoints,
+        season_number: grantMetrics.seasonNumber,
+        league_id: grantMetrics.leagueId,
+      };
+      if (grantMetrics.avatar) {
+        playerPatch.avatar = grantMetrics.avatar;
       }
-      if (typeof applied.state.balance === 'number' && Number.isFinite(applied.state.balance)) {
-        playerPatch.balance = applied.state.balance;
-      }
-      if (Boolean(body.clearStrikes) || body.setBanned === false) {
+      if (Boolean(body.clearStrikes) || body.setBanned === false || isAdminUser(targetUserId)) {
         playerPatch.cheat_strikes = 0;
         playerPatch.cheat_reason = null;
         playerPatch.is_banned = false;
         playerPatch.score_verified = true;
       }
-      if (body.setBanned === true) {
+      if (body.setBanned === true && !isAdminUser(targetUserId)) {
         playerPatch.is_banned = true;
         playerPatch.score_verified = false;
       }
@@ -10604,6 +10686,71 @@ Deno.serve(async (request) => {
       await db.from('players').update(playerPatch).eq('user_id', targetUserId);
 
       return json({ ok: true, targetUserId, state: applied.state }, 200, origin);
+    }
+
+    if (action === 'admin/reconcile-leaderboard' && request.method === 'POST') {
+      if (!isAdminUser(userId)) {
+        return json({ ok: false, error: 'forbidden' }, 403, origin);
+      }
+
+      const nowMs = Date.now();
+      const reconcileMarketSnap = sharedServerMarket.getSnapshot(nowMs, marketSecret, null);
+      const liveMarketCoins = reconcileMarketSnap.mode === 'full' ? reconcileMarketSnap.coins : [];
+
+      const { data: saveRows, error: savesErr } = await db
+        .from('saves')
+        .select('user_id, state, coins');
+      if (savesErr) throw savesErr;
+
+      let updatedCount = 0;
+      let activeSeasonNumber =
+        Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+
+      const rowsList = Array.isArray(saveRows) ? saveRows : [];
+      const BATCH_SIZE = 15;
+      for (let i = 0; i < rowsList.length; i += BATCH_SIZE) {
+        const batch = rowsList.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          batch.map(async (row: Record<string, unknown>) => {
+            const targetId = Number(row.user_id);
+            const st = acObj(row.state);
+            if (!Number.isSafeInteger(targetId) || targetId <= 0 || !st) return;
+            const metrics = computeSnapshotLeaderboardMetrics(
+              st,
+              liveMarketCoins.length > 0
+                ? liveMarketCoins
+                : Array.isArray(row.coins)
+                  ? (row.coins as Array<{ id?: unknown; price?: unknown }>)
+                  : [],
+              nowMs
+            );
+            activeSeasonNumber = metrics.seasonNumber;
+            const isTargetAdmin = isAdminUser(targetId);
+            const patch: Record<string, unknown> = {
+              balance: metrics.balance,
+              net_worth: metrics.netWorth,
+              season_points: metrics.seasonPoints,
+              season_number: metrics.seasonNumber,
+              league_id: metrics.leagueId,
+            };
+            if (metrics.avatar) {
+              patch.avatar = metrics.avatar;
+            }
+            if (isTargetAdmin) {
+              patch.cheat_strikes = 0;
+              patch.cheat_reason = null;
+              patch.is_banned = false;
+              patch.score_verified = true;
+            }
+            const { error: updErr } = await db.from('players').update(patch).eq('user_id', targetId);
+            if (!updErr) {
+              updatedCount += 1;
+            }
+          })
+        );
+      }
+
+      return json({ ok: true, updatedCount, seasonNumber: activeSeasonNumber }, 200, origin);
     }
 
     // --- Support Tickets Routes (Player + Admin 4-Folder Inbox) -----------

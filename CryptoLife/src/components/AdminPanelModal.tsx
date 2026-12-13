@@ -40,6 +40,7 @@ import {
   fetchAdminSupportTickets,
   fetchAdminTrafficSources,
   grantAdminRewards,
+  reconcileLeaderboardAdmin,
   toggleAdminPromo,
   updateAdminSupportTicket,
   type AdminPromoRecord,
@@ -215,6 +216,31 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setFeedback({
         ok: true,
         text: `${label} → ID ${effectiveTargetId}`,
+      });
+      void loadPlayers(searchQuery);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runReconcileLeaderboard = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await reconcileLeaderboardAdmin();
+      if (!res.ok) {
+        setFeedback({
+          ok: false,
+          text: `${isEn ? 'Error' : 'Ошибка'}: ${res.error || 'reconcile_failed'}`,
+        });
+        return;
+      }
+      setFeedback({
+        ok: true,
+        text: isEn
+          ? `Leaderboard resynced from DB saves (${res.updatedCount ?? 0} players)`
+          : `Рейтинг пересчитан из сейвов БД (${res.updatedCount ?? 0} игроков)`,
       });
       void loadPlayers(searchQuery);
     } finally {
@@ -1328,6 +1354,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 <span>{isEn ? 'Reset Ads Limit' : 'Сброс рекламы (0/5)'}</span>
               </button>
             </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void runReconcileLeaderboard()}
+              className="w-full min-h-[40px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              <span>
+                {isEn
+                  ? 'Resync All Leaderboard from DB Saves'
+                  : 'Пересчитать весь топ из сейвов БД (saves → players)'}
+              </span>
+            </button>
           </div>
 
           {/* 3. Balance & Crypto */}

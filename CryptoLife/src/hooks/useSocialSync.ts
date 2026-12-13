@@ -1030,6 +1030,14 @@ export function useSocialSync({
     let cancelled = false;
     const load = async (initial = false) => {
       if (!initial && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (initial && viewingTop && hasSession()) {
+        if (hasPendingSync()) {
+          await flushPendingSync();
+        } else {
+          await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
+        }
+        if (cancelled) return;
+      }
       const season = getSeasonClockState(Date.now()).seasonNumber;
       const [snap, allSnap, traders] = await Promise.all([
         fetchLeaderboardSnapshot(season, 200),
