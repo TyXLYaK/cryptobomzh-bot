@@ -39,6 +39,8 @@ import {
   computeTrendSignal,
   getRsiZone,
   patchLiveCandle,
+  type MarketTrendSignalKind,
+  type RsiZone,
 } from '../utils/technicalIndicators';
 import type { SoundKind } from '../utils/soundFx';
 import type {
@@ -143,6 +145,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartScaleRef = useRef<{ key: string; min: number; max: number } | null>(null);
   const fallbackBucketAnchorsRef = useRef<Record<string, number>>({});
+  const prevSignalByTfRef = useRef<
+    Record<string, { rsiZone: RsiZone; trendKind: MarketTrendSignalKind }>
+  >({});
   const [inspectNormX, setInspectNormX] = useState<number | null>(null);
   const [showArchive, setShowArchive] = useState(false);
   const [isNewsExpanded, setIsNewsExpanded] = useState(false);
@@ -464,17 +469,27 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   }, [liveTfCandles, raw2mSeries]);
 
   const indicatorCloses = useMemo(() => {
-    if (liveTfCandles && liveTfCandles.length >= 15) return liveTfCandles.map((c) => c.close);
+    if (displayCandles.length >= 15) return displayCandles.map((c) => c.close);
     return raw2mSeries;
-  }, [liveTfCandles, raw2mSeries]);
+  }, [displayCandles, raw2mSeries]);
 
   const indicatorEma = useMemo(() => computeEma(indicatorCloses, 7), [indicatorCloses]);
   const rsiValue = useMemo(() => computeRsi(indicatorCloses, 14), [indicatorCloses]);
-  const rsiZone = useMemo(() => getRsiZone(rsiValue), [rsiValue]);
-  const trendSignal = useMemo(
-    () => computeTrendSignal(indicatorCloses, indicatorEma, rsiValue),
-    [indicatorCloses, indicatorEma, rsiValue]
+  const prevSignal = prevSignalByTfRef.current[tfCacheKey];
+  const rsiZone = useMemo(
+    () => getRsiZone(rsiValue, prevSignal?.rsiZone),
+    [rsiValue, tfCacheKey] // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const trendSignal = useMemo(
+    () => computeTrendSignal(indicatorCloses, indicatorEma, rsiValue, prevSignal?.trendKind),
+    [indicatorCloses, indicatorEma, rsiValue, tfCacheKey] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useEffect(() => {
+    prevSignalByTfRef.current[tfCacheKey] = {
+      rsiZone,
+      trendKind: trendSignal.kind,
+    };
+  }, [tfCacheKey, rsiZone, trendSignal.kind]);
 
   const statsHourBucket = Math.floor(nowMs / (60 * 1000));
   const activeCoinStats = useMemo<CoinMarketStats>(() => {
@@ -522,10 +537,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
     const series = displayLineSeries.length > 1 ? displayLineSeries : [activeCoin.price * 0.98, activeCoin.price];
     const candles = state.chartStyle === 'candles' ? displayCandles : [];
+    const emaPeriod =
+      state.chartStyle !== 'candles' && timeframe === '2m' && displayCandles.length >= 15
+        ? Math.max(7, Math.round(7 * (series.length / Math.max(1, indicatorCloses.length))))
+        : 7;
     const emaPlot = showEma
       ? computeEma(
           state.chartStyle === 'candles' ? candles.map((c) => c.close) : series,
-          7
+          emaPeriod
         )
       : [];
 
@@ -1425,8 +1444,26 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           <canvas ref={canvasRef} className="w-full h-full block" />
         </div>
 
-        {/* Clean Single-Row Market Signal & 24h Position Strip (tap for details) */}
-        {showAnalytics && !isRookieMarket && (
+        {/* Clean Single-Row Timeframe Signal & 24h Position Strip (tap for details) */}
+        {showAnalytics && !isRookieMarket && (() => {
+          const tfBadgeLabel =
+            timeframe === '2m'
+              ? state.lang === 'en'
+                ? '2m'
+                : '2м'
+              : timeframe === '15m'
+                ? state.lang === 'en'
+                  ? '15m'
+                  : '15м'
+                : timeframe === '1h'
+                  ? state.lang === 'en'
+                    ? '1h'
+                    : '1ч'
+                  : state.lang === 'en'
+                    ? '4h'
+                    : '4ч';
+
+          return (
           <div className="rounded-xl bg-[#070a12]/90 border border-slate-800/80 px-2.5 py-1.5 space-y-1.5">
             <button
               type="button"
@@ -1437,6 +1474,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               className="w-full flex items-center justify-between gap-2 text-[11px] text-left"
             >
               <div className="flex items-center gap-1.5 min-w-0 shrink">
+                <span className="px-1 py-[1px] rounded bg-slate-800/90 border border-slate-700/80 text-[9.5px] font-mono-num font-bold text-slate-300 shrink-0 leading-none">
+                  {tfBadgeLabel}
+                </span>
                 <span
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     trendSignal.tone === 'emerald'
@@ -1475,9 +1515,12 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 min-w-0 justify-end font-mono-num shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 justify-end font-mono-num shrink-0">
+                <span className="text-[9px] sm:text-[9.5px] text-slate-500 font-semibold shrink-0">
+                  {state.lang === 'en' ? '24h' : '24ч'}
+                </span>
                 <span className="text-[10px] text-slate-400 font-bold shrink-0">L</span>
-                <div className="relative w-14 sm:w-24 h-1.5 rounded-full bg-slate-800 overflow-visible">
+                <div className="relative w-10 sm:w-24 h-1.5 rounded-full bg-slate-800 overflow-visible">
                   <div
                     className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-emerald-500/70 via-amber-400/70 to-rose-500/70"
                     style={{ width: `${rangePosPct}%` }}
@@ -1503,7 +1546,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </div>
             </button>
 
-            {/* Human-Readable 1-Line Contextual Market Action Verdict */}
+            {/* Human-Readable Multi-Timeframe Contextual Market Action Verdict */}
             {(() => {
               const isWhaleSelected = whale.isActive && whale.coinId === activeCoin.id;
               const isHeavySpotSlip =
@@ -1512,21 +1555,20 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 spotSide === 'buy' &&
                 clampedSpotQty > 0 &&
                 spotImpactSlip >= 0.004;
+              const spotPositionUsd = heldQty * activeCoin.price;
+              const isMeaningfulSpotPos =
+                heldQty > 0 && spotPositionUsd >= Math.max(5, netWorth * 0.02);
               const inSpotProfit =
-                heldQty > 0 && unrealizedPct !== null && unrealizedPct >= 1.5;
+                effectiveMarketTab === 'spot' &&
+                isMeaningfulSpotPos &&
+                unrealizedPct !== null &&
+                unrealizedPct >= 1.5;
 
               let verdictText = '';
               let verdictTone = 'text-slate-300';
               let showQuickFixSell = false;
 
-              if (inSpotProfit && unrealizedPct !== null) {
-                verdictText =
-                  state.lang === 'en'
-                    ? `In profit +${unrealizedPct.toFixed(1)}% — safe to take profit (0⚡)`
-                    : `В плюсе +${unrealizedPct.toFixed(1)}% — можно фиксировать без траты ⚡`;
-                verdictTone = 'text-emerald-300';
-                showQuickFixSell = effectiveMarketTab === 'spot' && spotSide !== 'sell';
-              } else if (isWhaleSelected) {
+              if (isWhaleSelected) {
                 verdictText =
                   state.lang === 'en'
                     ? 'Whale wave: 1.8x swings + fake spikes — trade dips in portions, go light on leverage'
@@ -1538,41 +1580,98 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     ? `Large order slippage +${(spotImpactSlip * 100).toFixed(1)}% — split size, use Limit, or upgrade housing/P2P`
                     : `Крупный ордер (+${(spotImpactSlip * 100).toFixed(1)}% проскальзывание) — бери частями, Лимиткой или качай жильё/P2P`;
                 verdictTone = 'text-amber-200';
+              } else if (inSpotProfit && unrealizedPct !== null) {
+                const nearPeak = rsiZone === 'overbought' || rangePosPct >= 75;
+                verdictText = nearPeak
+                  ? state.lang === 'en'
+                    ? `In profit +${unrealizedPct.toFixed(1)}% near peak — great time to take profit (0⚡)`
+                    : `В плюсе +${unrealizedPct.toFixed(1)}% у пика — отличный момент зафиксировать без ⚡`
+                  : state.lang === 'en'
+                    ? `In profit +${unrealizedPct.toFixed(1)}% — safe to take profit (0⚡)`
+                    : `В плюсе +${unrealizedPct.toFixed(1)}% — можно фиксировать без траты ⚡`;
+                verdictTone = 'text-emerald-300';
+                showQuickFixSell = spotSide !== 'sell';
+              } else if (rangePosPct <= 25 && rsiZone === 'oversold') {
+                verdictText =
+                  state.lang === 'en'
+                    ? `24h Low + ${tfBadgeLabel} oversold — strong zone for a partial 25–50% entry`
+                    : `Дно 24ч + перепродано (${tfBadgeLabel}) — сильная зона для частичной покупки (25–50%)`;
+                verdictTone = 'text-emerald-300';
+              } else if (rangePosPct <= 30 && rsiZone === 'overbought') {
+                verdictText =
+                  state.lang === 'en'
+                    ? `Still low on 24h (${rangePosPct}%), but ${tfBadgeLabel} is overheated — wait for a pullback to EMA`
+                    : `По 24ч недорого (${rangePosPct}%), но ${tfBadgeLabel} перегрет — жди откат к EMA`;
+                verdictTone = 'text-amber-200';
+              } else if (rangePosPct >= 75 && rsiZone === 'overbought') {
+                verdictText =
+                  state.lang === 'en'
+                    ? `24h High + ${tfBadgeLabel} overbought — risky to chase; better wait or take profit`
+                    : `Пик 24ч + перегрев (${tfBadgeLabel}) — покупать поздно, лучше ждать откат или фиксировать`;
+                verdictTone = 'text-rose-300';
+              } else if (rangePosPct >= 78 && rsiZone === 'oversold') {
+                verdictText =
+                  state.lang === 'en'
+                    ? `Near 24h High (${rangePosPct}%) — ${tfBadgeLabel} dip is just a micro pullback, risky entry`
+                    : `У пика 24ч (${rangePosPct}%) — на ${tfBadgeLabel} лишь мелкий откат, вход рискованный`;
+                verdictTone = 'text-amber-200';
+              } else if (
+                timeframe !== '1h' &&
+                timeframe !== '4h' &&
+                activeCoinStats.change1hPct >= 1.2 &&
+                (rsiZone === 'oversold' || trendSignal.kind === 'downtrend')
+              ) {
+                verdictText =
+                  state.lang === 'en'
+                    ? `1h trend is up (+${activeCoinStats.change1hPct.toFixed(1)}%), ${tfBadgeLabel} dip — look for entry near EMA`
+                    : `Фон 1ч вверх (+${activeCoinStats.change1hPct.toFixed(1)}%), на ${tfBadgeLabel} откат — удобно искать вход у EMA`;
+                verdictTone = 'text-emerald-200';
+              } else if (
+                activeCoin.id !== 'BTC' &&
+                btcDriverStats &&
+                btcDriverStats.change1hPct <= -1.2 &&
+                trendSignal.kind !== 'uptrend'
+              ) {
+                verdictText =
+                  state.lang === 'en'
+                    ? `BTC is dropping (${btcDriverStats.change1hPct.toFixed(1)}% 1h) — altcoins face pressure`
+                    : `BTC снижается (${btcDriverStats.change1hPct.toFixed(1)}% за 1ч) — альты под давлением, не спеши`;
+                verdictTone = 'text-amber-200';
               } else if (rsiZone === 'oversold' || rangePosPct <= 20) {
                 verdictText =
                   state.lang === 'en'
-                    ? 'Near 24h Low — good zone for a partial 25–50% entry'
-                    : 'У дна 24ч — удачная зона для частичной покупки (25–50%)';
+                    ? `${tfBadgeLabel}: oversold / near 24h Low — good zone for a partial entry`
+                    : `${tfBadgeLabel}: перепродано / у дна 24ч — удачно для частичной покупки (25–50%)`;
                 verdictTone = 'text-emerald-300';
               } else if (rsiZone === 'overbought' || rangePosPct >= 80) {
                 verdictText =
                   state.lang === 'en'
-                    ? 'Near 24h High — risky to chase; better wait for pullback or lock profit'
-                    : 'У пика 24ч — покупать поздно, лучше ждать откат или забирать плюс';
+                    ? `${tfBadgeLabel}: overheated / near 24h High — risky to buy late, wait for pullback`
+                    : `${tfBadgeLabel}: перегрето / у пика 24ч — покупать поздно, лучше ждать откат`;
                 verdictTone = 'text-rose-300';
               } else if (trendSignal.kind === 'uptrend') {
                 verdictText =
                   state.lang === 'en'
-                    ? 'Uptrend — dips toward yellow EMA often bounce'
-                    : 'Тренд вверх — откаты к жёлтой EMA часто выкупают';
+                    ? `${tfBadgeLabel} uptrend — dips toward yellow EMA often bounce`
+                    : `${tfBadgeLabel}: тренд вверх — откаты к жёлтой EMA часто выкупают`;
                 verdictTone = 'text-emerald-200/90';
               } else if (trendSignal.kind === 'downtrend') {
                 verdictText =
                   state.lang === 'en'
-                    ? 'Downtrend — wait for candles to break back above EMA'
-                    : 'Тренд вниз — не спеши ловить падение до пробоя EMA вверх';
+                    ? `${tfBadgeLabel} downtrend — wait for candles to break back above EMA`
+                    : `${tfBadgeLabel}: тренд вниз — не спеши ловить падение до пробоя EMA вверх`;
                 verdictTone = 'text-rose-200/90';
               } else {
                 verdictText =
                   state.lang === 'en'
-                    ? 'Calm range — trade near L—H edges or set Limit orders'
-                    : 'Спокойный боковик — удобно брать у края L или ставить Лимитки';
+                    ? `${tfBadgeLabel} range — trade near L—H edges or set Limit orders`
+                    : `${tfBadgeLabel}: спокойный боковик — удобно брать у краёв или Лимитками`;
                 verdictTone = 'text-slate-300';
               }
 
               return (
                 <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10.5px] leading-snug">
-                  <span className={`${verdictTone} font-medium min-w-0 truncate`}>
+                  <span className={`${verdictTone} font-medium flex-1 min-w-0 leading-snug break-words`}>
                     {verdictText}
                   </span>
                   {showQuickFixSell && (
@@ -1593,58 +1692,66 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             })()}
 
             {analyticsExpanded && (
-              <div className="pt-1.5 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10.5px] font-mono-num flex-wrap">
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="text-slate-400">
-                    {state.lang === 'en' ? '1h:' : '1ч:'}{' '}
-                    <strong
-                      className={
-                        activeCoinStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }
-                    >
-                      {activeCoinStats.change1hPct >= 0 ? '+' : ''}
-                      {activeCoinStats.change1hPct.toFixed(1)}%
-                    </strong>
-                  </span>
-                  <span className="text-slate-400">
-                    {state.lang === 'en' ? '24h:' : '24ч:'}{' '}
-                    <strong
-                      className={
-                        activeCoinStats.change24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }
-                    >
-                      {activeCoinStats.change24hPct >= 0 ? '+' : ''}
-                      {activeCoinStats.change24hPct.toFixed(1)}%
-                    </strong>
-                  </span>
-                </div>
-
-                {activeCoin.id !== 'BTC' && btcDriverStats ? (
-                  <button
-                    type="button"
-                    onClick={() => onSelectCoin('BTC')}
-                    className="font-mono-num text-[10.5px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition shrink-0"
-                  >
-                    <span className="text-amber-300 font-bold">BTC</span>
-                    <span className="text-slate-500">{state.lang === 'en' ? '1h' : '1ч'}</span>
-                    <span
-                      className={`font-bold ${
-                        btcDriverStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {btcDriverStats.change1hPct >= 0 ? '+' : ''}
-                      {btcDriverStats.change1hPct.toFixed(1)}%
+              <div className="pt-1.5 border-t border-slate-800/70 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-num flex-wrap">
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="text-slate-400">
+                      {state.lang === 'en' ? '1h:' : '1ч:'}{' '}
+                      <strong
+                        className={
+                          activeCoinStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }
+                      >
+                        {activeCoinStats.change1hPct >= 0 ? '+' : ''}
+                        {activeCoinStats.change1hPct.toFixed(1)}%
+                      </strong>
                     </span>
-                  </button>
-                ) : (
-                  <span className="text-slate-400 truncate">
-                    {formatUsdUnit(activeCoinStats.low24h)} — {formatUsdUnit(activeCoinStats.high24h)}
-                  </span>
-                )}
+                    <span className="text-slate-400">
+                      {state.lang === 'en' ? '24h:' : '24ч:'}{' '}
+                      <strong
+                        className={
+                          activeCoinStats.change24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }
+                      >
+                        {activeCoinStats.change24hPct >= 0 ? '+' : ''}
+                        {activeCoinStats.change24hPct.toFixed(1)}%
+                      </strong>
+                    </span>
+                  </div>
+
+                  {activeCoin.id !== 'BTC' && btcDriverStats ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectCoin('BTC')}
+                      className="font-mono-num text-[10.5px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition shrink-0"
+                    >
+                      <span className="text-amber-300 font-bold">BTC</span>
+                      <span className="text-slate-500">{state.lang === 'en' ? '1h' : '1ч'}</span>
+                      <span
+                        className={`font-bold ${
+                          btcDriverStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {btcDriverStats.change1hPct >= 0 ? '+' : ''}
+                        {btcDriverStats.change1hPct.toFixed(1)}%
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="text-slate-400 truncate">
+                      {formatUsdUnit(activeCoinStats.low24h)} — {formatUsdUnit(activeCoinStats.high24h)}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-slate-400 leading-snug">
+                  {state.lang === 'en'
+                    ? 'Pro rule (like real exchanges): 1h/4h show the main trend & 24h zone, 15m balances signal vs noise, and 2m times your exact entry.'
+                    : 'Как на реальной бирже: 1ч/4ч задают главный тренд и фон 24ч, 15м — рабочий баланс без шума, а 2м — точный прицел входа.'}
+                </div>
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* Full-Width Stable Mode Tabs: Spot / Futures / Options (shown after 1st trade; swipeable on mobile) */}
         {!isRookieMarket && (
@@ -3179,17 +3286,21 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-300 leading-snug">
                   {state.lang === 'en'
-                    ? 'Each timeframe shows the full window (2m, 15m, 1h, or 4h). Check 1h/4h first to see the broad direction, then use 2m/15m to catch a pullback. Hold & drag on the chart for exact prices, and watch the dashed AVG line to see whether your Spot bag is above entry.'
-                    : 'Каждый таймфрейм показывает честное окно целиком (2м, 15м, 1ч или 4ч). Сначала глянь 1ч/4ч ради общего фона, а потом 2м/15м для точки входа. Пальцем по графику включается прицел с точной ценой, а пунктир «ВХОД» сразу показывает, в плюсе ли твоя монета.'}
+                    ? 'Just like on real crypto exchanges, each timeframe (2m, 15m, 1h, 4h) calculates its own RSI & EMA trend. First check 1h/4h and the 24h L—H bar to see the big trend, use 15m as your balanced work view, and switch to 2m for exact entries and the dashed AVG line.'
+                    : 'Как и на реальной криптобирже, у каждого таймфрейма (2м, 15м, 1ч, 4ч) свой RSI и тренд: 1ч/4ч показывают глобальное направление, 15м даёт рабочий баланс без лишнего шума, а 2м служит точным прицелом для входа и контроля пунктира «ВХОД».'}
                 </p>
-                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                <div className="grid grid-cols-3 gap-1.5 text-[10px]">
                   <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
                     🔭 <span className="font-bold text-white">1ч / 4ч:</span>{' '}
-                    {state.lang === 'en' ? 'broad trend window' : 'главное направление'}
+                    {state.lang === 'en' ? 'main trend' : 'общий тренд'}
                   </div>
                   <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
-                    🎯 <span className="font-bold text-white">2м / 15м:</span>{' '}
-                    {state.lang === 'en' ? 'exact entry + AVG line' : 'точная цена + линия ВХОД'}
+                    ⚖️ <span className="font-bold text-white">15м:</span>{' '}
+                    {state.lang === 'en' ? 'clean signal' : 'без шума'}
+                  </div>
+                  <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
+                    🎯 <span className="font-bold text-white">2м:</span>{' '}
+                    {state.lang === 'en' ? 'exact entry' : 'точка входа'}
                   </div>
                 </div>
               </div>
@@ -3229,7 +3340,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     🌡️
                   </span>
                   <span className="font-bold text-white flex-1">
-                    {state.lang === 'en' ? '3. Market thermometer (RSI & L—H)' : '3. Термометр рынка (RSI и шкала L—H)'}
+                    {state.lang === 'en' ? '3. Market thermometer (RSI & 24h L—H)' : '3. Термометр рынка (RSI и шкала 24ч L—H)'}
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] font-mono-num font-bold text-sky-300 shrink-0">
                     RSI · 0–100
@@ -3237,24 +3348,24 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-300 leading-snug">
                   {state.lang === 'en'
-                    ? 'RSI shows how stretched a move is, while the L—H bar beneath the chart shows where price sits between the 24h Low (L) and High (H).'
-                    : 'RSI показывает, насколько сильно цена устала от падения или роста, а полоса L—H под графиком отмечает, где курс находится прямо сейчас между минимумом (L) и пиком (H) за 24 часа.'}
+                    ? 'RSI measures momentum specifically on the selected timeframe (so 15m can dip while 1h stays bullish), whereas the 24h L—H bar shows where price sits between the 24-hour Low and High. Best setups happen when BOTH align (e.g. near 24h Low + oversold RSI).'
+                    : 'RSI показывает усталость движения именно на выбранном таймфрейме (поэтому на 15м может быть откат, пока 1ч растёт), а полоса 24ч L—H всегда показывает положение за сутки. Лучшие сделки — когда оба фактора совпадают (например, дно 24ч + низкий RSI).'}
                 </p>
                 <div className="space-y-1 text-[10px]">
                   <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-2 py-1 text-emerald-200 leading-snug">
-                    🟢 <span className="font-bold">RSI &lt; 35 / {state.lang === 'en' ? 'Near L' : 'у края L'}:</span>{' '}
+                    🟢 <span className="font-bold">RSI &le; 33 / {state.lang === 'en' ? 'Near L' : 'у края L'}:</span>{' '}
                     {state.lang === 'en'
                       ? 'Oversold / 24h Low — sellers are exhausted, bounce odds rise.'
                       : '«Перепродано / Дно 24ч» — монету уже сильно продавили, часто бывает отскок.'}
                   </div>
                   <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300 leading-snug">
-                    🟡 <span className="font-bold">RSI 35–65:</span>{' '}
+                    🟡 <span className="font-bold">RSI 34–66:</span>{' '}
                     {state.lang === 'en'
-                      ? 'Calm middle zone — follow the EMA trend and news.'
-                      : 'Спокойная середина без перекоса — ориентируйся по EMA и новостям.'}
+                      ? 'Calm middle zone — follow the 1h/15m EMA trend and news.'
+                      : 'Спокойная середина без перекоса — ориентируйся по EMA, старшему ТФ и новостям.'}
                   </div>
                   <div className="rounded-lg bg-rose-500/10 border border-rose-500/25 px-2 py-1 text-rose-200 leading-snug">
-                    🔴 <span className="font-bold">RSI &gt; 68 / {state.lang === 'en' ? 'Near H' : 'у края H'}:</span>{' '}
+                    🔴 <span className="font-bold">RSI &ge; 67 / {state.lang === 'en' ? 'Near H' : 'у края H'}:</span>{' '}
                     {state.lang === 'en'
                       ? 'Overbought / 24h High — risky to buy late; better lock profits.'
                       : '«Перегрето / Пик 24ч» — входить поздно и опасно, лучше забирать прибыль.'}

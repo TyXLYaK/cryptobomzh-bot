@@ -531,8 +531,8 @@ export class ServerMarketEngine {
     const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
     const candleCount = 24;
     const ticksPerCandle = tf === '15m' ? 47 : tf === '1h' ? 188 : 750;
-    const totalTicks = candleCount * ticksPerCandle;
-    const startTick = tickSeq - totalTicks + 1;
+    const currentBucketStartTick = Math.floor(tickSeq / ticksPerCandle) * ticksPerCandle;
+    const startTick = currentBucketStartTick - (candleCount - 1) * ticksPerCandle;
 
     // For 4h (18,000 ticks), sample every 5 ticks (4s resolution) inside each 10m candle to stay <1ms while keeping accurate wicks
     const stride = tf === '4h' ? 5 : tf === '1h' ? 2 : 1;

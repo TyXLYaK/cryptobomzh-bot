@@ -641,8 +641,8 @@ class DenoMarketEngine {
     const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
     const candleCount = 24;
     const ticksPerCandle = tf === '15m' ? 47 : tf === '1h' ? 188 : 750;
-    const totalTicks = candleCount * ticksPerCandle;
-    const startTick = tickSeq - totalTicks + 1;
+    const currentBucketStartTick = Math.floor(tickSeq / ticksPerCandle) * ticksPerCandle;
+    const startTick = currentBucketStartTick - (candleCount - 1) * ticksPerCandle;
     const stride = tf === '4h' ? 5 : tf === '1h' ? 2 : 1;
     const candles: Array<{ open: number; high: number; low: number; close: number; isLive: boolean }> = [];
     let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);

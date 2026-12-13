@@ -1067,6 +1067,135 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     return sendJson({ ok: true });
   }
 
+  // --- In-app Account & Cloud Data Deletion (Google Play compliant) -------
+  if (path === '/api/account/delete' && req.method === 'POST') {
+    const uid = authUserId(req);
+    if (!uid) return sendJson({ ok: false, error: 'unauthorized' }, 401);
+    const body = await readJson(req, 2_000);
+    if (body?.confirm !== 'DELETE') {
+      return sendJson({ ok: false, error: 'confirm_required' }, 400);
+    }
+
+    const clanRoleRank: Record<string, number> = {
+      leader: 5,
+      deputy: 4,
+      officer: 3,
+      veteran: 2,
+      member: 1,
+    };
+    const normRole = (raw: unknown): string =>
+      raw === 'deputy' || raw === 'officer' || raw === 'veteran' || raw === 'member' ? raw : 'member';
+
+    let deleted = false;
+    await withTransaction(async (tx) => {
+      const [playerRes, webAccRes] = await Promise.all([
+        tx.query<{ syndicate_tag: string | null }>(
+          `select syndicate_tag from players where user_id = $1 for update`,
+          [uid]
+        ),
+        tx.query<{ email: string | null }>(`select email from web_accounts where user_id = $1`, [uid]),
+      ]);
+      const pRow = playerRes.rows[0];
+      if (!pRow) return;
+
+      const prevTag = String(pRow.syndicate_tag || '')
+        .trim()
+        .toUpperCase()
+        .slice(0, 4);
+      if (prevTag) {
+        const cRes = await tx.query<{ founder_user_id: string | null; member_roles: unknown }>(
+          `select founder_user_id, member_roles from clans where tag = $1`,
+          [prevTag]
+        );
+        const clanRow = cRes.rows[0];
+        if (clanRow) {
+          const isFounder = String(clanRow.founder_user_id || '') === String(uid);
+          const nextRoles =
+            clanRow.member_roles &&
+            typeof clanRow.member_roles === 'object' &&
+            !Array.isArray(clanRow.member_roles)
+              ? { ...(clanRow.member_roles as Record<string, unknown>) }
+              : {};
+          delete nextRoles[String(uid)];
+          if (isFounder) {
+            const others = await tx.query<{
+              user_id: string;
+              display_name: string | null;
+              season_points: number;
+              net_worth: number;
+              clan_joined_at: string | null;
+              created_at: string | null;
+            }>(
+              `select user_id, display_name, season_points, net_worth, clan_joined_at, created_at
+               from players
+               where syndicate_tag = $1 and user_id <> $2 and is_banned = false`,
+              [prevTag, uid]
+            );
+            if (others.rows.length === 0) {
+              await tx.query(`delete from chat_messages where channel = 'clan' and clan_tag = $1`, [prevTag]);
+              await tx.query(`delete from clan_invites where clan_tag = $1`, [prevTag]);
+              await tx.query(`delete from clans where tag = $1`, [prevTag]);
+            } else {
+              const candidates = others.rows.map((cand) => {
+                const roleId = normRole(nextRoles[String(cand.user_id)]);
+                const rank = clanRoleRank[roleId] || 1;
+                const joinedIso = cand.clan_joined_at || cand.created_at || '9999-12-31T00:00:00.000Z';
+                const joinedMs = Number.isFinite(Date.parse(String(joinedIso)))
+                  ? Date.parse(String(joinedIso))
+                  : Number.MAX_SAFE_INTEGER;
+                return { ...cand, rank, joinedMs };
+              });
+              candidates.sort(
+                (a, b) =>
+                  b.rank - a.rank ||
+                  a.joinedMs - b.joinedMs ||
+                  Number(b.season_points || 0) - Number(a.season_points || 0) ||
+                  Number(b.net_worth || 0) - Number(a.net_worth || 0)
+              );
+              const successor = candidates[0];
+              delete nextRoles[String(successor.user_id)];
+              await tx.query(
+                `update clans set founder_user_id = $2, founder_name = $3, member_roles = $4::jsonb where tag = $1`,
+                [
+                  prevTag,
+                  successor.user_id,
+                  String(successor.display_name || 'CryptoBum'),
+                  JSON.stringify(nextRoles),
+                ]
+              );
+            }
+          } else {
+            await tx.query(`update clans set member_roles = $2::jsonb where tag = $1`, [
+              prevTag,
+              JSON.stringify(nextRoles),
+            ]);
+          }
+        }
+      }
+
+      const webEmail = String(webAccRes.rows[0]?.email || '').trim().toLowerCase();
+      if (webEmail) {
+        await tx.query(`delete from email_verification_codes where email = $1`, [webEmail]);
+      }
+      await tx.query(`delete from clan_invites where invitee_user_id = $1 or inviter_user_id = $1`, [uid]);
+      await tx.query(
+        `update p2p_orders set status = 'cancelled', updated_at = now() where maker_user_id = $1 and status = 'open'`,
+        [uid]
+      );
+      await tx.query(
+        `update p2p_settlements set claimed_at = now() where user_id = $1 and claimed_at is null`,
+        [uid]
+      );
+      await tx.query(`delete from players where user_id = $1`, [uid]);
+      deleted = true;
+    });
+
+    if (!deleted) {
+      return sendJson({ ok: false, error: 'player_not_found' }, 404);
+    }
+    return sendJson({ ok: true, deleted: true });
+  }
+
   // --- Telegram bot deep-link login ---------------------------------------
   if (path === '/api/auth/telegram-link/start' && req.method === 'POST') {
     const body = (await readJson(req, 4_000)) || {};
@@ -3136,7 +3265,7 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     const body = await readJson(req, 4_000);
     const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
     const sku = getDonateSku(skuId);
-    if (!sku) return sendJson({ ok: false, error: 'invalid_sku' }, 400);
+    if (!sku || sku.category === 'stars') return sendJson({ ok: false, error: 'invalid_sku' }, 400);
 
     const nowMs = Date.now();
     const chargeId = `wallet_${uid}_${sku.id}_${nowMs}_${randomBytes(4).toString('hex')}`;
@@ -3680,12 +3809,34 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         { coins: hydrated.coins }
       );
       if (!applied.ok) return;
+      let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
+      if (sku.starsCredit && sku.starsCredit > 0) {
+        await tx.query(
+          `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
+          [targetUid]
+        );
+        const pUpd = await tx.query<{ stars_balance: number }>(
+          `update players
+           set stars_balance = coalesce(stars_balance, 0) + $2,
+               updated_at = now()
+           where user_id = $1
+           returning stars_balance`,
+          [targetUid, sku.starsCredit]
+        );
+        if (pUpd.rows[0]) {
+          syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+        }
+      }
       const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
       const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
       const nextWebhookState: GameState = {
         ...applied.state,
         adminRevision: nextAdminRev,
         saveSeq: nextSaveSeq,
+        donate: {
+          ...applied.state.donate,
+          starsBalance: syncedStarsBalance,
+        },
       };
       await tx.query(
         `insert into saves (user_id, state, coins, updated_at)

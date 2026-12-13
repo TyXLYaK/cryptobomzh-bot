@@ -52,6 +52,12 @@ import {
   Package,
   BookOpen,
   LayoutGrid,
+  PlayCircle,
+  Flag,
+  Ban,
+  Trash2,
+  AlertTriangle,
+  FileText,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -79,7 +85,9 @@ import { BoostVaultPanel } from './BoostVaultPanel';
 import { SwipeSheet } from './SwipeSheet';
 import { computeTraderStats } from '../utils/traderStats';
 import { getVaultBadgeCount } from '../core/boostVault';
-import { PREMIUM_AVATARS } from '../core/donate';
+import { DONATE_CATALOG, PREMIUM_AVATARS, type DonateSkuDef } from '../core/donate';
+import { AD_REWARD_CONFIG, getSkuRubPrice } from '../core/promosAndAds';
+import type { StoreChannel } from '../utils/ads';
 import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
 import { parseMafiaInviteChatText } from '../core/mafia';
@@ -97,7 +105,8 @@ import {
   type ServerRegion,
 } from '../utils/api';
 import { telegram } from '../utils/telegram';
-import { isNativeApp } from '../utils/appUpdate';
+import { isNativeApp, openExternalUrl } from '../utils/appUpdate';
+import type { BlockedPlayerEntry } from '../utils/moderation';
 import {
   canClaimStreakToday,
   formatCoinQty,
@@ -1809,6 +1818,10 @@ interface SettingsModalProps {
     sourceRegion: ServerRegion
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenChangeNickname?: () => void;
+  blockedPlayers?: BlockedPlayerEntry[];
+  onUnblockPlayer?: (playerId: string) => void;
+  onOpenPrivacy?: () => void;
+  onDeleteAccount?: () => Promise<{ ok: boolean; error?: string }>;
   onOpenHelp: () => void;
   onReplayTutorial?: () => void;
   onOpenAdmin?: () => void;
@@ -1838,6 +1851,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSwitchServerRegion,
   onTransferFromPeerServer,
   onOpenChangeNickname,
+  blockedPlayers = [],
+  onUnblockPlayer,
+  onOpenPrivacy,
+  onDeleteAccount,
   onOpenHelp,
   onReplayTutorial,
   onOpenAdmin,
@@ -1847,6 +1864,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [transferError, setTransferError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [legacyEuTransferReady, setLegacyEuTransferReady] = useState(false);
+  const [confirmDeleteStep, setConfirmDeleteStep] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const ruAvailable = isRuServerConfigured();
   const euAvailable = isEuServerConfigured();
@@ -1859,6 +1879,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setTransferError(null);
       setCopiedId(false);
       setLegacyEuTransferReady(false);
+      setConfirmDeleteStep(false);
+      setDeleteBusy(false);
+      setDeleteError(null);
       return;
     }
     if (!tgActive || !bothServersAvailable) {
@@ -2260,7 +2283,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
               </button>
             )}
+
+            {onOpenPrivacy && (
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="w-full h-9 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-emerald-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    {en ? 'Privacy Policy & Terms' : 'Политика конфиденциальности'}
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+              </button>
+            )}
           </div>
+
+          {blockedPlayers.length > 0 && onUnblockPlayer && (
+            <div className="rounded-xl bg-[#080b14] border border-slate-800/90 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                <span className="flex items-center gap-1.5">
+                  <Ban className="w-3.5 h-3.5 text-rose-400" />
+                  <span>{en ? 'Blocked players' : 'Чёрный список'}</span>
+                </span>
+                <span className="font-mono-num text-slate-400">{blockedPlayers.length}</span>
+              </div>
+              <div className="space-y-1 max-h-28 overflow-y-auto custom-scroll pr-0.5">
+                {blockedPlayers.map((bp) => (
+                  <div
+                    key={bp.id}
+                    className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-[#0e1320] border border-slate-800/80 text-[11px]"
+                  >
+                    <span className="text-slate-200 font-semibold truncate">{bp.nick}</span>
+                    <button
+                      type="button"
+                      onClick={() => onUnblockPlayer(bp.id)}
+                      className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 text-[10px] font-bold shrink-0 transition"
+                    >
+                      {en ? 'Unblock' : 'Разблок.'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {isAdmin && onOpenAdmin && (
             <button
@@ -2274,6 +2342,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </span>
               <ChevronRight className="w-4 h-4 text-amber-300" />
             </button>
+          )}
+
+          {hasOnlineSession && onDeleteAccount && (
+            <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+              {!confirmDeleteStep ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setConfirmDeleteStep(true);
+                  }}
+                  className="w-full h-9 px-3 rounded-xl bg-rose-950/35 hover:bg-rose-950/55 border border-rose-500/35 flex items-center justify-between gap-2 text-xs font-bold text-rose-200 transition active:scale-[0.99]"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span className="truncate">
+                      {en ? 'Delete Account & Data' : 'Удалить аккаунт и данные'}
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-rose-400/70 shrink-0" />
+                </button>
+              ) : (
+                <div className="rounded-xl bg-rose-950/45 border border-rose-500/50 p-2.5 space-y-2">
+                  <div className="flex items-start gap-2 text-[11px] text-rose-100 leading-snug">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-extrabold">
+                        {en ? 'Permanent Account Deletion' : 'Безвозвратное удаление аккаунта'}
+                      </div>
+                      <p className="text-rose-200/85 mt-0.5">
+                        {en
+                          ? 'Your profile, cloud progress, messages, ⭐ balance, and P2P deals will be permanently erased.'
+                          : 'Профиль, облачный прогресс, переписка, баланс ⭐ и сделки будут удалены навсегда без восстановления.'}
+                      </p>
+                    </div>
+                  </div>
+                  {deleteError && (
+                    <div className="text-[11px] font-semibold text-rose-300">{deleteError}</div>
+                  )}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={deleteBusy}
+                      onClick={() => {
+                        setConfirmDeleteStep(false);
+                        setDeleteError(null);
+                      }}
+                      className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
+                    >
+                      {en ? 'Cancel' : 'Отмена'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleteBusy}
+                      onClick={async () => {
+                        if (deleteBusy) return;
+                        setDeleteError(null);
+                        setDeleteBusy(true);
+                        try {
+                          const res = await onDeleteAccount();
+                          if (!res.ok) {
+                            setDeleteError(
+                              en
+                                ? 'Could not delete account right now. Check connection and try again.'
+                                : 'Не удалось удалить аккаунт. Проверь соединение и попробуй снова.'
+                            );
+                          }
+                        } finally {
+                          setDeleteBusy(false);
+                        }
+                      }}
+                      className="h-8 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1 disabled:opacity-60"
+                    >
+                      {deleteBusy && <RefreshCw className="w-3 h-3 animate-spin" />}
+                      <span>{en ? 'Delete Forever' : 'Удалить навсегда'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
       </SwipeSheet>
@@ -2808,9 +2956,12 @@ interface PlayerActionModalProps {
   lang: Lang;
   target: PlayerActionTarget | null;
   canInviteToClan?: boolean;
+  isBlocked?: boolean;
   onInviteToClan?: () => void;
   onOpenProfile: () => void;
   onOpenDm: () => void;
+  onToggleBlock?: () => void;
+  onReportPlayer?: () => void;
   onClose: () => void;
 }
 
@@ -2819,9 +2970,12 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
   lang,
   target,
   canInviteToClan = false,
+  isBlocked = false,
   onInviteToClan,
   onOpenProfile,
   onOpenDm,
+  onToggleBlock,
+  onReportPlayer,
   onClose,
 }) => {
   if (!open || !target) return null;
@@ -2928,6 +3082,43 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
             </button>
           )}
 
+          {canDm && (onReportPlayer || onToggleBlock) && (
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              {onReportPlayer && (
+                <button
+                  type="button"
+                  onClick={onReportPlayer}
+                  className="min-h-[40px] px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.99]"
+                >
+                  <Flag className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{isEn ? 'Report' : 'Пожаловаться'}</span>
+                </button>
+              )}
+              {onToggleBlock && (
+                <button
+                  type="button"
+                  onClick={onToggleBlock}
+                  className={`min-h-[40px] px-3 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.99] ${
+                    isBlocked
+                      ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
+                      : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/35 text-rose-200'
+                  }`}
+                >
+                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isBlocked
+                      ? isEn
+                        ? 'Unblock'
+                        : 'Разблок.'
+                      : isEn
+                        ? 'Block'
+                        : 'Блок'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
           {!canDm && (
             <p className="text-[11px] text-slate-500 text-center pt-0.5">
               {isEn
@@ -2971,6 +3162,14 @@ interface ChatModalProps {
     isPlayer: boolean;
     isOnline?: boolean;
   }) => void;
+  blockedUserIds?: string[];
+  onToggleBlockUser?: (player: { id: string; nick: string }) => void;
+  onReportUser?: (player: {
+    id: string;
+    nick: string;
+    messageText?: string;
+    channel?: 'global' | 'clan' | 'dm';
+  }) => void;
   onSelectDmPeer?: (peer: DmPeer | null) => void;
   onOpenDmPeerProfile?: (peer: DmPeer) => void;
   onSendDm?: (peerId: string, text: string) => void;
@@ -2997,6 +3196,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onJoinMafiaCodeFromChat,
   onJoinBattleshipCodeFromChat,
   onInspectPlayer,
+  blockedUserIds = [],
+  onToggleBlockUser,
+  onReportUser,
   onSelectDmPeer,
   onOpenDmPeerProfile,
   onSendDm,
@@ -3022,7 +3224,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
   }, [open, initialChannel, inClan]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeMessages = channel === 'clan' ? state.clanChatMessages : state.chatMessages;
+  const blockedSet = new Set(blockedUserIds);
+  const rawMessages = channel === 'clan' ? state.clanChatMessages : state.chatMessages;
+  const activeMessages = rawMessages.filter(
+    (m) => m.isSelf || !m.userId || !blockedSet.has(String(m.userId))
+  );
+  const visibleDmThreads = dmThreads.filter((th) => !blockedSet.has(String(th.peerId)));
+  const activePeerBlocked = Boolean(activeDmPeer && blockedSet.has(String(activeDmPeer.id)));
 
   useEffect(() => {
     if (open && listRef.current) {
@@ -3046,7 +3254,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     const trimmed = text.trim();
     if (!trimmed) return;
     if (channel === 'dm') {
-      if (!activeDmPeer || !hasOnlineSession || !onSendDm) return;
+      if (!activeDmPeer || activePeerBlocked || !hasOnlineSession || !onSendDm) return;
       onSendDm(activeDmPeer.id, trimmed);
       setText('');
       return;
@@ -3056,7 +3264,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     setText('');
   };
 
-  const dmInputDisabled = channel === 'dm' && (!activeDmPeer || !hasOnlineSession);
+  const dmInputDisabled = channel === 'dm' && (!activeDmPeer || activePeerBlocked || !hasOnlineSession);
   const clanInputDisabled = channel === 'clan' && !inClan;
 
   return (
@@ -3300,16 +3508,68 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               </div>
             </div>
 
-            {onOpenDmPeerProfile && (
-              <button
-                type="button"
-                onClick={() => onOpenDmPeerProfile(activeDmPeer)}
-                className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition"
-              >
-                <User className="w-3.5 h-3.5 text-sky-400" />
-                <span>{isEn ? 'Profile' : 'Профиль'}</span>
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onReportUser && (
+                <button
+                  type="button"
+                  title={isEn ? 'Report player' : 'Пожаловаться'}
+                  aria-label={isEn ? 'Report player' : 'Пожаловаться'}
+                  onClick={() => {
+                    const lastPeerMsg = [...dmMessages].reverse().find((m) => !m.isSelf);
+                    onReportUser({
+                      id: activeDmPeer.id,
+                      nick: activeDmPeer.nick,
+                      messageText: lastPeerMsg?.text,
+                      channel: 'dm',
+                    });
+                  }}
+                  className="w-8 h-8 rounded-lg bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/35 text-amber-300 flex items-center justify-center transition"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onToggleBlockUser && (
+                <button
+                  type="button"
+                  title={
+                    activePeerBlocked
+                      ? isEn
+                        ? 'Unblock'
+                        : 'Разблокировать'
+                      : isEn
+                        ? 'Block'
+                        : 'Заблокировать'
+                  }
+                  aria-label={
+                    activePeerBlocked
+                      ? isEn
+                        ? 'Unblock'
+                        : 'Разблокировать'
+                      : isEn
+                        ? 'Block'
+                        : 'Заблокировать'
+                  }
+                  onClick={() => onToggleBlockUser({ id: activeDmPeer.id, nick: activeDmPeer.nick })}
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center transition ${
+                    activePeerBlocked
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                      : 'bg-rose-500/12 hover:bg-rose-500/22 border-rose-500/35 text-rose-300'
+                  }`}
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onOpenDmPeerProfile && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDmPeerProfile(activeDmPeer)}
+                  className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 shrink-0 transition"
+                >
+                  <User className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{isEn ? 'Profile' : 'Профиль'}</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -3328,7 +3588,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 </p>
               </div>
             ) : !activeDmPeer ? (
-              dmThreads.length === 0 ? (
+              visibleDmThreads.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-slate-400">
                   <Mail className="w-7 h-7 text-slate-600" />
                   <div className="font-bold text-slate-200">
@@ -3341,7 +3601,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   </p>
                 </div>
               ) : (
-                dmThreads.map((th) => (
+                visibleDmThreads.map((th) => (
                   <button
                     key={th.peerId}
                     type="button"
@@ -3399,6 +3659,27 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   </button>
                 ))
               )
+            ) : activePeerBlocked ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2.5 text-slate-400">
+                <Ban className="w-7 h-7 text-rose-400" />
+                <div className="font-bold text-slate-200">
+                  {isEn ? 'Player is blocked' : 'Игрок заблокирован'}
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  {isEn
+                    ? `Messages from ${activeDmPeer.nick} are hidden.`
+                    : `Сообщения от ${activeDmPeer.nick} скрыты.`}
+                </p>
+                {onToggleBlockUser && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleBlockUser({ id: activeDmPeer.id, nick: activeDmPeer.nick })}
+                    className="h-9 px-4 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 text-xs font-bold transition"
+                  >
+                    {isEn ? 'Unblock Player' : 'Разблокировать'}
+                  </button>
+                )}
+              </div>
             ) : dmLoading && dmMessages.length === 0 ? (
               <div className="h-full flex items-center justify-center text-slate-400 text-xs">
                 {isEn ? 'Loading messages...' : 'Загружаем переписку...'}
@@ -4197,3 +4478,377 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
     </div>
   );
 };
+
+interface StarsTopUpModalProps {
+  open: boolean;
+  lang: Lang;
+  storeChannel: StoreChannel;
+  starsBalance: number;
+  rubPaymentsEnabled: boolean;
+  shortageForSku: DonateSkuDef | null;
+  busySkuId: string | null;
+  dailyAdsUsed: number;
+  dailyAdsLimit: number;
+  adCooldownSec: number;
+  adCountdownSec: number;
+  adBusy: boolean;
+  onClose: () => void;
+  onBuyPack: (packSku: DonateSkuDef) => void;
+  onDirectBuySku?: (sku: DonateSkuDef) => void;
+  onWatchRewardedAd: () => void;
+}
+
+export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
+  open,
+  lang,
+  storeChannel,
+  starsBalance,
+  rubPaymentsEnabled,
+  shortageForSku,
+  busySkuId,
+  dailyAdsUsed,
+  dailyAdsLimit,
+  adCooldownSec,
+  adCountdownSec,
+  adBusy,
+  onClose,
+  onBuyPack,
+  onDirectBuySku,
+  onWatchRewardedAd,
+}) => {
+  if (!open || storeChannel === 'google_play') return null;
+
+  const isEn = lang === 'en';
+  const isTelegram = storeChannel === 'telegram';
+  const starPacks = DONATE_CATALOG.filter((sku) => sku.category === 'stars');
+  const missing = shortageForSku ? Math.max(1, shortageForSku.stars - starsBalance) : 0;
+  const recommendedPack =
+    missing > 0
+      ? starPacks.find((p) => (p.starsCredit ?? p.stars) >= missing) ??
+        starPacks[starPacks.length - 1]
+      : starPacks.find((p) => p.id === 'sku_stars_100') ?? starPacks[0];
+
+  const adsRemaining = Math.max(0, dailyAdsLimit - dailyAdsUsed);
+  const adButtonDisabled = adBusy || adsRemaining <= 0 || adCooldownSec > 0;
+  const canDirectCheckout = isTelegram || rubPaymentsEnabled;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <SwipeSheet
+        onClose={onClose}
+        className="bg-[#0c101b] border border-amber-400/35 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl max-h-[88vh] overflow-y-auto sheet-enter safe-pb-compact"
+      >
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+          <div className="flex items-center gap-2 min-w-0">
+            <Star className="w-4 h-4 text-amber-300 fill-amber-300/30 shrink-0" />
+            <h3 className="text-sm font-extrabold text-white truncate">
+              {isEn ? 'Top Up Stars' : 'Пополнить звёзды'}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-xs font-mono-num font-extrabold text-amber-200 whitespace-nowrap">
+              ⭐ {starsBalance}
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isEn ? 'Close' : 'Закрыть'}
+              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {shortageForSku && missing > 0 && (
+          <div className="rounded-xl bg-amber-500/12 border border-amber-400/45 p-3 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-amber-200 leading-snug">
+                  {isEn ? `Need ${missing} more ⭐` : `Не хватает ещё ${missing} ⭐`}
+                </div>
+                <div className="text-[11px] text-slate-200 mt-0.5 leading-snug">
+                  {isEn ? shortageForSku.enTitle : shortageForSku.ruTitle} ·{' '}
+                  <span className="font-mono-num font-bold text-amber-300">
+                    {shortageForSku.stars} ⭐
+                  </span>{' '}
+                  <span className="text-slate-400">
+                    ({isEn ? `balance: ${starsBalance} ⭐` : `на балансе: ${starsBalance} ⭐`})
+                  </span>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/45 text-[11px] font-mono-num font-extrabold text-rose-200 shrink-0 whitespace-nowrap">
+                -{missing} ⭐
+              </span>
+            </div>
+
+            {canDirectCheckout && onDirectBuySku && (
+              <button
+                type="button"
+                disabled={busySkuId === shortageForSku.id}
+                onClick={() => onDirectBuySku(shortageForSku)}
+                className="w-full min-h-[38px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {busySkuId === shortageForSku.id
+                    ? isEn
+                      ? 'Processing...'
+                      : 'Оформляем...'
+                    : isTelegram
+                      ? isEn
+                        ? `Pay directly · ${shortageForSku.stars} ⭐ TG`
+                        : `Оплатить напрямую · ${shortageForSku.stars} ⭐ TG`
+                      : isEn
+                        ? `Buy item directly · ${getSkuRubPrice(shortageForSku.stars)} ₽`
+                        : `Купить товар напрямую · ${getSkuRubPrice(shortageForSku.stars)} ₽`}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
+        <div
+          className={`rounded-xl border px-2.5 py-2 text-[11px] leading-snug ${
+            canDirectCheckout
+              ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-100'
+              : 'bg-sky-500/10 border-sky-400/35 text-sky-100'
+          }`}
+        >
+          {isTelegram
+            ? isEn
+              ? 'Instant ⭐ balance top-up via Telegram Stars.'
+              : 'Мгновенное пополнение баланса ⭐ через Telegram Stars.'
+            : rubPaymentsEnabled
+              ? isEn
+                ? 'Instant ⭐ top-up via SBP or bank card (YooKassa).'
+                : 'Мгновенное пополнение ⭐ через СБП или карту РФ (ЮKassa).'
+              : isEn
+                ? 'Card / SBP payments (YooKassa) are completing final verification and will be connected soon. Meanwhile, you can earn ⭐ via ads & promo codes.'
+                : 'Оплата картой / СБП (ЮKassa) на финальном подтверждении и скоро заработает! Пока ⭐ можно добирать за рекламу и промокоды.'}
+        </div>
+
+        <div className="space-y-1.5">
+          {starPacks.map((pack) => {
+            const credit = pack.starsCredit ?? pack.stars;
+            const rubPrice = getSkuRubPrice(pack.stars);
+            const isRecommended = recommendedPack?.id === pack.id;
+            const busy = busySkuId === pack.id;
+
+            return (
+              <div
+                key={pack.id}
+                className={`rounded-xl bg-[#070a12] border px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+                  isRecommended ? 'border-emerald-400/60' : 'border-slate-800/90'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-xl leading-none shrink-0" aria-hidden="true">
+                    {pack.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-extrabold font-mono-num text-amber-300 whitespace-nowrap">
+                        +{credit} ⭐
+                      </span>
+                      {isRecommended && (
+                        <span className="px-1.5 py-[1px] rounded bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-bold text-emerald-200 whitespace-nowrap">
+                          {isEn ? 'Best fit' : 'Подходит'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-300 font-semibold truncate">
+                      {isEn ? pack.enTitle : pack.ruTitle}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={Boolean(busySkuId)}
+                  onClick={() => onBuyPack(pack)}
+                  className={`min-h-[38px] px-3 rounded-lg border text-xs font-extrabold font-mono-num shrink-0 transition whitespace-nowrap active:scale-95 disabled:opacity-50 ${
+                    isRecommended
+                      ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-400/60 text-emerald-100'
+                      : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/45 text-amber-100'
+                  }`}
+                >
+                  {busy
+                    ? isEn
+                      ? '...'
+                      : '...'
+                    : isTelegram
+                      ? `${pack.stars} ⭐ TG`
+                      : rubPaymentsEnabled
+                        ? `${rubPrice} ₽`
+                        : isEn
+                          ? `${rubPrice} ₽ · Soon`
+                          : `${rubPrice} ₽ · Скоро`}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-white truncate">
+              {isEn ? 'Free Stars for video' : 'Бесплатные ⭐ за видео'}
+            </div>
+            <div className="text-[10px] font-mono-num text-slate-400">
+              +{AD_REWARD_CONFIG.rewardStars} ⭐ · +{AD_REWARD_CONFIG.rewardFocus} ⚡ ({dailyAdsUsed}/{dailyAdsLimit})
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={adButtonDisabled}
+            onClick={onWatchRewardedAd}
+            className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
+          >
+            <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>
+              {adCountdownSec > 0
+                ? `${adCountdownSec}s...`
+                : adBusy
+                  ? isEn
+                    ? 'Loading...'
+                    : 'Загрузка...'
+                  : adsRemaining <= 0
+                    ? `${dailyAdsLimit}/${dailyAdsLimit}`
+                    : adCooldownSec > 0
+                      ? `${adCooldownSec}s`
+                      : isEn
+                        ? 'Watch Ad'
+                        : 'Смотреть'}
+            </span>
+          </button>
+        </div>
+      </SwipeSheet>
+    </div>
+  );
+};
+
+interface PrivacyPolicyModalProps {
+  open: boolean;
+  lang: Lang;
+  storeChannel?: StoreChannel;
+  onClose: () => void;
+}
+
+export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
+  open,
+  lang,
+  storeChannel = 'web',
+  onClose,
+}) => {
+  if (!open) return null;
+  const isEn = lang === 'en';
+  const showAdSdkNote = storeChannel !== 'google_play';
+
+  return (
+    <div
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-sm safe-pt flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md max-h-[86dvh] rounded-t-3xl sm:rounded-2xl bg-[#0e1320] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="px-4 py-3 bg-[#080b14] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
+            <h2 className="font-extrabold text-sm text-white truncate">
+              {isEn ? 'Privacy Policy & Rules' : 'Политика конфиденциальности'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={isEn ? 'Close' : 'Закрыть'}
+            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3 overflow-y-auto custom-scroll text-xs text-slate-200 leading-relaxed">
+          <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 p-3 space-y-1">
+            <div className="font-extrabold text-amber-200">
+              {isEn ? 'Virtual Simulator Disclaimer' : 'Отказ от ответственности (симулятор)'}
+            </div>
+            <p className="text-[11px] text-amber-100/90">
+              {isEn
+                ? 'CryptoHobo is an entertainment trading simulator. All coins, balances, P2P trades, futures, and prizes are 100% virtual. There is no real cryptocurrency, financial advice, or cash withdrawal.'
+                : 'CryptoHobo — игровой симулятор трейдера. Все монеты, балансы, P2P-сделки, фьючерсы и награды полностью виртуальны. В игре нет реальной криптовалюты, финансовых советов или вывода денег.'}
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-[#080b14] border border-slate-800 p-3 space-y-1.5">
+            <div className="font-extrabold text-white">
+              {isEn ? '1. Data We Process' : '1. Какие данные хранятся'}
+            </div>
+            <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-300">
+              <li>
+                {isEn
+                  ? 'Account credentials (email, Google ID, or Telegram ID) for cross-device cloud saves.'
+                  : 'Данные входа (email, Google ID или Telegram ID) для облачного сохранения прогресса.'}
+              </li>
+              <li>
+                {isEn
+                  ? 'Nickname, avatar, virtual portfolio, stats, clan membership, chat/DM messages, and player reports.'
+                  : 'Никнейм, аватар, виртуальный портфель, достижения, клан, сообщения в чате/ЛС и жалобы модерации.'}
+              </li>
+              {showAdSdkNote && (
+                <li>
+                  {isEn
+                    ? 'Rewarded ads SDK (RuStore/Web builds) may process advertising identifiers for ad rewards.'
+                    : 'В сборках с вознаграждаемой рекламой (RuStore/Web) рекламный SDK может использовать рекламный ID.'}
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <div className="rounded-xl bg-[#080b14] border border-slate-800 p-3 space-y-1.5">
+            <div className="font-extrabold text-white">
+              {isEn ? '2. Chat Safety & Account Deletion' : '2. Безопасность чата и удаление аккаунта'}
+            </div>
+            <p className="text-[11px] text-slate-300">
+              {isEn
+                ? 'You can report abusive players or block them anytime from chat, DMs, or their profile. You can also erase your account and cloud data permanently via Settings -> Delete Account & Data.'
+                : 'Вы можете пожаловаться на нарушителя или заблокировать его в чате, ЛС или профиле. Удалить аккаунт и все облачные данные навсегда можно в Настройках → Удалить аккаунт и данные.'}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              {isEn ? 'Support & Privacy contact:' : 'Почта поддержки и приватности:'}{' '}
+              <span className="text-sky-300 font-semibold">support@cryptohobo.ru</span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => void openExternalUrl('https://cryptohobo.ru/privacy.html')}
+              className="h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px] font-bold transition"
+            >
+              {isEn ? 'Full Web Policy' : 'Полная версия (сайт)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void openExternalUrl('https://cryptohobo.ru/delete-account.html')}
+              className="h-9 px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 text-rose-200 text-[11px] font-bold transition"
+            >
+              {isEn ? 'Deletion Guide' : 'Инструкция удаления'}
+            </button>
+          </div>
+        </div>
+      </SwipeSheet>
+    </div>
+  );
+};
+
+

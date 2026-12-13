@@ -52,6 +52,7 @@ body {
   background-color: #070910;
   color: #f1f5f9;
   overflow-x: clip;
+  overflow-anchor: none;
   min-height: var(--tg-viewport-height, 100vh);
 }
 

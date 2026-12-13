@@ -2721,6 +2721,26 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         };
       }
 
+      if (sku.category === 'stars' && sku.starsCredit) {
+        const prevStarsBalance = Math.max(0, Math.floor(Number(state.donate.starsBalance) || 0));
+        return {
+          ok: true,
+          sfx: 'win',
+          msg: {
+            ru: `Начислено +${sku.starsCredit} ⭐ на баланс!`,
+            en: `Credited +${sku.starsCredit} ⭐ to your balance!`,
+          },
+          state: {
+            ...state,
+            donate: {
+              ...state.donate,
+              starsBalance: prevStarsBalance + sku.starsCredit,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
       return fail(state, 'invalid');
     }
 

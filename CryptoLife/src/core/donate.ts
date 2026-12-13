@@ -14,7 +14,7 @@ function utcDateKey(nowMs = Date.now()): string {
   return `${y}-${m}-${day}`;
 }
 
-export type DonateCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass';
+export type DonateCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass' | 'stars';
 export type { DonateBoostId };
 
 export interface DonateSkuDef {
@@ -46,6 +46,8 @@ export interface DonateSkuDef {
   bonusPct?: number;
   /** Season Pass PRO */
   seasonPass?: boolean;
+  /** Stars Top-Up Packs */
+  starsCredit?: number;
 }
 
 export function starsToUsdCents(stars: number): number {
@@ -827,6 +829,67 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     ruTag: 'Сезон',
     enTag: 'Season',
     seasonPass: true,
+  },
+
+  // --- STARS TOP-UP PACKS (Direct purchase via YooKassa / Telegram Stars; never shown on Google Play) ---
+  {
+    id: 'sku_stars_50',
+    category: 'stars',
+    stars: 50,
+    starsCredit: 50,
+    icon: '⭐',
+    ruTitle: 'Малый пакет звёзд',
+    enTitle: 'Starter Stars Pack',
+    ruDesc: '+50 ⭐ на баланс Премиум магазина.',
+    enDesc: '+50 ⭐ to your Premium Shop balance.',
+  },
+  {
+    id: 'sku_stars_100',
+    category: 'stars',
+    stars: 100,
+    starsCredit: 100,
+    icon: '🌟',
+    ruTitle: 'Базовый пакет звёзд',
+    enTitle: 'Basic Stars Pack',
+    ruDesc: '+100 ⭐ на баланс Премиум магазина.',
+    enDesc: '+100 ⭐ to your Premium Shop balance.',
+    ruTag: 'Хит',
+    enTag: 'Popular',
+  },
+  {
+    id: 'sku_stars_250',
+    category: 'stars',
+    stars: 250,
+    starsCredit: 250,
+    icon: '✨',
+    ruTitle: 'Пакет PRO-трейдера',
+    enTitle: 'PRO Stars Pack',
+    ruDesc: '+250 ⭐ на баланс Премиум магазина.',
+    enDesc: '+250 ⭐ to your Premium Shop balance.',
+  },
+  {
+    id: 'sku_stars_500',
+    category: 'stars',
+    stars: 500,
+    starsCredit: 500,
+    icon: '💫',
+    ruTitle: 'Кейс звёзд кита',
+    enTitle: 'Whale Stars Pack',
+    ruDesc: '+500 ⭐ на баланс Премиум магазина.',
+    enDesc: '+500 ⭐ to your Premium Shop balance.',
+    ruTag: 'Пропуск',
+    enTag: 'Pass',
+  },
+  {
+    id: 'sku_stars_1000',
+    category: 'stars',
+    stars: 1000,
+    starsCredit: 1000,
+    icon: '👑',
+    ruTitle: 'Сейф звёзд олигарха',
+    enTitle: 'Oligarch Stars Vault',
+    ruDesc: '+1000 ⭐ на баланс Премиум магазина.',
+    enDesc: '+1000 ⭐ to your Premium Shop balance.',
   },
 ];
 

@@ -8,8 +8,13 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 // Kept self-contained inside supabase/functions/game-api so Deno deploys cleanly,
 // and verified against src/core/donate.ts by automated tests in server/schema.test.ts.
 
-export type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass';
-export type StarBoostId = 'boost_focus_24h' | 'boost_job_24h' | 'boost_vip_7d';
+export type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass' | 'stars';
+export type StarBoostId =
+  | 'boost_focus_24h'
+  | 'boost_energy_24h'
+  | 'boost_job_24h'
+  | 'boost_trader_24h'
+  | 'boost_vip_7d';
 
 export interface ServerStarSku {
   id: string;
@@ -24,6 +29,7 @@ export interface ServerStarSku {
   durationHours?: number;
   cashAmount?: number;
   seasonPass?: boolean;
+  starsCredit?: number;
 }
 
 export const MAX_CASH_PACKS_PER_UTC_DAY = 3;
@@ -421,6 +427,48 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     ruDesc: 'Премиум-трек 30 уровней на текущий 21-дневный сезон: бонус кэша, энергия, антистресс и VIP-бусты.',
     seasonPass: true,
   },
+
+  // Stars Top-Up Packs
+  {
+    id: 'sku_stars_50',
+    category: 'stars',
+    stars: 50,
+    starsCredit: 50,
+    ruTitle: 'Малый пакет звёзд',
+    ruDesc: '+50 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_100',
+    category: 'stars',
+    stars: 100,
+    starsCredit: 100,
+    ruTitle: 'Базовый пакет звёзд',
+    ruDesc: '+100 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_250',
+    category: 'stars',
+    stars: 250,
+    starsCredit: 250,
+    ruTitle: 'Пакет PRO-трейдера',
+    ruDesc: '+250 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_500',
+    category: 'stars',
+    stars: 500,
+    starsCredit: 500,
+    ruTitle: 'Кейс звёзд кита',
+    ruDesc: '+500 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_1000',
+    category: 'stars',
+    stars: 1000,
+    starsCredit: 1000,
+    ruTitle: 'Сейф звёзд олигарха',
+    ruDesc: '+1000 ⭐ на баланс Премиум магазина.',
+  },
 ];
 
 export const SERVER_STAR_MAP: Record<string, ServerStarSku> = Object.fromEntries(
@@ -560,6 +608,9 @@ export function applyStarPurchaseToSnapshot(
     }
     donateRaw.seasonPassProSeason = curSeason;
     base.activeSeasonNumber = Math.max(Number(base.activeSeasonNumber) || 0, curSeason);
+  } else if (sku.category === 'stars' && sku.starsCredit) {
+    const prevStarsBal = Math.max(0, Math.floor(Number(donateRaw.starsBalance) || 0));
+    donateRaw.starsBalance = prevStarsBal + sku.starsCredit;
   } else {
     return { ok: false, error: 'Некорректный товар.', state: base };
   }
@@ -574,7 +625,7 @@ export function applyStarPurchaseToSnapshot(
     activeBoosts: activeBoostsRaw,
     dailyCashPacksDate: todayUtc,
     dailyCashPacksCount: dailyCount,
-    totalStarsSpent: prevStars + sku.stars,
+    totalStarsSpent: prevStars + (sku.category === 'stars' ? 0 : sku.stars),
     claimedChargeIds: [...claimedChargeIds, chargeId].slice(-50),
   };
 
@@ -767,12 +818,34 @@ Deno.serve(async (request) => {
       );
 
       if (applied.ok) {
+        let syncedStarsBalance = Number((applied.state.donate as Record<string, unknown> | undefined)?.starsBalance) || 0;
+        if (sku.starsCredit && sku.starsCredit > 0) {
+          const { data: curP } = await db
+            .from('players')
+            .select('stars_balance')
+            .eq('user_id', userId)
+            .maybeSingle();
+          const nextPStars = Math.max(0, Number(curP?.stars_balance) || 0) + sku.starsCredit;
+          await db
+            .from('players')
+            .update({ stars_balance: nextPStars, updated_at: new Date().toISOString() })
+            .eq('user_id', userId);
+          syncedStarsBalance = nextPStars;
+        }
+        const prevDonateObj =
+          applied.state.donate && typeof applied.state.donate === 'object'
+            ? (applied.state.donate as Record<string, unknown>)
+            : {};
         const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
         const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
         const stampedState = {
           ...applied.state,
           adminRevision: nextAdminRev,
           saveSeq: nextSaveSeq,
+          donate: {
+            ...prevDonateObj,
+            starsBalance: syncedStarsBalance,
+          },
         };
         const nextCoins = Array.isArray(saveRow?.coins) ? saveRow.coins : [];
         const { error: rpcErr } = await db.rpc('atomic_apply_star_save', {

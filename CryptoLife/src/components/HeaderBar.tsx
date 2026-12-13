@@ -91,25 +91,83 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [quickVaultOpen, setQuickVaultOpen] = useState(false);
   const [scrolledCompact, setScrolledCompact] = useState(false);
+  const [pinnedFullOnScroll, setPinnedFullOnScroll] = useState(false);
   const [stageImgFailed, setStageImgFailed] = useState(false);
   const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
   const prevBalanceRef = useRef(state.balance);
+  const scrolledCompactRef = useRef(false);
+  const pinnedFullRef = useRef(false);
+  const pinnedScrollYRef = useRef(0);
+  const scrollTransitionLockUntilRef = useRef(0);
   const isExpanded = expanded || forceExpanded;
-  const isCompactHud = scrolledCompact && !isExpanded && !quickVaultOpen;
+  const isCompactHud =
+    scrolledCompact && !pinnedFullOnScroll && !isExpanded && !quickVaultOpen;
+
+  scrolledCompactRef.current = scrolledCompact;
+  pinnedFullRef.current = pinnedFullOnScroll;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let rafId: number | null = null;
+    const syncCompactFromScroll = () => {
+      if (window.innerWidth >= 1024) {
+        if (scrolledCompactRef.current) setScrolledCompact(false);
+        if (pinnedFullRef.current) setPinnedFullOnScroll(false);
+        return;
+      }
+      const now = performance.now();
+      if (now < scrollTransitionLockUntilRef.current) return;
+
+      const y = Math.max(
+        0,
+        window.scrollY || document.documentElement.scrollTop || 0
+      );
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+
+      // If user manually tapped "Show full header" while scrolled, keep it open
+      // until they return near the top or scroll noticeably away from that spot.
+      if (pinnedFullRef.current) {
+        if (y <= 16) {
+          pinnedFullRef.current = false;
+          setPinnedFullOnScroll(false);
+          scrolledCompactRef.current = false;
+          setScrolledCompact(false);
+          return;
+        }
+        if (Math.abs(y - pinnedScrollYRef.current) >= 140 && maxScroll >= 160 && y > 120) {
+          pinnedFullRef.current = false;
+          setPinnedFullOnScroll(false);
+          scrolledCompactRef.current = true;
+          scrollTransitionLockUntilRef.current = now + 280;
+          setScrolledCompact(true);
+        }
+        return;
+      }
+
+      const prev = scrolledCompactRef.current;
+      // Wide hysteresis (120px vs 16px = 104px > ~70px header height delta) +
+      // headroom guard (>= 160px scrollable room) guarantees collapsing never
+      // shrinks maxScroll into the expand threshold or triggers bounce loops.
+      if (!prev) {
+        if (y > 120 && maxScroll >= 160) {
+          scrolledCompactRef.current = true;
+          scrollTransitionLockUntilRef.current = now + 280;
+          setScrolledCompact(true);
+        }
+      } else if (y <= 16) {
+        scrolledCompactRef.current = false;
+        scrollTransitionLockUntilRef.current = now + 280;
+        setScrolledCompact(false);
+      }
+    };
     const onScroll = () => {
       if (rafId !== null) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
-        if (window.innerWidth >= 1024) {
-          setScrolledCompact(false);
-          return;
-        }
-        const y = window.scrollY || document.documentElement.scrollTop || 0;
-        setScrolledCompact((prev) => (prev ? y > 28 : y > 82));
+        syncCompactFromScroll();
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -120,6 +178,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const id = window.requestAnimationFrame(() => {
+      const y = Math.max(
+        0,
+        window.scrollY || document.documentElement.scrollTop || 0
+      );
+      if (y <= 16 && (scrolledCompactRef.current || pinnedFullRef.current)) {
+        scrolledCompactRef.current = false;
+        pinnedFullRef.current = false;
+        setScrolledCompact(false);
+        setPinnedFullOnScroll(false);
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [state.activeTab, state.marketTradeTab, state.citySubtab, state.socialSubtab]);
 
   useEffect(() => {
     const diff = state.balance - prevBalanceRef.current;
@@ -247,10 +322,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         hiddenOnMobile ? 'hidden lg:block ' : ''
       }sticky top-0 inset-x-0 z-30 w-full bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
     >
-      <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-1.5 pb-2 space-y-1.5">
-        {/* Ultra-compact 1-row mobile HUD when scrolled down (reclaims ~68px of screen height) */}
+      <div
+        className={`max-w-6xl mx-auto px-2 sm:px-4 ${
+          isCompactHud ? 'py-1 lg:pt-1.5 lg:pb-2 lg:space-y-1.5' : 'pt-1.5 pb-2 space-y-1.5'
+        }`}
+      >
+        {/* Slim 1-row mobile HUD when scrolled down with live recovery/drain timers */}
         {isCompactHud && (
-          <div className="lg:hidden flex items-center justify-between gap-1.5 min-h-[36px]">
+          <div className="lg:hidden flex items-center justify-between gap-2 min-h-[30px]">
             <button
               type="button"
               onClick={onOpenProfile}
@@ -276,17 +355,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <button
                 type="button"
                 onClick={() => setQuickVaultOpen(true)}
-                className="inline-flex items-center gap-0.5 text-[11px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0"
+                className="inline-flex items-baseline gap-0.5 text-[10.5px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap"
                 title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
               >
                 <span aria-hidden="true">⚡</span>
                 <span>{focusVal}</span>
+                {displayFuturesDrainSec > 0 ? (
+                  <span className="text-[9px] text-rose-300 font-semibold leading-none">
+                    -5·{displayFuturesDrainSec}{secSuffix}
+                  </span>
+                ) : (
+                  displayFocusRegenSec > 0 && (
+                    <span className="text-[9px] text-emerald-400/80 font-semibold leading-none">
+                      +{passiveRates.focusRegenAmount}·{formatCompactClock(displayFocusRegenSec)}
+                    </span>
+                  )
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={() => setQuickVaultOpen(true)}
-                className={`inline-flex items-center gap-0.5 text-[11px] font-mono-num font-bold active:scale-95 shrink-0 ${
+                className={`inline-flex items-baseline gap-0.5 text-[10.5px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap ${
                   m.stressTier === 'tilt'
                     ? 'text-rose-400'
                     : m.stressTier === 'panicked'
@@ -299,6 +389,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               >
                 <span aria-hidden="true">🧠</span>
                 <span>{stressVal}</span>
+                {displayFuturesDrainSec > 0 ? (
+                  <span className="text-[9px] text-rose-300 font-semibold leading-none">
+                    +3·{displayFuturesDrainSec}{secSuffix}
+                  </span>
+                ) : (
+                  displayStressReliefSec > 0 && (
+                    <span className="text-[9px] text-sky-400/80 font-semibold leading-none">
+                      -{passiveRates.stressReliefAmount}·{formatCompactClock(displayStressReliefSec)}
+                    </span>
+                  )
+                )}
               </button>
             </div>
 
@@ -313,7 +414,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     : 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200'
                 }`}
               >
-                <MessageSquare className={`w-3 h-3 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
+                <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
                 {unreadDmCount > 0 && (
                   <span className="font-mono-num text-[10px] font-extrabold text-amber-200">
                     {unreadDmCount > 9 ? '9+' : unreadDmCount}
@@ -323,9 +424,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
               <button
                 type="button"
-                onClick={() => setScrolledCompact(false)}
+                onClick={() => {
+                  const y =
+                    typeof window !== 'undefined'
+                      ? Math.max(0, window.scrollY || document.documentElement.scrollTop || 0)
+                      : 0;
+                  pinnedScrollYRef.current = y;
+                  pinnedFullRef.current = true;
+                  scrolledCompactRef.current = false;
+                  scrollTransitionLockUntilRef.current = performance.now() + 320;
+                  setPinnedFullOnScroll(true);
+                  setScrolledCompact(false);
+                }}
+                title={en ? 'Show full header' : 'Показать полную шапку'}
                 aria-label={en ? 'Show full header' : 'Показать полную шапку'}
-                className="h-7 w-7 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 flex items-center justify-center active:scale-95 transition"
+                className="h-7 w-7 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center active:scale-95 transition"
               >
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>

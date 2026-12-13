@@ -1314,6 +1314,113 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(appSrc.includes('const TourHubModal = lazyRetry(')).toBe(true);
     expect(appSrc.includes('handleSelectTourSection')).toBe(true);
     expect(appSrc.includes('requestedMarketGuide')).toBe(true);
+
+    // 9. Premium Shop non-truncated button, Buy Stars + shortage modal (hidden on Google Play), slim compact HUD timers
+    const [donatePanelSrc, extraSrc, edgeSrc, webhookSrc] = await Promise.all([
+      readFile(new URL('../src/components/DonatePanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
+    ]);
+
+    expect(navSrc.includes('whitespace-nowrap')).toBe(true);
+    expect(navSrc.includes('t.navDonate')).toBe(true);
+    expect(navSrc.includes('starsBalance')).toBe(true);
+
+    expect(headerSrc.includes('min-h-[30px]')).toBe(true);
+    expect(headerSrc.includes('displayFuturesDrainSec')).toBe(true);
+    expect(headerSrc.includes('displayFocusRegenSec')).toBe(true);
+    expect(headerSrc.includes('displayStressReliefSec')).toBe(true);
+    expect(headerSrc.includes('pinnedFullOnScroll')).toBe(true);
+    expect(headerSrc.includes('scrollTransitionLockUntilRef')).toBe(true);
+    expect(cssSrc.includes('overflow-anchor: none')).toBe(true);
+
+    expect(donatePanelSrc.includes('!isGooglePlay && onOpenTopUp')).toBe(true);
+    expect(donatePanelSrc.includes('Купить звёзды')).toBe(true);
+    expect(modalsSrc.includes('export const StarsTopUpModal')).toBe(true);
+    expect(modalsSrc.includes("storeChannel === 'google_play'")).toBe(true);
+    expect(modalsSrc.includes('Не хватает ещё')).toBe(true);
+    expect(appSrc.includes('const StarsTopUpModal = lazyRetry(')).toBe(true);
+    expect(appSrc.includes('starsTopUpState')).toBe(true);
+
+    expect(extraSrc.includes("sku.category === 'stars'")).toBe(true);
+    expect(extraSrc.includes('sku.starsCredit')).toBe(true);
+    expect(edgeSrc.includes("sku.category === 'stars'")).toBe(true);
+    expect(edgeSrc.includes('sku.starsCredit')).toBe(true);
+    expect(webhookSrc.includes('sku.starsCredit')).toBe(true);
+  });
+
+  test('Google Play compliance: privacy & deletion pages, /account/delete APIs, UGC block/report moderation, and neutral cosmetic wording', async () => {
+    const [
+      privacyHtml,
+      deleteHtml,
+      indexSrc,
+      extraSrc,
+      edgeSrc,
+      apiSrc,
+      moderationSrc,
+      gameDataSrc,
+      socialSrc,
+      playerProfileSrc,
+      webAuthSrc,
+      modalsSrc,
+      appSrc,
+    ] = await Promise.all([
+      readFile(new URL('../public/privacy.html', import.meta.url), 'utf8'),
+      readFile(new URL('../public/delete-account.html', import.meta.url), 'utf8'),
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/moderation.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/data/gameData.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/WebAuthModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+    ]);
+
+    // 1. Public Privacy Policy & Account Deletion web pages + RU HTTP routes
+    expect(privacyHtml.includes('CryptoHobo')).toBe(true);
+    expect(privacyHtml.toLowerCase().includes('virtual')).toBe(true);
+    expect(deleteHtml.includes('CryptoHobo')).toBe(true);
+    expect(deleteHtml.toLowerCase().includes('delete account')).toBe(true);
+    expect(deleteHtml.includes('Удаление аккаунта')).toBe(true);
+    expect(indexSrc.includes("'/privacy'")).toBe(true);
+    expect(indexSrc.includes("'/delete-account'")).toBe(true);
+
+    // 2. RU & EU account/delete endpoints require DELETE confirmation, handle clan ownership, and delete player row
+    expect(extraSrc.includes("'/api/account/delete'")).toBe(true);
+    expect(extraSrc.includes("confirm !== 'DELETE'")).toBe(true);
+    expect(extraSrc.includes('delete from players where user_id = $1')).toBe(true);
+    expect(edgeSrc.includes("action === 'account/delete'")).toBe(true);
+    expect(edgeSrc.includes("confirm !== 'DELETE'")).toBe(true);
+    expect(edgeSrc.includes(".from('players').delete().eq('user_id', userId)")).toBe(true);
+    expect(apiSrc.includes('export async function deleteMyAccount')).toBe(true);
+
+    // 3. UGC Moderation: blocklist utility, PlayerProfileModal, PlayerActionModal, ChatModal, SettingsModal
+    expect(moderationSrc.includes('readBlockedPlayers')).toBe(true);
+    expect(moderationSrc.includes('writeBlockedPlayers')).toBe(true);
+    expect(playerProfileSrc.includes('onToggleBlock')).toBe(true);
+    expect(playerProfileSrc.includes('onReportPlayer')).toBe(true);
+    expect(modalsSrc.includes('onToggleBlockUser')).toBe(true);
+    expect(modalsSrc.includes('onReportUser')).toBe(true);
+    expect(modalsSrc.includes('onDeleteAccount')).toBe(true);
+    expect(modalsSrc.includes('export const PrivacyPolicyModal')).toBe(true);
+    expect(webAuthSrc.includes('onOpenPrivacy')).toBe(true);
+    expect(appSrc.includes('handleToggleBlockUser')).toBe(true);
+    expect(appSrc.includes('handleReportPlayer')).toBe(true);
+    expect(appSrc.includes('handleDeleteAccount')).toBe(true);
+    expect(appSrc.includes('const PrivacyPolicyModal = lazyRetry(')).toBe(true);
+
+    // 4. External-billing wording neutralized in cosmetics & frames
+    expect(gameDataSrc.includes('за Telegram Stars')).toBe(false);
+    expect(gameDataSrc.includes('via Telegram Stars')).toBe(false);
+    expect(socialSrc.includes('Telegram Stars Frame')).toBe(false);
+    expect(socialSrc.includes('Рамка за Telegram Stars')).toBe(false);
   });
 });
+
+
 

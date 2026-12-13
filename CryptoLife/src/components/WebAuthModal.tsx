@@ -44,6 +44,7 @@ interface WebAuthModalProps {
   startParam?: string;
   externalBusyMessage?: string | null;
   onToggleLang?: () => void;
+  onOpenPrivacy?: () => void;
   onSuccess: (mode: 'login' | 'register') => Promise<void> | void;
   onClose: () => void;
 }
@@ -180,6 +181,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   startParam,
   externalBusyMessage = null,
   onToggleLang,
+  onOpenPrivacy,
   onSuccess,
   onClose,
 }) => {
@@ -951,7 +953,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
           )}
 
           {/* Subtle Skip / Offline link */}
-          <div className="pt-0.5 text-center">
+          <div className="pt-0.5 text-center space-y-1.5">
             <button
               type="button"
               disabled={anyBusy || sendingCode}
@@ -960,6 +962,24 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             >
               {en ? 'Continue offline without account' : 'Продолжить без входа (офлайн)'}
             </button>
+
+            <div className="pt-1 border-t border-slate-800/70 text-[10px] text-slate-400 leading-snug space-y-1">
+              <div>
+                {en
+                  ? 'Virtual trading simulator — no real cryptocurrency, trading, or payouts.'
+                  : 'Виртуальный крипто-симулятор — без реальных денег и криптовалюты.'}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenPrivacy) onOpenPrivacy();
+                  else void openExternalUrl('/privacy.html');
+                }}
+                className="text-[10.5px] font-bold text-sky-400 hover:text-sky-300 underline underline-offset-2 transition"
+              >
+                {en ? 'Privacy Policy & Account Terms' : 'Политика конфиденциальности и правила'}
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -239,10 +239,16 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
         expect(c.low).toBeLessThanOrEqual(Math.min(c.open, c.close));
         expect(c.low).toBeGreaterThan(0);
       }
+
+      // Closed candles 0..22 stay frozen across consecutive ticks inside the same bucket
+      const midBucketMs = Date.UTC(2026, 11, 12, 10, 34, 20);
+      const bunMid = bunEngine.getTimeframeCandles('SOL', tf, midBucketMs, TEST_SECRET);
+      const bunNextTick = bunEngine.getTimeframeCandles('SOL', tf, midBucketMs + 800, TEST_SECRET);
+      expect(bunNextTick.candles.slice(0, 23)).toEqual(bunMid.candles.slice(0, 23));
     }
   });
 
-  test('technical indicators (EMA, RSI, range position, trend signal, live candle patch) work accurately', () => {
+  test('technical indicators (EMA, RSI, range position, trend signal, live candle patch) work accurately', async () => {
     const rising = Array.from({ length: 24 }, (_, i) => 100 + i * 2.5);
     const falling = Array.from({ length: 24 }, (_, i) => 200 - i * 3);
 
@@ -258,6 +264,15 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
 
     expect(computeTrendSignal(rising, emaUp, rsiUp).kind).toBe('overbought_peak');
     expect(computeTrendSignal(falling, computeEma(falling, 7), rsiDown).kind).toBe('oversold_bounce');
+
+    // Hysteresis keeps RSI zones & trend signals steady around thresholds instead of flickering
+    const { getRsiZone } = await import('../src/utils/technicalIndicators');
+    expect(getRsiZone(33)).toBe('oversold');
+    expect(getRsiZone(36, 'oversold')).toBe('oversold');
+    expect(getRsiZone(39, 'oversold')).toBe('neutral');
+    expect(getRsiZone(67)).toBe('overbought');
+    expect(getRsiZone(64, 'overbought')).toBe('overbought');
+    expect(getRsiZone(61, 'overbought')).toBe('neutral');
 
     expect(computeRangePositionPct(100, 100, 200)).toBe(0);
     expect(computeRangePositionPct(150, 100, 200)).toBe(50);
@@ -290,5 +305,12 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
 
     const st = buildClientCoinStats('BTC', 0.04, 82000, nowMs);
     expect(st.high24h).toBeGreaterThanOrEqual(st.low24h);
+
+    const marketPanelSrc = await Bun.file(new URL('../src/components/MarketPanel.tsx', import.meta.url)).text();
+    expect(marketPanelSrc.includes('if (displayCandles.length >= 15) return displayCandles.map')).toBe(true);
+    expect(marketPanelSrc.includes('prevSignalByTfRef')).toBe(true);
+    expect(marketPanelSrc.includes('tfBadgeLabel')).toBe(true);
+    expect(marketPanelSrc.includes('isMeaningfulSpotPos')).toBe(true);
+    expect(marketPanelSrc.includes('emaPeriod')).toBe(true);
   });
 });

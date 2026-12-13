@@ -65,10 +65,12 @@ export function computeRsi(values: readonly number[], period = 14): number | nul
   return Math.max(0, Math.min(100, Math.round(100 - 100 / (1 + rs))));
 }
 
-export function getRsiZone(rsi: number | null): RsiZone {
+export function getRsiZone(rsi: number | null, prevZone?: RsiZone): RsiZone {
   if (rsi === null) return 'neutral';
-  if (rsi <= 35) return 'oversold';
-  if (rsi >= 65) return 'overbought';
+  if (prevZone === 'oversold') return rsi > 38 ? (rsi >= 67 ? 'overbought' : 'neutral') : 'oversold';
+  if (prevZone === 'overbought') return rsi < 62 ? (rsi <= 33 ? 'oversold' : 'neutral') : 'overbought';
+  if (rsi <= 33) return 'oversold';
+  if (rsi >= 67) return 'overbought';
   return 'neutral';
 }
 
@@ -84,12 +86,14 @@ export function computeRangePositionPct(price: number, low: number, high: number
 }
 
 /**
- * Synthesizes a concise, trader-friendly market read combining EMA slope, price-vs-EMA, and RSI.
+ * Synthesizes a concise, trader-friendly market read combining EMA slope, price-vs-EMA, and RSI,
+ * normalized by candle volatility with hysteresis so signals remain stable between candles.
  */
 export function computeTrendSignal(
   closes: readonly number[],
   ema: readonly number[],
-  rsi: number | null
+  rsi: number | null,
+  prevKind?: MarketTrendSignalKind
 ): MarketTrendSignal {
   if (closes.length < 3 || ema.length !== closes.length) {
     return { kind: 'sideways', ruLabel: 'Флэт', enLabel: 'Sideways', tone: 'slate' };
@@ -100,7 +104,20 @@ export function computeTrendSignal(
   const emaSlopePct = prevEma > 0 ? ((lastEma - prevEma) / prevEma) * 100 : 0;
   const distPct = lastEma > 0 ? ((lastClose - lastEma) / lastEma) * 100 : 0;
 
-  if (rsi !== null && rsi <= 32) {
+  let moveSum = 0;
+  let moveCount = 0;
+  const startIdx = Math.max(1, closes.length - 14);
+  for (let i = startIdx; i < closes.length; i++) {
+    if (closes[i - 1] > 0) {
+      moveSum += (Math.abs(closes[i] - closes[i - 1]) / closes[i - 1]) * 100;
+      moveCount++;
+    }
+  }
+  const avgMovePct = moveCount > 0 ? moveSum / moveCount : 0.25;
+
+  const isOversold =
+    rsi !== null && (prevKind === 'oversold_bounce' ? rsi <= 38 : rsi <= 33);
+  if (isOversold) {
     return {
       kind: 'oversold_bounce',
       ruLabel: 'Перепродано · зона отскока',
@@ -108,7 +125,10 @@ export function computeTrendSignal(
       tone: 'emerald',
     };
   }
-  if (rsi !== null && rsi >= 68) {
+
+  const isOverbought =
+    rsi !== null && (prevKind === 'overbought_peak' ? rsi >= 62 : rsi >= 67);
+  if (isOverbought) {
     return {
       kind: 'overbought_peak',
       ruLabel: 'Перегрето · риск отката',
@@ -116,7 +136,14 @@ export function computeTrendSignal(
       tone: 'rose',
     };
   }
-  if (emaSlopePct > 0.04 && distPct >= -0.02) {
+
+  const enterSlope = Math.max(0.1, avgMovePct * 0.25);
+  const exitSlope = Math.max(0.02, avgMovePct * 0.06);
+  const isUp =
+    prevKind === 'uptrend'
+      ? emaSlopePct > exitSlope && distPct >= -avgMovePct * 0.35
+      : emaSlopePct > enterSlope && distPct >= -avgMovePct * 0.12;
+  if (isUp) {
     return {
       kind: 'uptrend',
       ruLabel: 'Восходящий тренд',
@@ -124,7 +151,12 @@ export function computeTrendSignal(
       tone: 'emerald',
     };
   }
-  if (emaSlopePct < -0.04 && distPct <= 0.02) {
+
+  const isDown =
+    prevKind === 'downtrend'
+      ? emaSlopePct < -exitSlope && distPct <= avgMovePct * 0.35
+      : emaSlopePct < -enterSlope && distPct <= avgMovePct * 0.12;
+  if (isDown) {
     return {
       kind: 'downtrend',
       ruLabel: 'Нисходящий тренд',
@@ -132,6 +164,7 @@ export function computeTrendSignal(
       tone: 'rose',
     };
   }
+
   return { kind: 'sideways', ruLabel: 'Боковик', enLabel: 'Sideways', tone: 'amber' };
 }
 

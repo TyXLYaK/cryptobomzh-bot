@@ -74,6 +74,7 @@ import {
   claimAdReward,
   createStarsInvoice,
   createYooKassaPayment,
+  deleteMyAccount,
   discardPendingSync,
   fetchMinigamesSummary,
   fetchSavedState,
@@ -101,6 +102,7 @@ import {
   setLocalSaveOwnerUserId,
   setSelectedServerRegion,
   spendInGameStars,
+  submitSupportTicket,
   transferProgressFromPeerServer,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
@@ -124,6 +126,11 @@ import {
   getStoreChannel,
   runRewardedAd,
 } from './utils/ads';
+import {
+  readBlockedPlayers,
+  writeBlockedPlayers,
+  type BlockedPlayerEntry,
+} from './utils/moderation';
 import { AD_REWARD_CONFIG } from './core/promosAndAds';
 import type { P2PTrustSummary } from './core/p2pTrust';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
@@ -218,11 +225,17 @@ const ProfileCardModal = lazyRetry(() =>
 const SettingsModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.SettingsModal }))
 );
+const PrivacyPolicyModal = lazyRetry(() =>
+  import('./components/Modals').then((m) => ({ default: m.PrivacyPolicyModal }))
+);
 const HelpModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.HelpModal }))
 );
 const TourHubModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.TourHubModal }))
+);
+const StarsTopUpModal = lazyRetry(() =>
+  import('./components/Modals').then((m) => ({ default: m.StarsTopUpModal }))
 );
 const DailyTasksModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.DailyTasksModal }))
@@ -339,6 +352,11 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [blockedPlayers, setBlockedPlayers] = useState<BlockedPlayerEntry[]>(() =>
+    readBlockedPlayers()
+  );
+  const blockedUserIds = useMemo(() => blockedPlayers.map((p) => p.id), [blockedPlayers]);
   const [supportOpen, setSupportOpen] = useState(false);
   const [activeMinigame, setActiveMinigame] = useState<MinigameId>('mafia');
   const [pendingMafiaCode, setPendingMafiaCode] = useState<string | null>(null);
@@ -416,6 +434,10 @@ export default function App() {
   const [adBusy, setAdBusy] = useState<boolean>(false);
   const [promoBusy, setPromoBusy] = useState<boolean>(false);
   const [rubPaymentsEnabled, setRubPaymentsEnabled] = useState<boolean>(false);
+  const [starsTopUpState, setStarsTopUpState] = useState<{ open: boolean; forSku: DonateSkuDef | null }>({
+    open: false,
+    forSku: null,
+  });
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [apkUpdateDismissed, setApkUpdateDismissed] = useState(false);
   const [tourContext, setTourContext] = useState<TourContextId | null>(null);
@@ -786,6 +808,7 @@ export default function App() {
     chatOpen,
     profileOpen,
     settingsOpen,
+    privacyOpen,
     supportOpen,
     dailyOpen,
     roadmapOpen,
@@ -793,6 +816,7 @@ export default function App() {
     storyModalOpen,
     tourOpen: Boolean(tourContext),
     tourHubOpen,
+    starsTopUpOpen: starsTopUpState.open,
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
@@ -1077,6 +1101,7 @@ export default function App() {
     chatOpen,
     profileOpen,
     settingsOpen,
+    privacyOpen,
     supportOpen,
     dailyOpen,
     roadmapOpen,
@@ -1084,6 +1109,7 @@ export default function App() {
     storyModalOpen,
     tourOpen: Boolean(tourContext),
     tourHubOpen,
+    starsTopUpOpen: starsTopUpState.open,
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
@@ -1214,6 +1240,7 @@ export default function App() {
     const anyModal =
       Boolean(tourContext) ||
       tourHubOpen ||
+      starsTopUpState.open ||
       storyModalOpen ||
       welcomePlaqueOpen ||
       nicknameModalOpen ||
@@ -1221,6 +1248,7 @@ export default function App() {
       profileOpen ||
       Boolean(social.actionSheetTarget) ||
       Boolean(social.inspectedTarget) ||
+      privacyOpen ||
       settingsOpen ||
       supportOpen ||
       dailyOpen ||
@@ -1233,6 +1261,7 @@ export default function App() {
   }, [
     tourContext,
     tourHubOpen,
+    starsTopUpState.open,
     storyModalOpen,
     welcomePlaqueOpen,
     nicknameModalOpen,
@@ -1241,6 +1270,7 @@ export default function App() {
     profileOpen,
     social.actionSheetTarget,
     social.inspectedTarget,
+    privacyOpen,
     settingsOpen,
     supportOpen,
     dailyOpen,
@@ -1253,7 +1283,8 @@ export default function App() {
 
   handleBackActionRef.current = (): boolean => {
     const m = backButtonStateRef.current;
-    if (m.inspectedOpen) social.setInspectedTarget(null);
+    if (m.privacyOpen) setPrivacyOpen(false);
+    else if (m.inspectedOpen) social.setInspectedTarget(null);
     else if (m.actionSheetOpen) social.setActionSheetTarget(null);
     else if (m.nicknameModalOpen) setNicknameModalOpen(false);
     else if (m.welcomePlaqueOpen) dismissWelcomePlaque();
@@ -1264,6 +1295,7 @@ export default function App() {
     } else if (m.navMenuOpen) setOpenNavMenu(null);
     else if (m.moreMenuOpen) setMoreMenuOpen(false);
     else if (m.streetEventOpen) setStreetEventOpen(false);
+    else if (m.starsTopUpOpen) setStarsTopUpState({ open: false, forSku: null });
     else if (m.tourHubOpen) setTourHubOpen(false);
     else if (m.tourOpen) setTourContext(null);
     else if (m.dailyOpen) setDailyOpen(false);
@@ -1377,6 +1409,7 @@ export default function App() {
     setStreetEventOpen(false);
     setHelpOpen(false);
     setTourHubOpen(false);
+    setStarsTopUpState({ open: false, forSku: null });
     setStoryModalOpen(false);
   }, [state.activeSideJob]);
 
@@ -1633,6 +1666,7 @@ export default function App() {
       Boolean(pendingUnlockId) ||
       helpOpen ||
       tourHubOpen ||
+      starsTopUpState.open ||
       dailyOpen ||
       roadmapOpen ||
       moreMenuOpen ||
@@ -1662,6 +1696,7 @@ export default function App() {
     pendingUnlockId,
     helpOpen,
     tourHubOpen,
+    starsTopUpState.open,
     dailyOpen,
     roadmapOpen,
     moreMenuOpen,
@@ -2123,13 +2158,20 @@ export default function App() {
   const handleSelectAvatar = (avatar: string) => dispatch({ type: 'equipAvatar', avatar });
 
   const pollRemotePurchaseDelivery = useCallback(
-    async (prevSpent: number, successEn: string, successRu: string): Promise<boolean> => {
+    async (
+      prevSpent: number,
+      prevWalletBalance: number,
+      successEn: string,
+      successRu: string
+    ): Promise<boolean> => {
       for (let attempt = 0; attempt < 8; attempt++) {
         const remote = await fetchSavedState();
-        const remoteDonate = (remote?.state as { donate?: { totalStarsSpent?: number } } | undefined)
-          ?.donate;
+        const remoteDonate = (
+          remote?.state as { donate?: { totalStarsSpent?: number; starsBalance?: number } } | undefined
+        )?.donate;
         const nextSpent = Number(remoteDonate?.totalStarsSpent || 0);
-        if (remote?.state && nextSpent > prevSpent) {
+        const nextStarsBal = Number(remoteDonate?.starsBalance || 0);
+        if (remote?.state && (nextSpent > prevSpent || nextStarsBal > prevWalletBalance)) {
           const hydrated = hydrateState({
             state: remote.state as Partial<GameState>,
             coins: remote.coins,
@@ -2138,6 +2180,9 @@ export default function App() {
           coinsRef.current = hydrated.coins;
           setState(hydrated.state);
           setCoins(hydrated.coins);
+          if (Number.isFinite(nextStarsBal) && nextStarsBal > prevWalletBalance) {
+            setStarsWalletBalance(Math.max(0, Math.floor(nextStarsBal)));
+          }
           persistLocalOnly(hydrated.state, hydrated.coins);
           playSfx('win');
           notify(stateRef.current.lang === 'en' ? successEn : successRu);
@@ -2371,6 +2416,125 @@ export default function App() {
     [applyServerMutatedState, notify, playSfx, promoBusy, social.sessionReady]
   );
 
+  const startExternalStarsCheckout = async (sku: DonateSkuDef): Promise<boolean> => {
+    if (busyDonateSkuId) return false;
+    playSfx('toggle');
+
+    if (!social.sessionReady) {
+      setWebAuthMode('register');
+      setWebAuthOpen(true);
+      notify(
+        state.lang === 'en'
+          ? 'Sign in to complete this purchase and save it to your cloud account.'
+          : 'Войди в аккаунт, чтобы завершить покупку и сохранить её в облаке.'
+      );
+      return false;
+    }
+
+    if (storeChannel === 'google_play') {
+      return false;
+    }
+
+    if (telegram.isActive()) {
+      setBusyDonateSkuId(sku.id);
+      try {
+        const res = await createStarsInvoice(sku.id);
+        if (res.ok && res.invoiceUrl) {
+          const payStatus = await telegram.openInvoice(res.invoiceUrl);
+          if (payStatus === 'paid') {
+            notify(
+              state.lang === 'en'
+                ? 'Payment received! Syncing your Telegram Stars reward...'
+                : 'Оплата прошла! Синхронизируем покупку с сервером...'
+            );
+            const delivered = await pollRemotePurchaseDelivery(
+              stateRef.current.donate.totalStarsSpent,
+              starsWalletBalance,
+              sku.category === 'stars'
+                ? `+${sku.starsCredit ?? sku.stars} ⭐ credited to your balance!`
+                : 'Telegram Stars purchase credited!',
+              sku.category === 'stars'
+                ? `Начислено +${sku.starsCredit ?? sku.stars} ⭐ на баланс!`
+                : 'Покупка за Telegram Stars успешно начислена!'
+            );
+            void refreshStarsWallet();
+            if (delivered) setStarsTopUpState({ open: false, forSku: null });
+            return delivered;
+          } else if (payStatus === 'cancelled') {
+            notify(state.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
+          } else if (payStatus === 'failed') {
+            playSfx('loss');
+            notify(state.lang === 'en' ? 'Telegram Stars payment failed.' : 'Ошибка оплаты Telegram Stars.');
+          }
+          return false;
+        }
+        notify(
+          state.lang === 'en'
+            ? `Telegram Stars payments (${sku.stars} ⭐) will go live once the bot is connected.`
+            : `Оплата за ${sku.stars} ⭐ заработает сразу после подключения Telegram-бота.`
+        );
+      } finally {
+        setBusyDonateSkuId(null);
+      }
+      return false;
+    }
+
+    if (rubPaymentsEnabled) {
+      setBusyDonateSkuId(sku.id);
+      try {
+        const res = await createYooKassaPayment(sku.id);
+        if (!res.ok || !res.confirmationUrl) {
+          if (res.error === 'already_owned') {
+            notify(state.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
+          } else if (res.error === 'cash_pack_daily_limit') {
+            notify(
+              state.lang === 'en'
+                ? 'Daily cash pack limit reached.'
+                : 'Дневной лимит наборов кэша исчерпан.'
+            );
+          } else {
+            notify(
+              state.lang === 'en'
+                ? 'Could not start payment. Try again later.'
+                : 'Не удалось открыть оплату. Попробуй чуть позже.'
+            );
+          }
+          return false;
+        }
+        const prevSpent = stateRef.current.donate.totalStarsSpent;
+        const prevBal = starsWalletBalance;
+        await openExternalUrl(res.confirmationUrl);
+        notify(
+          state.lang === 'en'
+            ? 'Checking payment status and crediting reward...'
+            : 'Проверяем оплату и начисляем покупку...'
+        );
+        const delivered = await pollRemotePurchaseDelivery(
+          prevSpent,
+          prevBal,
+          sku.category === 'stars'
+            ? `Payment confirmed! +${sku.starsCredit ?? sku.stars} ⭐ credited.`
+            : 'Payment confirmed! Item credited.',
+          sku.category === 'stars'
+            ? `Оплата подтверждена! +${sku.starsCredit ?? sku.stars} ⭐ начислено на баланс.`
+            : 'Оплата подтверждена! Покупка начислена на аккаунт.'
+        );
+        void refreshStarsWallet();
+        if (delivered) setStarsTopUpState({ open: false, forSku: null });
+        return delivered;
+      } finally {
+        setBusyDonateSkuId(null);
+      }
+    }
+
+    notify(
+      state.lang === 'en'
+        ? 'YooKassa card/SBP checkout is awaiting final verification and will connect soon. Earn ⭐ via daily ads & promo codes!'
+        : 'Оплата через ЮKassa (карта / СБП) на финальном подтверждении и скоро заработает! Пока добирай ⭐ за рекламу и промокоды.'
+    );
+    return false;
+  };
+
   const handleBuyDonateSku = async (sku: DonateSkuDef) => {
     if (busyDonateSkuId) return;
     playSfx('toggle');
@@ -2383,6 +2547,12 @@ export default function App() {
           ? 'Sign in to unlock items and save them to your cloud account.'
           : 'Войди в аккаунт, чтобы разблокировать предмет и сохранить его в облаке.'
       );
+      return;
+    }
+
+    // Top-up packs are always purchased via external checkout (never spent with Stars)
+    if (sku.category === 'stars') {
+      await startExternalStarsCheckout(sku);
       return;
     }
 
@@ -2437,92 +2607,8 @@ export default function App() {
       return;
     }
 
-    // 3. Telegram Mini App: native Telegram Stars invoice
-    if (telegram.isActive()) {
-      setBusyDonateSkuId(sku.id);
-      try {
-        const res = await createStarsInvoice(sku.id);
-        if (res.ok && res.invoiceUrl) {
-          const payStatus = await telegram.openInvoice(res.invoiceUrl);
-          if (payStatus === 'paid') {
-            notify(
-              state.lang === 'en'
-                ? 'Payment received! Syncing your Telegram Stars reward...'
-                : 'Оплата прошла! Синхронизируем покупку с сервером...'
-            );
-            await pollRemotePurchaseDelivery(
-              stateRef.current.donate.totalStarsSpent,
-              'Telegram Stars purchase credited!',
-              'Покупка за Telegram Stars успешно начислена!'
-            );
-            void refreshStarsWallet();
-          } else if (payStatus === 'cancelled') {
-            notify(state.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
-          } else if (payStatus === 'failed') {
-            playSfx('loss');
-            notify(state.lang === 'en' ? 'Telegram Stars payment failed.' : 'Ошибка оплаты Telegram Stars.');
-          }
-          return;
-        }
-        notify(
-          state.lang === 'en'
-            ? `Telegram Stars payments (${sku.stars} ⭐) will go live once the bot is connected.`
-            : `Оплата за ${sku.stars} ⭐ заработает сразу после подключения Telegram-бота.`
-        );
-      } finally {
-        setBusyDonateSkuId(null);
-      }
-      return;
-    }
-
-    // 4. RuStore / Web on RU server with YooKassa configured: RUB SBP/MIR checkout
-    if (rubPaymentsEnabled) {
-      setBusyDonateSkuId(sku.id);
-      try {
-        const res = await createYooKassaPayment(sku.id);
-        if (!res.ok || !res.confirmationUrl) {
-          if (res.error === 'already_owned') {
-            notify(state.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
-          } else if (res.error === 'cash_pack_daily_limit') {
-            notify(
-              state.lang === 'en'
-                ? 'Daily cash pack limit reached.'
-                : 'Дневной лимит наборов кэша исчерпан.'
-            );
-          } else {
-            notify(
-              state.lang === 'en'
-                ? 'Could not start payment. Try again later.'
-                : 'Не удалось открыть оплату. Попробуй чуть позже.'
-            );
-          }
-          return;
-        }
-        const prevSpent = stateRef.current.donate.totalStarsSpent;
-        await openExternalUrl(res.confirmationUrl);
-        notify(
-          state.lang === 'en'
-            ? 'Checking payment status and crediting reward...'
-            : 'Проверяем оплату и начисляем покупку...'
-        );
-        await pollRemotePurchaseDelivery(
-          prevSpent,
-          'Payment confirmed! Item credited.',
-          'Оплата подтверждена! Покупка начислена на аккаунт.'
-        );
-      } finally {
-        setBusyDonateSkuId(null);
-      }
-      return;
-    }
-
-    // 5. Fallback when not enough stars and no RUB gateway configured yet
-    const missing = Math.max(1, sku.stars - starsWalletBalance);
-    notify(
-      state.lang === 'en'
-        ? `Need ${missing} more ⭐! Earn ⭐ via daily ads, promo codes, or Telegram.`
-        : `Не хватает ${missing} ⭐! Получай ⭐ за рекламу, промокоды или в Telegram.`
-    );
+    // 3. Not enough Stars on Web / RuStore / Telegram: open shortage & Buy Stars modal
+    setStarsTopUpState({ open: true, forSku: sku });
   };
 
   const handleJumpToWhale = (coinId: CoinId) => {
@@ -2574,6 +2660,139 @@ export default function App() {
     playSfx('win');
   };
 
+  const handleToggleBlockUser = useCallback(
+    (player: { id: string; nick: string }) => {
+      const targetId = String(player.id || '').trim();
+      if (!targetId) return;
+      const selfId = String(getAuthUserId() ?? telegram.getUserInfo()?.id ?? '');
+      if (selfId && targetId === selfId) return;
+      const cleanNick = String(player.nick || 'Player').trim().slice(0, 40) || 'Player';
+      let nowBlocked = false;
+      setBlockedPlayers((prev) => {
+        const exists = prev.some((p) => p.id === targetId);
+        const next = exists
+          ? prev.filter((p) => p.id !== targetId)
+          : [{ id: targetId, nick: cleanNick, blockedAtMs: Date.now() }, ...prev].slice(0, 200);
+        nowBlocked = !exists;
+        writeBlockedPlayers(next);
+        return next;
+      });
+      playSfx('toggle');
+      notify(
+        stateRef.current.lang === 'en'
+          ? nowBlocked
+            ? `${cleanNick} blocked. Their messages are now hidden.`
+            : `${cleanNick} unblocked.`
+          : nowBlocked
+            ? `${cleanNick} заблокирован — его сообщения скрыты.`
+            : `${cleanNick} разблокирован.`
+      );
+    },
+    [notify, playSfx]
+  );
+
+  const handleReportPlayer = useCallback(
+    async (player: {
+      id: string;
+      nick: string;
+      messageText?: string;
+      channel?: 'global' | 'clan' | 'dm';
+    }) => {
+      playSfx('toggle');
+      if (!social.sessionReady) {
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Sign in to an online account to send a moderation report.'
+            : 'Войди в онлайн-аккаунт, чтобы отправить жалобу.'
+        );
+        return;
+      }
+      const cleanNick = String(player.nick || 'Player').trim().slice(0, 40) || 'Player';
+      const cleanId = String(player.id || '').trim() || 'unknown';
+      const ctxPart = player.channel ? ` · Channel: ${player.channel}` : '';
+      const msgPart = player.messageText
+        ? ` · Msg: "${String(player.messageText).trim().slice(0, 140)}"`
+        : '';
+      const message = `[UGC Report] Player: ${cleanNick} (ID ${cleanId})${ctxPart}${msgPart}`;
+      const res = await submitSupportTicket({
+        category: 'report',
+        message,
+        day: stateRef.current.day,
+        balance: stateRef.current.balance,
+        netWorth: getNetWorth(stateRef.current, coinsRef.current),
+      });
+      if (res.ok) {
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Report sent to moderation.'
+            : 'Жалоба отправлена модераторам.'
+        );
+      } else if (res.error === 'cooldown') {
+        const wait = res.retryAfterSec ?? 60;
+        notify(
+          stateRef.current.lang === 'en'
+            ? `Please wait ${wait}s before sending another report.`
+            : `Подожди ${wait} сек. перед следующей жалобой.`
+        );
+      } else {
+        notify(
+          stateRef.current.lang === 'en'
+            ? 'Could not send report. Try again later.'
+            : 'Не удалось отправить жалобу. Попробуй позже.'
+        );
+      }
+    },
+    [notify, playSfx, social.sessionReady]
+  );
+
+  const handleDeleteAccount = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    discardPendingSync();
+    if (hasSession()) {
+      await Promise.allSettled([unregisterApkPushOnSignOut()]);
+    }
+    const res = await deleteMyAccount();
+    if (!res.ok) return res;
+    social.resetSessionState(true);
+    try {
+      localStorage.removeItem(getActiveSaveStorageKey());
+      setLocalSaveOwnerUserId(null);
+      sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
+    } catch {
+      // ignore
+    }
+    writeBlockedPlayers([]);
+    setBlockedPlayers([]);
+    const fresh = {
+      ...createInitialState(),
+      lang: stateRef.current.lang,
+      soundEnabled: stateRef.current.soundEnabled,
+      musicEnabled: stateRef.current.musicEnabled,
+      hapticsEnabled: stateRef.current.hapticsEnabled,
+    };
+    const freshCoins = createInitialCoins();
+    saveSeqRef.current = 0;
+    stateRef.current = fresh;
+    coinsRef.current = freshCoins;
+    setState(fresh);
+    setCoins(freshCoins);
+    setAuthProfileTick((v) => v + 1);
+    setSettingsOpen(false);
+    setPrivacyOpen(false);
+    if (!telegram.isActive()) {
+      setAuthGatePassed(false);
+    }
+    playSfx('toggle');
+    notify(
+      stateRef.current.lang === 'en'
+        ? 'Account and game data permanently deleted.'
+        : 'Аккаунт и все данные игры удалены.'
+    );
+    return { ok: true };
+  }, [notify, playSfx, social]);
+
   const [dmBannerDismissedCount, setDmBannerDismissedCount] = useState(0);
   useEffect(() => {
     if (social.dmUnreadCount === 0 && dmBannerDismissedCount !== 0) {
@@ -2582,8 +2801,11 @@ export default function App() {
   }, [social.dmUnreadCount, dmBannerDismissedCount]);
 
   const topUnreadDmThread = useMemo(
-    () => social.dmThreads.find((th) => th.unreadCount > 0) || null,
-    [social.dmThreads]
+    () =>
+      social.dmThreads.find(
+        (th) => th.unreadCount > 0 && !blockedUserIds.includes(String(th.peerId))
+      ) || null,
+    [blockedUserIds, social.dmThreads]
   );
 
   const openChatRouting = (preferDmPeer?: { id: string; nick: string; avatar: string; tag?: string } | null) => {
@@ -2628,6 +2850,7 @@ export default function App() {
     claimableReferralCount,
     pendingClanInvitesCount: social.clanInvites.length,
     waitingMinigamesCount: minigamesSummary.totalWaiting,
+    starsBalance: starsWalletBalance,
     setOpenNavMenu,
     setMoreMenuOpen,
     onOpenPortfolio: () => {
@@ -2748,6 +2971,10 @@ export default function App() {
               playSfx('toggle');
               updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
             }}
+            onOpenPrivacy={() => {
+              playSfx('toggle');
+              setPrivacyOpen(true);
+            }}
           onSuccess={async (mode) => {
             try {
               sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
@@ -2777,6 +3004,14 @@ export default function App() {
             maybeShowWelcomePlaque();
           }}
         />
+          {privacyOpen && (
+            <PrivacyPolicyModal
+              open={privacyOpen}
+              lang={state.lang}
+              storeChannel={storeChannel}
+              onClose={() => setPrivacyOpen(false)}
+            />
+          )}
         </Suspense>
       </>
     );
@@ -3462,6 +3697,11 @@ export default function App() {
                       : undefined
                   }
                   onWatchRewardedAd={handleWatchRewardedAd}
+                  onOpenTopUp={
+                    storeChannel === 'google_play'
+                      ? undefined
+                      : (forSku) => setStarsTopUpState({ open: true, forSku: forSku ?? null })
+                  }
                   onRedeemPromo={handleRedeemPromoCode}
                   onBuySku={handleBuyDonateSku}
                   onEquipCosmetic={handleEquipCosmetic}
@@ -4000,6 +4240,16 @@ export default function App() {
               setSettingsOpen(false);
               setHelpOpen(true);
             }}
+            blockedPlayers={blockedPlayers}
+            onUnblockPlayer={(id) => {
+              const found = blockedPlayers.find((p) => p.id === id);
+              handleToggleBlockUser({ id, nick: found?.nick || 'Player' });
+            }}
+            onOpenPrivacy={() => {
+              playSfx('toggle');
+              setPrivacyOpen(true);
+            }}
+            onDeleteAccount={handleDeleteAccount}
             onReplayTutorial={() => {
               playSfx('toggle');
               setSettingsOpen(false);
@@ -4049,6 +4299,10 @@ export default function App() {
             defaultMode={webAuthMode}
             serverRegion={serverRegion}
             onChangeServerRegion={handleSwitchServerRegion}
+            onOpenPrivacy={() => {
+              playSfx('toggle');
+              setPrivacyOpen(true);
+            }}
             startParam={
               extractIncomingTrafficSource(telegram.getStartParam()) ||
               state.referral.referredByCode ||
@@ -4239,6 +4493,27 @@ export default function App() {
           />
         )}
 
+        {starsTopUpState.open && storeChannel !== 'google_play' && (
+          <StarsTopUpModal
+            open={starsTopUpState.open}
+            lang={state.lang}
+            storeChannel={storeChannel}
+            starsBalance={starsWalletBalance}
+            rubPaymentsEnabled={rubPaymentsEnabled}
+            shortageForSku={starsTopUpState.forSku}
+            busySkuId={busyDonateSkuId}
+            dailyAdsUsed={dailyAdsUsed}
+            dailyAdsLimit={dailyAdsLimit}
+            adCooldownSec={adCooldownSec}
+            adCountdownSec={adCountdownSec}
+            adBusy={adBusy}
+            onClose={() => setStarsTopUpState({ open: false, forSku: null })}
+            onBuyPack={(packSku) => void startExternalStarsCheckout(packSku)}
+            onDirectBuySku={(sku) => void startExternalStarsCheckout(sku)}
+            onWatchRewardedAd={handleWatchRewardedAd}
+          />
+        )}
+
         {dailyOpen && (
           <DailyTasksModal
             open={dailyOpen}
@@ -4345,6 +4620,9 @@ export default function App() {
               handleSwitchTab('minigames');
             }}
             onInspectPlayer={social.handleInspectPlayer}
+            blockedUserIds={blockedUserIds}
+            onToggleBlockUser={handleToggleBlockUser}
+            onReportUser={(player) => void handleReportPlayer(player)}
             onSelectDmPeer={(peer) => {
               social.setActiveDmPeer(peer);
               if (!peer) social.setDmMessages([]);
@@ -4363,6 +4641,7 @@ export default function App() {
             lang={state.lang}
             target={social.actionSheetTarget}
             canInviteToClan={canInviteToClan && !social.actionSheetTarget.tag}
+            isBlocked={blockedUserIds.includes(social.actionSheetTarget.id)}
             onInviteToClan={() => {
               const target = social.actionSheetTarget;
               social.setActionSheetTarget(null);
@@ -4370,6 +4649,15 @@ export default function App() {
             }}
             onOpenProfile={social.handleActionOpenProfile}
             onOpenDm={social.handleActionOpenDm}
+            onToggleBlock={() => {
+              const target = social.actionSheetTarget;
+              if (target) handleToggleBlockUser({ id: target.id, nick: target.nick });
+            }}
+            onReportPlayer={() => {
+              const target = social.actionSheetTarget;
+              social.setActionSheetTarget(null);
+              if (target) void handleReportPlayer({ id: target.id, nick: target.nick });
+            }}
             onClose={() => social.setActionSheetTarget(null)}
           />
         )}
@@ -4384,11 +4672,25 @@ export default function App() {
             fallbackNick={social.inspectedTarget?.nick}
             fallbackAvatar={social.inspectedTarget?.avatar}
             canInviteToClan={canInviteToClan}
+            isBlocked={Boolean(
+              social.inspectedTarget && blockedUserIds.includes(social.inspectedTarget.id)
+            )}
             onInviteToClan={(player) => {
               void social.handleInviteToClan(player);
             }}
             onMessagePlayer={social.handleOpenDmWithPeer}
+            onToggleBlock={handleToggleBlockUser}
+            onReportPlayer={(player) => void handleReportPlayer(player)}
             onClose={() => social.setInspectedTarget(null)}
+          />
+        )}
+
+        {privacyOpen && (
+          <PrivacyPolicyModal
+            open={privacyOpen}
+            lang={state.lang}
+            storeChannel={storeChannel}
+            onClose={() => setPrivacyOpen(false)}
           />
         )}
 

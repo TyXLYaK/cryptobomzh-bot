@@ -3531,3 +3531,25 @@ export async function notifyGameEvent(payload: GameNotifyEventPayload): Promise<
     // Non-critical background notification
   }
 }
+
+/** Permanently deletes the signed-in account and all associated cloud save & social records. */
+export async function deleteMyAccount(): Promise<{ ok: boolean; error?: string }> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/account/delete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (res.ok && data?.ok) return { ok: true };
+    return { ok: false, error: data?.error || 'delete_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+

@@ -10,7 +10,8 @@ import {
   applyAdminGrantToSnapshot,
   parseAdminUserIds,
 } from '../src/core/admin';
-import { DONATE_CONFIG, PREMIUM_AVATARS } from '../src/core/donate';
+import { DONATE_CATALOG, DONATE_CONFIG, PREMIUM_AVATARS } from '../src/core/donate';
+import { getSkuRubPrice } from '../src/core/promosAndAds';
 import {
   buildCopyTraderFromLeaderRow,
   computeCopySessionState,
@@ -1834,3 +1835,57 @@ describe('server DB transaction & health reliability', () => {
     }
   });
 });
+
+describe('Stars top-up SKUs & wallet credit', () => {
+  test('applyVerifiedStarPurchase credits starsBalance for stars packs without inflating totalStarsSpent and enforces idempotency', () => {
+    const coins = createInitialCoins();
+    const base = {
+      ...createInitialState(),
+      donate: {
+        ...createInitialState().donate,
+        starsBalance: 25,
+        totalStarsSpent: 40,
+      },
+    };
+
+    const starPacks = DONATE_CATALOG.filter((s) => s.category === 'stars');
+    expect(starPacks.map((s) => s.id)).toEqual([
+      'sku_stars_50',
+      'sku_stars_100',
+      'sku_stars_250',
+      'sku_stars_500',
+      'sku_stars_1000',
+    ]);
+    expect(starPacks.map((s) => getSkuRubPrice(s.stars))).toEqual([99, 199, 499, 999, 1999]);
+
+    const res = applyCommand(
+      base,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_stars_100',
+        chargeId: 'yk_topup_100',
+        nowMs: 1_700_000_000_000,
+      },
+      { coins }
+    );
+    expect(res.ok).toBe(true);
+    expect(res.state.donate.starsBalance).toBe(125);
+    expect(res.state.donate.totalStarsSpent).toBe(40);
+    expect(res.state.donate.claimedChargeIds).toContain('yk_topup_100');
+
+    // Duplicate chargeId must be rejected idempotently
+    const dup = applyCommand(
+      res.state,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_stars_100',
+        chargeId: 'yk_topup_100',
+        nowMs: 1_700_000_005_000,
+      },
+      { coins }
+    );
+    expect(dup.ok).toBe(false);
+    expect(dup.state.donate.starsBalance).toBe(125);
+  });
+});
+

@@ -1718,8 +1718,8 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                             : 'Эксклюзив Топ-10 сезона'
                           : cos.donateOnly
                             ? isEn
-                              ? 'Telegram Stars Frame'
-                              : 'Рамка за Telegram Stars'
+                              ? 'Premium Frame ⭐'
+                              : 'Премиум-рамка ⭐'
                             : isEn
                               ? 'Profile Frame'
                               : 'Рамка профиля'}

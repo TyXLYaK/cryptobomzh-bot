@@ -641,8 +641,8 @@ class DenoMarketEngine {
     const cIdx = COIN_INDEX_BY_ID[coinId] ?? 0;
     const candleCount = 24;
     const ticksPerCandle = tf === '15m' ? 47 : tf === '1h' ? 188 : 750;
-    const totalTicks = candleCount * ticksPerCandle;
-    const startTick = tickSeq - totalTicks + 1;
+    const currentBucketStartTick = Math.floor(tickSeq / ticksPerCandle) * ticksPerCandle;
+    const startTick = currentBucketStartTick - (candleCount - 1) * ticksPerCandle;
     const stride = tf === '4h' ? 5 : tf === '1h' ? 2 : 1;
     const candles: Array<{ open: number; high: number; low: number; close: number; isLive: boolean }> = [];
     let curWinId = Math.floor(startTick / MARKET_WINDOW_TICKS);
@@ -718,7 +718,7 @@ class DenoMarketEngine {
 const sharedServerMarket = new DenoMarketEngine();
 
 
-type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass';
+type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass' | 'stars';
 type StarBoostId =
   | 'boost_focus_24h'
   | 'boost_energy_24h'
@@ -740,6 +740,7 @@ interface ServerStarSku {
   durationHours?: number;
   cashAmount?: number;
   seasonPass?: boolean;
+  starsCredit?: number;
 }
 
 const MAX_CASH_PACKS_PER_UTC_DAY = 3;
@@ -1154,6 +1155,47 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     ruDesc: 'Открывает PRO-ветку всех 30 уровней текущего сезона.',
     seasonPass: true,
   },
+  // Stars Top-Up Packs
+  {
+    id: 'sku_stars_50',
+    category: 'stars',
+    stars: 50,
+    starsCredit: 50,
+    ruTitle: 'Малый пакет звёзд',
+    ruDesc: '+50 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_100',
+    category: 'stars',
+    stars: 100,
+    starsCredit: 100,
+    ruTitle: 'Базовый пакет звёзд',
+    ruDesc: '+100 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_250',
+    category: 'stars',
+    stars: 250,
+    starsCredit: 250,
+    ruTitle: 'Пакет PRO-трейдера',
+    ruDesc: '+250 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_500',
+    category: 'stars',
+    stars: 500,
+    starsCredit: 500,
+    ruTitle: 'Кейс звёзд кита',
+    ruDesc: '+500 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_1000',
+    category: 'stars',
+    stars: 1000,
+    starsCredit: 1000,
+    ruTitle: 'Сейф звёзд олигарха',
+    ruDesc: '+1000 ⭐ на баланс Премиум магазина.',
+  },
 ];
 
 const SERVER_STAR_CATALOG: ServerStarSku[] = RAW_SERVER_STAR_CATALOG.map((item) => ({
@@ -1287,6 +1329,9 @@ function applyStarPurchaseToSnapshot(
     }
     donateRaw.seasonPassProSeason = curSeason;
     base.activeSeasonNumber = Math.max(Number(base.activeSeasonNumber) || 0, curSeason);
+  } else if (sku.category === 'stars' && sku.starsCredit) {
+    const prevStarsBal = Math.max(0, Math.floor(Number(donateRaw.starsBalance) || 0));
+    donateRaw.starsBalance = prevStarsBal + sku.starsCredit;
   } else {
     return { ok: false, error: 'Некорректный товар.', state: base };
   }
@@ -1301,7 +1346,7 @@ function applyStarPurchaseToSnapshot(
     activeBoosts: activeBoostsRaw,
     dailyCashPacksDate: todayUtc,
     dailyCashPacksCount: dailyCount,
-    totalStarsSpent: prevStars + sku.stars,
+    totalStarsSpent: prevStars + (sku.category === 'stars' ? 0 : sku.stars),
     claimedChargeIds: [...claimedChargeIds, chargeId].slice(-50),
   };
 
@@ -5452,10 +5497,32 @@ Deno.serve(async (request) => {
           Date.now()
         );
         if (applied.ok) {
+          let syncedStarsBalance = Number((applied.state.donate as Record<string, unknown> | undefined)?.starsBalance) || 0;
+          if (sku.starsCredit && sku.starsCredit > 0) {
+            const { data: curP } = await db
+              .from('players')
+              .select('stars_balance')
+              .eq('user_id', extracted.userId)
+              .maybeSingle();
+            const nextPStars = Math.max(0, Number(curP?.stars_balance) || 0) + sku.starsCredit;
+            await db
+              .from('players')
+              .update({ stars_balance: nextPStars, updated_at: new Date().toISOString() })
+              .eq('user_id', extracted.userId);
+            syncedStarsBalance = nextPStars;
+          }
+          const prevDonateObj =
+            applied.state.donate && typeof applied.state.donate === 'object'
+              ? (applied.state.donate as Record<string, unknown>)
+              : {};
           const stampedState: Record<string, unknown> = {
             ...applied.state,
             adminRevision: Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1,
             saveSeq: Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1,
+            donate: {
+              ...prevDonateObj,
+              starsBalance: syncedStarsBalance,
+            },
           };
           await db.from('saves').upsert(
             {
@@ -5598,10 +5665,32 @@ Deno.serve(async (request) => {
             );
 
             if (applied.ok) {
+              let syncedStarsBalance = Number((applied.state.donate as Record<string, unknown> | undefined)?.starsBalance) || 0;
+              if (sku.starsCredit && sku.starsCredit > 0) {
+                const { data: curP } = await db
+                  .from('players')
+                  .select('stars_balance')
+                  .eq('user_id', userId)
+                  .maybeSingle();
+                const nextPStars = Math.max(0, Number(curP?.stars_balance) || 0) + sku.starsCredit;
+                await db
+                  .from('players')
+                  .update({ stars_balance: nextPStars, updated_at: new Date().toISOString() })
+                  .eq('user_id', userId);
+                syncedStarsBalance = nextPStars;
+              }
+              const prevDonateObj =
+                applied.state.donate && typeof applied.state.donate === 'object'
+                  ? (applied.state.donate as Record<string, unknown>)
+                  : {};
               const stampedState: Record<string, unknown> = {
                 ...applied.state,
                 adminRevision: Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1,
                 saveSeq: Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1,
+                donate: {
+                  ...prevDonateObj,
+                  starsBalance: syncedStarsBalance,
+                },
               };
               await db.from('saves').upsert(
                 {
@@ -7146,6 +7235,120 @@ Deno.serve(async (request) => {
       return json({ ok: true, enabled }, 200, origin);
     }
 
+    // --- In-app Account & Cloud Data Deletion (Google Play compliant) -------
+    if (action === 'account/delete' && request.method === 'POST') {
+      const body = await readBody(request, 2_000);
+      if (!body || body.confirm !== 'DELETE') {
+        return json({ ok: false, error: 'confirm_required' }, 400, origin);
+      }
+      const nowIso = new Date().toISOString();
+      const [{ data: pRow }, { data: webAccRow }] = await Promise.all([
+        db.from('players').select('user_id, syndicate_tag').eq('user_id', userId).maybeSingle(),
+        db.from('web_accounts').select('email').eq('user_id', userId).maybeSingle(),
+      ]);
+      if (!pRow) {
+        return json({ ok: false, error: 'player_not_found' }, 404, origin);
+      }
+
+      const prevTag = String(pRow.syndicate_tag || '')
+        .trim()
+        .toUpperCase()
+        .slice(0, 4);
+      if (prevTag) {
+        const { data: clanRow } = await db
+          .from('clans')
+          .select('founder_user_id, member_roles')
+          .eq('tag', prevTag)
+          .maybeSingle();
+        if (clanRow) {
+          const isFounder = String(clanRow.founder_user_id || '') === String(userId);
+          const nextRoles =
+            clanRow.member_roles &&
+            typeof clanRow.member_roles === 'object' &&
+            !Array.isArray(clanRow.member_roles)
+              ? { ...(clanRow.member_roles as Record<string, unknown>) }
+              : {};
+          delete nextRoles[String(userId)];
+          if (isFounder) {
+            let { data: others, error: othErr } = await db
+              .from('players')
+              .select('user_id, display_name, season_points, net_worth, clan_joined_at, created_at')
+              .eq('syndicate_tag', prevTag)
+              .neq('user_id', userId)
+              .eq('is_banned', false);
+            if (othErr) {
+              const legacyOth = await db
+                .from('players')
+                .select('user_id, display_name, season_points, net_worth, created_at')
+                .eq('syndicate_tag', prevTag)
+                .neq('user_id', userId)
+                .eq('is_banned', false);
+              others = legacyOth.data as typeof others;
+            }
+            if (!others || others.length === 0) {
+              await db.from('chat_messages').delete().eq('channel', 'clan').eq('clan_tag', prevTag);
+              await db.from('clan_invites').delete().eq('clan_tag', prevTag);
+              await db.from('clans').delete().eq('tag', prevTag);
+            } else {
+              const candidates = others.map((cand) => {
+                const roleId = normalizeClanRole(nextRoles[String(cand.user_id)]);
+                const rank = CLAN_ROLE_RANK[roleId] || 1;
+                const joinedIso = cand.clan_joined_at || cand.created_at || '9999-12-31T00:00:00.000Z';
+                const joinedMs = Number.isFinite(Date.parse(String(joinedIso)))
+                  ? Date.parse(String(joinedIso))
+                  : Number.MAX_SAFE_INTEGER;
+                return { ...cand, rank, joinedMs };
+              });
+              candidates.sort(
+                (a, b) =>
+                  b.rank - a.rank ||
+                  a.joinedMs - b.joinedMs ||
+                  Number(b.season_points || 0) - Number(a.season_points || 0) ||
+                  Number(b.net_worth || 0) - Number(a.net_worth || 0)
+              );
+              const successor = candidates[0];
+              delete nextRoles[String(successor.user_id)];
+              await db
+                .from('clans')
+                .update({
+                  founder_user_id: successor.user_id,
+                  founder_name: String(successor.display_name || 'CryptoBum'),
+                  member_roles: nextRoles,
+                })
+                .eq('tag', prevTag);
+            }
+          } else {
+            await db.from('clans').update({ member_roles: nextRoles }).eq('tag', prevTag);
+          }
+        }
+      }
+
+      const webEmail = String(webAccRow?.email || '').trim().toLowerCase();
+      await Promise.all([
+        webEmail
+          ? db.from('email_verification_codes').delete().eq('email', webEmail)
+          : Promise.resolve({ error: null }),
+        db
+          .from('clan_invites')
+          .delete()
+          .or(`invitee_user_id.eq.${userId},inviter_user_id.eq.${userId}`),
+        db
+          .from('p2p_orders')
+          .update({ status: 'cancelled', updated_at: nowIso })
+          .eq('maker_user_id', userId)
+          .eq('status', 'open'),
+        db
+          .from('p2p_settlements')
+          .update({ claimed_at: nowIso })
+          .eq('user_id', userId)
+          .is('claimed_at', null),
+      ]);
+
+      const { error: delErr } = await db.from('players').delete().eq('user_id', userId);
+      if (delErr) throw delErr;
+      return json({ ok: true, deleted: true }, 200, origin);
+    }
+
     // --- Authenticated Allowlisted Game Event Bot Push ----------------------
     if (action === 'notify/event' && request.method === 'POST') {
       const body = await readBody(request, 2_000);
@@ -7708,7 +7911,7 @@ Deno.serve(async (request) => {
       const body = await readBody(request, 4_000);
       const skuId = typeof body?.skuId === 'string' ? body.skuId.trim() : '';
       const sku = getServerStarSku(skuId);
-      if (!sku) return json({ ok: false, error: 'invalid_sku' }, 400, origin);
+      if (!sku || sku.category === 'stars') return json({ ok: false, error: 'invalid_sku' }, 400, origin);
 
       const { data: pRow, error: pErr } = await db
         .from('players')

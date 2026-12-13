@@ -59,6 +59,7 @@ interface DonatePanelProps {
   onRequestAuth?: () => void;
   onOpenCommunity?: () => void;
   onWatchRewardedAd: () => void;
+  onOpenTopUp?: (forSku?: DonateSkuDef | null) => void;
   onRedeemPromo: (code: string) => Promise<boolean>;
   onBuySku: (sku: DonateSkuDef) => void;
   onEquipCosmetic: (cosmeticId: string) => void;
@@ -101,6 +102,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   onRequestAuth,
   onOpenCommunity,
   onWatchRewardedAd,
+  onOpenTopUp,
   onRedeemPromo,
   onBuySku,
   onEquipCosmetic,
@@ -130,7 +132,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
     if (canUseRubCheckout) {
       return `${prefix}${getSkuRubPrice(sku.stars)} ₽`;
     }
-    return isEn ? `Need ${sku.stars} ⭐` : `Нужно ${sku.stars} ⭐`;
+    return `${prefix}${sku.stars} ⭐`;
   };
   const adsRemaining = Math.max(0, dailyAdsLimit - dailyAdsUsed);
   const adButtonDisabled = adBusy || adsRemaining <= 0 || adCooldownSec > 0;
@@ -345,29 +347,42 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
               </span>
             </div>
 
-            <button
-              type="button"
-              disabled={adButtonDisabled}
-              onClick={onWatchRewardedAd}
-              className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap active:scale-95"
-            >
-              {adCountdownSec > 0 ? (
-                <span className="font-mono-num">{adCountdownSec}s...</span>
-              ) : adBusy ? (
-                <span>{isEn ? 'Loading...' : 'Загрузка...'}</span>
-              ) : adsRemaining <= 0 ? (
-                <span className="font-mono-num">
-                  {isEn ? `Limit ${dailyAdsLimit}/${dailyAdsLimit}` : `Лимит ${dailyAdsLimit}/${dailyAdsLimit}`}
-                </span>
-              ) : adCooldownSec > 0 ? (
-                <span className="font-mono-num">{adCooldownSec}s</span>
-              ) : (
-                <>
-                  <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{isEn ? 'Watch Ad' : 'Смотреть рекламу'}</span>
-                </>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <button
+                type="button"
+                disabled={adButtonDisabled}
+                onClick={onWatchRewardedAd}
+                className="flex-1 sm:flex-none min-h-[40px] px-3 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap active:scale-95"
+              >
+                {adCountdownSec > 0 ? (
+                  <span className="font-mono-num">{adCountdownSec}s...</span>
+                ) : adBusy ? (
+                  <span>{isEn ? 'Loading...' : 'Загрузка...'}</span>
+                ) : adsRemaining <= 0 ? (
+                  <span className="font-mono-num">
+                    {isEn ? `Limit ${dailyAdsLimit}/${dailyAdsLimit}` : `Лимит ${dailyAdsLimit}/${dailyAdsLimit}`}
+                  </span>
+                ) : adCooldownSec > 0 ? (
+                  <span className="font-mono-num">{adCooldownSec}s</span>
+                ) : (
+                  <>
+                    <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>{isEn ? 'Watch Ad' : 'Смотреть рекламу'}</span>
+                  </>
+                )}
+              </button>
+
+              {!isGooglePlay && onOpenTopUp && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTopUp(null)}
+                  className="flex-1 sm:flex-none min-h-[40px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition whitespace-nowrap active:scale-95"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>{isEn ? 'Buy Stars' : 'Купить звёзды'}</span>
+                </button>
               )}
-            </button>
+            </div>
           </div>
         </div>
 

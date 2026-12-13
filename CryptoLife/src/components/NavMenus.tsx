@@ -53,6 +53,7 @@ interface NavMenusSharedProps {
   claimableReferralCount: number;
   pendingClanInvitesCount?: number;
   waitingMinigamesCount?: number;
+  starsBalance?: number;
   setOpenNavMenu: React.Dispatch<React.SetStateAction<NavMenuKey | null>>;
   setMoreMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onOpenPortfolio: () => void;
@@ -76,6 +77,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
     claimableReferralCount,
     pendingClanInvitesCount = 0,
     waitingMinigamesCount = 0,
+    starsBalance,
     setMoreMenuOpen,
     onOpenPortfolio,
     onOpenDaily,
@@ -320,57 +322,64 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         )}
       </button>
 
-      <div className="col-span-3 pt-1.5 mt-0.5 border-t border-slate-800/80 grid grid-cols-3 gap-1.5">
+      <div className="col-span-3 pt-1.5 mt-0.5 border-t border-slate-800/80 space-y-1.5">
         <button
           type="button"
           data-tour="nav-donate"
           onClick={() => onSwitchTab('donate')}
-          className={`min-h-[44px] px-2 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
+          className={`w-full min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 transition active:scale-[0.98] ${
             state.activeTab === 'donate'
               ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
-              : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/30 text-amber-100'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/35 text-amber-100'
           }`}
         >
-          <Star className="w-4 h-4 text-amber-300 fill-amber-300/25 shrink-0" />
-          <span className="text-[11px] font-bold truncate">{t.navDonate}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            playSfx('toggle');
-            setMoreMenuOpen(false);
-            onOpenSettings();
-          }}
-          className={`min-h-[44px] px-2 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
-            settingsOpen
-              ? 'bg-slate-700/60 border-slate-500/60 text-white'
-              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
-          }`}
-        >
-          <Settings className="w-4 h-4 text-slate-300 shrink-0" />
-          <span className="text-[11px] font-bold truncate">
-            {state.lang === 'en' ? 'Settings' : 'Настройки'}
+          <span className="flex items-center gap-2 min-w-0">
+            <Star className="w-4 h-4 text-amber-300 fill-amber-300/25 shrink-0" />
+            <span className="text-xs font-extrabold whitespace-nowrap">{t.navDonate}</span>
+          </span>
+          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-[11px] font-mono-num font-extrabold text-amber-200 shrink-0 whitespace-nowrap">
+            ⭐ {Math.max(0, Math.floor(Number(starsBalance ?? state.donate?.starsBalance) || 0))}
           </span>
         </button>
 
-        <button
-          type="button"
-          data-tour="nav-support"
-          onClick={() => {
-            playSfx('toggle');
-            setMoreMenuOpen(false);
-            onOpenSupport();
-          }}
-          className={`min-h-[44px] px-2 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
-            supportOpen
-              ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
-              : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-slate-300'
-          }`}
-        >
-          <LifeBuoy className="w-4 h-4 text-sky-300 shrink-0" />
-          <span className="text-[11px] font-bold truncate">{t.supportTab}</span>
-        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              playSfx('toggle');
+              setMoreMenuOpen(false);
+              onOpenSettings();
+            }}
+            className={`min-h-[44px] px-2.5 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
+              settingsOpen
+                ? 'bg-slate-700/60 border-slate-500/60 text-white'
+                : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
+            }`}
+          >
+            <Settings className="w-4 h-4 text-slate-300 shrink-0" />
+            <span className="text-[11px] font-bold whitespace-nowrap">
+              {state.lang === 'en' ? 'Settings' : 'Настройки'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-tour="nav-support"
+            onClick={() => {
+              playSfx('toggle');
+              setMoreMenuOpen(false);
+              onOpenSupport();
+            }}
+            className={`min-h-[44px] px-2.5 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
+              supportOpen
+                ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
+                : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-slate-300'
+            }`}
+          >
+            <LifeBuoy className="w-4 h-4 text-sky-300 shrink-0" />
+            <span className="text-[11px] font-bold whitespace-nowrap">{t.supportTab}</span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -544,7 +553,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
                 ? { transform: `translateY(${sheetDragY}px)`, transition: 'none' }
                 : undefined
             }
-            className="lg:hidden fixed inset-x-0 bottom-[calc(54px+env(safe-area-inset-bottom))] z-50 rounded-t-3xl bg-[#0c101b]/98 border-t border-x border-slate-700/90 px-3 pt-2 pb-3.5 shadow-[0_-12px_36px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-2.5 sheet-enter"
+            className="lg:hidden fixed inset-x-0 bottom-[calc(54px+env(safe-area-inset-bottom))] z-50 max-h-[calc(100dvh-76px)] overflow-y-auto rounded-t-3xl bg-[#0c101b]/98 border-t border-x border-slate-700/90 px-3 pt-2 pb-3.5 shadow-[0_-12px_36px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-2.5 sheet-enter"
           >
             <div className="flex justify-center pb-0.5">
               <span className="w-10 h-1 rounded-full bg-slate-600/80" aria-hidden="true" />

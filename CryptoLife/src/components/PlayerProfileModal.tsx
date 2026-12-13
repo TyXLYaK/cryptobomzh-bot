@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, User, Trophy, EyeOff, Calendar, MessageSquare, UserPlus, Gamepad2 } from 'lucide-react';
+import { X, User, Trophy, EyeOff, Calendar, MessageSquare, UserPlus, Gamepad2, Flag, Ban } from 'lucide-react';
 import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
 import type { Lang } from '../types/game';
 import type { PublicPlayerProfile } from '../utils/api';
@@ -21,8 +21,11 @@ interface PlayerProfileModalProps {
   fallbackNick?: string;
   fallbackAvatar?: string;
   canInviteToClan?: boolean;
+  isBlocked?: boolean;
   onInviteToClan?: (player: { id: string; nick: string }) => void;
   onMessagePlayer?: (player: { id: string; nick: string; avatar: string; tag?: string }) => void;
+  onToggleBlock?: (player: { id: string; nick: string }) => void;
+  onReportPlayer?: (player: { id: string; nick: string }) => void;
   onClose: () => void;
 }
 
@@ -81,8 +84,11 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   fallbackNick,
   fallbackAvatar,
   canInviteToClan = false,
+  isBlocked = false,
   onInviteToClan,
   onMessagePlayer,
+  onToggleBlock,
+  onReportPlayer,
   onClose,
 }) => {
   const [tab, setTab] = useState<'overview' | 'games'>('overview');
@@ -483,6 +489,46 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                   <MessageSquare className="w-4 h-4" />
                   <span>{isEn ? 'Send Direct Message' : 'Написать в ЛС'}</span>
                 </button>
+              )}
+
+              {(onReportPlayer || onToggleBlock) && (
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  {onReportPlayer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onReportPlayer({ id: profile.id, nick: profile.nick });
+                        onClose();
+                      }}
+                      className="min-h-[40px] px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.99]"
+                    >
+                      <Flag className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>{isEn ? 'Report' : 'Пожаловаться'}</span>
+                    </button>
+                  )}
+                  {onToggleBlock && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleBlock({ id: profile.id, nick: profile.nick })}
+                      className={`min-h-[40px] px-3 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.99] ${
+                        isBlocked
+                          ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
+                          : 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/35 text-rose-200'
+                      }`}
+                    >
+                      <Ban className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isBlocked
+                          ? isEn
+                            ? 'Unblock'
+                            : 'Разблокировать'
+                          : isEn
+                            ? 'Block'
+                            : 'Заблокировать'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

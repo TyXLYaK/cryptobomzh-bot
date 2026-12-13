@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CryptoHobo — Delete Account / Удаление аккаунта</title>
+    <meta
+      name="description"
+      content="Instructions to permanently delete your CryptoHobo account and all associated cloud data."
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070910;
+        --card: #0c101b;
+        --panel: #080b14;
+        --border: rgba(51, 65, 85, 0.75);
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --rose: #fb7185;
+        --sky: #38bdf8;
+        --emerald: #34d399;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
+        background: radial-gradient(circle at top, #111827 0%, var(--bg) 52%);
+        color: var(--text);
+        line-height: 1.6;
+        padding: 24px 16px 56px;
+      }
+      .wrap {
+        max-width: 780px;
+        margin: 0 auto;
+        display: grid;
+        gap: 18px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 22px;
+      }
+      .top-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .brand {
+        font-weight: 800;
+        font-size: 18px;
+        color: #fff;
+      }
+      .links {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .pill {
+        display: inline-block;
+        padding: 6px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--sky);
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      h1 {
+        margin: 6px 0;
+        font-size: 24px;
+        color: #fff;
+      }
+      h2 {
+        margin: 0 0 10px;
+        font-size: 18px;
+        color: #fff;
+      }
+      h3 {
+        margin: 14px 0 6px;
+        font-size: 14.5px;
+        color: var(--rose);
+      }
+      p,
+      li {
+        font-size: 14px;
+      }
+      ol,
+      ul {
+        margin: 6px 0 12px 20px;
+        padding: 0;
+      }
+      li {
+        margin-bottom: 6px;
+      }
+      .box {
+        background: rgba(251, 113, 133, 0.08);
+        border: 1px solid rgba(251, 113, 133, 0.35);
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin: 10px 0;
+        font-size: 13.5px;
+        color: #ffe4e6;
+      }
+      a {
+        color: var(--sky);
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <section class="card">
+        <div class="top-bar">
+          <div class="brand">₿ CryptoHobo</div>
+          <nav class="links">
+            <a class="pill" href="#en">English</a>
+            <a class="pill" href="#ru">Русский</a>
+            <a class="pill" href="/privacy.html">Privacy Policy / Политика</a>
+          </nav>
+        </div>
+        <h1>Account &amp; Data Deletion / Удаление аккаунта и данных</h1>
+        <p class="muted">
+          Official deletion guide for CryptoHobo (Android / Web / Telegram Mini App)
+        </p>
+      </section>
+
+      <section class="card" id="en">
+        <h2>English — How to Delete Your CryptoHobo Account</h2>
+
+        <h3>Option 1: Instant In-App Deletion (Recommended)</h3>
+        <ol>
+          <li>Open <strong>CryptoHobo</strong> and sign in to the account you want to erase.</li>
+          <li>Tap the <strong>Settings (⚙️)</strong> button in the top header bar.</li>
+          <li>Scroll to the <strong>Privacy &amp; Account</strong> section and tap <strong>Delete Account</strong>.</li>
+          <li>Confirm permanent deletion in the two-step prompt. Your cloud account and save data are erased immediately.</li>
+        </ol>
+
+        <h3>Option 2: Request Deletion by Email (If you no longer have app access)</h3>
+        <p>
+          Send an email from your registered email address (or include your numeric Player <code>ID</code>) to
+          <a href="mailto:support@cryptohobo.ru?subject=CryptoHobo%20Account%20Deletion">support@cryptohobo.ru</a>
+          or
+          <a href="mailto:novellvisual@gmail.com?subject=CryptoHobo%20Account%20Deletion">novellvisual@gmail.com</a>
+          with the subject <strong>CryptoHobo Account Deletion</strong>. Requests are processed within 7 business days.
+        </p>
+
+        <h3>What Data Is Deleted</h3>
+        <ul>
+          <li>Player profile, nickname, avatar, email/Google/Telegram sign-in links, and referral bindings.</li>
+          <li>Cloud game saves, virtual portfolio, stats, achievements, cosmetics, and Stars wallet balance.</li>
+          <li>Direct messages, chat history, push device tokens, and open P2P game orders.</li>
+          <li>Clan membership (if you are a clan founder, leadership automatically transfers to the next senior member or the clan is disbanded if empty).</li>
+        </ul>
+        <div class="box">
+          Account deletion is permanent and irreversible. Server security/anti-fraud logs required by law may be kept in anonymized form for up to 30 days.
+        </div>
+      </section>
+
+      <section class="card" id="ru">
+        <h2>Русский — Как удалить аккаунт CryptoHobo</h2>
+
+        <h3>Способ 1: Мгновенное удаление внутри игры</h3>
+        <ol>
+          <li>Откройте <strong>CryptoHobo</strong> и войдите в аккаунт, который хотите удалить.</li>
+          <li>Нажмите на иконку <strong>Настройки (⚙️)</strong> в верхней панели.</li>
+          <li>Пролистайте до блока <strong>Приватность и аккаунт</strong> и нажмите <strong>Удалить аккаунт</strong>.</li>
+          <li>Подтвердите действие на втором шаге — профиль и все облачные данные будут удалены немедленно.</li>
+        </ol>
+
+        <h3>Способ 2: Запрос на удаление по почте (без доступа к приложению)</h3>
+        <p>
+          Напишите письмо с привязанной к аккаунту почты (или укажите числовой <code>ID</code> игрока) на адрес
+          <a href="mailto:support@cryptohobo.ru?subject=%D0%A3%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B0%D0%BA%D0%BA%D0%B0%D1%83%D0%BD%D1%82%D0%B0%20CryptoHobo">support@cryptohobo.ru</a>
+          или
+          <a href="mailto:novellvisual@gmail.com?subject=%D0%A3%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5%20%D0%B0%D0%BA%D0%BA%D0%B0%D1%83%D0%BD%D1%82%D0%B0%20CryptoHobo">novellvisual@gmail.com</a>
+          с темой <strong>Удаление аккаунта CryptoHobo</strong>. Заявка обрабатывается в течение 7 рабочих дней.
+        </p>
+
+        <h3>Какие данные удаляются безвозвратно</h3>
+        <ul>
+          <li>Профиль игрока, никнейм, аватар, привязки Email/Google/Telegram и реферальные связи.</li>
+          <li>Облачные сохранения, виртуальный портфель, достижения, косметика и баланс ⭐.</li>
+          <li>Личные сообщения, сообщения в чате, push-токены устройств и открытые P2P-заявки.</li>
+          <li>Участие в клане (если вы основатель клана, права передаются старшему участнику или клан распускается).</li>
+        </ul>
+        <div class="box">
+          Удаление аккаунта необратимо. Обезличенные технические журналы безопасности могут храниться до 30 дней для защиты от мошенничества.
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

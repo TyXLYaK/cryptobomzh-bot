@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { closeDb, db, healthCheckDb, initSchema, withTransaction } from './db';
 import { assertAuthConfig, DEV_MODE, signToken, validateInitData, verifyToken } from './auth';
 import {
@@ -723,6 +724,36 @@ const server = Bun.serve({
           },
           dbOk ? 200 : 503
         );
+      }
+
+      if (
+        req.method === 'GET' &&
+        (path === '/privacy' ||
+          path === '/privacy.html' ||
+          path === '/api/privacy' ||
+          path === '/delete-account' ||
+          path === '/delete-account.html' ||
+          path === '/api/delete-account')
+      ) {
+        const isDeletePage = path.includes('delete-account');
+        const assetUrl = isDeletePage
+          ? new URL('../public/delete-account.html', import.meta.url)
+          : new URL('../public/privacy.html', import.meta.url);
+        let html = '';
+        try {
+          html = readFileSync(assetUrl, 'utf8');
+        } catch {
+          html = isDeletePage
+            ? '<!doctype html><html><body><h1>CryptoHobo Account Deletion</h1><p>Open Settings -> Delete Account in the app or email support@cryptohobo.ru.</p></body></html>'
+            : '<!doctype html><html><body><h1>CryptoHobo Privacy Policy</h1><p>CryptoHobo is a virtual simulator. Contact support@cryptohobo.ru.</p></body></html>';
+        }
+        return new Response(html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        });
       }
 
       // --- authoritative global market feed (public read, zero DB load) -----
@@ -2248,12 +2279,30 @@ const server = Bun.serve({
                 { coins: hydrated.coins }
               );
               if (applied.ok) {
+                let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
+                if (sku.starsCredit && sku.starsCredit > 0) {
+                  const pUpd = await db.query<{ stars_balance: number }>(
+                    `update players
+                     set stars_balance = coalesce(stars_balance, 0) + $2,
+                         updated_at = now()
+                     where user_id = $1
+                     returning stars_balance`,
+                    [userId, sku.starsCredit]
+                  );
+                  if (pUpd.rows[0]) {
+                    syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+                  }
+                }
                 const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
                 const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
                 const nextWebhookState = {
                   ...applied.state,
                   adminRevision: nextAdminRev,
                   saveSeq: nextSaveSeq,
+                  donate: {
+                    ...applied.state.donate,
+                    starsBalance: syncedStarsBalance,
+                  },
                 };
                 const coinsSnapshot = hydrated.coins.map((c) => ({
                   id: c.id,
@@ -2450,12 +2499,30 @@ const server = Bun.serve({
             { coins: hydrated.coins }
           );
           if (applied.ok) {
+            let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
+            if (sku.starsCredit && sku.starsCredit > 0) {
+              const pUpd = await db.query<{ stars_balance: number }>(
+                `update players
+                 set stars_balance = coalesce(stars_balance, 0) + $2,
+                     updated_at = now()
+                 where user_id = $1
+                 returning stars_balance`,
+                [extracted.userId, sku.starsCredit]
+              );
+              if (pUpd.rows[0]) {
+                syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+              }
+            }
             const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
             const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
             const nextWebhookState = {
               ...applied.state,
               adminRevision: nextAdminRev,
               saveSeq: nextSaveSeq,
+              donate: {
+                ...applied.state.donate,
+                starsBalance: syncedStarsBalance,
+              },
             };
             const coinsSnapshot = hydrated.coins.map((c) => ({
               id: c.id,

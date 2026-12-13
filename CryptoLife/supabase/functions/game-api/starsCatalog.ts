@@ -2,7 +2,7 @@
 // Kept self-contained inside supabase/functions/game-api so Deno deploys cleanly,
 // and verified against src/core/donate.ts by automated tests in server/schema.test.ts.
 
-export type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass';
+export type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass' | 'stars';
 export type StarBoostId =
   | 'boost_focus_24h'
   | 'boost_energy_24h'
@@ -24,6 +24,7 @@ export interface ServerStarSku {
   durationHours?: number;
   cashAmount?: number;
   seasonPass?: boolean;
+  starsCredit?: number;
 }
 
 export const MAX_CASH_PACKS_PER_UTC_DAY = 3;
@@ -438,6 +439,47 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     ruDesc: 'Открывает PRO-ветку всех 30 уровней текущего сезона.',
     seasonPass: true,
   },
+  // Stars Top-Up Packs
+  {
+    id: 'sku_stars_50',
+    category: 'stars',
+    stars: 50,
+    starsCredit: 50,
+    ruTitle: 'Малый пакет звёзд',
+    ruDesc: '+50 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_100',
+    category: 'stars',
+    stars: 100,
+    starsCredit: 100,
+    ruTitle: 'Базовый пакет звёзд',
+    ruDesc: '+100 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_250',
+    category: 'stars',
+    stars: 250,
+    starsCredit: 250,
+    ruTitle: 'Пакет PRO-трейдера',
+    ruDesc: '+250 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_500',
+    category: 'stars',
+    stars: 500,
+    starsCredit: 500,
+    ruTitle: 'Кейс звёзд кита',
+    ruDesc: '+500 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_1000',
+    category: 'stars',
+    stars: 1000,
+    starsCredit: 1000,
+    ruTitle: 'Сейф звёзд олигарха',
+    ruDesc: '+1000 ⭐ на баланс Премиум магазина.',
+  },
 ];
 
 export const SERVER_STAR_CATALOG: ServerStarSku[] = RAW_SERVER_STAR_CATALOG.map((item) => ({
@@ -582,6 +624,12 @@ export function applyStarPurchaseToSnapshot(
     }
     donateRaw.seasonPassProSeason = curSeason;
     base.activeSeasonNumber = Math.max(Number(base.activeSeasonNumber) || 0, curSeason);
+  } else if (sku.category === 'stars' && sku.starsCredit) {
+    const prevWallet =
+      typeof donateRaw.starsBalance === 'number' && Number.isFinite(donateRaw.starsBalance)
+        ? Math.max(0, Math.floor(donateRaw.starsBalance))
+        : 0;
+    donateRaw.starsBalance = prevWallet + sku.starsCredit;
   } else {
     return { ok: false, error: 'Некорректный товар.', state: base };
   }
@@ -596,7 +644,7 @@ export function applyStarPurchaseToSnapshot(
     activeBoosts: activeBoostsRaw,
     dailyCashPacksDate: todayUtc,
     dailyCashPacksCount: dailyCount,
-    totalStarsSpent: prevStars + sku.stars,
+    totalStarsSpent: prevStars + (sku.category === 'stars' ? 0 : sku.stars),
     claimedChargeIds: [...claimedChargeIds, chargeId].slice(-50),
   };
 
