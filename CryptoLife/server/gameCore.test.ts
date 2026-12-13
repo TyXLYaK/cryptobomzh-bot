@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { evaluateAchievements } from '../src/core/achievements';
 import { sanitizeAndVerifySync } from '../src/core/antiCheat';
 import { applyCommand } from '../src/core/commands';
-import { BALANCE } from '../src/core/balance';
+import { BALANCE, getNewsAnalysisCost } from '../src/core/balance';
 import {
   ADMIN_ALL_COSMETIC_IDS,
   ADMIN_ALL_UPGRADE_IDS,
@@ -1159,7 +1159,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     }
   });
 
-  test('provides 5 live beginner tutorial steps (including Boost Vault) and context tours for all 20 screens', () => {
+  test('provides 5 live beginner tutorial steps (including Boost Vault) and context tours for all 21 screens including Whale Waves', () => {
     expect(TUTORIAL_STEPS).toBe(5);
     expect(TUTORIAL_CONTENT.length).toBe(TUTORIAL_STEPS);
     for (const item of TUTORIAL_CONTENT) {
@@ -1171,7 +1171,7 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     expect(TUTORIAL_CONTENT[4].ruTitle).toContain('Склад');
     expect(TUTORIAL_CONTENT[4].enTitle).toContain('Boost Vault');
     const contexts = Object.values(CONTEXT_TOURS);
-    expect(contexts.length).toBe(20);
+    expect(contexts.length).toBe(21);
     for (const steps of contexts) {
       expect(steps.length).toBeGreaterThan(0);
       for (const s of steps) {
@@ -1184,12 +1184,45 @@ describe('9-stage progressive newbie unlocks & 3-step beginner tutorial', () => 
     }
     expect(CONTEXT_TOURS.home.some((s) => s.ruTitle.includes('Склад'))).toBe(true);
     expect(CONTEXT_TOURS['social:season'].some((s) => s.ruTitle.includes('Склад'))).toBe(true);
+    expect(CONTEXT_TOURS['market:whales'].length).toBeGreaterThanOrEqual(3);
+    expect(CONTEXT_TOURS['market:whales'].some((s) => s.ruBody.includes(':50'))).toBe(true);
     expect(TUTORIAL_CONTENT[0].practiceScenario).toBe('spot');
     expect(CONTEXT_TOURS['market:spot'].some((s) => s.practiceScenario === 'spot')).toBe(true);
     expect(CONTEXT_TOURS['market:limit'].some((s) => s.practiceScenario === 'limit')).toBe(true);
     expect(CONTEXT_TOURS['market:futures'].some((s) => s.practiceScenario === 'futures')).toBe(true);
     expect(CONTEXT_TOURS['market:options'].some((s) => s.practiceScenario === 'options')).toBe(true);
     expect(CONTEXT_TOURS['market:listing'].some((s) => s.practiceScenario === 'listing')).toBe(true);
+  });
+
+  test('scales news analysis cost dynamically with player net worth ($3 / $5 / $10 / $15)', () => {
+    expect(getNewsAnalysisCost(50)).toBe(3);
+    expect(getNewsAnalysisCost(249)).toBe(3);
+    expect(getNewsAnalysisCost(250)).toBe(5);
+    expect(getNewsAnalysisCost(599)).toBe(5);
+    expect(getNewsAnalysisCost(600)).toBe(10);
+    expect(getNewsAnalysisCost(1499)).toBe(10);
+    expect(getNewsAnalysisCost(1500)).toBe(BALANCE.news.analysisCost);
+
+    const coins = createInitialCoins();
+    const rookie = {
+      ...createInitialState(),
+      balance: 80,
+      energy: 80,
+    };
+    const res = applyCommand(rookie, { type: 'analyzeNews' }, { coins, nowMs: 1_700_000_000_000 });
+    expect(res.ok).toBe(true);
+    expect(res.state.balance).toBe(77);
+    expect(res.state.newsAnalyzedIds.length).toBe(1);
+
+    const whale = {
+      ...createInitialState(),
+      balance: 2000,
+      energy: 80,
+    };
+    const whaleRes = applyCommand(whale, { type: 'analyzeNews' }, { coins, nowMs: 1_700_000_000_000 });
+    expect(whaleRes.ok).toBe(true);
+    expect(whaleRes.state.balance).toBe(1985);
+    expect(whaleRes.state.newsAnalyzedIds.length).toBe(1);
   });
 
   test('referral rewards allow unlimited lifetime invitees while enforcing daily UTC cap and cooldown', () => {

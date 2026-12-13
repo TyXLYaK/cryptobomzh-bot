@@ -2428,21 +2428,21 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     ruTitle: '2/5 · Живая панель Биржи (пробный вход)',
     enTitle: '2/5 · Live Exchange Panel (Sandbox)',
     ruBody:
-      'Кнопки 25%/50%/ALL-IN задают сумму, а Купить/Продать меняет сторону. Продажа всегда 0⚡.',
+      '25%/50%/ALL-IN задают сумму, а после покупки на графике появится пунктир «ВХОД». Продажа всегда 0⚡ и сразу подставляет 100% монет.',
     enBody:
-      '25%/50%/ALL-IN set order size, Buy/Sell switches side. Selling always costs 0⚡.',
+      '25%/50%/ALL-IN set order size, and a dashed AVG entry line appears on the chart once you hold. Selling always costs 0⚡ and pre-fills 100%.',
     ruWhat: 'Нажми 25% в полосе (или «Тестовый старт» ниже)',
     enWhat: 'Tap 25% in the bar (or Test Buy below)',
-    ruWhy: 'Заходи частями — так всегда остаётся кэш на усреднение.',
-    enWhy: 'Enter in portions so you always keep spare cash for dips.',
+    ruWhy: 'Заходи частями — так есть кэш на докупку и меньше проскальзывание на крупных ордерах.',
+    enWhy: 'Enter in portions to keep spare cash and avoid extra large-order slippage.',
     ruAction: 'Нажми 25% или «Тестовый старт» — баланс не пострадает.',
     enAction: 'Tap 25% or Test Buy — your real balance stays untouched.',
     ruTerms: [
-      { sym: 'По рынку', label: 'сделка мгновенно по курсу' },
+      { sym: 'ВХОД', label: 'пунктир твоей средней цены на графике' },
       { sym: '0⚡', label: 'продажа не тратит энергию' },
     ],
     enTerms: [
-      { sym: 'Market', label: 'instant trade at current price' },
+      { sym: 'AVG', label: 'dashed average entry line on chart' },
       { sym: '0⚡', label: 'selling spends no energy' },
     ],
     tab: 'market',
@@ -2451,25 +2451,25 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
     requiresAction: true,
   },
   {
-    ruTitle: '3/5 · Шпаргалка наставника по графику',
-    enTitle: '3/5 · Mentor Guide to Reading Charts',
+    ruTitle: '3/5 · Шпаргалка по графику, новостям и китам',
+    enTitle: '3/5 · Chart, News & Whale Waves Guide',
     ruBody:
-      'Под графиком есть кнопка «Как анализировать рынок» — внутри 4 быстрые подсказки: таймфреймы, линия EMA, RSI и новости.',
+      'Веди пальцем по графику для прицела, читай строку-подсказку под ним, а в кнопке «Как анализировать рынок» собраны 6 ориентиров: EMA, RSI, новости ($3–$15) и Волна китов 🐋.',
     enBody:
-      'Tap "How to analyze the market" below the chart anytime for 4 visual clues: timeframes, EMA line, RSI, and news.',
+      'Drag your finger across the chart for a live crosshair, read the 1-line verdict below, and tap "How to analyze the market" for 6 visual clues: EMA, RSI, news ($3–$15), and Whale Waves 🐋.',
     ruWhat: 'Кнопка «Как анализировать рынок» под биржей',
     enWhat: '"How to analyze the market" button below the terminal',
-    ruWhy: 'Помогает входить по тренду и отскокам, а не наугад.',
-    enWhy: 'Helps you catch trends and bounces instead of guessing.',
+    ruWhy: 'Помогает входить по тренду и отскокам и не попадаться в ложные шипы китов.',
+    enWhy: 'Helps you ride trends/bounces and dodge whale stop-hunt spikes.',
     ruAction: 'Шпаргалка всегда под рукой — жми «Далее».',
     enAction: 'Open the guide anytime — tap Next to continue.',
     ruTerms: [
-      { sym: 'EMA', label: 'жёлтая линия направления тренда' },
-      { sym: 'RSI', label: 'зона перегрева или отскока' },
+      { sym: 'EMA / RSI', label: 'линия тренда и термометр перегрева' },
+      { sym: '🐋 :50–:59', label: 'Волна китов: +10% PnL, но свечи ×1.8' },
     ],
     enTerms: [
-      { sym: 'EMA', label: 'amber trend direction line' },
-      { sym: 'RSI', label: 'overbought or bounce zone hint' },
+      { sym: 'EMA / RSI', label: 'trend curve & overbought/bounce gauge' },
+      { sym: '🐋 :50–:59', label: 'Whale Wave: +10% PnL, 1.8x swings' },
     ],
     tab: 'market',
     tour: 'market-guide-btn',
@@ -2561,6 +2561,7 @@ export type TourContextId =
   | 'market:listing'
   | 'market:copy'
   | 'market:p2p'
+  | 'market:whales'
   | 'city:shop'
   | 'city:bank'
   | 'city:jobs'
@@ -2654,45 +2655,45 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       practiceScenario: 'spot',
     },
     {
-      ruTitle: '2. Выбор монеты и новости',
-      enTitle: '2. Pick Coin & News Hint',
+      ruTitle: '2. Выбор монеты, прицел и новости ($3–$15)',
+      enTitle: '2. Pick Coin, Crosshair & News ($3–$15)',
       ruBody:
-        'Переключай пары сверху: BTC ходит спокойнее, мемы скачут резко. Кнопка «$15» раскрывает подсказку по следующей свече.',
+        'Переключай пары сверху (ищи бейдж «Дно 24ч» или 🐋). Проведи пальцем по графику для точной цены свечи, а анализ новости ($3–$15 по твоему капиталу) раскроет монеты до волны.',
       enBody:
-        'Switch pairs up top: BTC moves smoother while memes swing faster. Tap $15 for a next-move news hint.',
+        'Switch pairs up top (spot "24h Low" or 🐋 badges). Drag across the chart for exact candle prices, and tap news analysis ($3–$15 scaled by capital) to reveal affected coins before the wave.',
       ruWhat: 'Кнопка выбора монеты с ▼',
       enWhat: 'Coin ticker selector with ▼',
-      ruWhy: 'Новости заранее намекают, какая монета готовится к импульсу.',
-      enWhy: 'News hints reveal which coin is primed to pump or dip.',
+      ruWhy: 'Новости дают 30с импульс (но 25% разворачиваются — фиксируй плюс вовремя).',
+      enWhy: 'News drives a ~30s wave (25% reverse late — lock green profit early).',
       ruTerms: [
-        { sym: 'Свеча', label: 'движение цены за период' },
-        { sym: '+% / -%', label: 'изменение цены сейчас' },
+        { sym: 'Прицел', label: 'проведи пальцем по графику' },
+        { sym: '$3–$15', label: 'анализ новости по капиталу' },
       ],
       enTerms: [
-        { sym: 'Candle', label: 'price move over a period' },
-        { sym: '+% / -%', label: 'live price change' },
+        { sym: 'Crosshair', label: 'drag finger over chart' },
+        { sym: '$3–$15', label: 'news hint scaled to capital' },
       ],
       tour: 'market-coin-picker',
       fallbackTour: 'market-chart',
       requiresAction: true,
     },
     {
-      ruTitle: '3. Пробная сделка на Споте',
-      enTitle: '3. Sandbox Spot Trade',
+      ruTitle: '3. Пробная сделка, линия ВХОД и продажа 0⚡',
+      enTitle: '3. Sandbox Spot Trade, AVG Line & 0⚡ Sell',
       ruBody:
-        'Нажми кнопку подтверждения — пройдёт тестовая сделка без траты реального баланса.',
+        'После покупки на графике появляется пунктир «ВХОД» — сразу видно, в плюсе ли ты. Под графиком работает умная подсказка, а кнопка «Продать» сразу подставляет 100% монет (0⚡).',
       enBody:
-        'Tap confirm to test a sandbox trade with zero real balance spent.',
+        'Once bought, a dashed AVG line appears on the chart so you see profit at a glance. Read the 1-line verdict below the chart; tapping Sell pre-fills 100% of your bag (0⚡).',
       ruWhat: 'Кнопка «Купить / Продать»',
       enWhat: 'Buy / Sell confirm button',
-      ruWhy: 'Входи частями (25–50%), а продавай в плюс — продажа не тратит ⚡.',
-      enWhy: 'Enter in portions (25–50%) and sell in profit — selling costs 0⚡.',
+      ruWhy: 'Входи по 25–50%, чтобы не ловить проскальзывание на крупных ордерах.',
+      enWhy: 'Enter in 25–50% slices to avoid large-order slippage and keep spare cash.',
       ruTerms: [
-        { sym: 'Спот', label: 'обычная покупка без плеча' },
+        { sym: 'ВХОД', label: 'средняя цена покупки на графике' },
         { sym: '0⚡', label: 'продажа всегда бесплатна по энергии' },
       ],
       enTerms: [
-        { sym: 'Spot', label: 'standard buying without leverage' },
+        { sym: 'AVG', label: 'average entry line on chart' },
         { sym: '0⚡', label: 'selling always costs zero energy' },
       ],
       tour: 'market-confirm',
@@ -2700,17 +2701,78 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       requiresAction: true,
     },
     {
-      ruTitle: '4. Шпаргалка «Как анализировать рынок»',
-      enTitle: '4. "How to analyze the market" Guide',
+      ruTitle: '4. Шпаргалка «Как анализировать рынок» и Киты 🐋',
+      enTitle: '4. "How to analyze the market" & Whales 🐋',
       ruBody:
-        'Короткий гайд по индикаторам под графиком: таймфреймы, жёлтая линия EMA, RSI и новости без сложной математики.',
+        'Под терминалом собраны 6 понятных ориентиров: таймфреймы с прицелом, EMA, RSI/L—H, новости, проскальзывание и полный разбор Волны китов (:50–:59).',
       enBody:
-        'A quick visual guide below the terminal: timeframes, yellow EMA line, RSI, and news timing without complex math.',
+        'Below the terminal you have 6 plain-English clues: timeframes & crosshair, EMA, RSI/L—H, news, slippage, and a full Whale Wave (:50–:59) playbook.',
       ruWhat: 'Кнопка «Как анализировать рынок» под панелью биржи',
       enWhat: '"How to analyze the market" button below the terminal',
-      ruWhy: 'Достаточно 4 ориентиров перед входом, чтобы торговать осознанно.',
-      enWhy: 'Four quick signals before entry help you trade with confidence.',
+      ruWhy: 'Открывай в любой момент — и выбирай разделы обучения через кнопку «Разделы» сверху.',
+      enWhy: 'Open anytime — or jump to any lesson via the Sections button up top.',
       tour: 'market-guide-btn',
+      fallbackTour: 'market-chart',
+      requiresAction: false,
+    },
+  ],
+  'market:whales': [
+    {
+      ruTitle: '1. Когда приходит Волна китов (:50–:59)',
+      enTitle: '1. When Whale Waves Hit (:50–:59)',
+      ruBody:
+        'Каждый час в последние 10 минут (:50–:59) крупные игроки заходят в 1 случайную монету — она помечается значком 🐋 в шапке Биржи и списке монет.',
+      enBody:
+        'Every hour from :50 to :59, whales target 1 coin marked with 🐋 in the Exchange header and coin picker.',
+      ruWhat: 'Полоса 🐋 Киты и таймер над графиком',
+      enWhat: '🐋 Whale banner & countdown above the chart',
+      ruWhy: 'Прибыльные закрытые сделки по этой монете дают бонус +10% к PnL и рейтингу!',
+      enWhy: 'Profitable closed trades on the whale coin earn +10% bonus PnL!',
+      ruTerms: [
+        { sym: ':50–:59', label: '10 минут в конце каждого часа' },
+        { sym: '+10% PnL', label: 'бонус за профит по монете китов' },
+      ],
+      enTerms: [
+        { sym: ':50–:59', label: 'last 10 min of every hour' },
+        { sym: '+10% PnL', label: 'bonus on profitable whale trades' },
+      ],
+      tour: 'market-chart',
+      requiresAction: false,
+    },
+    {
+      ruTitle: '2. Что происходит внутри: ×1.8 и 30% ложных шипов',
+      enTitle: '2. Inside the Wave: 1.8x Swings & Stop-Hunts',
+      ruBody:
+        'Волатильность вырастает в 1.8 раза, а ~30% рывков — это «сбор стопов»: резкий ложный шип в одну сторону на 1–2 тика, чтобы ликвидировать жадные плечи, и моментальный разворот.',
+      enBody:
+        'Volatility surges 1.8x and ~30% of phases are stop-hunts: a violent 1–2 tick fakeout spike that liquidates high leverage before snapping back the real way.',
+      ruWhat: 'Длинные фитили свечей на графике',
+      enWhat: 'Long candlestick wicks on the chart',
+      ruWhy: 'Если монета у дна 24ч — киты чаще толкают её вверх; если на пике 24ч — чаще льют вниз.',
+      enWhy: 'Near 24h Low whales lean upward toward fair value; near 24h High they lean downward.',
+      ruTerms: [
+        { sym: '×1.8', label: 'ускорение размаха свечей' },
+        { sym: 'Стоп-хант', label: 'ложный шип против толпы (30%)' },
+      ],
+      enTerms: [
+        { sym: '1.8x', label: 'amplified candle swings' },
+        { sym: 'Stop-hunt', label: 'fake liquidity spike (30%)' },
+      ],
+      tour: 'market-chart',
+      requiresAction: false,
+    },
+    {
+      ruTitle: '3. Как правильно торговать на китах',
+      enTitle: '3. How to Trade Whale Waves Safely',
+      ruBody:
+        'На Споте выкупай резкие красные шипы частями по 25–50% и быстро забирай +2–5% отскок (0⚡ на продажу). На Фьючерсах держи плечо не выше x2–x5 со стопом SL, а в Опционах помни про сниженную выплату во время волны.',
+      enBody:
+        'On Spot, buy sharp red wicks in 25–50% slices and take quick +2–5% bounces (0⚡ sell). On Futures keep leverage at x2–x5 with SL, and note Options payouts narrow slightly during Whale Waves.',
+      ruWhat: 'Панель ордеров под графиком',
+      enWhat: 'Order controls below the chart',
+      ruWhy: 'Не влетай ALL-IN в первую секунду свечи — дай ложному шипу отработать.',
+      enWhy: 'Never ape ALL-IN on tick 1 — let the fakeout wick finish first.',
+      tour: 'market-spot-panel',
       fallbackTour: 'market-chart',
       requiresAction: false,
     },
@@ -2791,9 +2853,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '2. Залог (Маржа) и TP / SL',
       enTitle: '2. Margin Stake & TP / SL',
       ruBody:
-        'Маржа — максимум, которым ты рискуешь. Начинай с x2–x5 и всегда ставь SL%, чтобы резкая свеча не сожгла залог.',
+        'Маржа — максимум, которым ты рискуешь. Начинай с x2–x5 и всегда ставь SL%, особенно на Волне китов 🐋 (там 30% резких шипов сбривают высокие плечи).',
       enBody:
-        'Margin caps your max loss. Start at x2–x5 and always set SL% to avoid liquidation.',
+        'Margin caps your max loss. Start at x2–x5 and always set SL%, especially during Whale Waves 🐋 (30% fake spikes liquidate high leverage).',
       ruWhat: 'Поля TP% и SL% над кнопками входа',
       enWhat: 'TP% and SL% auto-close fields',
       ruWhy: 'Открытый фьючерс тратит -5⚡ и даёт +3🧠 каждые 20с — не держи его вечно.',
@@ -2849,9 +2911,9 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
       ruTitle: '2. Таймер и прогноз ВЫШЕ / НИЖЕ',
       enTitle: '2. Timer & HIGHER / LOWER',
       ruBody:
-        'Выбери 30с или 60с и нажми ▲ ВЫШЕ или ▼ НИЖЕ — выплата известна заранее.',
+        'Выбери 30с или 60с и нажми ▲ ВЫШЕ или ▼ НИЖЕ — выплата известна заранее (на Волне китов 🐋 коэффициент чуть ниже из-за резких свечей).',
       enBody:
-        'Pick 30s or 60s and tap ▲ HIGHER or ▼ LOWER — payout is fixed upfront.',
+        'Pick 30s or 60s and tap ▲ HIGHER or ▼ LOWER — payout is fixed upfront (slightly tighter on Whale Wave 🐋 coins due to 1.8x volatility).',
       ruWhat: 'Кнопки ▲ ВЫШЕ или ▼ НИЖЕ',
       enWhat: '▲ HIGHER or ▼ LOWER buttons',
       ruWhy: '1 завершённый опцион откроет живой P2P-обменник.',
@@ -3459,10 +3521,10 @@ export const GLOSSARY: GlossaryEntry[] = [
   },
   {
     id: 'whale',
-    ruTerm: 'Движуха китов',
-    enTerm: 'Whale wave',
-    ruBody: 'Часовая волна: крупные игроки качают цену в последние 10 минут каждого часа (+10% очков турнира дня).',
-    enBody: 'An hourly wave: big players move the price in the last 10 minutes of each hour (+10% tournament score).',
+    ruTerm: 'Волна китов 🐋',
+    enTerm: 'Whale wave 🐋',
+    ruBody: 'Каждый час с :50 по :59 на 1 монете волатильность ×1.8 и ~30% ложных шипов (стоп-хантов). Профитные сделки дают +10% PnL — бери частями на Спот и не жадничай с плечами.',
+    enBody: 'Every hour :50–:59 one coin gets 1.8x volatility & ~30% stop-hunt spikes. Profitable trades earn +10% PnL — scale into Spot dips and keep Futures leverage low.',
   },
 ];
 

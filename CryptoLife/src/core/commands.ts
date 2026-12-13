@@ -77,7 +77,7 @@ import type {
   SideJobId,
   SpotSide,
 } from '../types/game';
-import { BALANCE } from './balance';
+import { BALANCE, getNewsAnalysisCost } from './balance';
 import {
   BOOST_ID_TO_TICKET_ID,
   BOOST_VAULT_CAPS,
@@ -306,7 +306,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (state.newsAnalyzedIds.includes(item.id)) {
         return { ok: false, state, error: 'already', sfx: 'click' };
       }
-      const cost = BALANCE.news.analysisCost;
+      const cost = getNewsAnalysisCost(getNetWorth(state, ctx.coins));
       if (state.balance < cost) return fail(state, 'noMoney', noMoneyMsg);
       return {
         ok: true,

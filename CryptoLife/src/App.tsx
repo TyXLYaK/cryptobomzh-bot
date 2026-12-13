@@ -221,6 +221,9 @@ const SettingsModal = lazyRetry(() =>
 const HelpModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.HelpModal }))
 );
+const TourHubModal = lazyRetry(() =>
+  import('./components/Modals').then((m) => ({ default: m.TourHubModal }))
+);
 const DailyTasksModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.DailyTasksModal }))
 );
@@ -416,6 +419,8 @@ export default function App() {
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [apkUpdateDismissed, setApkUpdateDismissed] = useState(false);
   const [tourContext, setTourContext] = useState<TourContextId | null>(null);
+  const [tourHubOpen, setTourHubOpen] = useState(false);
+  const [requestedMarketGuide, setRequestedMarketGuide] = useState<{ open: boolean; seq: number } | null>(null);
   const [bootSplashPhase, setBootSplashPhase] = useState<'visible' | 'exiting' | 'done'>('visible');
   const [bootProgressPct, setBootProgressPct] = useState<number>(36);
   const [bootMinElapsed, setBootMinElapsed] = useState<boolean>(false);
@@ -787,6 +792,7 @@ export default function App() {
     helpOpen,
     storyModalOpen,
     tourOpen: Boolean(tourContext),
+    tourHubOpen,
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
@@ -1077,6 +1083,7 @@ export default function App() {
     helpOpen,
     storyModalOpen,
     tourOpen: Boolean(tourContext),
+    tourHubOpen,
     streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
@@ -1206,6 +1213,7 @@ export default function App() {
   useEffect(() => {
     const anyModal =
       Boolean(tourContext) ||
+      tourHubOpen ||
       storyModalOpen ||
       welcomePlaqueOpen ||
       nicknameModalOpen ||
@@ -1224,6 +1232,7 @@ export default function App() {
     telegram.syncBackButton(anyModal || state.activeTab !== 'home');
   }, [
     tourContext,
+    tourHubOpen,
     storyModalOpen,
     welcomePlaqueOpen,
     nicknameModalOpen,
@@ -1255,6 +1264,7 @@ export default function App() {
     } else if (m.navMenuOpen) setOpenNavMenu(null);
     else if (m.moreMenuOpen) setMoreMenuOpen(false);
     else if (m.streetEventOpen) setStreetEventOpen(false);
+    else if (m.tourHubOpen) setTourHubOpen(false);
     else if (m.tourOpen) setTourContext(null);
     else if (m.dailyOpen) setDailyOpen(false);
     else if (m.roadmapOpen) setRoadmapOpen(false);
@@ -1366,6 +1376,7 @@ export default function App() {
     setPortfolioOpen(false);
     setStreetEventOpen(false);
     setHelpOpen(false);
+    setTourHubOpen(false);
     setStoryModalOpen(false);
   }, [state.activeSideJob]);
 
@@ -1406,7 +1417,8 @@ export default function App() {
     state.activeTab === 'market' &&
     !storyModalOpen &&
     !pendingUnlockId &&
-    !tourContext;
+    !tourContext &&
+    !tourHubOpen;
 
   const isTourSandbox = isTutorialOverlayOpen || Boolean(tourContext);
 
@@ -1494,7 +1506,7 @@ export default function App() {
       markAutoTourSeen(ctx);
       if (ctx === 'market:limit') {
         setRequestedSpotMode((prev) => ({ mode: 'limit', seq: (prev?.seq ?? 0) + 1 }));
-      } else if (ctx === 'market:spot') {
+      } else if (ctx === 'market:spot' || ctx === 'market:whales') {
         setRequestedSpotMode((prev) => ({ mode: 'market', seq: (prev?.seq ?? 0) + 1 }));
       } else if (ctx === 'market:futures') {
         setRequestedTpSl((prev) => ({ open: true, seq: (prev?.seq ?? 0) + 1 }));
@@ -1503,6 +1515,103 @@ export default function App() {
     },
     [markAutoTourSeen]
   );
+
+  // Clear one-shot Market Mentor Guide open request after player leaves the Market tab
+  useEffect(() => {
+    if (state.activeTab !== 'market' && requestedMarketGuide) {
+      setRequestedMarketGuide(null);
+    }
+  }, [state.activeTab, requestedMarketGuide]);
+
+  const handleSelectTourSection = useCallback(
+    (ctx: TourContextId) => {
+      playSfx('nav');
+      setTourHubOpen(false);
+      setHelpOpen(false);
+      setMoreMenuOpen(false);
+      setOpenNavMenu(null);
+
+      const cur = stateRef.current;
+      const unlocks = getUnlockedFeatures(cur, coinsRef.current);
+
+      if (ctx === 'home') {
+        updateAndSave((s) => ({ ...s, activeTab: 'home' }));
+      } else if (ctx === 'market:spot' || ctx === 'market:whales') {
+        updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'spot' }));
+      } else if (ctx === 'market:limit') {
+        if (unlocks.limit_orders) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'spot' }));
+        }
+      } else if (ctx === 'market:futures') {
+        if (unlocks.futures) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'futures' }));
+        }
+      } else if (ctx === 'market:options') {
+        if (unlocks.options) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'options' }));
+        }
+      } else if (ctx === 'market:listing') {
+        if (unlocks.listing) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'listing' }));
+        }
+      } else if (ctx === 'market:copy') {
+        if (unlocks.copy) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'copy' }));
+        }
+      } else if (ctx === 'market:p2p') {
+        if (unlocks.p2p) {
+          updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'p2p' }));
+        }
+      } else if (ctx === 'city:shop') {
+        updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'shop' }));
+      } else if (ctx === 'city:bank') {
+        if (unlocks.bank) {
+          updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'money' }));
+        }
+      } else if (ctx === 'city:jobs') {
+        updateAndSave((s) => ({ ...s, activeTab: 'city', citySubtab: 'jobs' }));
+      } else if (ctx === 'social:top') {
+        if (unlocks.social) {
+          updateAndSave((s) => ({ ...s, activeTab: 'social', socialSubtab: 'top' }));
+        }
+      } else if (ctx === 'social:season') {
+        if (unlocks.social) {
+          updateAndSave((s) => ({ ...s, activeTab: 'social', socialSubtab: 'season' }));
+        }
+      } else if (ctx === 'social:medals') {
+        if (unlocks.social) {
+          updateAndSave((s) => ({ ...s, activeTab: 'social', socialSubtab: 'medals' }));
+        }
+      } else if (ctx === 'clans') {
+        if (unlocks.clans) {
+          updateAndSave((s) => ({ ...s, activeTab: 'clans' }));
+        }
+      } else if (ctx === 'mafia' || ctx === 'battleship' || ctx === 'race') {
+        setActiveMinigame(ctx);
+        updateAndSave((s) => ({ ...s, activeTab: 'minigames' }));
+      } else if (ctx === 'donate') {
+        updateAndSave((s) => ({ ...s, activeTab: 'donate' }));
+      } else if (ctx === 'referral') {
+        updateAndSave((s) => ({ ...s, activeTab: 'referral' }));
+      }
+
+      window.setTimeout(() => {
+        launchSmartTour(ctx);
+      }, 90);
+    },
+    [playSfx, updateAndSave, launchSmartTour]
+  );
+
+  const handleOpenMarketGuideFromHub = useCallback(() => {
+    playSfx('nav');
+    setTourHubOpen(false);
+    setHelpOpen(false);
+    setTourContext(null);
+    setMoreMenuOpen(false);
+    setOpenNavMenu(null);
+    updateAndSave((s) => ({ ...s, activeTab: 'market', marketTradeTab: 'spot' }));
+    setRequestedMarketGuide((prev) => ({ open: true, seq: (prev?.seq ?? 0) + 1 }));
+  }, [playSfx, updateAndSave]);
 
   // Sync seen auto-tours when switching account save slot & avoid re-running Spot tour right after initial onboarding
   useEffect(() => {
@@ -1523,6 +1632,7 @@ export default function App() {
       storyModalOpen ||
       Boolean(pendingUnlockId) ||
       helpOpen ||
+      tourHubOpen ||
       dailyOpen ||
       roadmapOpen ||
       moreMenuOpen ||
@@ -1551,6 +1661,7 @@ export default function App() {
     storyModalOpen,
     pendingUnlockId,
     helpOpen,
+    tourHubOpen,
     dailyOpen,
     roadmapOpen,
     moreMenuOpen,
@@ -3222,6 +3333,7 @@ export default function App() {
                       onShareTrade={handleShareTrade}
                       requestedSpotMode={requestedSpotMode}
                       requestedTpSl={requestedTpSl}
+                      requestedMarketGuide={requestedMarketGuide}
                       tourSandboxActive={isTourSandbox}
                       playSfx={playSfx}
                       onSpotOrderModeChange={(mode) => {
@@ -3620,6 +3732,10 @@ export default function App() {
                 ...(prevCfg?.citySubtab ? { citySubtab: prevCfg.citySubtab } : {}),
               }));
             }}
+            onOpenTourHub={() => {
+              playSfx('toggle');
+              setTourHubOpen(true);
+            }}
             onSkipTutorial={() => {
               playSfx('toggle');
               updateAndSave(
@@ -3698,6 +3814,11 @@ export default function App() {
             contextId={tourContext}
             sandboxMode={isTourSandbox}
             chromeHiddenKey={tourChromeKey}
+            onOpenTourHub={() => {
+              playSfx('toggle');
+              setTourContext(null);
+              setTourHubOpen(true);
+            }}
             onOpenFullHelp={() => {
               playSfx('toggle');
               setTourContext(null);
@@ -4065,6 +4186,11 @@ export default function App() {
             open={helpOpen}
             lang={state.lang}
             onClose={() => setHelpOpen(false)}
+            onOpenTourHub={() => {
+              playSfx('toggle');
+              setHelpOpen(false);
+              setTourHubOpen(true);
+            }}
             onReplayTutorial={() => {
               playSfx('toggle');
               setHelpOpen(false);
@@ -4075,6 +4201,40 @@ export default function App() {
                 activeTab: 'market',
                 marketTradeTab: 'spot',
               }));
+            }}
+          />
+        )}
+
+        {tourHubOpen && (
+          <TourHubModal
+            open={tourHubOpen}
+            lang={state.lang}
+            currentContextId={resolveTourContext(state, activeMinigame)}
+            unlockedFeatures={unlockedFeatures}
+            onClose={() => setTourHubOpen(false)}
+            onExplainCurrentPage={() => {
+              playSfx('toggle');
+              setTourHubOpen(false);
+              launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
+            }}
+            onSelectSection={handleSelectTourSection}
+            onReplayTutorial={() => {
+              playSfx('toggle');
+              setTourHubOpen(false);
+              setTourContext(null);
+              updateAndSave((s) => ({
+                ...s,
+                tutorialDone: false,
+                tutorialStep: 0,
+                activeTab: 'market',
+                marketTradeTab: 'spot',
+              }));
+            }}
+            onOpenMarketGuide={handleOpenMarketGuideFromHub}
+            onOpenFullHelp={() => {
+              playSfx('toggle');
+              setTourHubOpen(false);
+              setHelpOpen(true);
             }}
           />
         )}

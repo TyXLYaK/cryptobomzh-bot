@@ -398,3 +398,16 @@ export function applyOfflinePassiveRecovery(
   };
 }
 
+/**
+ * Dynamic news analysis fee scaled to player net worth so early-game players
+ * can profitably learn & trade news waves ($3 -> $5 -> $10 -> $15 cap).
+ */
+export function getNewsAnalysisCost(netWorthUsd: number): number {
+  const nw = Math.max(0, Number(netWorthUsd) || 0);
+  if (nw < 250) return 3;
+  if (nw < 600) return 5;
+  if (nw < 1500) return 10;
+  return BALANCE.news.analysisCost;
+}
+
+

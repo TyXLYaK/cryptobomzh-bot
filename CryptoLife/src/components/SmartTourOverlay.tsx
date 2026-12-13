@@ -4,6 +4,7 @@ import {
   ChevronRight,
   GraduationCap,
   HelpCircle,
+  LayoutGrid,
   Lock,
   MousePointerClick,
   Sparkles,
@@ -28,6 +29,7 @@ const TOUR_CONTEXT_TITLES: Record<TourContextId, { icon: string; ru: string; en:
   'market:listing': { icon: '🚀', ru: 'Листинг токенов', en: 'Token Launchpad' },
   'market:copy': { icon: '👥', ru: 'Копитрейдинг', en: 'Copy Trading' },
   'market:p2p': { icon: '🤝', ru: 'P2P-обменник', en: 'P2P Exchange' },
+  'market:whales': { icon: '🐋', ru: 'Биржа · Волна китов', en: 'Exchange · Whale Waves' },
   'city:shop': { icon: '🛒', ru: 'Город · Магазин', en: 'City · Shop' },
   'city:bank': { icon: '🏦', ru: 'Город · Банк', en: 'City · Bank' },
   'city:jobs': { icon: '🛵', ru: 'Город · Подработки', en: 'City · Side Jobs' },
@@ -85,6 +87,7 @@ interface SmartTourOverlayProps {
   onQuickFirstBuy?: () => void;
   onCloseTour?: () => void;
   onOpenFullHelp?: () => void;
+  onOpenTourHub?: () => void;
 }
 
 function sameHole(a: HoleRect | null, b: HoleRect | null): boolean {
@@ -185,6 +188,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
   onQuickFirstBuy,
   onCloseTour,
   onOpenFullHelp,
+  onOpenTourHub,
 }) => {
   const en = state.lang === 'en';
   const t = I18N[state.lang];
@@ -813,7 +817,19 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
               {headerBadge}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenTourHub && (
+              <button
+                type="button"
+                onClick={onOpenTourHub}
+                title={en ? 'All Learning Sections' : 'Все разделы обучения'}
+                aria-label={en ? 'All Learning Sections' : 'Все разделы обучения'}
+                className="h-7 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10.5px] font-bold flex items-center gap-1 shrink-0 transition"
+              >
+                <LayoutGrid className="w-3 h-3 shrink-0" />
+                <span>{en ? 'Topics' : 'Разделы'}</span>
+              </button>
+            )}
             {!isTutorial && onOpenFullHelp && (
               <button
                 type="button"
@@ -823,7 +839,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
                 className="h-7 px-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-sky-300 text-[10.5px] font-bold flex items-center gap-1 shrink-0 transition"
               >
                 <HelpCircle className="w-3 h-3 shrink-0" />
-                <span className="hidden xs:inline sm:inline">{en ? 'Rules' : 'Справка'}</span>
+                <span className="hidden sm:inline">{en ? 'Rules' : 'Справка'}</span>
               </button>
             )}
             <button
@@ -833,7 +849,7 @@ export const SmartTourOverlay: React.FC<SmartTourOverlayProps> = ({
               aria-label={en ? 'Exit guide' : 'Закрыть обучение'}
               className="h-7 px-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10.5px] font-bold flex items-center gap-1 shrink-0 transition"
             >
-              <span>{en ? 'Exit' : 'Выйти'}</span>
+              <span className="hidden xs:inline sm:inline">{en ? 'Exit' : 'Выйти'}</span>
               <X className="w-3 h-3 shrink-0" />
             </button>
           </div>

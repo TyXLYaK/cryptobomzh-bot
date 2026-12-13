@@ -1297,5 +1297,23 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(marketSrc.includes('<SwipeSheet')).toBe(true);
     expect(marketSrc.includes('proChartToolsOpen')).toBe(true);
     expect(marketSrc.includes('tradeSwipeRef')).toBe(true);
+
+    // 8. Exchange comprehension upgrades + Whale Waves guide + universal TourHubModal section menu
+    const [tourOverlaySrc, gameDataSrc] = await Promise.all([
+      readFile(new URL('../src/components/SmartTourOverlay.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/data/gameData.ts', import.meta.url), 'utf8'),
+    ]);
+    expect(marketSrc.includes('inspectNormX')).toBe(true);
+    expect(marketSrc.includes('getNewsAnalysisCost')).toBe(true);
+    expect(marketSrc.includes('ВХОД')).toBe(true);
+    expect(marketSrc.includes('Волна китов: что происходит и как понимать')).toBe(true);
+    expect(marketSrc.includes('2м · 6с/св')).toBe(true);
+    expect(gameDataSrc.includes("'market:whales'")).toBe(true);
+    expect(tourOverlaySrc.includes('onOpenTourHub')).toBe(true);
+    expect(modalsSrc.includes('export const TourHubModal')).toBe(true);
+    expect(appSrc.includes('const TourHubModal = lazyRetry(')).toBe(true);
+    expect(appSrc.includes('handleSelectTourSection')).toBe(true);
+    expect(appSrc.includes('requestedMarketGuide')).toBe(true);
   });
 });
+

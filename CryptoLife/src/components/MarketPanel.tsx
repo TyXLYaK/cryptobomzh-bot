@@ -25,7 +25,7 @@ import {
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SwipeSheet } from './SwipeSheet';
-import { BALANCE } from '../core/balance';
+import { BALANCE, getNewsAnalysisCost } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
 import type { ChartTimeframe, CoinMarketStats } from '../core/marketFeed';
 import { getOptionHardCap, getOptionMaxStake, getOptionPayoutMult } from '../core/options';
@@ -101,6 +101,7 @@ interface MarketPanelProps {
   onShareTrade: (entry: TradeHistoryEntry) => void;
   requestedSpotMode?: { mode: SpotOrderMode; seq: number } | null;
   requestedTpSl?: { open: boolean; seq: number } | null;
+  requestedMarketGuide?: { open: boolean; seq: number } | null;
   tourSandboxActive?: boolean;
   onSpotOrderModeChange?: (mode: SpotOrderMode) => void;
   playSfx?: (kind: SoundKind) => void;
@@ -132,6 +133,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   onShareTrade,
   requestedSpotMode,
   requestedTpSl,
+  requestedMarketGuide,
   tourSandboxActive = false,
   onSpotOrderModeChange,
   playSfx,
@@ -141,6 +143,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartScaleRef = useRef<{ key: string; min: number; max: number } | null>(null);
   const fallbackBucketAnchorsRef = useRef<Record<string, number>>({});
+  const [inspectNormX, setInspectNormX] = useState<number | null>(null);
   const [showArchive, setShowArchive] = useState(false);
   const [isNewsExpanded, setIsNewsExpanded] = useState(false);
   const [marketGuideOpen, setMarketGuideOpen] = useState(false);
@@ -232,6 +235,12 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     }
   }, [requestedTpSl]);
 
+  useEffect(() => {
+    if (requestedMarketGuide && requestedMarketGuide.open) {
+      setMarketGuideOpen(true);
+    }
+  }, [requestedMarketGuide]);
+
   const activeCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
   const [limitPriceInput, setLimitPriceInput] = useState<string>(() => String(activeCoin.price));
   const [historyCoinFilter, setHistoryCoinFilter] = useState<string>('ALL');
@@ -269,6 +278,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const m = getStatusModifiers(state);
   const sb = getShopBonuses(state, nowMs);
   const realNetWorth = getNetWorth(state, coins);
+  const newsCost = getNewsAnalysisCost(realNetWorth);
   const netWorth = tourSandboxActive ? Math.max(realNetWorth, 1000) : realNetWorth;
   const allowedLeverages = getAvailableLeverages(state.day, netWorth);
   const spotFeeRate = getSpotFeeRate(state);
@@ -351,10 +361,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         : clampedSpotQty * execPrices.sellPrice;
 
   useEffect(() => {
-    if (state.stats.tradesCount === 0 && spotSide === 'buy' && maxSpotQty > 0) {
-      setSpotQty(Number((maxSpotQty * 0.25).toFixed(6)));
-    } else if (state.stats.tradesCount <= 1 && spotSide === 'sell' && heldQty > 0) {
+    if (spotSide === 'sell' && heldQty > 0) {
       setSpotQty(Number(heldQty.toFixed(6)));
+    } else if (state.stats.tradesCount === 0 && spotSide === 'buy' && maxSpotQty > 0) {
+      setSpotQty(Number((maxSpotQty * 0.25).toFixed(6)));
     } else {
       setSpotQty(0);
     }
@@ -525,6 +535,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     }
     if (state.activeOption && state.activeOption.coinId === activeCoin.id) {
       refPrices.push(state.activeOption.strikePrice);
+    }
+    if (
+      heldQty > 0 &&
+      avgEntry &&
+      avgEntry > 0 &&
+      Math.abs(avgEntry - activeCoin.price) / Math.max(1e-9, activeCoin.price) <= 0.28
+    ) {
+      refPrices.push(avgEntry);
     }
     activeCoinLimits.forEach((o) => refPrices.push(o.targetPrice));
 
@@ -697,13 +715,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       ctx.fill();
     }
 
-    // Reference lines: Futures Entry & Limit Orders
-    const drawRefLine = (price: number, color: string, label: string) => {
-      const y = toY(price);
+    // Reference lines: Spot Avg Entry, Futures Entry, Limit Orders & Option Strike
+    const drawRefLine = (price: number, color: string, label: string, rightAlign = false) => {
+      const y = Math.max(padY + 6, Math.min(h - padY - 6, toY(price)));
       ctx.save();
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(padX, y);
       ctx.lineTo(w - padX, y);
@@ -711,15 +729,31 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       ctx.setLineDash([]);
       ctx.font = '600 10px "JetBrains Mono", monospace';
       ctx.fillStyle = color;
-      ctx.fillText(label, padX + 4, Math.max(12, y - 4));
+      const textX = rightAlign
+        ? Math.max(padX + 4, w - padX - ctx.measureText(label).width - 4)
+        : padX + 4;
+      ctx.fillText(label, textX, Math.max(12, y - 4));
       ctx.restore();
     };
+
+    if (heldQty > 0 && avgEntry && avgEntry > 0) {
+      const breakeven = (avgEntry * (1 + spotFeeRate)) / Math.max(0.0001, 1 - spotFeeRate);
+      const entryColor =
+        activeCoin.price >= breakeven
+          ? '#34d399'
+          : activeCoin.price >= avgEntry
+            ? '#38bdf8'
+            : '#fb7185';
+      const entryTag = `${state.lang === 'en' ? 'AVG' : 'ВХОД'} ${formatUsdUnit(avgEntry)}`;
+      drawRefLine(avgEntry, entryColor, entryTag, false);
+    }
 
     if (state.futuresPos && state.futuresPos.coinId === activeCoin.id) {
       drawRefLine(
         state.futuresPos.entryPrice,
         '#818cf8',
-        `${state.futuresPos.side.toUpperCase()} ${formatUsdUnit(state.futuresPos.entryPrice)}`
+        `${state.futuresPos.side.toUpperCase()} ${formatUsdUnit(state.futuresPos.entryPrice)}`,
+        Boolean(heldQty > 0 && avgEntry)
       );
     }
     activeCoinLimits.slice(0, 3).forEach((ord) => {
@@ -757,7 +791,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     ctx.stroke();
     ctx.restore();
 
-    // True visible High / Low bounds text + optional EMA7 tag + timeframe span label
+    // True visible High / Low bounds text + optional EMA7 tag + accurate timeframe span label
     ctx.font = '600 11px "JetBrains Mono", monospace';
     ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
     ctx.fillText(`H ${formatUsdUnit(rawMax)}`, padX, 13);
@@ -774,21 +808,104 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     const tfSpanTag =
       state.lang === 'en'
         ? timeframe === '2m'
-          ? '2m · live'
+          ? '2m · 6s/bar'
           : timeframe === '15m'
-            ? '15m · 6h'
+            ? '15m · 38s/bar'
             : timeframe === '1h'
-              ? '1h · 24h'
-              : '4h · 4d'
+              ? '1h · 2.5m/bar'
+              : '4h · 10m/bar'
         : timeframe === '2m'
-          ? '2м · тики'
+          ? '2м · 6с/св'
           : timeframe === '15m'
-            ? '15м · 6ч'
+            ? '15м · 38с/св'
             : timeframe === '1h'
-              ? '1ч · 24ч'
-              : '4ч · 4д';
+              ? '1ч · 2.5м/св'
+              : '4ч · 10м/св';
     const tfTw = ctx.measureText(tfSpanTag).width;
     ctx.fillText(tfSpanTag, Math.max(padX + 95, w - padX - tfTw), h - 6);
+
+    // Interactive touch/mouse crosshair inspection overlay
+    if (inspectNormX !== null && Number.isFinite(inspectNormX)) {
+      const clampedX = Math.max(padX, Math.min(w - padX, inspectNormX * w));
+      let snapX = clampedX;
+      let snapPrice = activeCoin.price;
+      let badgeLine1 = formatUsdUnit(activeCoin.price);
+      let badgeLine2 = '';
+
+      if (state.chartStyle === 'candles' && candles.length > 0) {
+        const slotCount = Math.max(16, candles.length);
+        const stepW = plotW / slotCount;
+        const startOffset = (slotCount - candles.length) * stepW;
+        const rawIdx = Math.round((clampedX - padX - startOffset - stepW / 2) / stepW);
+        const idx = Math.max(0, Math.min(candles.length - 1, rawIdx));
+        const cd = candles[idx];
+        snapX = padX + startOffset + idx * stepW + stepW / 2;
+        snapPrice = cd.close;
+        const cdDelta = cd.open > 0 ? ((cd.close - cd.open) / cd.open) * 100 : 0;
+        badgeLine1 = `${formatUsdUnit(cd.close)} (${cdDelta >= 0 ? '+' : ''}${cdDelta.toFixed(2)}%)`;
+        badgeLine2 = `H ${formatUsdUnit(cd.high)} · L ${formatUsdUnit(cd.low)}`;
+      } else if (series.length > 1) {
+        const rawIdx = Math.round(((clampedX - padX) / plotW) * (series.length - 1));
+        const idx = Math.max(0, Math.min(series.length - 1, rawIdx));
+        snapX = padX + (idx / (series.length - 1)) * plotW;
+        snapPrice = series[idx];
+        const diffFromNow =
+          snapPrice > 0 ? ((activeCoin.price - snapPrice) / snapPrice) * 100 : 0;
+        badgeLine1 = formatUsdUnit(snapPrice);
+        badgeLine2 =
+          state.lang === 'en'
+            ? `vs now ${diffFromNow >= 0 ? '+' : ''}${diffFromNow.toFixed(2)}%`
+            : `к тек. ${diffFromNow >= 0 ? '+' : ''}${diffFromNow.toFixed(2)}%`;
+      }
+
+      const snapY = Math.max(padY, Math.min(h - padY, toY(snapPrice)));
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(snapX, padY - 4);
+      ctx.lineTo(snapX, h - padY + 4);
+      ctx.moveTo(padX, snapY);
+      ctx.lineTo(w - padX, snapY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.arc(snapX, snapY, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+      ctx.strokeStyle = '#070a12';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      const w1 = ctx.measureText(badgeLine1).width;
+      ctx.font = '600 9.5px "JetBrains Mono", monospace';
+      const w2 = badgeLine2 ? ctx.measureText(badgeLine2).width : 0;
+      const boxW = Math.max(w1, w2) + 14;
+      const boxH = badgeLine2 ? 30 : 18;
+      const boxX = snapX + 10 + boxW <= w - 4 ? snapX + 10 : Math.max(4, snapX - 10 - boxW);
+      const boxY = Math.max(4, Math.min(h - boxH - 4, snapY - boxH / 2));
+
+      ctx.fillStyle = 'rgba(7, 10, 18, 0.94)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(badgeLine1, boxX + 7, boxY + 12);
+      if (badgeLine2) {
+        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(badgeLine2, boxX + 7, boxY + 24);
+      }
+      ctx.restore();
+    }
 
     ctx.restore();
   }, [
@@ -803,6 +920,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     state.activeOption,
     activeCoinLimits,
     chartCompact,
+    heldQty,
+    avgEntry,
+    spotFeeRate,
+    inspectNormX,
   ]);
 
   const activePos = state.futuresPos;
@@ -868,18 +989,25 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
           >
             <Search className="w-2.5 h-2.5" />
-            {!newsUnlocked ? <span className="font-mono-num">$15</span> : <span>{t.analyzeBtn}</span>}
+            {!newsUnlocked ? <span className="font-mono-num">${newsCost}</span> : <span>{t.analyzeBtn}</span>}
           </button>
         </div>
 
         {whale.isActive && (
           <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[11px]">
-            <span className="text-sky-200 font-semibold leading-snug">
-              🐋{' '}
-              {state.lang === 'en'
-                ? `Whales: ${whale.coinId} (+10% PnL)`
-                : `Киты: ${whale.coinId} (+10% PnL)`}
-            </span>
+            <div className="min-w-0">
+              <div className="text-sky-200 font-semibold leading-snug truncate">
+                🐋{' '}
+                {state.lang === 'en'
+                  ? `Whales: ${whale.coinId} (+10% PnL)`
+                  : `Киты: ${whale.coinId} (+10% PnL)`}
+              </div>
+              <div className="text-[10px] text-amber-200/85 leading-tight truncate">
+                {state.lang === 'en'
+                  ? '1.8x swings & stop-hunts · go light on leverage'
+                  : 'Волатильность ×1.8 и ложные шипы · осторожнее с плечами'}
+              </div>
+            </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>
               {state.selectedCoin !== whale.coinId && (
@@ -1039,6 +1167,19 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     {unrealizedPct.toFixed(1)}%
                   </span>
                 </>
+              )}
+              {heldQty > 0 && effectiveMarketTab === 'spot' && spotSide === 'buy' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx?.('toggle');
+                    setSpotSide('sell');
+                    setSpotQty(Number(heldQty.toFixed(6)));
+                  }}
+                  className="ml-0.5 px-1.5 py-[1px] rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-[9.5px] font-sans font-bold text-rose-200 transition active:scale-95 shrink-0"
+                >
+                  {state.lang === 'en' ? 'Sell' : 'Продать'}
+                </button>
               )}
               {activeCoinLimits.length > 0 && (
                 <>
@@ -1253,10 +1394,33 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         </div>
 
-        {/* Chart Canvas — adaptive height supporting both full and compact mode for mobile ergonomic trading */}
+        {/* Chart Canvas — adaptive height + touch/mouse crosshair inspection */}
         <div
           data-tour="market-chart"
-          className={`relative w-full transition-all duration-200 ${chartCompact ? 'h-[96px] sm:h-[124px]' : 'h-[168px] sm:h-60 lg:h-72'} rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden`}
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (rect.width > 0) {
+              setInspectNormX(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
+            }
+          }}
+          onMouseLeave={() => setInspectNormX(null)}
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (rect.width > 0) {
+              setInspectNormX(Math.max(0, Math.min(1, (e.touches[0].clientX - rect.left) / rect.width)));
+            }
+          }}
+          onTouchMove={(e) => {
+            if (e.touches.length !== 1) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (rect.width > 0) {
+              setInspectNormX(Math.max(0, Math.min(1, (e.touches[0].clientX - rect.left) / rect.width)));
+            }
+          }}
+          onTouchEnd={() => setInspectNormX(null)}
+          onTouchCancel={() => setInspectNormX(null)}
+          className={`relative w-full transition-all duration-200 select-none ${chartCompact ? 'h-[96px] sm:h-[124px]' : 'h-[168px] sm:h-60 lg:h-72'} rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden cursor-crosshair`}
         >
           <canvas ref={canvasRef} className="w-full h-full block" />
         </div>
@@ -1338,6 +1502,95 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 />
               </div>
             </button>
+
+            {/* Human-Readable 1-Line Contextual Market Action Verdict */}
+            {(() => {
+              const isWhaleSelected = whale.isActive && whale.coinId === activeCoin.id;
+              const isHeavySpotSlip =
+                effectiveMarketTab === 'spot' &&
+                effectiveSpotMode === 'market' &&
+                spotSide === 'buy' &&
+                clampedSpotQty > 0 &&
+                spotImpactSlip >= 0.004;
+              const inSpotProfit =
+                heldQty > 0 && unrealizedPct !== null && unrealizedPct >= 1.5;
+
+              let verdictText = '';
+              let verdictTone = 'text-slate-300';
+              let showQuickFixSell = false;
+
+              if (inSpotProfit && unrealizedPct !== null) {
+                verdictText =
+                  state.lang === 'en'
+                    ? `In profit +${unrealizedPct.toFixed(1)}% — safe to take profit (0⚡)`
+                    : `В плюсе +${unrealizedPct.toFixed(1)}% — можно фиксировать без траты ⚡`;
+                verdictTone = 'text-emerald-300';
+                showQuickFixSell = effectiveMarketTab === 'spot' && spotSide !== 'sell';
+              } else if (isWhaleSelected) {
+                verdictText =
+                  state.lang === 'en'
+                    ? 'Whale wave: 1.8x swings + fake spikes — trade dips in portions, go light on leverage'
+                    : 'Волна китов: свечи ×1.8 и ложные шипы — бери частями на Спот, осторожнее с плечами';
+                verdictTone = 'text-sky-200';
+              } else if (isHeavySpotSlip) {
+                verdictText =
+                  state.lang === 'en'
+                    ? `Large order slippage +${(spotImpactSlip * 100).toFixed(1)}% — split size, use Limit, or upgrade housing/P2P`
+                    : `Крупный ордер (+${(spotImpactSlip * 100).toFixed(1)}% проскальзывание) — бери частями, Лимиткой или качай жильё/P2P`;
+                verdictTone = 'text-amber-200';
+              } else if (rsiZone === 'oversold' || rangePosPct <= 20) {
+                verdictText =
+                  state.lang === 'en'
+                    ? 'Near 24h Low — good zone for a partial 25–50% entry'
+                    : 'У дна 24ч — удачная зона для частичной покупки (25–50%)';
+                verdictTone = 'text-emerald-300';
+              } else if (rsiZone === 'overbought' || rangePosPct >= 80) {
+                verdictText =
+                  state.lang === 'en'
+                    ? 'Near 24h High — risky to chase; better wait for pullback or lock profit'
+                    : 'У пика 24ч — покупать поздно, лучше ждать откат или забирать плюс';
+                verdictTone = 'text-rose-300';
+              } else if (trendSignal.kind === 'uptrend') {
+                verdictText =
+                  state.lang === 'en'
+                    ? 'Uptrend — dips toward yellow EMA often bounce'
+                    : 'Тренд вверх — откаты к жёлтой EMA часто выкупают';
+                verdictTone = 'text-emerald-200/90';
+              } else if (trendSignal.kind === 'downtrend') {
+                verdictText =
+                  state.lang === 'en'
+                    ? 'Downtrend — wait for candles to break back above EMA'
+                    : 'Тренд вниз — не спеши ловить падение до пробоя EMA вверх';
+                verdictTone = 'text-rose-200/90';
+              } else {
+                verdictText =
+                  state.lang === 'en'
+                    ? 'Calm range — trade near L—H edges or set Limit orders'
+                    : 'Спокойный боковик — удобно брать у края L или ставить Лимитки';
+                verdictTone = 'text-slate-300';
+              }
+
+              return (
+                <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10.5px] leading-snug">
+                  <span className={`${verdictTone} font-medium min-w-0 truncate`}>
+                    {verdictText}
+                  </span>
+                  {showQuickFixSell && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx?.('toggle');
+                        setSpotSide('sell');
+                        setSpotQty(Number(heldQty.toFixed(6)));
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-[10px] font-bold text-emerald-200 shrink-0 transition active:scale-95"
+                    >
+                      {state.lang === 'en' ? 'Fix →' : 'Продать →'}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             {analyticsExpanded && (
               <div className="pt-1.5 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10.5px] font-mono-num flex-wrap">
@@ -2216,10 +2469,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     type="button"
                     onClick={() => {
                       playSfx?.('toggle');
-                      if (frac === 1 && !tourSandboxActive) {
+                      if (frac === 1 && spotSide === 'buy' && !tourSandboxActive) {
                         setConfirm({
                           title: t.confirmAllInTitle,
-                          body: t.confirmAllInBody,
+                          body:
+                            state.lang === 'en'
+                              ? 'Fill 100% of your cash into the order box? You will still confirm with the Buy button below.'
+                              : 'Подставить 100% свободного кэша в поле ордера? После этого нажми кнопку «Купить» ниже.',
                           action: () => setSpotQty(targetQty),
                         });
                       } else {
@@ -2903,19 +3159,19 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <Compass className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
                 <span>
                   {state.lang === 'en'
-                    ? 'You do not need complex formulas or Wall Street math. Before clicking Buy or Sell, walk through these 5 visual checks right on the chart — they take seconds and protect your bankroll.'
-                    : 'Тебе не нужны сложные формулы и биржевая математика. Перед тем как нажать «Купить» или «Продать», просто проверь по очереди 5 ориентиров прямо на экране — это занимает пару секунд и бережёт депозит.'}
+                    ? 'You do not need Wall Street math. Drag a finger across the chart to inspect exact candle prices, watch your dashed AVG entry line, and check these 6 simple signals before trading.'
+                    : 'Тебе не нужны сложные формулы. Проведи пальцем по графику, чтобы увидеть точную цену свечи, следи за пунктиром «ВХОД» на Споте и проверяй 6 простых ориентиров перед сделкой.'}
                 </span>
               </div>
 
-              {/* 1. Timeframes */}
+              {/* 1. Timeframes & Touch Crosshair */}
               <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1.5">
                 <div className="flex items-center gap-2">
                   <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
                     <CandlestickChart className="w-3.5 h-3.5" />
                   </span>
                   <span className="font-bold text-white flex-1">
-                    {state.lang === 'en' ? '1. Timeframes: big picture → entry' : '1. Таймфреймы: общий фон → точный вход'}
+                    {state.lang === 'en' ? '1. Timeframes, AVG Line & Crosshair' : '1. Таймфреймы, линия ВХОД и прицел'}
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono-num font-bold text-emerald-300 shrink-0">
                     2м · 15м · 1ч · 4ч
@@ -2923,17 +3179,17 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-300 leading-snug">
                   {state.lang === 'en'
-                    ? 'A 2-minute chart only shows frantic short-term noise. Always check 1h or 4h first to see whether the coin is climbing or sliding overall, then drop back to 2m or 15m to catch a local pullback inside that trend.'
-                    : 'На графике 2м видна только быстрая суета — там легко ошибиться. Сначала переключись на 1ч или 4ч, чтобы понять, куда монета движется в целом, а уже потом возвращайся на 2м или 15м и лови удобную просадку для входа.'}
+                    ? 'Each timeframe shows the full window (2m, 15m, 1h, or 4h). Check 1h/4h first to see the broad direction, then use 2m/15m to catch a pullback. Hold & drag on the chart for exact prices, and watch the dashed AVG line to see whether your Spot bag is above entry.'
+                    : 'Каждый таймфрейм показывает честное окно целиком (2м, 15м, 1ч или 4ч). Сначала глянь 1ч/4ч ради общего фона, а потом 2м/15м для точки входа. Пальцем по графику включается прицел с точной ценой, а пунктир «ВХОД» сразу показывает, в плюсе ли твоя монета.'}
                 </p>
                 <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                   <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
                     🔭 <span className="font-bold text-white">1ч / 4ч:</span>{' '}
-                    {state.lang === 'en' ? 'shows main trend' : 'главное направление'}
+                    {state.lang === 'en' ? 'broad trend window' : 'главное направление'}
                   </div>
                   <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1 text-slate-300">
                     🎯 <span className="font-bold text-white">2м / 15м:</span>{' '}
-                    {state.lang === 'en' ? 'sharpens entry point' : 'точная цена входа'}
+                    {state.lang === 'en' ? 'exact entry + AVG line' : 'точная цена + линия ВХОД'}
                   </div>
                 </div>
               </div>
@@ -3016,7 +3272,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     {state.lang === 'en' ? '4. Candle tails, News & BTC weather' : '4. Хвосты свечей, Новости и BTC'}
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/40 text-[10px] font-mono-num font-bold text-indigo-200 shrink-0">
-                    ⚡ $15
+                    ${newsCost} ($3–$15)
                   </span>
                 </div>
                 <div className="space-y-1 text-[11px] text-slate-300 leading-snug">
@@ -3029,8 +3285,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <p>
                     📰{' '}
                     {state.lang === 'en'
-                      ? 'When news flashes "Signal", tap Analyze ($15) to reveal the affected coins and jump straight into the wave.'
-                      : 'Когда в ленте загорается новость «Сигнал», жми «Анализ» за $15 — откроются нужные монеты и направление «⚡ Волны».'}
+                      ? `When news flashes "Signal", tap Analyze ($${newsCost}, scales $3–$15 by capital) to reveal affected coins before the main "⚡ Wave". Watch out: ~25% of headlines reverse late ("sell the news"), so lock green profits early.`
+                      : `Когда в ленте горит «Сигнал», жми «Анализ» ($${newsCost}, цена $3–$15 зависит от капитала) — откроются нужные монеты до основной «⚡ Волны». Но в ~25% случаев волна в конце разворачивается («продай на новости»), так что фиксируй плюс вовремя.`}
                   </p>
                   <p>
                     ₿{' '}
@@ -3041,18 +3297,58 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </div>
               </div>
 
-              {/* 5. Golden Rules */}
+              {/* 5. Whale Waves — What Happens & How to Read Them */}
+              <div className="rounded-xl bg-sky-950/25 border border-sky-400/40 p-3 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-sky-500/20 border border-sky-400/45 text-sky-200 flex items-center justify-center shrink-0 text-sm">
+                    🐋
+                  </span>
+                  <span className="font-bold text-white flex-1">
+                    {state.lang === 'en' ? '5. Whale Waves: What happens & how to play' : '5. Волна китов: что происходит и как понимать'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/45 text-[10px] font-mono-num font-bold text-sky-200 shrink-0">
+                    :50–:59 · +10%
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-200 leading-snug">
+                  {state.lang === 'en'
+                    ? 'Every hour from :50 to :59 (UTC), whales target 1 coin (marked with 🐋). Profitable closed trades on that coin get +10% bonus PnL — but the tape turns wild!'
+                    : 'Каждый час с :50 по :59 на одной монете (помечена 🐋) активируется Волна китов. Прибыльные сделки по ней дают бонус +10% к PnL — но рынок в эти 10 минут ведёт себя агрессивно:'}
+                </p>
+                <div className="space-y-1 text-[10.5px] leading-snug">
+                  <div className="rounded-lg bg-[#070a12]/90 border border-sky-500/25 px-2.5 py-1.5 text-sky-100">
+                    🌊 <span className="font-bold">{state.lang === 'en' ? '1.8x volatility + fair-price magnet:' : 'Волатильность ×1.8 и притяжение к норме:'}</span>{' '}
+                    {state.lang === 'en'
+                      ? 'Candles grow huge with long wicks. If the coin is deeply dumped, whales lean upward; if overheated, they lean downward.'
+                      : 'Свечи становятся резкими с длинными хвостами. Если монета сильно просела, киты чаще толкают её вверх; если перегрета — чаще льют вниз.'}
+                  </div>
+                  <div className="rounded-lg bg-amber-950/35 border border-amber-500/35 px-2.5 py-1.5 text-amber-100">
+                    🪝 <span className="font-bold">{state.lang === 'en' ? '30% Stop-Hunts (fake spikes!):' : '30% ложных шипов (сбор стопов):'}</span>{' '}
+                    {state.lang === 'en'
+                      ? 'Whales often smash price in the opposite direction for 1–2 ticks to liquidate x25–x50 traders, then snap back hard. Wait out the first spike before entering!'
+                      : 'Киты часто бьют резким шипом в обратную сторону на 1–2 тика, чтобы сбрить плечи x25–x50, а затем резко разворачивают цену. Не влетай в первую секунду рывка!'}
+                  </div>
+                  <div className="rounded-lg bg-emerald-950/30 border border-emerald-500/30 px-2.5 py-1.5 text-emerald-100">
+                    🎯 <span className="font-bold">{state.lang === 'en' ? 'Best way to trade Whales:' : 'Как правильно играть на китах:'}</span>{' '}
+                    {state.lang === 'en'
+                      ? 'Buy sharp red wicks in 25–50% Spot slices and take fast +2–5% bounces (+10% whale bonus). On Futures stick to x2–x5 + SL; note that Options payouts narrow slightly during Whale Waves.'
+                      : 'На Споте выкупай резкие красные шипы по 25–50% и быстро забирай отскок (+10% бонус китов). На Фьючерсах бери максимум x2–x5 со стопом SL, а в Опционах помни про сниженный коэффициент во время волны.'}
+                  </div>
+                </div>
+              </div>
+
+              {/* 6. Golden Rules & Slippage */}
               <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 p-3 flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <div className="font-bold text-emerald-200">
-                    {state.lang === 'en' ? '5. Three Golden Rules' : '5. Три золотых правила входа'}
+                    {state.lang === 'en' ? '6. Golden Rules & Slippage' : '6. Золотые правила и проскальзывание'}
                   </div>
                   <ul className="text-[11px] text-emerald-100/90 space-y-1 leading-snug list-disc pl-4">
                     <li>
                       {state.lang === 'en'
-                        ? 'Enter in 25–50% slices — spare cash lets you average down calmly instead of praying.'
-                        : 'Заходи по 25–50%, а не ALL-IN — свободный кэш позволит спокойно докупить ниже.'}
+                        ? 'Enter in 25–50% slices — spare cash lets you average down AND avoids extra large-order slippage (upgrade housing & P2P trust to deepen your orderbook).'
+                        : 'Заходи по 25–50%, а не ALL-IN — это оставляет кэш на докупку И убирает лишнее проскальзывание на крупных ордерах (глубину стакана также расширяют жильё и P2P-репутация).'}
                     </li>
                     <li>
                       {state.lang === 'en'
@@ -3061,8 +3357,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     </li>
                     <li>
                       {state.lang === 'en'
-                        ? 'Spot sells always cost 0⚡ — lock in green profits with Market or Limit orders and watch your stress 🧠.'
-                        : 'Продажа на Споте всегда стоит 0⚡ — не жадничай, фиксируй плюс по рынку или Лимиткой.'}
+                        ? 'Spot sells always cost 0⚡ — when your position rises above the dashed AVG line, lock in green profits with Market or Limit orders and watch your stress 🧠.'
+                        : 'Продажа на Споте всегда стоит 0⚡ — как только цена уверенно выше пунктира «ВХОД», фиксируй плюс по рынку или Лимиткой и береги стресс 🧠.'}
                     </li>
                   </ul>
                 </div>
