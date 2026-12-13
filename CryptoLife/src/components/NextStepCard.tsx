@@ -24,7 +24,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { CARS, CLOTHES, HOUSING, UPGRADES } from '../data/gameData';
+import { CARS, CLOTHES, HOUSING, SEASON_PASS_TIERS, UPGRADES } from '../data/gameData';
+import { hasSeasonPassPro } from '../core/donate';
 import type {
   CitySubtab,
   Coin,
@@ -34,7 +35,13 @@ import type {
   TabId,
 } from '../types/game';
 import type { ShopCategory } from './ShopPanel';
-import { formatUsd, getNetWorth, getStoryPurchaseGate, hasClan } from '../utils/gameEngine';
+import {
+  formatUsd,
+  getNetWorth,
+  getSeasonPoints,
+  getStoryPurchaseGate,
+  hasClan,
+} from '../utils/gameEngine';
 
 export interface RoadmapNavigationTarget {
   tab: TabId;
@@ -671,7 +678,52 @@ export const QuickNextStepStrip: React.FC<{
   onOpenRoadmap: () => void;
 }> = ({ state, coins, onNavigate, onOpenRoadmap }) => {
   const en = state.lang === 'en';
-  const { nextStep, doneCount, totalCount, pct } = buildRoadmapProgress(state, coins);
+  const { nextStep, doneCount, totalCount, pct, netWorth } = buildRoadmapProgress(state, coins);
+  const seasonPoints = getSeasonPoints(state, netWorth);
+  const passProActive = hasSeasonPassPro(state);
+  const claimedFree = state.seasonPassClaimedFree ?? [];
+  const claimedPro = state.seasonPassClaimedPro ?? [];
+  const claimablePassCount = SEASON_PASS_TIERS.reduce((acc, tr) => {
+    if (seasonPoints < tr.points) return acc;
+    let add = 0;
+    if (!claimedFree.includes(tr.tier)) add += 1;
+    if (passProActive && !claimedPro.includes(tr.tier)) add += 1;
+    return acc + add;
+  }, 0);
+  const nextPassTier = SEASON_PASS_TIERS.find((tr) => seasonPoints < tr.points) ?? null;
+  const ptsToNextPass = nextPassTier ? Math.max(0, nextPassTier.points - seasonPoints) : 0;
+
+  if (claimablePassCount > 0 && !nextStep?.urgent) {
+    return (
+      <button
+        type="button"
+        onClick={() => onNavigate('pass')}
+        className="w-full rounded-2xl bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-[#0c101b] border border-amber-400/55 px-3 py-2.5 flex items-center justify-between gap-2.5 text-left shadow-[0_6px_20px_rgba(245,158,11,0.14)] transition hover:border-amber-300/80 active:scale-[0.99]"
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/50 flex items-center justify-center text-base shrink-0">
+            🎁
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs sm:text-[13px] font-extrabold text-amber-100 truncate">
+              {en
+                ? `Season Pass Reward Ready (${claimablePassCount})`
+                : `Готова награда пропуска (${claimablePassCount})`}
+            </div>
+            <div className="text-[11px] text-emerald-200/85 truncate">
+              {en
+                ? 'Tap to claim cash & boosts in 1 click'
+                : 'Нажми, чтобы забрать кэш и бусты в 1 клик'}
+            </div>
+          </div>
+        </div>
+        <span className="h-8 px-3 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-black inline-flex items-center gap-0.5 shrink-0 whitespace-nowrap">
+          <span>{en ? 'Claim' : 'Забрать'}</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </span>
+      </button>
+    );
+  }
 
   if (!nextStep) {
     return (
@@ -769,6 +821,21 @@ export const QuickNextStepStrip: React.FC<{
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {!nextStep.urgent && nextPassTier && ptsToNextPass > 0 && ptsToNextPass <= 150 && (
+        <button
+          type="button"
+          onClick={() => onNavigate('pass')}
+          className="w-full pt-1.5 border-t border-slate-800/75 flex items-center justify-between gap-2 text-[11px] text-amber-200/90 hover:text-amber-100 transition"
+        >
+          <span className="truncate font-semibold">
+            {en
+              ? `🎖️ ${ptsToNextPass} pts left to Season Pass Tier ${nextPassTier.tier}${nextPassTier.free.cash ? ` (+$${nextPassTier.free.cash})` : ''}`
+              : `🎖️ Ещё ${ptsToNextPass} pts до ур. ${nextPassTier.tier} пропуска${nextPassTier.free.cash ? ` (+$${nextPassTier.free.cash})` : ''}`}
+          </span>
+          <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+        </button>
+      )}
     </div>
   );
 };

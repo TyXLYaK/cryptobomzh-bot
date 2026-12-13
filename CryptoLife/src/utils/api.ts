@@ -2472,6 +2472,48 @@ export async function reconcileLeaderboardAdmin(): Promise<{
   }
 }
 
+export async function runAdminRetentionPushes(): Promise<{
+  ok: boolean;
+  streakSent?: number;
+  energySent?: number;
+  seasonSent?: number;
+  totalSent?: number;
+  error?: string;
+}> {
+  if (!token || !authIsAdmin) return { ok: false, error: 'forbidden' };
+  try {
+    const res = await apiFetch('/admin/run-retention-pushes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      streakSent?: number;
+      energySent?: number;
+      seasonSent?: number;
+      totalSent?: number;
+      error?: string;
+    } | null;
+    if (res.ok && data?.ok) {
+      return {
+        ok: true,
+        streakSent: data.streakSent ?? 0,
+        energySent: data.energySent ?? 0,
+        seasonSent: data.seasonSent ?? 0,
+        totalSent: data.totalSent ?? 0,
+      };
+    }
+    return { ok: false, error: data?.error || 'retention_push_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
 /** Immediately pushes the current save snapshot in strict FIFO order and waits for server acknowledgement. */
 export async function syncNow(payload: SyncPayload): Promise<boolean> {
   if (!token) return false;

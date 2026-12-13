@@ -58,6 +58,7 @@ interface SocialPanelProps {
   liveAllTimeTop?: LeaderRow[] | null;
   liveAllTimeTopMeta?: Omit<LeaderboardSnapshot, 'rows'> | null;
   liveClans?: RemoteClan[] | null;
+  loadingLiveTop?: boolean;
   onSetSubtab: (tab: SocialSubtab) => void;
   onShare: () => void;
   onEquipCosmetic: (cosmeticId: string) => void;
@@ -120,6 +121,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   liveAllTimeTop,
   liveAllTimeTopMeta,
   liveClans,
+  loadingLiveTop = false,
   onSetSubtab,
   onShare,
   onEquipCosmetic,
@@ -637,6 +639,23 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
           </div>
 
           {topBoardMode === 'players' || topBoardMode === 'all_time' ? (
+            loadingLiveTop && !usingLiveTop && !usingLiveAllTime ? (
+              <div className="space-y-3 pt-1" aria-busy="true" aria-label={isEn ? 'Loading leaderboard' : 'Загрузка рейтинга'}>
+                <div className="grid grid-cols-3 gap-2 items-end">
+                  <div className="h-[132px] rounded-2xl border border-slate-800/80 skeleton-shimmer" />
+                  <div className="h-[148px] rounded-2xl border border-amber-500/25 skeleton-shimmer" />
+                  <div className="h-[132px] rounded-2xl border border-slate-800/80 skeleton-shimmer" />
+                </div>
+                <div className="space-y-2">
+                  {[0, 1, 2, 3, 4].map((idx) => (
+                    <div
+                      key={idx}
+                      className="h-12 rounded-xl border border-slate-800/75 skeleton-shimmer"
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : (
             <>
               {/* Top-3 Visual Podium */}
               {playerPodium.length === 3 && (
@@ -754,6 +773,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                 </button>
               )}
             </>
+            )
           ) : (
             <>
               {seasonClanRows.length === 0 ? (

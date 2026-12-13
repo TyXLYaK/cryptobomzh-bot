@@ -262,6 +262,74 @@ button:active:not(:disabled),
   animation: loadingBarGlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sheet-enter {
+  animation: sheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-enter {
+  animation: toastSlideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes celebrationSpark {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.75) rotate(0deg);
+  }
+  70% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--spark-x, 0px), var(--spark-y, -56px), 0) scale(1.15) rotate(var(--spark-rot, 160deg));
+  }
+}
+
+.celebration-spark {
+  animation: celebrationSpark 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(30, 41, 59, 0.45) 25%,
+    rgba(71, 85, 105, 0.55) 50%,
+    rgba(30, 41, 59, 0.45) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .screen-enter,
   .tour-pulse,
@@ -270,7 +338,11 @@ button:active:not(:disabled),
   .unlock-enter,
   .screen-shake,
   .stress-fade-banner,
-  .loading-bar-glide {
+  .loading-bar-glide,
+  .sheet-enter,
+  .toast-enter,
+  .celebration-spark,
+  .skeleton-shimmer {
     animation: none !important;
   }
 }

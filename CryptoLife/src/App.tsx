@@ -129,20 +129,37 @@ import type { P2PTrustSummary } from './core/p2pTrust';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
 import { HeaderBar } from './components/HeaderBar';
-import { EnergyDepletionModal } from './components/EnergyDepletionModal';
-import { MarketPanel } from './components/MarketPanel';
-import { PortfolioSidebar } from './components/PortfolioSidebar';
 import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
 import { SmartMilestoneBanner } from './components/NextStepCard';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import { HomePanel } from './components/HomePanel';
-import { WebAuthModal } from './components/WebAuthModal';
-import { TelegramServerSelectScreen } from './components/TelegramServerSelectScreen';
 import { LoadingScreen } from './components/LoadingScreen';
-import { NicknameChangeModal, WelcomePlaqueModal } from './components/AccountDialogs';
 import { getNextUnseenStoryChapter, STORY_CHAPTERS, type StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
 import type { P2PSubtab } from './components/P2PPanel';
+
+// Heavy panels & conditional auth/dialog screens — loaded on demand with automatic retry
+const MarketPanel = lazyRetry(() =>
+  import('./components/MarketPanel').then((m) => ({ default: m.MarketPanel }))
+);
+const PortfolioSidebar = lazyRetry(() =>
+  import('./components/PortfolioSidebar').then((m) => ({ default: m.PortfolioSidebar }))
+);
+const WebAuthModal = lazyRetry(() =>
+  import('./components/WebAuthModal').then((m) => ({ default: m.WebAuthModal }))
+);
+const TelegramServerSelectScreen = lazyRetry(() =>
+  import('./components/TelegramServerSelectScreen').then((m) => ({ default: m.TelegramServerSelectScreen }))
+);
+const EnergyDepletionModal = lazyRetry(() =>
+  import('./components/EnergyDepletionModal').then((m) => ({ default: m.EnergyDepletionModal }))
+);
+const WelcomePlaqueModal = lazyRetry(() =>
+  import('./components/AccountDialogs').then((m) => ({ default: m.WelcomePlaqueModal }))
+);
+const NicknameChangeModal = lazyRetry(() =>
+  import('./components/AccountDialogs').then((m) => ({ default: m.NicknameChangeModal }))
+);
 
 // Non-initial tab panels — loaded on demand with automatic retry on transient fetch errors
 const ListingPanel = lazyRetry(() =>
@@ -310,7 +327,10 @@ export default function App() {
   const [state, setState] = useState<GameState>(initialData.current.state);
   const [coins, setCoins] = useState<Coin[]>(initialData.current.coins);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [toast, setToast] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<
+    Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky' }>
+  >([]);
+  const [celebrationBursts, setCelebrationBursts] = useState<number[]>([]);
   const [dailyOpen, setDailyOpen] = useState(false);
   const [roadmapOpen, setRoadmapOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -410,7 +430,9 @@ export default function App() {
   const coinsRef = useRef(coins);
   const saveSeqRef = useRef<number>(Math.max(0, Math.floor(Number(state.saveSeq) || 0)));
   const seasonRanksRef = useRef<{ personalRank?: number; clanRank?: number }>({});
-  const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(1);
+  const celebrationSeqRef = useRef(1);
+  const lastBackExitPressMsRef = useRef(0);
   const floaterSeqRef = useRef(1);
   const lastAnnouncedUnlockRef = useRef<FeatureUnlockId | null>(null);
   const lastAutoStoryIdRef = useRef<string | null>(null);
@@ -419,10 +441,45 @@ export default function App() {
   stateRef.current = state;
   coinsRef.current = coins;
 
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
   const notify = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    const text = String(msg || '').trim();
+    if (!text) return;
+    const lower = text.toLowerCase();
+    const tone: 'emerald' | 'rose' | 'amber' | 'sky' =
+      /ошиб|не хватает|недостат|отклон|убыт|ликвид|банкрот|запрещ|error|failed|insufficient|liquidat|not enough|blocked|limit reached/i.test(
+        lower
+      )
+        ? 'rose'
+        : /💌|личн|сезон|стрик|⭐|pro|vip|dm|streak|season/i.test(lower)
+          ? 'amber'
+          : /\+\$|прибыл|наград|куплено|открыто|получен|забра|переехал|побед|claimed|profit|bought|unlocked|reward|won/i.test(
+                lower
+              )
+            ? 'emerald'
+            : 'sky';
+    const id = toastSeqRef.current++;
+    setToasts((prev) => {
+      const deduped = prev.filter((item) => item.text !== text);
+      return [...deduped.slice(-2), { id, text, tone }];
+    });
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3000);
+  }, []);
+
+  const triggerCelebration = useCallback(() => {
+    const id = celebrationSeqRef.current++;
+    setCelebrationBursts((prev) => [...prev.slice(-1), id]);
+    if (stateRef.current.hapticsEnabled !== false) {
+      telegram.haptic('success');
+    }
+    window.setTimeout(() => {
+      setCelebrationBursts((prev) => prev.filter((x) => x !== id));
+    }, 950);
   }, []);
 
   const spawnFloater = useCallback(
@@ -696,11 +753,24 @@ export default function App() {
           cmd.type === 'equipMessageFrame' ||
           cmd.type === 'equipAvatar' ||
           cmd.type === 'bindReferralCode';
+        const shouldCelebrate =
+          cmd.type === 'claimSeasonPassTier' ||
+          cmd.type === 'claimAllSeasonPass' ||
+          cmd.type === 'claimStreak' ||
+          cmd.type === 'claimReferralMilestone' ||
+          cmd.type === 'buyHousing' ||
+          cmd.type === 'buyCar' ||
+          cmd.type === 'buyClothing' ||
+          cmd.type === 'buyUpgrade' ||
+          ((cmd.type === 'closeFutures' || cmd.type === 'spotTrade') && balanceDelta >= 50);
+        if (shouldCelebrate) {
+          triggerCelebration();
+        }
         updateAndSave(() => nextState, coinsRef.current, immediateSync);
       }
       return res;
     },
-    [notify, playSfx, spawnFloater, triggerMaxStressEffect, updateAndSave]
+    [notify, playSfx, spawnFloater, triggerCelebration, triggerMaxStressEffect, updateAndSave]
   );
 
   const modalOpenRef = useRef({ chatOpen });
@@ -726,6 +796,8 @@ export default function App() {
     actionSheetOpen: false,
     inspectedOpen: false,
   });
+
+  const handleBackActionRef = useRef<() => boolean>(() => false);
 
   const social = useSocialSync({
     state,
@@ -754,31 +826,7 @@ export default function App() {
       }
     },
     onTelegramBack: () => {
-      const m = backButtonStateRef.current;
-      if (m.inspectedOpen) social.setInspectedTarget(null);
-      else if (m.actionSheetOpen) social.setActionSheetTarget(null);
-      else if (m.nicknameModalOpen) setNicknameModalOpen(false);
-      else if (m.welcomePlaqueOpen) dismissWelcomePlaque();
-      else if (m.webAuthOpen) {
-        setWebAuthOpen(false);
-      } else if (m.storyModalOpen) {
-        setStoryModalOpen(false);
-        setManualStoryChapter(null);
-      } else if (m.navMenuOpen) setOpenNavMenu(null);
-      else if (m.moreMenuOpen) setMoreMenuOpen(false);
-      else if (m.streetEventOpen) setStreetEventOpen(false);
-      else if (m.tourOpen) setTourContext(null);
-      else if (m.dailyOpen) setDailyOpen(false);
-      else if (m.roadmapOpen) setRoadmapOpen(false);
-      else if (m.supportOpen) setSupportOpen(false);
-      else if (m.settingsOpen) setSettingsOpen(false);
-      else if (m.profileOpen) setProfileOpen(false);
-      else if (m.portfolioOpen) setPortfolioOpen(false);
-      else if (m.chatOpen) setChatOpen(false);
-      else if (m.helpOpen) setHelpOpen(false);
-      else if (stateRef.current.activeTab !== 'home') {
-        setState((prev) => ({ ...prev, activeTab: 'home' }));
-      }
+      handleBackActionRef.current();
     },
     setState,
     setCoins,
@@ -1193,6 +1241,93 @@ export default function App() {
     streetEventOpen,
     moreMenuOpen,
   ]);
+
+  handleBackActionRef.current = (): boolean => {
+    const m = backButtonStateRef.current;
+    if (m.inspectedOpen) social.setInspectedTarget(null);
+    else if (m.actionSheetOpen) social.setActionSheetTarget(null);
+    else if (m.nicknameModalOpen) setNicknameModalOpen(false);
+    else if (m.welcomePlaqueOpen) dismissWelcomePlaque();
+    else if (m.webAuthOpen) setWebAuthOpen(false);
+    else if (m.storyModalOpen) {
+      setStoryModalOpen(false);
+      setManualStoryChapter(null);
+    } else if (m.navMenuOpen) setOpenNavMenu(null);
+    else if (m.moreMenuOpen) setMoreMenuOpen(false);
+    else if (m.streetEventOpen) setStreetEventOpen(false);
+    else if (m.tourOpen) setTourContext(null);
+    else if (m.dailyOpen) setDailyOpen(false);
+    else if (m.roadmapOpen) setRoadmapOpen(false);
+    else if (m.supportOpen) setSupportOpen(false);
+    else if (m.settingsOpen) setSettingsOpen(false);
+    else if (m.profileOpen) setProfileOpen(false);
+    else if (m.portfolioOpen) setPortfolioOpen(false);
+    else if (m.chatOpen) setChatOpen(false);
+    else if (m.helpOpen) setHelpOpen(false);
+    else if (stateRef.current.activeTab !== 'home') {
+      setState((prev) => ({ ...prev, activeTab: 'home' }));
+    } else {
+      return false;
+    }
+    return true;
+  };
+
+  // Desktop Escape key + Native Android hardware Back button (Capacitor)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (handleBackActionRef.current()) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    let disposed = false;
+    let removeNativeListener: (() => void) | null = null;
+    if (isNativeAndroidApk()) {
+      void import('@capacitor/app')
+        .then(async ({ App: CapApp }) => {
+          if (disposed) return;
+          const handle = await CapApp.addListener('backButton', () => {
+            if (handleBackActionRef.current()) return;
+            const now = Date.now();
+            if (now - lastBackExitPressMsRef.current < 2200) {
+              void CapApp.exitApp();
+              return;
+            }
+            lastBackExitPressMsRef.current = now;
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Press Back again to exit'
+                : 'Нажми «Назад» ещё раз для выхода'
+            );
+          });
+          if (disposed) {
+            void handle.remove();
+          } else {
+            removeNativeListener = () => {
+              void handle.remove();
+            };
+          }
+        })
+        .catch(() => {
+          // Non-native fallback
+        });
+    }
+
+    return () => {
+      disposed = true;
+      window.removeEventListener('keydown', onKeyDown);
+      removeNativeListener?.();
+    };
+  }, [notify]);
 
   useEffect(() => {
     document.documentElement.lang = state.lang;
@@ -2328,11 +2463,32 @@ export default function App() {
     playSfx('win');
   };
 
-  const openChatRouting = () => {
+  const [dmBannerDismissedCount, setDmBannerDismissedCount] = useState(0);
+  useEffect(() => {
+    if (social.dmUnreadCount === 0 && dmBannerDismissedCount !== 0) {
+      setDmBannerDismissedCount(0);
+    }
+  }, [social.dmUnreadCount, dmBannerDismissedCount]);
+
+  const topUnreadDmThread = useMemo(
+    () => social.dmThreads.find((th) => th.unreadCount > 0) || null,
+    [social.dmThreads]
+  );
+
+  const openChatRouting = (preferDmPeer?: { id: string; nick: string; avatar: string; tag?: string } | null) => {
     playSfx('toggle');
     setMoreMenuOpen(false);
     setOpenNavMenu(null);
-    if (social.dmUnreadCount > 0 && !state.unreadChat && !(hasClan(state) && state.unreadClanChat)) {
+    if (preferDmPeer) {
+      social.setActiveDmPeer({
+        id: preferDmPeer.id,
+        nick: preferDmPeer.nick,
+        avatar: preferDmPeer.avatar,
+        tag: preferDmPeer.tag || '',
+        isOnline: true,
+      });
+      social.setChatChannel('dm');
+    } else if (social.dmUnreadCount > 0) {
       social.setActiveDmPeer(null);
       social.setChatChannel('dm');
     } else if (hasClan(state) && state.unreadClanChat && !state.unreadChat) {
@@ -2390,22 +2546,39 @@ export default function App() {
     return (
       <>
         {loadingSplashNode}
-        {toast && (
-          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] pointer-events-none max-w-[92vw]">
-            <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
-              {toast}
-            </div>
+        {toasts.length > 0 && (
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none">
+            {toasts.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => dismissToast(item.id)}
+                className={`pointer-events-auto toast-enter px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border ${
+                  item.tone === 'rose'
+                    ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
+                    : item.tone === 'amber'
+                      ? 'bg-amber-950/95 border-amber-400/55 text-amber-100'
+                      : item.tone === 'emerald'
+                        ? 'bg-emerald-950/95 border-emerald-400/55 text-emerald-50'
+                        : 'bg-slate-900/95 border-sky-400/45 text-white'
+                }`}
+              >
+                {item.text}
+              </button>
+            ))}
           </div>
         )}
-        <TelegramServerSelectScreen
-          lang={state.lang}
-          initData={telegram.getInitData()}
-          onToggleLang={() => {
-            playSfx('toggle');
-            updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
-          }}
-          onSelectRegion={handleSelectTelegramInitialServer}
-        />
+        <Suspense fallback={null}>
+          <TelegramServerSelectScreen
+            lang={state.lang}
+            initData={telegram.getInitData()}
+            onToggleLang={() => {
+              playSfx('toggle');
+              updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
+            }}
+            onSelectRegion={handleSelectTelegramInitialServer}
+          />
+        </Suspense>
       </>
     );
   }
@@ -2414,40 +2587,56 @@ export default function App() {
     return (
       <>
         {loadingSplashNode}
-        {toast && (
-          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] pointer-events-none max-w-[92vw]">
-            <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
-              {toast}
-            </div>
+        {toasts.length > 0 && (
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none">
+            {toasts.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => dismissToast(item.id)}
+                className={`pointer-events-auto toast-enter px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border ${
+                  item.tone === 'rose'
+                    ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
+                    : item.tone === 'amber'
+                      ? 'bg-amber-950/95 border-amber-400/55 text-amber-100'
+                      : item.tone === 'emerald'
+                        ? 'bg-emerald-950/95 border-emerald-400/55 text-emerald-50'
+                        : 'bg-slate-900/95 border-sky-400/45 text-white'
+                }`}
+              >
+                {item.text}
+              </button>
+            ))}
           </div>
         )}
-        <WebAuthModal
-          open
-          variant="screen"
-          lang={state.lang}
-          defaultMode={webAuthMode}
-          serverRegion={serverRegion}
-          onChangeServerRegion={handleSwitchServerRegion}
-          externalBusyMessage={
-            googleAuthBusy
-              ? state.lang === 'en'
-                ? 'Completing Google sign-in...'
-                : 'Завершаем вход через Google...'
-              : social.hydratingAuth
+        <Suspense fallback={null}>
+          <WebAuthModal
+            open
+            variant="screen"
+            lang={state.lang}
+            defaultMode={webAuthMode}
+            serverRegion={serverRegion}
+            onChangeServerRegion={handleSwitchServerRegion}
+            externalBusyMessage={
+              googleAuthBusy
                 ? state.lang === 'en'
-                  ? 'Loading your cloud profile...'
-                  : 'Загружаем твой профиль из облака...'
-                : null
-          }
-          startParam={
-            extractIncomingTrafficSource(telegram.getStartParam()) ||
-            state.referral.referredByCode ||
-            undefined
-          }
-          onToggleLang={() => {
-            playSfx('toggle');
-            updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
-          }}
+                  ? 'Completing Google sign-in...'
+                  : 'Завершаем вход через Google...'
+                : social.hydratingAuth
+                  ? state.lang === 'en'
+                    ? 'Loading your cloud profile...'
+                    : 'Загружаем твой профиль из облака...'
+                  : null
+            }
+            startParam={
+              extractIncomingTrafficSource(telegram.getStartParam()) ||
+              state.referral.referredByCode ||
+              undefined
+            }
+            onToggleLang={() => {
+              playSfx('toggle');
+              updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
+            }}
           onSuccess={async (mode) => {
             try {
               sessionStorage.removeItem('cryptobomzh_skip_auth_prompt');
@@ -2477,21 +2666,73 @@ export default function App() {
             maybeShowWelcomePlaque();
           }}
         />
+        </Suspense>
       </>
     );
   }
 
+  const CELEBRATION_SPARKS: Array<{ x: string; y: string; rot: string; color: string }> = [
+    { x: '-78px', y: '-54px', rot: '-140deg', color: 'bg-amber-300' },
+    { x: '-46px', y: '-74px', rot: '110deg', color: 'bg-emerald-400' },
+    { x: '-16px', y: '-84px', rot: '-90deg', color: 'bg-yellow-200' },
+    { x: '18px', y: '-82px', rot: '130deg', color: 'bg-sky-300' },
+    { x: '50px', y: '-70px', rot: '-120deg', color: 'bg-emerald-300' },
+    { x: '82px', y: '-50px', rot: '150deg', color: 'bg-amber-400' },
+    { x: '-62px', y: '-18px', rot: '95deg', color: 'bg-fuchsia-300' },
+    { x: '66px', y: '-20px', rot: '-115deg', color: 'bg-cyan-300' },
+    { x: '-28px', y: '-34px', rot: '165deg', color: 'bg-amber-200' },
+    { x: '30px', y: '-32px', rot: '-155deg', color: 'bg-emerald-400' },
+  ];
+
   return (
     <div className={`min-h-screen bg-[#070910] text-slate-100 ${stressShaking ? 'screen-shake' : ''}`}>
       {loadingSplashNode}
-      {toast && (
+      {toasts.length > 0 && (
         <div
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)' }}
-          className="fixed left-1/2 -translate-x-1/2 z-[110] pointer-events-none max-w-[92vw]"
+          className="fixed left-1/2 -translate-x-1/2 z-[110] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none"
         >
-          <div className="px-4 py-2 rounded-xl bg-slate-900/95 border border-emerald-400/40 text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center">
-            {toast}
-          </div>
+          {toasts.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => dismissToast(item.id)}
+              className={`pointer-events-auto toast-enter px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xl backdrop-blur-md text-center border transition active:scale-95 ${
+                item.tone === 'rose'
+                  ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
+                  : item.tone === 'amber'
+                    ? 'bg-amber-950/95 border-amber-400/55 text-amber-100'
+                    : item.tone === 'emerald'
+                      ? 'bg-emerald-950/95 border-emerald-400/55 text-emerald-50'
+                      : 'bg-slate-900/95 border-sky-400/45 text-white'
+              }`}
+            >
+              {item.text}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Lightweight CSS celebration spark burst for joyful milestones */}
+      {celebrationBursts.length > 0 && (
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[112] pointer-events-none">
+          {celebrationBursts.map((burstId) => (
+            <div key={burstId} className="relative">
+              {CELEBRATION_SPARKS.map((sp, idx) => (
+                <span
+                  key={idx}
+                  style={
+                    {
+                      '--spark-x': sp.x,
+                      '--spark-y': sp.y,
+                      '--spark-rot': sp.rot,
+                    } as React.CSSProperties
+                  }
+                  className={`celebration-spark absolute left-0 top-0 w-2 h-2 rounded-[3px] shadow-sm ${sp.color}`}
+                />
+              ))}
+            </div>
+          ))}
         </div>
       )}
 
@@ -2554,7 +2795,7 @@ export default function App() {
           setOpenNavMenu(null);
           launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
         }}
-        onOpenChat={openChatRouting}
+        onOpenChat={() => openChatRouting()}
         onOpenDonate={() => handleSwitchTab('donate')}
         onSleep={handleSleep}
         onOpenRoadmap={() => {
@@ -2584,6 +2825,80 @@ export default function App() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-3 items-start">
           <main className="lg:col-span-8 space-y-1.5 sm:space-y-3">
             <DesktopNavStrip {...navSharedProps} />
+
+            {social.dmUnreadCount > 0 && !chatOpen && social.dmUnreadCount > dmBannerDismissedCount && (
+              <div className="rounded-2xl bg-gradient-to-r from-amber-950/75 via-rose-950/65 to-fuchsia-950/65 border border-amber-400/60 shadow-[0_0_20px_rgba(251,191,36,0.2)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openChatRouting(
+                      topUnreadDmThread
+                        ? {
+                            id: topUnreadDmThread.peerId,
+                            nick: topUnreadDmThread.nick,
+                            avatar: topUnreadDmThread.avatar,
+                            tag: topUnreadDmThread.tag,
+                          }
+                        : null
+                    )
+                  }
+                  className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                >
+                  <span className="w-7 h-7 rounded-xl bg-rose-500/25 border border-amber-300/60 flex items-center justify-center text-sm shrink-0">
+                    💌
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-amber-100 truncate flex items-center gap-1.5">
+                      <span>
+                        {topUnreadDmThread
+                          ? state.lang === 'en'
+                            ? `New DM from ${topUnreadDmThread.nick}`
+                            : `Новое ЛС от ${topUnreadDmThread.nick}`
+                          : state.lang === 'en'
+                            ? `Unread direct messages (${social.dmUnreadCount})`
+                            : `Непрочитанные ЛС (${social.dmUnreadCount})`}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-mono-num leading-none shrink-0">
+                        {social.dmUnreadCount > 9 ? '9+' : social.dmUnreadCount}
+                      </span>
+                    </div>
+                    {topUnreadDmThread?.lastText && (
+                      <div className="text-[11px] text-amber-200/80 truncate">
+                        {topUnreadDmThread.lastText}
+                      </div>
+                    )}
+                  </div>
+                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openChatRouting(
+                        topUnreadDmThread
+                          ? {
+                              id: topUnreadDmThread.peerId,
+                              nick: topUnreadDmThread.nick,
+                              avatar: topUnreadDmThread.avatar,
+                              tag: topUnreadDmThread.tag,
+                            }
+                          : null
+                      )
+                    }
+                    className="min-h-[30px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] whitespace-nowrap"
+                  >
+                    {state.lang === 'en' ? 'Open DM' : 'Открыть ЛС'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDmBannerDismissedCount(social.dmUnreadCount)}
+                    className="w-7 h-7 rounded-lg bg-slate-900/70 text-amber-200/80 hover:text-white text-xs font-bold"
+                    aria-label={state.lang === 'en' ? 'Dismiss' : 'Скрыть'}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
 
             {apkUpdate && !apkUpdateDismissed && (
               <div className="rounded-2xl bg-emerald-950/60 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 text-xs">
@@ -3069,6 +3384,7 @@ export default function App() {
                   liveAllTimeTop={social.liveAllTimeTop}
                   liveAllTimeTopMeta={social.liveAllTimeTopMeta}
                   liveClans={social.liveClans}
+                  loadingLiveTop={hasSession() && social.liveTop === null}
                   onSetSubtab={(sub: SocialSubtab) => {
                     playSfx('nav');
                     updateAndSave((s) => ({ ...s, socialSubtab: sub }));
@@ -3221,26 +3537,19 @@ export default function App() {
           </main>
 
           <div className="lg:col-span-4">
-            <PortfolioSidebar
-              state={state}
-              coins={coins}
-              nowMs={nowMs}
-              unreadDmCount={social.dmUnreadCount}
-              tabRequest={sidebarPortfolioTabReq}
-              onOpenChat={() => {
-                playSfx('toggle');
-                if (social.dmUnreadCount > 0 && !state.unreadChat) {
-                  social.setActiveDmPeer(null);
-                  social.setChatChannel('dm');
-                } else {
-                  social.setChatChannel('global');
-                }
-                setChatOpen(true);
-              }}
-              onUseVaultEnergy={handleUseVaultEnergy}
-              onUseVaultAntistress={handleUseVaultAntistress}
-              onUseVaultTicket={handleUseVaultTicket}
-            />
+            <Suspense fallback={null}>
+              <PortfolioSidebar
+                state={state}
+                coins={coins}
+                nowMs={nowMs}
+                unreadDmCount={social.dmUnreadCount}
+                tabRequest={sidebarPortfolioTabReq}
+                onOpenChat={() => openChatRouting()}
+                onUseVaultEnergy={handleUseVaultEnergy}
+                onUseVaultAntistress={handleUseVaultAntistress}
+                onUseVaultTicket={handleUseVaultTicket}
+              />
+            </Suspense>
           </div>
         </div>
       </div>
@@ -3661,43 +3970,47 @@ export default function App() {
           />
         )}
 
-        <WelcomePlaqueModal
-          open={welcomePlaqueOpen}
-          lang={state.lang}
-          nickname={playerName}
-          canChangeNickname={social.sessionReady && nicknameChangesLeft > 0}
-          onContinue={() => {
-            playSfx('toggle');
-            dismissWelcomePlaque();
-          }}
-          onOpenNicknameChange={() => {
-            playSfx('toggle');
-            dismissWelcomePlaque();
-            setNicknameModalOpen(true);
-          }}
-        />
+        {welcomePlaqueOpen && (
+          <WelcomePlaqueModal
+            open={welcomePlaqueOpen}
+            lang={state.lang}
+            nickname={playerName}
+            canChangeNickname={social.sessionReady && nicknameChangesLeft > 0}
+            onContinue={() => {
+              playSfx('toggle');
+              dismissWelcomePlaque();
+            }}
+            onOpenNicknameChange={() => {
+              playSfx('toggle');
+              dismissWelcomePlaque();
+              setNicknameModalOpen(true);
+            }}
+          />
+        )}
 
-        <NicknameChangeModal
-          open={nicknameModalOpen}
-          lang={state.lang}
-          currentNickname={playerName}
-          hasOnlineSession={social.sessionReady}
-          nicknameChangesLeft={nicknameChangesLeft}
-          onClose={() => setNicknameModalOpen(false)}
-          onOpenAuth={() => {
-            setWebAuthMode('login');
-            setWebAuthOpen(true);
-          }}
-          onSuccess={(nextNick) => {
-            setAuthProfileTick((v) => v + 1);
-            playSfx('win');
-            notify(
-              state.lang === 'en'
-                ? `Nickname changed to "${nextNick}"`
-                : `Никнейм изменён на «${nextNick}»`
-            );
-          }}
-        />
+        {nicknameModalOpen && (
+          <NicknameChangeModal
+            open={nicknameModalOpen}
+            lang={state.lang}
+            currentNickname={playerName}
+            hasOnlineSession={social.sessionReady}
+            nicknameChangesLeft={nicknameChangesLeft}
+            onClose={() => setNicknameModalOpen(false)}
+            onOpenAuth={() => {
+              setWebAuthMode('login');
+              setWebAuthOpen(true);
+            }}
+            onSuccess={(nextNick) => {
+              setAuthProfileTick((v) => v + 1);
+              playSfx('win');
+              notify(
+                state.lang === 'en'
+                  ? `Nickname changed to "${nextNick}"`
+                  : `Никнейм изменён на «${nextNick}»`
+              );
+            }}
+          />
+        )}
 
         {supportOpen && (
           <SupportModal
@@ -3952,8 +4265,6 @@ export default function App() {
             onShare={handleShareProfile}
           />
         )}
-        </Suspense>
-
         {energyWarningSecLeft > 0 && state.futuresPos && state.focus <= 0 && !state.gameOverReason && (
           <EnergyDepletionModal
             state={state}
@@ -3976,6 +4287,7 @@ export default function App() {
             }}
           />
         )}
+        </Suspense>
       </LazyErrorBoundary>
     </div>
   );

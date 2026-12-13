@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SwipeSheet } from './SwipeSheet';
 import { BALANCE } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
 import type { ChartTimeframe, CoinMarketStats } from '../core/marketFeed';
@@ -151,6 +152,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       return false;
     }
   });
+  const [proChartToolsOpen, setProChartToolsOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem('cryptobomzh_pro_chart_tools');
+      return saved === '1';
+    } catch {
+      return false;
+    }
+  });
+  const tradeSwipeRef = useRef<{ x: number; y: number } | null>(null);
   const [coinPickerOpen, setCoinPickerOpen] = useState(false);
   const [coinSearch, setCoinSearch] = useState('');
   const [coinFilter, setCoinFilter] = useState<'all' | 'held' | 'gainers' | 'losers'>('all');
@@ -1105,8 +1115,62 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         </div>
 
+        {/* Compact mobile toggle for Timeframes & Indicators (keeps Spot first-glance clean; always expanded on sm+) */}
+        <div className="flex sm:hidden items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              playSfx?.('toggle');
+              const next = !proChartToolsOpen;
+              setProChartToolsOpen(next);
+              try {
+                localStorage.setItem('cryptobomzh_pro_chart_tools', next ? '1' : '0');
+              } catch {
+                // ignore
+              }
+            }}
+            className={`h-6 px-2 rounded-md border text-[10px] font-mono-num font-bold inline-flex items-center gap-1.5 transition ${
+              proChartToolsOpen
+                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                : 'bg-[#070a12] border-slate-800 text-slate-300'
+            }`}
+          >
+            <span>
+              {timeframe === '2m'
+                ? state.lang === 'en'
+                  ? '2m'
+                  : '2м'
+                : timeframe === '15m'
+                  ? state.lang === 'en'
+                    ? '15m'
+                    : '15м'
+                  : timeframe === '1h'
+                    ? state.lang === 'en'
+                      ? '1h'
+                      : '1ч'
+                    : state.lang === 'en'
+                      ? '4h'
+                      : '4ч'}
+              {showEma ? ' · EMA' : ''}
+              {showAnalytics ? ' · RSI' : ''}
+            </span>
+            <ChevronDown
+              className={`w-3 h-3 transition-transform ${proChartToolsOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+          <span className="text-[10px] text-slate-500 font-medium truncate">
+            {proChartToolsOpen
+              ? state.lang === 'en'
+                ? 'Hide chart tools'
+                : 'Скрыть панель'
+              : state.lang === 'en'
+                ? 'Timeframe & indicators'
+                : 'Таймфрейм и индикаторы'}
+          </span>
+        </div>
+
         {/* Timeframe Selector (2m / 15m / 1h / 4h) + Technical Indicator Toggles (EMA / RSI) */}
-        <div className="flex items-center justify-between gap-1.5">
+        <div className={`${proChartToolsOpen ? 'flex' : 'hidden sm:flex'} items-center justify-between gap-1.5`}>
           <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#070a12] border border-slate-800/90">
             {(
               [
@@ -1329,10 +1393,33 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         )}
 
-        {/* Full-Width Stable Mode Tabs: Spot / Futures / Options (shown after 1st trade) */}
+        {/* Full-Width Stable Mode Tabs: Spot / Futures / Options (shown after 1st trade; swipeable on mobile) */}
         {!isRookieMarket && (
         <div
           data-tour="market-trade-tabs"
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            tradeSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          }}
+          onTouchEnd={(e) => {
+            if (!tradeSwipeRef.current || e.changedTouches.length !== 1) return;
+            const dx = e.changedTouches[0].clientX - tradeSwipeRef.current.x;
+            const dy = Math.abs(e.changedTouches[0].clientY - tradeSwipeRef.current.y);
+            tradeSwipeRef.current = null;
+            if (Math.abs(dx) < 48 || Math.abs(dx) < dy * 1.4) return;
+            const unlockedTabs: MarketTradeTab[] = [
+              'spot',
+              ...(futuresUnlocked ? (['futures'] as MarketTradeTab[]) : []),
+              ...(optionsUnlocked ? (['options'] as MarketTradeTab[]) : []),
+            ];
+            if (unlockedTabs.length < 2) return;
+            const curIdx = unlockedTabs.indexOf(effectiveMarketTab);
+            if (curIdx < 0) return;
+            const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
+            if (nextIdx >= 0 && nextIdx < unlockedTabs.length) {
+              onSetMarketTab(unlockedTabs[nextIdx]);
+            }
+          }}
           className="w-full grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[#070a12] border border-slate-800/80"
         >
           <button
@@ -2115,33 +2202,44 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </div>
             )}
 
-            {/* Quick 25/50/75/ALL-IN Presets */}
+            {/* Quick 25/50/75/ALL-IN Presets with Active Selection Feedback */}
             <div className="grid grid-cols-4 gap-1" data-tour="market-pct">
-              {[0.25, 0.5, 0.75, 1].map((frac) => (
-                <button
-                  key={frac}
-                  type="button"
-                  onClick={() => {
-                    const next = Number((maxSpotQty * frac).toFixed(6));
-                    if (frac === 1 && !tourSandboxActive) {
-                      setConfirm({
-                        title: t.confirmAllInTitle,
-                        body: t.confirmAllInBody,
-                        action: () => setSpotQty(next),
-                      });
-                    } else {
-                      setSpotQty(next);
-                    }
-                  }}
-                  className={`h-7 rounded-lg border text-[11px] font-bold font-mono-num transition active:scale-95 ${
-                    frac === 1
-                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                      : 'bg-[#070a12] hover:bg-slate-800 border-slate-700/80 text-slate-200'
-                  }`}
-                >
-                  {frac === 1 ? 'ALL-IN' : `${frac * 100}%`}
-                </button>
-              ))}
+              {[0.25, 0.5, 0.75, 1].map((frac) => {
+                const targetQty = Number((maxSpotQty * frac).toFixed(6));
+                const isSelected =
+                  maxSpotQty > 0 &&
+                  clampedSpotQty > 0 &&
+                  Math.abs(clampedSpotQty - targetQty) <= Math.max(0.00001, maxSpotQty * 0.015);
+                return (
+                  <button
+                    key={frac}
+                    type="button"
+                    onClick={() => {
+                      playSfx?.('toggle');
+                      if (frac === 1 && !tourSandboxActive) {
+                        setConfirm({
+                          title: t.confirmAllInTitle,
+                          body: t.confirmAllInBody,
+                          action: () => setSpotQty(targetQty),
+                        });
+                      } else {
+                        setSpotQty(targetQty);
+                      }
+                    }}
+                    className={`h-8 rounded-lg border text-[11px] font-bold font-mono-num transition active:scale-95 ${
+                      isSelected
+                        ? spotSide === 'buy'
+                          ? 'bg-emerald-500/30 border-emerald-300 text-emerald-100 shadow-sm shadow-emerald-500/20'
+                          : 'bg-rose-500/30 border-rose-300 text-rose-100 shadow-sm shadow-rose-500/20'
+                        : frac === 1
+                          ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                          : 'bg-[#070a12] hover:bg-slate-800 border-slate-700/80 text-slate-200'
+                    }`}
+                  >
+                    {frac === 1 ? 'ALL-IN' : `${frac * 100}%`}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Crisp Single-Line Meta + Full-Width Primary CTA */}
@@ -2566,7 +2664,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           onClick={(e) => e.target === e.currentTarget && setCoinPickerOpen(false)}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl">
+          <SwipeSheet
+            onClose={() => setCoinPickerOpen(false)}
+            className="w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl"
+          >
             <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-sm text-white">{t.selectCoinTitle}</span>
@@ -2758,7 +2859,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 });
               })()}
             </div>
-          </div>
+          </SwipeSheet>
         </div>
       )}
 
@@ -2768,7 +2869,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           onClick={(e) => e.target === e.currentTarget && setMarketGuideOpen(false)}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl">
+          <SwipeSheet
+            onClose={() => setMarketGuideOpen(false)}
+            className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl"
+          >
             <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/40 text-sky-300 flex items-center justify-center shrink-0">
@@ -2977,7 +3081,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 {state.lang === 'en' ? 'Got it, back to chart' : 'Понятно, к графику'}
               </button>
             </div>
-          </div>
+          </SwipeSheet>
         </div>
       )}
     </div>

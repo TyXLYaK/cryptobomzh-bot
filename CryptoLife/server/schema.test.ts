@@ -1160,7 +1160,142 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(simLoopSrc.includes('seasonRanksRef')).toBe(true);
     expect(serverSrc.includes('Array.isArray(snap?.seasonMedals)')).toBe(true);
   });
+
+  test('Supabase Edge Function game-api passes TypeScript undefined-symbol and call-signature static check', async () => {
+    const proc = Bun.spawnSync(
+      [
+        'npx',
+        'tsc',
+        '--ignoreConfig',
+        '--noEmit',
+        '--target',
+        'es2022',
+        '--module',
+        'esnext',
+        '--moduleResolution',
+        'bundler',
+        '--skipLibCheck',
+        '--lib',
+        'es2022,dom',
+        'supabase/functions/game-api/index.ts',
+      ],
+      { cwd: new URL('..', import.meta.url).pathname }
+    );
+    const out = `${proc.stdout.toString()}\n${proc.stderr.toString()}`;
+    const criticalErrors = out
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => /error TS(2304|2552|2554|2454|2448|2551|2345|2349|2351):/.test(l))
+      .filter((l) => !l.includes("Cannot find name 'Deno'"))
+      .filter((l) => !l.includes("Cannot find module 'https://"));
+    expect(criticalErrors).toEqual([]);
+  }, 20_000);
+
+  test('500-error Telegram alerts, offline retention pushes, LiveOps analytics, DM in-game highlighting, and lazy splits stay in sync', async () => {
+    const [serverSrc, edgeSrc, adminModalSrc, headerSrc, appSrc, socialSyncSrc] = await Promise.all([
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/HeaderBar.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+    ]);
+
+    // 1. 500-error Telegram alerts wired on both RU and EU
+    expect(serverSrc.includes('[RU 500 ALERT]')).toBe(true);
+    expect(serverSrc.includes('void notifyAdminsServerError(`${req.method} ${path}`, err);')).toBe(true);
+    expect(edgeSrc.includes('[EU 500 ALERT]')).toBe(true);
+    expect(edgeSrc.includes('void notifyAdminsServerError(`${request.method} ${action}`, error);')).toBe(true);
+
+    // 2. Offline retention sweeps (streak / energy / season) on RU cron + EU admin/cron endpoints
+    expect(serverSrc.includes('runOfflineRetentionSweep')).toBe(true);
+    expect(serverSrc.includes("path === '/api/admin/run-retention-pushes'")).toBe(true);
+    expect(edgeSrc.includes('runEfOfflineRetentionSweep')).toBe(true);
+    expect(edgeSrc.includes("action === 'admin/run-retention-pushes'")).toBe(true);
+    expect(edgeSrc.includes("action === 'cron/retention-pushes'")).toBe(true);
+
+    // 3. Expanded LiveOps analytics (DAU/WAU, D1/D7 retention, ads, Stars, PRO) on RU, EU, and AdminPanel
+    expect(serverSrc.includes('retentionD1Pct')).toBe(true);
+    expect(serverSrc.includes('starsSpentTotal')).toBe(true);
+    expect(edgeSrc.includes('retentionD1Pct')).toBe(true);
+    expect(edgeSrc.includes('starsSpentTotal')).toBe(true);
+    expect(adminModalSrc.includes('liveOps.dau')).toBe(true);
+    expect(adminModalSrc.includes('liveOps.retentionD1Pct')).toBe(true);
+    expect(adminModalSrc.includes('handleRunRetentionPushes')).toBe(true);
+
+    // 4. Intrusive Telegram bot DM pushes removed; prominent in-game DM highlighting active
+    expect(serverSrc.includes('💬 Новое сообщение от')).toBe(false);
+    expect(edgeSrc.includes('💬 Новое сообщение от')).toBe(false);
+    expect(headerSrc.includes("unreadDmCount > 0 ? (en ? 'DM' : 'ЛС')")).toBe(true);
+    expect(appSrc.includes('dmBannerDismissedCount')).toBe(true);
+    expect(socialSyncSrc.includes('💌 Новое ЛС от')).toBe(true);
+
+    // 5. Heavy secondary screens lazy-loaded to shrink initial bundle
+    expect(appSrc.includes("const MarketPanel = lazyRetry(")).toBe(true);
+    expect(appSrc.includes("const WebAuthModal = lazyRetry(")).toBe(true);
+    expect(appSrc.includes("const PortfolioSidebar = lazyRetry(")).toBe(true);
+  });
+
+  test('UX polish: scroll-compact mobile header, swipeable More bottom sheet, toast stack, celebration burst, Android Back button, Season Pass sticky claim, and skeletons', async () => {
+    const [headerSrc, navSrc, appSrc, passSrc, nextStepSrc, socialSrc, cssSrc] = await Promise.all([
+      readFile(new URL('../src/components/HeaderBar.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/NextStepCard.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/index.css', import.meta.url), 'utf8'),
+    ]);
+
+    // 1. Mobile scroll-compact HUD
+    expect(headerSrc.includes('scrolledCompact')).toBe(true);
+    expect(headerSrc.includes('isCompactHud')).toBe(true);
+
+    // 2. Swipeable More bottom sheet + numeric reward count badge
+    expect(navSrc.includes('moreAlertCount')).toBe(true);
+    expect(navSrc.includes('sheetDragStartYRef')).toBe(true);
+    expect(navSrc.includes('rounded-t-3xl')).toBe(true);
+
+    // 3. Multi-toast semantic stack + celebration spark bursts + Android Back / Escape handling
+    expect(appSrc.includes('const [toasts, setToasts]')).toBe(true);
+    expect(appSrc.includes('triggerCelebration')).toBe(true);
+    expect(appSrc.includes('celebration-spark')).toBe(true);
+    expect(appSrc.includes("import('@capacitor/app')")).toBe(true);
+    expect(appSrc.includes("e.key !== 'Escape'")).toBe(true);
+
+    // 4. Season Pass non-truncated heading + sticky mobile Claim All bar
+    expect(passSrc.includes('Забрать все награды')).toBe(true);
+    expect(passSrc.includes('sticky bottom-[calc(64px+env(safe-area-inset-bottom))]')).toBe(true);
+
+    // 5. Home goal compass Season Pass reward shortcut
+    expect(nextStepSrc.includes('claimablePassCount')).toBe(true);
+    expect(nextStepSrc.includes('ptsToNextPass')).toBe(true);
+
+    // 6. Leaderboard shimmer skeletons & reduced-motion CSS compliance
+    expect(socialSrc.includes('loadingLiveTop')).toBe(true);
+    expect(socialSrc.includes('skeleton-shimmer')).toBe(true);
+    expect(cssSrc.includes('.sheet-enter')).toBe(true);
+    expect(cssSrc.includes('.toast-enter')).toBe(true);
+    expect(cssSrc.includes('.celebration-spark')).toBe(true);
+    expect(cssSrc.includes('.skeleton-shimmer')).toBe(true);
+
+    // 7. Universal SwipeSheet bottom-sheet gesture across mobile modals + Market mobile decluttering
+    const [swipeSheetSrc, modalsSrc, playerProfileSrc, supportSrc, marketSrc] = await Promise.all([
+      readFile(new URL('../src/components/SwipeSheet.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SupportModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
+    ]);
+
+    expect(swipeSheetSrc.includes('export const SwipeSheet')).toBe(true);
+    expect(swipeSheetSrc.includes('canStartDragFromTarget')).toBe(true);
+    expect(modalsSrc.includes("import { SwipeSheet } from './SwipeSheet'")).toBe(true);
+    expect(modalsSrc.split('<SwipeSheet').length - 1).toBeGreaterThanOrEqual(8);
+    expect(playerProfileSrc.includes('<SwipeSheet')).toBe(true);
+    expect(supportSrc.includes('<SwipeSheet')).toBe(true);
+    expect(marketSrc.includes('<SwipeSheet')).toBe(true);
+    expect(marketSrc.includes('proChartToolsOpen')).toBe(true);
+    expect(marketSrc.includes('tradeSwipeRef')).toBe(true);
+  });
 });
-
-
-

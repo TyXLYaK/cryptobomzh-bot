@@ -495,18 +495,20 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
                   : `Сезонный пропуск #${seasonClock.seasonNumber}`}
               </h2>
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300 font-mono-num">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-300 font-mono-num">
               <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
                 {isEn
                   ? `${seasonClock.daysLeft}d ${seasonClock.hoursLeft}h left`
                   : `Осталось ${seasonClock.daysLeft}д ${seasonClock.hoursLeft}ч`}
               </span>
-              <span className="text-slate-400">
-                {isEn ? `Tier ${reachedCount}/${TOTAL_TIERS}` : `Уровень ${reachedCount}/${TOTAL_TIERS}`}
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span className="text-slate-300 font-semibold">
+                {isEn ? `Tier ${reachedCount}/${TOTAL_TIERS}` : `Ур. ${reachedCount}/${TOTAL_TIERS}`}
               </span>
+              <span aria-hidden="true" className="text-slate-600">·</span>
               <span className="text-emerald-300 font-bold">
-                {seasonPoints.toLocaleString('en-US')} / {MAX_PASS_PTS_STR} pts
+                {seasonPoints.toLocaleString('en-US')} pts
               </span>
             </div>
           </div>
@@ -620,10 +622,13 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
       <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
         {/* Track Controls */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="text-xs sm:text-sm font-extrabold text-white truncate">
-              {isEn ? '30 Tiers · Standard & PRO' : '30 уровней · Стандартный и PRO'}
+            <span className="text-xs sm:text-sm font-extrabold text-white whitespace-nowrap">
+              {isEn ? '30 Tiers' : '30 уровней'}
+              <span className="hidden sm:inline text-slate-400 font-semibold">
+                {isEn ? ' · Standard & PRO' : ' · Стандарт и PRO'}
+              </span>
             </span>
           </div>
 
@@ -693,6 +698,24 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
           <span>{isEn ? 'Leagues & Top →' : 'Лиги и Топ →'}</span>
         </button>
       </div>
+
+      {/* Thumb-zone sticky Claim All bar on mobile when rewards are ready */}
+      {claimableCount > 0 && (
+        <div className="lg:hidden sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 pt-1">
+          <button
+            type="button"
+            onClick={onClaimAll}
+            className="w-full min-h-[46px] px-4 rounded-2xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 hover:brightness-105 text-slate-950 text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(16,185,129,0.4)] transition active:scale-[0.98]"
+          >
+            <Gift className="w-4 h-4 shrink-0" />
+            <span>
+              {isEn
+                ? `Claim All Ready Rewards (${claimableCount})`
+                : `Забрать все награды (${claimableCount})`}
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

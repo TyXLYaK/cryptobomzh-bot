@@ -1357,6 +1357,7 @@ const resendApiKey = (Deno.env.get('RESEND_API_KEY') || '').trim();
 const fcmServiceAccountRaw = (Deno.env.get('FCM_SERVICE_ACCOUNT_JSON') || '').trim();
 const supportWebhookUrl = (Deno.env.get('SUPPORT_WEBHOOK_URL') || '').trim();
 const supportWebhookSecret = (Deno.env.get('SUPPORT_WEBHOOK_SECRET') || '').trim();
+const cronSecret = (Deno.env.get('CRON_SECRET') || '').trim();
 const adminUserIds = new Set(
   (Deno.env.get('ADMIN_USER_IDS') || '')
     .split(',')
@@ -4420,6 +4421,193 @@ async function notifyPlayerViaTelegramBot(
   await callTelegramApi('sendMessage', payload).catch(() => null);
 }
 
+const efErrorAlertCooldowns = new Map<string, number>();
+
+async function notifyAdminsServerError(routeLabel: string, err: unknown): Promise<void> {
+  if (!botToken || adminUserIds.size === 0) return;
+  const rawMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err || 'unknown_error');
+  const safeMsg = rawMsg.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240);
+  const sig = `${routeLabel}:${safeMsg.slice(0, 60)}`;
+  const nowMs = Date.now();
+  const prevAt = efErrorAlertCooldowns.get(sig) || 0;
+  if (nowMs - prevAt < 5 * 60_000) return;
+  if (efErrorAlertCooldowns.size > 200) {
+    const cutoff = nowMs - 10 * 60_000;
+    for (const [k, ts] of efErrorAlertCooldowns.entries()) {
+      if (ts < cutoff) efErrorAlertCooldowns.delete(k);
+    }
+  }
+  efErrorAlertCooldowns.set(sig, nowMs);
+  const alertText =
+    `🚨 [EU 500 ALERT]\n` +
+    `Route: ${routeLabel.slice(0, 100)}\n` +
+    `Error: ${safeMsg}\n` +
+    `UTC: ${new Date(nowMs).toISOString().slice(0, 19)}Z`;
+  const tgAdmins = Array.from(adminUserIds).filter((aid) => aid > 0 && aid < 9_000_000_000_000);
+  if (tgAdmins.length === 0) return;
+  await Promise.allSettled(
+    tgAdmins.map((aid) =>
+      callTelegramApi('sendMessage', { chat_id: aid, text: alertText.slice(0, 900) })
+    )
+  ).catch(() => null);
+}
+
+async function runEfOfflineRetentionSweep(nowMs = Date.now()): Promise<{
+  ok: true;
+  streakSent: number;
+  energySent: number;
+  seasonSent: number;
+  totalSent: number;
+}> {
+  const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+  const nextSeasonStartMs = SEASON_EPOCH_MS + curSeason * SEASON_DAYS * 86_400_000;
+  const msLeftInSeason = nextSeasonStartMs - nowMs;
+  const isSeasonFinal24h = msLeftInSeason > 0 && msLeftInSeason <= 24 * 3_600_000;
+
+  const isoMinus = (ms: number) => new Date(nowMs - ms).toISOString();
+  const recentCutoff48h = isoMinus(48 * 3_600_000);
+  const recentCutoff24h = isoMinus(24 * 3_600_000);
+  const recentCutoff22h = isoMinus(22 * 3_600_000);
+
+  const { data: recentNotifs } = await db
+    .from('player_notifications')
+    .select('user_id, category, created_at')
+    .in('category', ['retention_streak', 'retention_energy', 'retention_season'])
+    .gte('created_at', recentCutoff48h)
+    .limit(5000);
+
+  const sentStreakRecently = new Set<number>();
+  const sentEnergyRecently = new Set<number>();
+  const sentSeasonRecently = new Set<number>();
+  for (const n of recentNotifs || []) {
+    const uid = Number(n.user_id);
+    if (!Number.isSafeInteger(uid)) continue;
+    const cat = String(n.category || '');
+    const cAt = String(n.created_at || '');
+    if (cat === 'retention_streak' && cAt >= recentCutoff22h) sentStreakRecently.add(uid);
+    if (cat === 'retention_energy' && cAt >= recentCutoff24h) sentEnergyRecently.add(uid);
+    if (cat === 'retention_season') sentSeasonRecently.add(uid);
+  }
+
+  let streakSent = 0;
+  let energySent = 0;
+  let seasonSent = 0;
+
+  // Fetch offline candidates (6h..28h idle) in one query
+  const { data: offlinePlayers } = await db
+    .from('players')
+    .select('user_id, updated_at, tg_notifications_enabled')
+    .eq('is_banned', false)
+    .lte('updated_at', isoMinus(6 * 3_600_000))
+    .gte('updated_at', isoMinus(28 * 3_600_000))
+    .order('updated_at', { ascending: true })
+    .limit(400);
+
+  const eligibleOffline = (offlinePlayers || []).filter(
+    (p: Record<string, unknown>) => p.tg_notifications_enabled !== false
+  );
+  const offlineIds = eligibleOffline
+    .map((p: Record<string, unknown>) => Number(p.user_id))
+    .filter((id: number) => Number.isSafeInteger(id) && id > 0);
+
+  const saveByUid = new Map<number, Record<string, unknown>>();
+  if (offlineIds.length > 0) {
+    const { data: saveRows } = await db
+      .from('saves')
+      .select('user_id, state')
+      .in('user_id', offlineIds);
+    for (const s of saveRows || []) {
+      const uid = Number(s.user_id);
+      const st = acObj(s.state);
+      if (Number.isSafeInteger(uid) && st) saveByUid.set(uid, st);
+    }
+  }
+
+  for (const p of eligibleOffline) {
+    const uid = Number(p.user_id);
+    const updatedMs = Date.parse(String(p.updated_at || ''));
+    if (!Number.isSafeInteger(uid) || !Number.isFinite(updatedMs)) continue;
+    const idleMs = nowMs - updatedMs;
+    const st = saveByUid.get(uid);
+    if (!st) continue;
+
+    // 1) Streak at risk (16..28h offline, dailyStreak >= 1)
+    const streakDays = Math.trunc(Number(st.dailyStreak) || 0);
+    if (
+      streakSent < 60 &&
+      idleMs >= 16 * 3_600_000 &&
+      idleMs <= 28 * 3_600_000 &&
+      streakDays >= 1 &&
+      !sentStreakRecently.has(uid)
+    ) {
+      await notifyPlayerViaTelegramBot(
+        uid,
+        `🔥 Твой стрик (${streakDays} дн.) скоро сгорит! Зайди в CryptoHobo забрать ежедневную награду и сохранить серию.`,
+        '🔥 Забрать награду дня',
+        { category: 'retention_streak', title: '🔥 Стрик скоро сгорит' }
+      );
+      sentStreakRecently.add(uid);
+      streakSent += 1;
+      continue;
+    }
+
+    // 2) Full energy recovered (6..20h offline, saved energy < 70)
+    const savedEnergy = Number(st.energy);
+    if (
+      energySent < 60 &&
+      idleMs >= 6 * 3_600_000 &&
+      idleMs <= 20 * 3_600_000 &&
+      Number.isFinite(savedEnergy) &&
+      savedEnergy < 70 &&
+      !sentEnergyRecently.has(uid)
+    ) {
+      await notifyPlayerViaTelegramBot(
+        uid,
+        '⚡ Энергия и фокус полностью восстановились до 100%! Залетай на биржу CryptoHobo, рынок движется.',
+        '📈 Открыть биржу',
+        { category: 'retention_energy', title: '⚡ Энергия 100%' }
+      );
+      sentEnergyRecently.add(uid);
+      energySent += 1;
+    }
+  }
+
+  // 3) Season ending within 24 hours
+  if (isSeasonFinal24h) {
+    const { data: seasonRows } = await db
+      .from('players')
+      .select('user_id, tg_notifications_enabled')
+      .eq('is_banned', false)
+      .eq('season_number', curSeason)
+      .gt('season_points', 0)
+      .order('season_points', { ascending: false })
+      .limit(120);
+
+    for (const row of seasonRows || []) {
+      if (seasonSent >= 80) break;
+      if (row.tg_notifications_enabled === false) continue;
+      const uid = Number(row.user_id);
+      if (!Number.isSafeInteger(uid) || uid <= 0 || sentSeasonRecently.has(uid)) continue;
+      await notifyPlayerViaTelegramBot(
+        uid,
+        `🏆 До конца Сезона #${curSeason} осталось меньше 24 часов! Успей подняться в рейтинге и забрать награды пропуска.`,
+        '🏆 Открыть рейтинг',
+        { category: 'retention_season', title: `🏆 Финал Сезона #${curSeason}` }
+      );
+      sentSeasonRecently.add(uid);
+      seasonSent += 1;
+    }
+  }
+
+  return {
+    ok: true,
+    streakSent,
+    energySent,
+    seasonSent,
+    totalSent: streakSent + energySent + seasonSent,
+  };
+}
+
 async function efIncrementPlayerMinigameStat(
   targetUserId: number,
   game: 'mafia' | 'battleship',
@@ -5093,6 +5281,17 @@ Deno.serve(async (request) => {
         200,
         origin
       );
+    }
+
+    // --- Scheduled Cron Trigger for Offline Retention Pushes ----------------
+    if (action === 'cron/retention-pushes' && request.method === 'POST') {
+      const provided = (request.headers.get('x-cron-secret') || '').trim();
+      const expected = cronSecret || serviceRoleKey;
+      if (!expected || !provided || !secretMatches(provided, expected)) {
+        return json({ ok: false, error: 'forbidden' }, 403, origin);
+      }
+      const sweep = await runEfOfflineRetentionSweep(Date.now());
+      return json(sweep, 200, origin);
     }
 
     // --- Authoritative global market feed (public read, zero DB load) -------
@@ -10332,15 +10531,6 @@ Deno.serve(async (request) => {
 
       await touchPlayerPresence(userId);
 
-      const senderNick = String(senderRow?.display_name || 'Трейдер').slice(0, 28);
-      const preview = cleanText.length > 110 ? `${cleanText.slice(0, 107)}...` : cleanText;
-      void notifyPlayerViaTelegramBot(
-        peerId,
-        `💬 Новое сообщение от ${senderNick}: ${preview}`,
-        '💬 Открыть чат',
-        { category: 'dm', title: `Сообщение от ${senderNick}` }
-      );
-
       return json(
         {
           ok: true,
@@ -11012,11 +11202,19 @@ Deno.serve(async (request) => {
     if (action === 'admin/sources' && request.method === 'GET') {
       if (!isAdminUser(userId)) return json({ error: 'forbidden' }, 403, origin);
 
-      const { data: playerRows, error: srcErr } = await db
-        .from('players')
-        .select('traffic_source, first_trades_count, net_worth, created_at')
-        .order('created_at', { ascending: false })
-        .limit(5000);
+      const nowMs = Date.now();
+      const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+      const curSeason =
+        Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+
+      const [{ data: playerRows, error: srcErr }, { data: saveRows }] = await Promise.all([
+        db
+          .from('players')
+          .select('traffic_source, first_trades_count, net_worth, created_at, updated_at, daily_ads_date, daily_ads_count')
+          .order('created_at', { ascending: false })
+          .limit(5000),
+        db.from('saves').select('state').limit(5000),
+      ]);
       if (srcErr) throw srcErr;
 
       const buckets = new Map<
@@ -11032,12 +11230,54 @@ Deno.serve(async (request) => {
       >();
 
       let totalUsers = 0;
+      let onlineNow = 0;
+      let dau = 0;
+      let wau = 0;
+      let newToday = 0;
+      let new7d = 0;
+      let d1Base = 0;
+      let d1Retained = 0;
+      let d7Base = 0;
+      let d7Retained = 0;
+      let adsTodayCount = 0;
+
       for (const r of playerRows || []) {
         totalUsers += 1;
         const src = String(r.traffic_source || '').trim() || 'organic';
         const trades = Math.max(0, Math.trunc(Number(r.first_trades_count) || 0));
         const nw = Math.max(0, Number(r.net_worth) || 0);
         const createdAt = String(r.created_at || '');
+        const updatedAt = String(r.updated_at || createdAt);
+        const createdMs = Date.parse(createdAt);
+        const updatedMs = Date.parse(updatedAt);
+
+        if (Number.isFinite(updatedMs)) {
+          const idleMs = nowMs - updatedMs;
+          if (idleMs <= 5 * 60_000) onlineNow += 1;
+          if (idleMs <= 24 * 3_600_000) dau += 1;
+          if (idleMs <= 7 * 86_400_000) wau += 1;
+        }
+        if (Number.isFinite(createdMs)) {
+          const ageMs = nowMs - createdMs;
+          if (ageMs <= 24 * 3_600_000) newToday += 1;
+          if (ageMs <= 7 * 86_400_000) new7d += 1;
+          if (ageMs >= 24 * 3_600_000 && ageMs <= 72 * 3_600_000) {
+            d1Base += 1;
+            if (Number.isFinite(updatedMs) && updatedMs - createdMs >= 20 * 3_600_000) {
+              d1Retained += 1;
+            }
+          }
+          if (ageMs >= 7 * 86_400_000 && ageMs <= 21 * 86_400_000) {
+            d7Base += 1;
+            if (Number.isFinite(updatedMs) && updatedMs - createdMs >= 6 * 86_400_000) {
+              d7Retained += 1;
+            }
+          }
+        }
+        if (String(r.daily_ads_date || '') === todayUtc) {
+          adsTodayCount += Math.max(0, Math.trunc(Number(r.daily_ads_count) || 0));
+        }
+
         const existing = buckets.get(src) || {
           source: src,
           users: 0,
@@ -11056,6 +11296,40 @@ Deno.serve(async (request) => {
         buckets.set(src, existing);
       }
 
+      let starsSpentTotal = 0;
+      let payingUsersCount = 0;
+      let seasonProCount = 0;
+      for (const s of saveRows || []) {
+        const st = acObj(s.state);
+        const don = st ? acObj(st.donate) : null;
+        if (!don) continue;
+        const spent = Math.max(0, Number(don.totalStarsSpent) || 0);
+        if (spent > 0) {
+          starsSpentTotal += spent;
+          payingUsersCount += 1;
+        }
+        if (Math.trunc(Number(don.seasonPassProSeason) || 0) === curSeason) {
+          seasonProCount += 1;
+        }
+      }
+
+      const liveOps = {
+        onlineNow,
+        dau,
+        wau,
+        newToday,
+        new7d,
+        retentionD1Pct: d1Base > 0 ? Math.round((d1Retained / d1Base) * 100) : 0,
+        retentionD1Base: d1Base,
+        retentionD7Pct: d7Base > 0 ? Math.round((d7Retained / d7Base) * 100) : 0,
+        retentionD7Base: d7Base,
+        adsTodayCount,
+        starsSpentTotal: Math.round(starsSpentTotal),
+        payingUsersCount,
+        seasonProCount,
+        seasonNumber: curSeason,
+      };
+
       const sources = Array.from(buckets.values())
         .sort((a, b) => b.users - a.users || b.clickedUsers - a.clickedUsers)
         .slice(0, 50)
@@ -11068,7 +11342,13 @@ Deno.serve(async (request) => {
           lastJoinedAt: b.lastJoinedAt,
         }));
 
-      return json({ ok: true, totalUsers, sources }, 200, origin);
+      return json({ ok: true, totalUsers, sources, liveOps }, 200, origin);
+    }
+
+    if (action === 'admin/run-retention-pushes' && request.method === 'POST') {
+      if (!isAdminUser(userId)) return json({ ok: false, error: 'forbidden' }, 403, origin);
+      const sweep = await runEfOfflineRetentionSweep(Date.now());
+      return json(sweep, 200, origin);
     }
 
     // --- Real Player-to-Player (P2P) Exchange Routes ------------------------
@@ -15806,6 +16086,7 @@ Deno.serve(async (request) => {
     return json({ error: 'not_found' }, 404, origin);
   } catch (error) {
     console.error('[game-api]', error);
+    void notifyAdminsServerError(`${request.method} ${action}`, error);
     return json({ error: 'internal_error' }, 500, origin);
   }
 });

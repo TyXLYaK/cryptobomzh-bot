@@ -10,6 +10,7 @@ import {
   getLeagueProgress,
 } from '../utils/gameEngine';
 import { AvatarDisplay } from './AvatarDisplay';
+import { SwipeSheet } from './SwipeSheet';
 
 interface PlayerProfileModalProps {
   open: boolean;
@@ -109,7 +110,10 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full sm:max-w-md max-h-[86vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md max-h-[86vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+      >
         {/* Top Bar */}
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="font-bold text-sm text-white flex items-center gap-2 min-w-0">
@@ -483,7 +487,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };

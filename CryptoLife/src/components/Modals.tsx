@@ -74,6 +74,7 @@ import {
 import { RoadmapPanel } from './NextStepCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { BoostVaultPanel } from './BoostVaultPanel';
+import { SwipeSheet } from './SwipeSheet';
 import { computeTraderStats } from '../utils/traderStats';
 import { getVaultBadgeCount } from '../core/boostVault';
 import { PREMIUM_AVATARS } from '../core/donate';
@@ -572,7 +573,10 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md max-h-[84vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md max-h-[84vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+      >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <HelpCircle className="w-4 h-4 text-sky-300" />
@@ -643,7 +647,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, lang, onClose, onRep
             </div>
           </div>
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };
@@ -747,7 +751,10 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+      >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <User className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -1220,7 +1227,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
             </>
           )}
         </div>
-      </div>
+      </SwipeSheet>
 
       {/* Layered Profile Style Overlay (Avatar / Avatar Frame / Message Frame) */}
       {customizeOpen && (() => {
@@ -1697,9 +1704,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm safe-pt flex items-center justify-center p-3"
+      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm safe-pt flex items-end sm:items-center justify-center p-0 sm:p-3"
     >
-      <div className="w-full max-w-[360px] max-h-[84dvh] rounded-2xl bg-[#0e1320] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-[380px] max-h-[86dvh] rounded-t-3xl sm:rounded-2xl bg-[#0e1320] border border-slate-700/90 shadow-2xl flex flex-col overflow-hidden"
+      >
         {/* Compact Header */}
         <div className="px-3.5 py-2.5 bg-[#080b14] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2">
@@ -2026,7 +2036,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           )}
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };
@@ -2089,7 +2099,10 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+      >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -2476,7 +2489,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };
@@ -2509,7 +2522,10 @@ export const RoadmapModal: React.FC<RoadmapModalProps> = ({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-lg max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-lg max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+      >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Compass className="w-4 h-4 text-emerald-400" />
@@ -2534,7 +2550,7 @@ export const RoadmapModal: React.FC<RoadmapModalProps> = ({
             }}
           />
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };
@@ -2580,7 +2596,10 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full sm:max-w-xs rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 overflow-hidden shadow-2xl">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-xs rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 overflow-hidden shadow-2xl"
+      >
         <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="relative w-10 h-10 shrink-0">
@@ -2677,7 +2696,7 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
             </p>
           )}
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };
@@ -2805,7 +2824,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md h-[82vh] sm:h-[560px] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md h-[82vh] sm:h-[560px] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+      >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="font-bold text-sm text-white flex items-center gap-2 min-w-0">
@@ -3481,7 +3503,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             </button>
           </form>
         )}
-      </div>
+      </SwipeSheet>
     </div>
   );
 };
@@ -3736,7 +3758,10 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-md max-h-[85vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden"
+      >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Wallet className="w-4 h-4 text-emerald-400" />
@@ -3928,7 +3953,7 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
             </>
           )}
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };

@@ -1409,11 +1409,18 @@ export function useSocialSync({
 
       const prevMap = prevDmUnreadMapRef.current;
       if (prevMap !== null) {
-        const hasNewIncoming = adjustedThreads.some(
+        const newestIncoming = adjustedThreads.find(
           (th) => th.unreadCount > (prevMap.get(th.peerId) ?? 0)
         );
-        if (hasNewIncoming) {
+        if (newestIncoming) {
           playSfx('dm_notify');
+          const senderLabel = (newestIncoming.nick || 'Trader').slice(0, 22);
+          const snippet = (newestIncoming.lastText || '').trim().slice(0, 48);
+          notify(
+            stateRef.current.lang === 'en'
+              ? `💌 New DM from ${senderLabel}${snippet ? `: ${snippet}` : ''}`
+              : `💌 Новое ЛС от ${senderLabel}${snippet ? `: ${snippet}` : ''}`
+          );
         }
       }
       prevDmUnreadMapRef.current = new Map(

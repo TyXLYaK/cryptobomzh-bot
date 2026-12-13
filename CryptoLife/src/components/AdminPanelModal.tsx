@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  BellRing,
   CheckCircle2,
   Coins,
   Copy,
@@ -22,7 +23,11 @@ import {
   X,
 } from 'lucide-react';
 import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
-import { buildTrafficCampaignLink, type AdminTrafficSourceRow } from '../core/attribution';
+import {
+  buildTrafficCampaignLink,
+  type AdminLiveOpsSummary,
+  type AdminTrafficSourceRow,
+} from '../core/attribution';
 import {
   getSupportCategoryDef,
   SUPPORT_CATEGORIES,
@@ -41,6 +46,7 @@ import {
   fetchAdminTrafficSources,
   grantAdminRewards,
   reconcileLeaderboardAdmin,
+  runAdminRetentionPushes,
   toggleAdminPromo,
   updateAdminSupportTicket,
   type AdminPromoRecord,
@@ -114,9 +120,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [selectedClothing, setSelectedClothing] = useState('cloth_tux');
 
   const [sources, setSources] = useState<AdminTrafficSourceRow[]>([]);
+  const [liveOps, setLiveOps] = useState<AdminLiveOpsSummary | null>(null);
   const [totalTrackedUsers, setTotalTrackedUsers] = useState(0);
   const [loadingSources, setLoadingSources] = useState(false);
   const [sourcesError, setSourcesError] = useState(false);
+  const [retentionBusy, setRetentionBusy] = useState(false);
   const [campaignSlugInput, setCampaignSlugInput] = useState('adsgram_1');
   const [copiedCampaignLink, setCopiedCampaignLink] = useState(false);
 
@@ -158,6 +166,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       if (res) {
         setSources(res.sources);
         setTotalTrackedUsers(res.totalUsers);
+        setLiveOps(res.liveOps ?? null);
       } else {
         setSourcesError(true);
       }
@@ -165,6 +174,29 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setLoadingSources(false);
     }
   }, []);
+
+  const handleRunRetentionPushes = async () => {
+    setRetentionBusy(true);
+    setFeedback(null);
+    try {
+      const res = await runAdminRetentionPushes();
+      if (res.ok) {
+        setFeedback({
+          ok: true,
+          text: isEn
+            ? `Retention pushes sent: ${res.totalSent ?? 0} (streak ${res.streakSent ?? 0}, energy ${res.energySent ?? 0}, season ${res.seasonSent ?? 0})`
+            : `Оффлайн-пуши отправлены: ${res.totalSent ?? 0} (стрик ${res.streakSent ?? 0}, энергия ${res.energySent ?? 0}, сезон ${res.seasonSent ?? 0})`,
+        });
+      } else {
+        setFeedback({
+          ok: false,
+          text: `${isEn ? 'Error' : 'Ошибка'}: ${res.error || 'failed'}`,
+        });
+      }
+    } finally {
+      setRetentionBusy(false);
+    }
+  };
 
   const loadPromos = useCallback(async () => {
     setLoadingPromos(true);
@@ -326,7 +358,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{isEn ? 'Traffic' : 'Трафик'}</span>
+            <span className="truncate">{isEn ? 'Analytics' : 'Аналитика'}</span>
           </button>
           <button
             type="button"
@@ -672,6 +704,118 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
               return (
                 <div className="space-y-3">
+                  {/* LiveOps Activity, Retention & Monetization Dashboard */}
+                  {liveOps && (
+                    <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <BarChart3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <span>{isEn ? 'LiveOps & Monetization' : 'Активность, удержание и доход'}</span>
+                        </span>
+                        <span className="text-[10px] font-mono-num text-slate-400">
+                          {isEn ? `Season #${liveOps.seasonNumber}` : `Сезон #${liveOps.seasonNumber}`}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        <div className="rounded-xl bg-slate-900/80 border border-slate-800/80 px-2 py-2 text-center">
+                          <div className="text-[10px] text-slate-400">{isEn ? 'Online' : 'Онлайн'}</div>
+                          <div className="text-sm font-extrabold font-mono-num text-emerald-300">
+                            {liveOps.onlineNow}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-900/80 border border-slate-800/80 px-2 py-2 text-center">
+                          <div className="text-[10px] text-slate-400">DAU 24ч</div>
+                          <div className="text-sm font-extrabold font-mono-num text-sky-300">
+                            {liveOps.dau}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-900/80 border border-slate-800/80 px-2 py-2 text-center">
+                          <div className="text-[10px] text-slate-400">WAU 7д</div>
+                          <div className="text-sm font-extrabold font-mono-num text-indigo-300">
+                            {liveOps.wau}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-900/80 border border-slate-800/80 px-2 py-2 text-center">
+                          <div className="text-[10px] text-slate-400">{isEn ? 'New 24h' : 'Новых 24ч'}</div>
+                          <div className="text-sm font-extrabold font-mono-num text-amber-300">
+                            +{liveOps.newToday}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-2.5 py-2 flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] text-slate-400">Retention D1</div>
+                            <div className="text-[10px] text-slate-500 font-mono-num">
+                              {isEn ? `cohort: ${liveOps.retentionD1Base}` : `база: ${liveOps.retentionD1Base}`}
+                            </div>
+                          </div>
+                          <div className="text-base font-extrabold font-mono-num text-emerald-300">
+                            {liveOps.retentionD1Pct}%
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-2.5 py-2 flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] text-slate-400">Retention D7</div>
+                            <div className="text-[10px] text-slate-500 font-mono-num">
+                              {isEn ? `cohort: ${liveOps.retentionD7Base}` : `база: ${liveOps.retentionD7Base}`}
+                            </div>
+                          </div>
+                          <div className="text-base font-extrabold font-mono-num text-sky-300">
+                            {liveOps.retentionD7Pct}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-2 py-1.5 text-center">
+                          <div className="text-[10px] text-slate-400">{isEn ? 'Ads 24h' : 'Реклама'}</div>
+                          <div className="text-xs font-extrabold font-mono-num text-emerald-200">
+                            {liveOps.adsTodayCount}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-2 py-1.5 text-center">
+                          <div className="text-[10px] text-slate-400">Stars ★</div>
+                          <div className="text-xs font-extrabold font-mono-num text-amber-300">
+                            {liveOps.starsSpentTotal.toLocaleString('en-US')}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-2 py-1.5 text-center">
+                          <div className="text-[10px] text-slate-400">{isEn ? 'Payers' : 'Платящих'}</div>
+                          <div className="text-xs font-extrabold font-mono-num text-fuchsia-300">
+                            {liveOps.payingUsersCount}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-2 py-1.5 text-center">
+                          <div className="text-[10px] text-slate-400">PRO</div>
+                          <div className="text-xs font-extrabold font-mono-num text-amber-200">
+                            {liveOps.seasonProCount}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={retentionBusy}
+                        onClick={() => void handleRunRetentionPushes()}
+                        className="w-full min-h-[38px] px-3 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/45 text-indigo-200 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        {retentionBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <BellRing className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {isEn
+                            ? 'Run offline retention pushes (streak / energy / season)'
+                            : 'Отправить оффлайн-пуши возврата (стрик / энергия / сезон)'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Link Builder */}
                   <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">

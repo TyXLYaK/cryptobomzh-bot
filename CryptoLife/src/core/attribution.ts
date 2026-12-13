@@ -7,10 +7,28 @@ export interface AdminTrafficSourceRow {
   lastJoinedAt: string;
 }
 
+export interface AdminLiveOpsSummary {
+  onlineNow: number;
+  dau: number;
+  wau: number;
+  newToday: number;
+  new7d: number;
+  retentionD1Pct: number;
+  retentionD1Base: number;
+  retentionD7Pct: number;
+  retentionD7Base: number;
+  adsTodayCount: number;
+  starsSpentTotal: number;
+  payingUsersCount: number;
+  seasonProCount: number;
+  seasonNumber: number;
+}
+
 export interface AdminTrafficSourcesResponse {
   ok: boolean;
   totalUsers: number;
   sources: AdminTrafficSourceRow[];
+  liveOps?: AdminLiveOpsSummary;
 }
 
 /**

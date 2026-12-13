@@ -85,6 +85,11 @@ export default defineConfig(() => {
                 test: /node_modules[\\/]lucide-react[\\/]/,
                 priority: 10,
               },
+              {
+                name: 'motion-vendor',
+                test: /node_modules[\\/](motion|framer-motion)[\\/]/,
+                priority: 15,
+              },
             ],
           },
         },

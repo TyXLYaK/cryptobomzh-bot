@@ -90,10 +90,36 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const en = state.lang === 'en';
   const [expanded, setExpanded] = useState(false);
   const [quickVaultOpen, setQuickVaultOpen] = useState(false);
+  const [scrolledCompact, setScrolledCompact] = useState(false);
   const [stageImgFailed, setStageImgFailed] = useState(false);
   const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
   const prevBalanceRef = useRef(state.balance);
   const isExpanded = expanded || forceExpanded;
+  const isCompactHud = scrolledCompact && !isExpanded && !quickVaultOpen;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let rafId: number | null = null;
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (window.innerWidth >= 1024) {
+          setScrolledCompact(false);
+          return;
+        }
+        const y = window.scrollY || document.documentElement.scrollTop || 0;
+        setScrolledCompact((prev) => (prev ? y > 28 : y > 82));
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   useEffect(() => {
     const diff = state.balance - prevBalanceRef.current;
@@ -222,8 +248,93 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       }sticky top-0 inset-x-0 z-30 w-full bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
     >
       <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-1.5 pb-2 space-y-1.5">
+        {/* Ultra-compact 1-row mobile HUD when scrolled down (reclaims ~68px of screen height) */}
+        {isCompactHud && (
+          <div className="lg:hidden flex items-center justify-between gap-1.5 min-h-[36px]">
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              aria-label={en ? 'Player profile' : 'Профиль игрока'}
+              className={`relative w-7 h-7 rounded-lg bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 active:scale-95 transition ${cosmetic.ringClass}`}
+            >
+              <AvatarDisplay avatar={state.avatar} emojiClassName="text-sm" alt={playerName} />
+            </button>
+
+            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+              <span
+                className={`text-xs font-extrabold font-mono-num truncate tabular-nums transition-colors ${
+                  balFlash === 'up'
+                    ? 'text-emerald-300 stat-pop'
+                    : balFlash === 'down'
+                      ? 'text-rose-300 stat-pop'
+                      : 'text-emerald-400'
+                }`}
+              >
+                {formatUsd(state.balance)}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setQuickVaultOpen(true)}
+                className="inline-flex items-center gap-0.5 text-[11px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0"
+                title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
+              >
+                <span aria-hidden="true">⚡</span>
+                <span>{focusVal}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setQuickVaultOpen(true)}
+                className={`inline-flex items-center gap-0.5 text-[11px] font-mono-num font-bold active:scale-95 shrink-0 ${
+                  m.stressTier === 'tilt'
+                    ? 'text-rose-400'
+                    : m.stressTier === 'panicked'
+                      ? 'text-orange-300'
+                      : m.stressTier === 'tense'
+                        ? 'text-amber-300'
+                        : 'text-sky-300'
+                }`}
+                title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
+              >
+                <span aria-hidden="true">🧠</span>
+                <span>{stressVal}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenChat}
+                aria-label={t.chatTitle}
+                className={`relative h-7 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+                  unreadDmCount > 0
+                    ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 border-amber-400/80 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.4)]'
+                    : 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200'
+                }`}
+              >
+                <MessageSquare className={`w-3 h-3 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
+                {unreadDmCount > 0 && (
+                  <span className="font-mono-num text-[10px] font-extrabold text-amber-200">
+                    {unreadDmCount > 9 ? '9+' : unreadDmCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setScrolledCompact(false)}
+                aria-label={en ? 'Show full header' : 'Показать полную шапку'}
+                className="h-7 w-7 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 flex items-center justify-center active:scale-95 transition"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Row 1: Character + day/time + quick actions + expand toggle */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className={`${isCompactHud ? 'hidden lg:flex ' : 'flex '}items-center gap-1.5 sm:gap-2 min-w-0`}>
           <button
             type="button"
             onClick={onOpenProfile}
@@ -290,7 +401,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onClick={onOpenTour}
               title={t.tourBtn}
               aria-label={t.tourBtn}
-              className="h-8 w-7 sm:w-auto sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+              className={`h-8 w-7 sm:w-auto sm:px-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+                state.tutorialDone
+                  ? 'bg-slate-900/70 hover:bg-slate-800 border-slate-700/70 text-slate-400 hover:text-slate-200'
+                  : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/35 text-sky-200'
+              }`}
             >
               <HelpCircle className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.tourBtn}</span>
@@ -299,19 +414,24 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               onClick={onOpenChat}
-              title={t.chatTitle}
+              title={unreadDmCount > 0 ? (en ? `Direct messages (${unreadDmCount})` : `Личные сообщения (${unreadDmCount})`) : t.chatTitle}
               aria-label={t.chatTitle}
               className={`relative h-8 px-2 sm:px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
                 unreadDmCount > 0
-                  ? 'bg-emerald-500/18 hover:bg-emerald-500/28 border-emerald-400/65 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.28)]'
+                  ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 hover:from-amber-500/35 hover:to-fuchsia-500/35 border-amber-400/80 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
                   : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/35 text-indigo-200'
               }`}
             >
-              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[11px] sm:text-xs font-bold">{en ? 'Chat' : 'Чат'}</span>
+              {unreadDmCount > 0 && (
+                <span className="pointer-events-none absolute -inset-0.5 rounded-lg border border-amber-300/60 animate-pulse" />
+              )}
+              <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
+              <span className="text-[11px] sm:text-xs font-bold">
+                {unreadDmCount > 0 ? (en ? 'DM' : 'ЛС') : en ? 'Chat' : 'Чат'}
+              </span>
               {unreadDmCount > 0 ? (
                 <span
-                  className="absolute -top-1 -right-1 min-w-[15px] h-3.5 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_8px_rgba(52,211,153,0.85)] animate-pulse"
+                  className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white ring-2 ring-amber-300/90 text-[9px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_10px_rgba(244,63,94,0.9)] animate-bounce"
                   aria-label={en ? 'Unread direct messages' : 'Непрочитанные личные сообщения'}
                 >
                   {unreadDmCount > 9 ? '9+' : unreadDmCount}
@@ -386,7 +506,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {/* Row 2: Crisp 3-column Balance, Focus & Stress HUD strip */}
         <div
           data-tour="header-stats"
-          className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden"
+          className={`${isCompactHud ? 'hidden lg:grid ' : 'grid '}grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden`}
         >
           {/* Column 1: Balance, Stars & Rent */}
           <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">
@@ -465,7 +585,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </span>
               </span>
               {vault.energyPool > 0 && (
-                <span className="text-[9.5px] font-mono-num font-bold text-amber-300 shrink-0 leading-none">
+                <span className="px-1 py-[1px] rounded bg-amber-400/15 border border-amber-400/40 text-[9px] font-mono-num font-extrabold text-amber-200 shrink-0 leading-none">
                   +{vault.energyPool}
                 </span>
               )}
@@ -541,7 +661,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </span>
               </span>
               {vault.antistressPool > 0 && (
-                <span className="text-[9.5px] font-mono-num font-bold text-sky-300 shrink-0 leading-none">
+                <span className="px-1 py-[1px] rounded bg-sky-400/15 border border-sky-400/40 text-[9px] font-mono-num font-extrabold text-sky-200 shrink-0 leading-none">
                   -{vault.antistressPool}
                 </span>
               )}

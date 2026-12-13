@@ -140,7 +140,8 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   const hasClanAlert =
     unlockedFeatures.clans &&
     (pendingClanInvitesCount > 0 || (inClan && (state.unreadClanChat || unreadClanAnn)));
-  const hasMoreAlert = readyTotalCount > 0 || claimableReferralCount > 0 || claimablePassCount > 0;
+  const moreAlertCount = readyTotalCount + claimableReferralCount + claimablePassCount;
+  const hasMoreAlert = moreAlertCount > 0;
 
   const isMoreActive =
     moreMenuOpen ||
@@ -319,56 +320,62 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         )}
       </button>
 
-      <button
-        type="button"
-        data-tour="nav-donate"
-        onClick={() => onSwitchTab('donate')}
-        className={`relative min-h-[64px] px-2 py-2.5 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition active:scale-95 ${
-          state.activeTab === 'donate'
-            ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/30 text-slate-200'
-        }`}
-      >
-        <Star className="w-5 h-5 text-amber-300 fill-amber-300/25 shrink-0" />
-        <span className="text-[11px] font-bold text-center leading-tight">{t.navDonate}</span>
-      </button>
+      <div className="col-span-3 pt-1.5 mt-0.5 border-t border-slate-800/80 grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          data-tour="nav-donate"
+          onClick={() => onSwitchTab('donate')}
+          className={`min-h-[44px] px-2 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
+            state.activeTab === 'donate'
+              ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-amber-500/30 text-amber-100'
+          }`}
+        >
+          <Star className="w-4 h-4 text-amber-300 fill-amber-300/25 shrink-0" />
+          <span className="text-[11px] font-bold truncate">{t.navDonate}</span>
+        </button>
 
-      <button
-        type="button"
-        onClick={() => {
-          playSfx('toggle');
-          setMoreMenuOpen(false);
-          onOpenSettings();
-        }}
-        className="min-h-[64px] px-2 py-2.5 rounded-xl bg-[#070a12] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 flex flex-col items-center justify-center gap-1.5 transition active:scale-95"
-      >
-        <Settings className="w-5 h-5 text-slate-300 shrink-0" />
-        <span className="text-[11px] font-bold text-center leading-tight">
-          {state.lang === 'en' ? 'Settings' : 'Настройки'}
-        </span>
-      </button>
+        <button
+          type="button"
+          onClick={() => {
+            playSfx('toggle');
+            setMoreMenuOpen(false);
+            onOpenSettings();
+          }}
+          className={`min-h-[44px] px-2 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
+            settingsOpen
+              ? 'bg-slate-700/60 border-slate-500/60 text-white'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
+          }`}
+        >
+          <Settings className="w-4 h-4 text-slate-300 shrink-0" />
+          <span className="text-[11px] font-bold truncate">
+            {state.lang === 'en' ? 'Settings' : 'Настройки'}
+          </span>
+        </button>
 
-      <button
-        type="button"
-        data-tour="nav-support"
-        onClick={() => {
-          playSfx('toggle');
-          setMoreMenuOpen(false);
-          onOpenSupport();
-        }}
-        className={`min-h-[64px] px-2 py-2.5 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition active:scale-95 ${
-          supportOpen
-            ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-slate-200'
-        }`}
-      >
-        <LifeBuoy className="w-5 h-5 text-sky-300 shrink-0" />
-        <span className="text-[11px] font-bold text-center leading-tight">{t.supportTab}</span>
-      </button>
+        <button
+          type="button"
+          data-tour="nav-support"
+          onClick={() => {
+            playSfx('toggle');
+            setMoreMenuOpen(false);
+            onOpenSupport();
+          }}
+          className={`min-h-[44px] px-2 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 ${
+            supportOpen
+              ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
+              : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-slate-300'
+          }`}
+        >
+          <LifeBuoy className="w-4 h-4 text-sky-300 shrink-0" />
+          <span className="text-[11px] font-bold truncate">{t.supportTab}</span>
+        </button>
+      </div>
     </div>
   );
 
-  return { t, mainNavItems, hasClanAlert, hasMoreAlert, isMoreActive, moreMenuGrid };
+  return { t, mainNavItems, hasClanAlert, hasMoreAlert, moreAlertCount, isMoreActive, moreMenuGrid };
 }
 
 export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
@@ -382,7 +389,7 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
     onLockedFeature,
     playSfx,
   } = props;
-  const { t, mainNavItems, hasClanAlert, hasMoreAlert, isMoreActive, moreMenuGrid } =
+  const { t, mainNavItems, hasClanAlert, hasMoreAlert, moreAlertCount, isMoreActive, moreMenuGrid } =
     useNavMenuElements(props);
 
   return (
@@ -453,7 +460,11 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
       >
         <LayoutGrid className="w-4 h-4" />
         <span>{t.navMore}</span>
-        {hasMoreAlert && <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />}
+        {hasMoreAlert && (
+          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num flex items-center justify-center leading-none shrink-0">
+            {moreAlertCount > 9 ? '9+' : moreAlertCount}
+          </span>
+        )}
       </button>
 
       {moreMenuOpen && (
@@ -487,8 +498,17 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
     playSfx,
     hideMobileNav = false,
   } = props;
-  const { t, mainNavItems, hasClanAlert, hasMoreAlert, isMoreActive, moreMenuGrid } =
+  const { t, mainNavItems, hasClanAlert, hasMoreAlert, moreAlertCount, isMoreActive, moreMenuGrid } =
     useNavMenuElements(props);
+  const sheetDragStartYRef = React.useRef<number | null>(null);
+  const [sheetDragY, setSheetDragY] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!moreMenuOpen) {
+      sheetDragStartYRef.current = null;
+      setSheetDragY(0);
+    }
+  }, [moreMenuOpen]);
 
   if (hideMobileNav) return null;
 
@@ -498,17 +518,46 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
         <>
           <div
             onClick={() => setMoreMenuOpen(false)}
-            className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-[2px]"
+            className="lg:hidden fixed inset-0 z-30 bg-black/65 backdrop-blur-[2px]"
           />
-          <div className="lg:hidden fixed inset-x-2.5 bottom-[calc(54px+env(safe-area-inset-bottom)+8px)] z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-3 shadow-2xl space-y-2.5 screen-enter">
+          <div
+            onTouchStart={(e) => {
+              if (e.touches.length === 1) {
+                sheetDragStartYRef.current = e.touches[0].clientY;
+              }
+            }}
+            onTouchMove={(e) => {
+              if (sheetDragStartYRef.current === null || e.touches.length !== 1) return;
+              const delta = e.touches[0].clientY - sheetDragStartYRef.current;
+              if (delta > 0) setSheetDragY(Math.min(180, delta));
+            }}
+            onTouchEnd={() => {
+              if (sheetDragY >= 56) {
+                playSfx('toggle');
+                setMoreMenuOpen(false);
+              }
+              sheetDragStartYRef.current = null;
+              setSheetDragY(0);
+            }}
+            style={
+              sheetDragY > 0
+                ? { transform: `translateY(${sheetDragY}px)`, transition: 'none' }
+                : undefined
+            }
+            className="lg:hidden fixed inset-x-0 bottom-[calc(54px+env(safe-area-inset-bottom))] z-50 rounded-t-3xl bg-[#0c101b]/98 border-t border-x border-slate-700/90 px-3 pt-2 pb-3.5 shadow-[0_-12px_36px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-2.5 sheet-enter"
+          >
+            <div className="flex justify-center pb-0.5">
+              <span className="w-10 h-1 rounded-full bg-slate-600/80" aria-hidden="true" />
+            </div>
             <div className="flex items-center justify-between gap-2 px-0.5">
-              <span className="text-xs font-bold text-white">{t.moreMenuTitle}</span>
+              <span className="text-xs font-extrabold text-white">{t.moreMenuTitle}</span>
               <button
                 type="button"
                 onClick={() => setMoreMenuOpen(false)}
-                className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+                aria-label={state.lang === 'en' ? 'Close menu' : 'Закрыть меню'}
+                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
             {moreMenuGrid}
@@ -593,7 +642,9 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
               {t.navMore}
             </span>
             {hasMoreAlert && (
-              <span className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-amber-400" />
+              <span className="absolute top-1 right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black font-mono-num flex items-center justify-center leading-none shadow-sm shadow-amber-500/40">
+                {moreAlertCount > 9 ? '9+' : moreAlertCount}
+              </span>
             )}
           </button>
         </div>

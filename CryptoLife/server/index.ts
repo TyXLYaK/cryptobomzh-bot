@@ -47,6 +47,7 @@ import {
 } from '../src/core/antiCheat';
 import { sharedServerMarket } from '../src/core/marketFeed';
 import { PRICE_TICK_MS } from '../src/core/world';
+import { SEASON_DAYS, SEASON_EPOCH_MS } from '../src/data/gameData';
 import {
   areAllNightActionsSubmitted,
   buildMafiaRolePool,
@@ -275,12 +276,169 @@ const MARKET_SECRET =
   (process.env.MARKET_SECRET || process.env.SESSION_SECRET || '').trim() ||
   randomBytes(32).toString('hex');
 const ADMIN_USER_IDS = parseAdminUserIds(process.env.ADMIN_USER_IDS);
+const CRON_SECRET = (process.env.CRON_SECRET || '').trim();
 const notifyEventCooldowns = new Map<string, number>();
+const errorAlertCooldowns = new Map<string, number>();
 const isAdminUser = (uid: number | null): boolean => {
   if (!uid) return false;
   if (ADMIN_USER_IDS.size > 0) return ADMIN_USER_IDS.has(uid);
   return !IS_PRODUCTION && DEV_MODE && uid === 1;
 };
+
+async function notifyAdminsServerError(routeLabel: string, err: unknown): Promise<void> {
+  if (!BOT_TOKEN || ADMIN_USER_IDS.size === 0 || DEV_MODE) return;
+  const rawMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err || 'unknown_error');
+  const safeMsg = rawMsg.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240);
+  const sig = `${routeLabel}:${safeMsg.slice(0, 60)}`;
+  const nowMs = Date.now();
+  const prevAt = errorAlertCooldowns.get(sig) || 0;
+  if (nowMs - prevAt < 5 * 60_000) return;
+  if (errorAlertCooldowns.size > 200) {
+    const cutoff = nowMs - 10 * 60_000;
+    for (const [k, ts] of errorAlertCooldowns.entries()) {
+      if (ts < cutoff) errorAlertCooldowns.delete(k);
+    }
+  }
+  errorAlertCooldowns.set(sig, nowMs);
+  const alertText =
+    `🚨 [RU 500 ALERT]\n` +
+    `Route: ${routeLabel.slice(0, 100)}\n` +
+    `Error: ${safeMsg}\n` +
+    `UTC: ${new Date(nowMs).toISOString().slice(0, 19)}Z`;
+  const tgAdmins = Array.from(ADMIN_USER_IDS).filter((aid) => aid > 0 && aid < 9_000_000_000_000);
+  if (tgAdmins.length === 0) return;
+  await Promise.allSettled(
+    tgAdmins.map((aid) =>
+      fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(5_000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: aid, text: alertText.slice(0, 900) }),
+      })
+    )
+  ).catch(() => null);
+}
+
+async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
+  ok: true;
+  streakSent: number;
+  energySent: number;
+  seasonSent: number;
+  totalSent: number;
+}> {
+  const curSeason = Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+  const nextSeasonStartMs = SEASON_EPOCH_MS + curSeason * SEASON_DAYS * 86_400_000;
+  const msLeftInSeason = nextSeasonStartMs - nowMs;
+  const isSeasonFinal24h = msLeftInSeason > 0 && msLeftInSeason <= 24 * 3_600_000;
+
+  let streakSent = 0;
+  let energySent = 0;
+  let seasonSent = 0;
+
+  // 1) Daily streak at risk (offline 16..28h, dailyStreak >= 1, not notified in last 22h)
+  const streakCandidates = await db.query<{ user_id: string | number; streak: number }>(
+    `select p.user_id,
+            coalesce((s.state->>'dailyStreak')::int, 0) as streak
+     from players p
+     join saves s on s.user_id = p.user_id
+     where p.is_banned = false
+       and coalesce(p.tg_notifications_enabled, true) = true
+       and p.updated_at <= now() - interval '16 hours'
+       and p.updated_at >= now() - interval '28 hours'
+       and coalesce((s.state->>'dailyStreak')::int, 0) >= 1
+       and not exists (
+         select 1 from player_notifications n
+         where n.user_id = p.user_id
+           and n.category = 'retention_streak'
+           and n.created_at >= now() - interval '22 hours'
+       )
+     order by p.updated_at asc
+     limit 60`
+  );
+  for (const row of streakCandidates.rows) {
+    const uid = Number(row.user_id);
+    if (!Number.isSafeInteger(uid) || uid <= 0) continue;
+    const streakDays = Math.max(1, Math.trunc(Number(row.streak) || 1));
+    await notifyPlayerViaTelegramBot(
+      BOT_TOKEN,
+      uid,
+      `🔥 Твой стрик (${streakDays} дн.) скоро сгорит! Зайди в CryptoHobo забрать ежедневную награду и сохранить серию.`,
+      { category: 'retention_streak', title: '🔥 Стрик скоро сгорит' }
+    );
+    streakSent += 1;
+  }
+
+  // 2) Full energy/focus recovered while offline (offline 6..20h, saved energy < 70, not notified in last 24h)
+  const energyCandidates = await db.query<{ user_id: string | number }>(
+    `select p.user_id
+     from players p
+     join saves s on s.user_id = p.user_id
+     where p.is_banned = false
+       and coalesce(p.tg_notifications_enabled, true) = true
+       and p.updated_at <= now() - interval '6 hours'
+       and p.updated_at >= now() - interval '20 hours'
+       and coalesce((s.state->>'energy')::double precision, 100) < 70
+       and not exists (
+         select 1 from player_notifications n
+         where n.user_id = p.user_id
+           and n.category = 'retention_energy'
+           and n.created_at >= now() - interval '24 hours'
+       )
+     order by p.updated_at asc
+     limit 60`
+  );
+  for (const row of energyCandidates.rows) {
+    const uid = Number(row.user_id);
+    if (!Number.isSafeInteger(uid) || uid <= 0) continue;
+    await notifyPlayerViaTelegramBot(
+      BOT_TOKEN,
+      uid,
+      '⚡ Энергия и фокус полностью восстановились до 100%! Залетай на биржу CryptoHobo, рынок движется.',
+      { category: 'retention_energy', title: '⚡ Энергия 100%' }
+    );
+    energySent += 1;
+  }
+
+  // 3) Season ending within 24 hours (once per 48h per active seasonal player)
+  if (isSeasonFinal24h) {
+    const seasonCandidates = await db.query<{ user_id: string | number }>(
+      `select p.user_id
+       from players p
+       where p.is_banned = false
+         and coalesce(p.tg_notifications_enabled, true) = true
+         and p.season_number = $1
+         and p.season_points > 0
+         and not exists (
+           select 1 from player_notifications n
+           where n.user_id = p.user_id
+             and n.category = 'retention_season'
+             and n.created_at >= now() - interval '48 hours'
+         )
+       order by p.season_points desc
+       limit 80`,
+      [curSeason]
+    );
+    for (const row of seasonCandidates.rows) {
+      const uid = Number(row.user_id);
+      if (!Number.isSafeInteger(uid) || uid <= 0) continue;
+      await notifyPlayerViaTelegramBot(
+        BOT_TOKEN,
+        uid,
+        `🏆 До конца Сезона #${curSeason} осталось меньше 24 часов! Успей подняться в рейтинге и забрать награды пропуска.`,
+        { category: 'retention_season', title: `🏆 Финал Сезона #${curSeason}` }
+      );
+      seasonSent += 1;
+    }
+  }
+
+  return {
+    ok: true,
+    streakSent,
+    energySent,
+    seasonSent,
+    totalSent: streakSent + energySent + seasonSent,
+  };
+}
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim().replace(/\/+$/, ''))
@@ -4161,20 +4319,6 @@ const server = Bun.serve({
         );
         const row = ins.rows[0];
         await touchPlayerPresence(uid);
-        const senderMeta = await db
-          .query<{ display_name: string | null }>(
-            `select display_name from players where user_id = $1`,
-            [uid]
-          )
-          .catch(() => ({ rows: [] }));
-        const senderNick = String(senderMeta.rows[0]?.display_name || 'Трейдер').slice(0, 28);
-        const preview = cleanText.length > 110 ? `${cleanText.slice(0, 107)}...` : cleanText;
-        void notifyPlayerViaTelegramBot(
-          BOT_TOKEN,
-          peerId,
-          `💬 Новое сообщение от ${senderNick}: ${preview}`,
-          { category: 'dm', title: `Сообщение от ${senderNick}` }
-        );
         return sendJson({
           ok: true,
           message: {
@@ -4846,15 +4990,38 @@ const server = Bun.serve({
         if (!uid) return sendJson({ error: 'unauthorized' }, 401);
         if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
 
-        const rowsRes = await db.query<{
-          traffic_source: string | null;
-          first_trades_count: number;
-          net_worth: number;
-          created_at: string;
-        }>(
-          `select traffic_source, first_trades_count, net_worth, created_at
-           from players order by created_at desc limit 5000`
-        );
+        const nowMs = Date.now();
+        const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+        const curSeason =
+          Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
+
+        const [rowsRes, savesMonRes] = await Promise.all([
+          db.query<{
+            traffic_source: string | null;
+            first_trades_count: number;
+            net_worth: number;
+            created_at: string;
+            updated_at: string;
+            daily_ads_date: string | null;
+            daily_ads_count: number | null;
+          }>(
+            `select traffic_source, first_trades_count, net_worth, created_at, updated_at,
+                    daily_ads_date, daily_ads_count
+             from players order by created_at desc limit 5000`
+          ),
+          db.query<{
+            stars_spent: string | number | null;
+            paying_users: string | number | null;
+            season_pro_users: string | number | null;
+          }>(
+            `select
+               coalesce(sum(greatest(0, coalesce((state->'donate'->>'totalStarsSpent')::double precision, 0))), 0) as stars_spent,
+               count(*) filter (where coalesce((state->'donate'->>'totalStarsSpent')::double precision, 0) > 0) as paying_users,
+               count(*) filter (where coalesce((state->'donate'->>'seasonPassProSeason')::int, 0) = $1) as season_pro_users
+             from saves`,
+            [curSeason]
+          ),
+        ]);
 
         const buckets = new Map<
           string,
@@ -4869,12 +5036,54 @@ const server = Bun.serve({
         >();
 
         let totalUsers = 0;
+        let onlineNow = 0;
+        let dau = 0;
+        let wau = 0;
+        let newToday = 0;
+        let new7d = 0;
+        let d1Base = 0;
+        let d1Retained = 0;
+        let d7Base = 0;
+        let d7Retained = 0;
+        let adsTodayCount = 0;
+
         for (const r of rowsRes.rows) {
           totalUsers += 1;
           const src = String(r.traffic_source || '').trim() || 'organic';
           const trades = Math.max(0, Math.trunc(Number(r.first_trades_count) || 0));
           const nw = Math.max(0, Number(r.net_worth) || 0);
           const createdAt = String(r.created_at || '');
+          const updatedAt = String(r.updated_at || createdAt);
+          const createdMs = Date.parse(createdAt);
+          const updatedMs = Date.parse(updatedAt);
+
+          if (Number.isFinite(updatedMs)) {
+            const idleMs = nowMs - updatedMs;
+            if (idleMs <= 5 * 60_000) onlineNow += 1;
+            if (idleMs <= 24 * 3_600_000) dau += 1;
+            if (idleMs <= 7 * 86_400_000) wau += 1;
+          }
+          if (Number.isFinite(createdMs)) {
+            const ageMs = nowMs - createdMs;
+            if (ageMs <= 24 * 3_600_000) newToday += 1;
+            if (ageMs <= 7 * 86_400_000) new7d += 1;
+            if (ageMs >= 24 * 3_600_000 && ageMs <= 72 * 3_600_000) {
+              d1Base += 1;
+              if (Number.isFinite(updatedMs) && updatedMs - createdMs >= 20 * 3_600_000) {
+                d1Retained += 1;
+              }
+            }
+            if (ageMs >= 7 * 86_400_000 && ageMs <= 21 * 86_400_000) {
+              d7Base += 1;
+              if (Number.isFinite(updatedMs) && updatedMs - createdMs >= 6 * 86_400_000) {
+                d7Retained += 1;
+              }
+            }
+          }
+          if (String(r.daily_ads_date || '') === todayUtc) {
+            adsTodayCount += Math.max(0, Math.trunc(Number(r.daily_ads_count) || 0));
+          }
+
           const existing = buckets.get(src) || {
             source: src,
             users: 0,
@@ -4893,6 +5102,24 @@ const server = Bun.serve({
           buckets.set(src, existing);
         }
 
+        const monRow = savesMonRes.rows[0];
+        const liveOps = {
+          onlineNow,
+          dau,
+          wau,
+          newToday,
+          new7d,
+          retentionD1Pct: d1Base > 0 ? Math.round((d1Retained / d1Base) * 100) : 0,
+          retentionD1Base: d1Base,
+          retentionD7Pct: d7Base > 0 ? Math.round((d7Retained / d7Base) * 100) : 0,
+          retentionD7Base: d7Base,
+          adsTodayCount,
+          starsSpentTotal: Math.round(Number(monRow?.stars_spent) || 0),
+          payingUsersCount: Math.trunc(Number(monRow?.paying_users) || 0),
+          seasonProCount: Math.trunc(Number(monRow?.season_pro_users) || 0),
+          seasonNumber: curSeason,
+        };
+
         const sources = Array.from(buckets.values())
           .sort((a, b) => b.users - a.users || b.clickedUsers - a.clickedUsers)
           .slice(0, 50)
@@ -4905,7 +5132,19 @@ const server = Bun.serve({
             lastJoinedAt: b.lastJoinedAt,
           }));
 
-        return sendJson({ ok: true, totalUsers, sources });
+        return sendJson({ ok: true, totalUsers, sources, liveOps });
+      }
+
+      if (path === '/api/admin/run-retention-pushes' && req.method === 'POST') {
+        const providedCron = (req.headers.get('x-cron-secret') || '').trim();
+        const cronAuthed = Boolean(CRON_SECRET && providedCron && secretMatches(providedCron, CRON_SECRET));
+        if (!cronAuthed) {
+          const uid = authUserId(req);
+          if (!uid) return sendJson({ error: 'unauthorized' }, 401);
+          if (!isAdminUser(uid)) return sendJson({ error: 'forbidden' }, 403);
+        }
+        const sweep = await runOfflineRetentionSweep(Date.now());
+        return sendJson(sweep);
       }
 
       // ─── Crypto Mafia Multiplayer Rooms ──────────────────────────────────────
@@ -6474,6 +6713,7 @@ const server = Bun.serve({
       return sendJson({ error: 'not_found' }, 404);
     } catch (err) {
       console.error('[api] error', err);
+      void notifyAdminsServerError(`${req.method} ${path}`, err);
       return sendJson({ error: 'internal_error' }, 500);
     }
   },
@@ -6491,12 +6731,35 @@ if (typeof maintenanceTimer.unref === 'function') {
   maintenanceTimer.unref();
 }
 
+let retentionTimer: ReturnType<typeof setInterval> | null = null;
+let retentionBootTimer: ReturnType<typeof setTimeout> | null = null;
+if (!DEV_MODE) {
+  retentionBootTimer = setTimeout(() => {
+    void runOfflineRetentionSweep(Date.now()).catch((e) =>
+      console.error('[retention] boot sweep error', e)
+    );
+  }, 2 * 60_000);
+  if (typeof retentionBootTimer.unref === 'function') {
+    retentionBootTimer.unref();
+  }
+  retentionTimer = setInterval(() => {
+    void runOfflineRetentionSweep(Date.now()).catch((e) =>
+      console.error('[retention] sweep error', e)
+    );
+  }, 30 * 60_000);
+  if (typeof retentionTimer.unref === 'function') {
+    retentionTimer.unref();
+  }
+}
+
 let shuttingDown = false;
 async function gracefulShutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[api] ${signal} received, shutting down gracefully...`);
   clearInterval(maintenanceTimer);
+  if (retentionBootTimer) clearTimeout(retentionBootTimer);
+  if (retentionTimer) clearInterval(retentionTimer);
   try {
     server.stop(false);
   } catch {

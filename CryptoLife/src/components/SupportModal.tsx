@@ -23,6 +23,7 @@ import {
 import type { Coin, GameState } from '../types/game';
 import { fetchMySupportTickets, submitSupportTicket } from '../utils/api';
 import { getNetWorth } from '../utils/gameEngine';
+import { SwipeSheet } from './SwipeSheet';
 
 interface SupportModalProps {
   open: boolean;
@@ -222,7 +223,10 @@ export const SupportModal: React.FC<SupportModalProps> = ({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-xl max-h-[92vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl">
+      <SwipeSheet
+        onClose={onClose}
+        className="w-full sm:max-w-xl max-h-[92vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border border-slate-700/90 flex flex-col overflow-hidden shadow-2xl"
+      >
         {/* Header */}
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -475,7 +479,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </SwipeSheet>
     </div>
   );
 };
