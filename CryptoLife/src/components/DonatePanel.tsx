@@ -116,6 +116,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   const [previewCosmeticId, setPreviewCosmeticId] = useState<string | null>(null);
   const [previewMessageFrameId, setPreviewMessageFrameId] = useState<string | null>(null);
   const [promoInput, setPromoInput] = useState('');
+  const [promoOpen, setPromoOpen] = useState(false);
 
   const isEn = state.lang === 'en';
   const isGooglePlay = storeChannel === 'google_play';
@@ -290,31 +291,57 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
 
   return (
     <div className="screen-enter space-y-2.5">
-      {/* Top Block: Premium Shop Header + Rewarded Ads + Promo Codes + Community */}
-      <div className="rounded-2xl bg-[#0c101b] border border-amber-400/30 p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* Compact Top Bar: Title + Promo/TG Shortcuts + Rewarded Video & TopUp */}
+      <div className="rounded-2xl bg-[#0c101b] border border-amber-400/30 p-2.5 sm:p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-base leading-none shrink-0">⭐</span>
             <h2 className="text-sm font-extrabold text-white tracking-tight truncate">
-              {isEn ? 'Premium Shop' : 'Премиум магазин'}
+              {isEn ? 'Premium' : 'Премиум'}
             </h2>
+            <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
+              {starsBalance} ⭐
+            </span>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
-            ⭐ {starsBalance}
-          </span>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPromoOpen((v) => !v)}
+              aria-expanded={promoOpen}
+              className={`h-8 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
+                promoOpen
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
+              }`}
+            >
+              <Ticket className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>{isEn ? 'Promo' : 'Промо'}</span>
+            </button>
+
+            {communityUrl && onOpenCommunity && (
+              <button
+                type="button"
+                onClick={onOpenCommunity}
+                title={isEn ? 'Official Telegram' : 'Telegram-канал'}
+                className="h-8 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 font-bold text-[11px] flex items-center gap-1 shrink-0 transition whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>TG</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {!sessionReady && onRequestAuth && (
-          <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
-            <span className="text-amber-100 leading-snug">
-              {isEn
-                ? 'Sign in to earn ⭐ Stars, redeem promo codes, and sync items across devices.'
-                : 'Войди в аккаунт, чтобы копить ⭐ звёзды, вводить промокоды и синхронизировать предметы.'}
+          <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-amber-100 truncate">
+              {isEn ? 'Sign in for ⭐ & promos' : 'Войди для ⭐ и промо'}
             </span>
             <button
               type="button"
               onClick={onRequestAuth}
-              className="min-h-[32px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] flex items-center gap-1 shrink-0 transition"
+              className="min-h-[30px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] flex items-center gap-1 shrink-0 transition"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>{isEn ? 'Sign In' : 'Войти'}</span>
@@ -322,120 +349,92 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
           </div>
         )}
 
-        {/* Daily Rewarded Ad Card (strictly 3/day server-capped across all platforms) */}
-        <div className="rounded-xl bg-[#070a12] border border-amber-400/25 p-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <PlayCircle className="w-4 h-4 text-amber-300 shrink-0" />
-              <span className="text-xs font-extrabold text-white leading-tight">
-                {isEn ? 'Free Video Reward' : 'Награда за видео'}
-              </span>
-            </div>
-            <span className="text-[11px] font-mono-num font-bold text-slate-400 shrink-0 whitespace-nowrap">
-              {dailyAdsUsed}/{dailyAdsLimit} {isEn ? 'today' : 'сегодня'}
+        {/* Slim Rewarded Video + Buy Stars Row */}
+        <div className="rounded-xl bg-[#070a12] border border-amber-400/25 px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 text-xs font-mono-num font-extrabold min-w-0">
+            <span className="text-slate-400 font-bold">
+              🎬 {dailyAdsUsed}/{dailyAdsLimit}
+            </span>
+            <span className="text-amber-300 whitespace-nowrap">
+              +{AD_REWARD_CONFIG.rewardStars}⭐
+            </span>
+            <span className="text-emerald-300 whitespace-nowrap">
+              +{AD_REWARD_CONFIG.rewardFocus}⚡
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-mono-num font-extrabold">
-              <span className="text-amber-300 whitespace-nowrap">
-                +{AD_REWARD_CONFIG.rewardStars} ⭐ {isEn ? 'Stars' : 'звёзды'}
-              </span>
-              <span className="text-slate-600" aria-hidden="true">·</span>
-              <span className="text-emerald-300 whitespace-nowrap">
-                +{AD_REWARD_CONFIG.rewardFocus} ⚡ {isEn ? 'Energy' : 'энергия'}
-              </span>
-            </div>
+          <div className="w-full sm:w-auto flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={adButtonDisabled}
+              onClick={onWatchRewardedAd}
+              className="flex-1 sm:flex-none min-h-[36px] px-2.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 transition disabled:opacity-45 whitespace-nowrap active:scale-95"
+            >
+              {adCountdownSec > 0 ? (
+                <span className="font-mono-num">{adCountdownSec}s...</span>
+              ) : adBusy ? (
+                <span>...</span>
+              ) : adsRemaining <= 0 ? (
+                <span className="font-mono-num">
+                  {dailyAdsLimit}/{dailyAdsLimit}
+                </span>
+              ) : adCooldownSec > 0 ? (
+                <span className="font-mono-num">{adCooldownSec}s</span>
+              ) : (
+                <>
+                  <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{isEn ? 'Video' : 'Видео'}</span>
+                </>
+              )}
+            </button>
 
-            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            {!isGooglePlay && onOpenTopUp && (
               <button
                 type="button"
-                disabled={adButtonDisabled}
-                onClick={onWatchRewardedAd}
-                className="flex-1 sm:flex-none min-h-[40px] px-3 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap active:scale-95"
+                onClick={() => onOpenTopUp(null)}
+                className="flex-1 sm:flex-none min-h-[36px] px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 transition whitespace-nowrap active:scale-95"
               >
-                {adCountdownSec > 0 ? (
-                  <span className="font-mono-num">{adCountdownSec}s...</span>
-                ) : adBusy ? (
-                  <span>{isEn ? 'Loading...' : 'Загрузка...'}</span>
-                ) : adsRemaining <= 0 ? (
-                  <span className="font-mono-num">
-                    {isEn ? `Limit ${dailyAdsLimit}/${dailyAdsLimit}` : `Лимит ${dailyAdsLimit}/${dailyAdsLimit}`}
-                  </span>
-                ) : adCooldownSec > 0 ? (
-                  <span className="font-mono-num">{adCooldownSec}s</span>
-                ) : (
-                  <>
-                    <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span>{isEn ? 'Watch Ad' : 'Смотреть рекламу'}</span>
-                  </>
-                )}
+                <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span>{isEn ? 'Buy Stars' : 'Купить звёзды'}</span>
               </button>
-
-              {!isGooglePlay && onOpenTopUp && (
-                <button
-                  type="button"
-                  onClick={() => onOpenTopUp(null)}
-                  className="flex-1 sm:flex-none min-h-[40px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition whitespace-nowrap active:scale-95"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                  <span>{isEn ? 'Buy Stars' : 'Купить звёзды'}</span>
-                </button>
-              )}
-            </div>
+            )}
           </div>
         </div>
 
-        {/* Promo Code Input Row */}
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const cleaned = promoInput.trim();
-            if (!cleaned || promoBusy) return;
-            const ok = await onRedeemPromo(cleaned);
-            if (ok) setPromoInput('');
-          }}
-          className="flex items-center gap-1.5"
-        >
-          <div className="relative flex-1 min-w-0">
-            <Ticket className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={promoInput}
-              onChange={(e) => setPromoInput(e.target.value.toUpperCase().slice(0, 24))}
-              placeholder={isEn ? 'Enter promo code...' : 'Ввести промокод...'}
-              className="w-full min-h-[36px] pl-8 pr-2.5 rounded-lg bg-[#070a12] border border-slate-800 text-xs text-white font-mono-num uppercase placeholder:normal-case placeholder:text-slate-500 focus:outline-none focus:border-amber-400/60"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={promoBusy || !promoInput.trim()}
-            className="min-h-[36px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
+        {/* Collapsible Promo Code Input */}
+        {promoOpen && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const cleaned = promoInput.trim();
+              if (!cleaned || promoBusy) return;
+              const ok = await onRedeemPromo(cleaned);
+              if (ok) {
+                setPromoInput('');
+                setPromoOpen(false);
+              }
+            }}
+            className="flex items-center gap-1.5"
           >
-            <Gift className="w-3.5 h-3.5 text-amber-300" />
-            <span>{promoBusy ? '...' : isEn ? 'Redeem' : 'Применить'}</span>
-          </button>
-        </form>
-
-        {/* Official Telegram Community (News & Promo Codes — 100% Google Play compliant) */}
-        {communityUrl && onOpenCommunity && (
-          <div className="rounded-xl bg-[#070a12] border border-sky-500/25 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-2 min-w-0 text-slate-300">
-              <Send className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <span className="truncate">
-                {isEn
-                  ? 'Official Telegram · news & ⭐ promo codes'
-                  : 'Telegram-канал · новости и промокоды на ⭐'}
-              </span>
+            <div className="relative flex-1 min-w-0">
+              <Ticket className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={promoInput}
+                onChange={(e) => setPromoInput(e.target.value.toUpperCase().slice(0, 24))}
+                placeholder={isEn ? 'Promo code...' : 'Промокод...'}
+                className="w-full min-h-[36px] pl-8 pr-2.5 rounded-lg bg-[#070a12] border border-slate-800 text-xs text-white font-mono-num uppercase placeholder:normal-case placeholder:text-slate-500 focus:outline-none focus:border-amber-400/60"
+              />
             </div>
             <button
-              type="button"
-              onClick={onOpenCommunity}
-              className="min-h-[30px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 font-bold text-[11px] shrink-0 transition whitespace-nowrap"
+              type="submit"
+              disabled={promoBusy || !promoInput.trim()}
+              className="min-h-[36px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
             >
-              {isEn ? 'Open' : 'Открыть'}
+              <Gift className="w-3.5 h-3.5 text-amber-300" />
+              <span>{promoBusy ? '...' : 'OK'}</span>
             </button>
-          </div>
+          </form>
         )}
       </div>
 
@@ -916,7 +915,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
                   }`}
                 >
                   <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2 min-h-[34px]">
                       <span className="text-xs font-bold text-white leading-snug">
                         {sku.icon} {isEn ? sku.enTitle : sku.ruTitle}
                       </span>

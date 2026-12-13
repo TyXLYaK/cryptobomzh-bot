@@ -141,16 +141,12 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
             </div>
           </div>
         </div>
-        <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2 pt-0.5">
-          <span>
-            {isEn
-              ? `Friend bonus: +$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus}⚡`
-              : `Бонус другу: +$${REFERRAL_CONFIG.inviteeRewardCash} · +${REFERRAL_CONFIG.inviteeRewardFocus}⚡`}
+        <div className="text-[11px] text-slate-300 flex items-center justify-between gap-2 pt-0.5 font-mono-num">
+          <span className="font-bold text-emerald-300">
+            🎁 +${REFERRAL_CONFIG.inviteeRewardCash} · +{REFERRAL_CONFIG.inviteeRewardFocus}⚡
           </span>
-          <span className="font-mono-num text-slate-500 shrink-0 whitespace-nowrap">
-            {isEn
-              ? `${REFERRAL_CONFIG.maxClaimsPerUtcDay}/day · no total cap`
-              : `${REFERRAL_CONFIG.maxClaimsPerUtcDay}/день · без общего лимита`}
+          <span className="text-slate-400 shrink-0 whitespace-nowrap">
+            📆 {REFERRAL_CONFIG.maxClaimsPerUtcDay}/{isEn ? 'day' : 'д'} · ∞
           </span>
         </div>
       </div>
@@ -171,10 +167,9 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
         {!refState.referredByCode ? (
           bindCheck.allowed ? (
             <div className="space-y-2">
-              <div className="text-[11px] text-slate-400 font-mono-num">
-                {isEn
-                  ? `New accounts only: Day ≤ ${REFERRAL_CONFIG.bindMaxDay}, < ${REFERRAL_CONFIG.bindMaxTrades} trades`
-                  : `Только для новых: День ≤ ${REFERRAL_CONFIG.bindMaxDay}, < ${REFERRAL_CONFIG.bindMaxTrades} сделок`}
+              <div className="flex items-center gap-3 text-[11px] text-slate-400 font-mono-num">
+                <span>📅 {isEn ? 'Day' : 'День'} ≤{REFERRAL_CONFIG.bindMaxDay}</span>
+                <span>📊 {isEn ? 'Trades' : 'Сделки'} &lt;{REFERRAL_CONFIG.bindMaxTrades}</span>
               </div>
               <div className="flex items-center gap-2">
                 <input
@@ -199,12 +194,13 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
               </div>
             </div>
           ) : (
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 flex items-start gap-2.5 text-xs text-slate-400 leading-relaxed">
-              <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-              <span>
-                {isEn
-                  ? `Code binding is closed after Day ${REFERRAL_CONFIG.bindMaxDay} or ${REFERRAL_CONFIG.bindMaxTrades}+ trades.`
-                  : `Ввод кода закрыт после Дня ${REFERRAL_CONFIG.bindMaxDay} или ${REFERRAL_CONFIG.bindMaxTrades}+ сделок.`}
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono-num">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>{isEn ? 'Closed' : 'Закрыто'}</span>
+              </span>
+              <span className="text-[11px]">
+                📅 &gt;{REFERRAL_CONFIG.bindMaxDay} · 📊 ≥{REFERRAL_CONFIG.bindMaxTrades}
               </span>
             </div>
           )
@@ -303,7 +299,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
             return (
               <div
                 key={ms.id}
-                className={`rounded-xl px-3 py-2.5 border flex items-center justify-between gap-2.5 ${
+                className={`rounded-xl px-3 py-2.5 border space-y-2 ${
                   claimed
                     ? 'bg-emerald-950/20 border-emerald-500/35'
                     : ready
@@ -311,42 +307,50 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                       : 'bg-[#070a12] border-slate-800/85'
                 }`}
               >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                    <span className="text-xs font-bold text-white leading-snug">
-                      {isEn ? ms.enTitle : ms.ruTitle}
-                    </span>
-                    <span className="text-[11px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
-                      ({Math.min(qualifiedCount, ms.requiredQualified)}/{ms.requiredQualified})
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-emerald-300 mt-1">
-                    <span className="whitespace-nowrap">+${ms.rewardCash}</span>
-                    <span className="whitespace-nowrap">+{ms.rewardFocus} {isEn ? 'energy' : 'энергии'}</span>
-                    {ms.cosmeticId && (
-                      <span className="whitespace-nowrap text-sky-300">
-                        {isEn ? 'Whale Frame' : 'Рамка кита'}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <span className="text-xs font-bold text-white leading-snug">
+                        {isEn ? ms.enTitle : ms.ruTitle}
                       </span>
-                    )}
+                      <span className="text-[11px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
+                        ({Math.min(qualifiedCount, ms.requiredQualified)}/{ms.requiredQualified})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-emerald-300 mt-1">
+                      <span className="whitespace-nowrap">+${ms.rewardCash}</span>
+                      <span className="whitespace-nowrap">+{ms.rewardFocus} {isEn ? 'energy' : 'энергии'}</span>
+                      {ms.cosmeticId && (
+                        <span className="whitespace-nowrap text-sky-300">
+                          {isEn ? 'Whale Frame' : 'Рамка кита'}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  {claimed ? (
+                    <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1 shrink-0 whitespace-nowrap pt-0.5">
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isEn ? 'Done' : 'Взято'}</span>
+                    </span>
+                  ) : !ready ? (
+                    <span className="text-[11px] text-slate-500 font-mono-num shrink-0 whitespace-nowrap pt-0.5">
+                      {ms.requiredQualified} {isEn ? 'act.' : 'акт.'}
+                    </span>
+                  ) : (
+                    <span className="text-[10.5px] font-bold text-amber-300 shrink-0 whitespace-nowrap pt-0.5">
+                      {isEn ? 'Ready' : 'Готово'}
+                    </span>
+                  )}
                 </div>
-                {claimed ? (
-                  <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1 shrink-0 whitespace-nowrap">
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isEn ? 'Done' : 'Взято'}</span>
-                  </span>
-                ) : ready ? (
+
+                {ready && (
                   <button
                     type="button"
                     onClick={() => onClaimReferralMilestone(ms.id)}
-                    className="min-h-[36px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shrink-0 transition whitespace-nowrap"
+                    className="w-full min-h-[38px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition whitespace-nowrap"
                   >
-                    {isEn ? 'Claim' : 'Забрать'}
+                    {isEn ? 'Claim Reward' : 'Забрать награду'}
                   </button>
-                ) : (
-                  <span className="text-[11px] text-slate-500 font-mono-num shrink-0 whitespace-nowrap">
-                    {ms.requiredQualified} {isEn ? 'act.' : 'акт.'}
-                  </span>
                 )}
               </div>
             );
@@ -370,10 +374,12 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
         </div>
 
         {refState.invitees.length === 0 ? (
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 text-xs text-slate-400">
-            {isEn
-              ? `No friends yet. Activation: ${REFERRAL_CONFIG.qualifyMinTrades} trades, Day ${REFERRAL_CONFIG.qualifyMinDay}, $${REFERRAL_CONFIG.qualifyMinNetWorth}.`
-              : `Пока никого. Активация друга: ${REFERRAL_CONFIG.qualifyMinTrades} сделки, День ${REFERRAL_CONFIG.qualifyMinDay}, $${REFERRAL_CONFIG.qualifyMinNetWorth}.`}
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-3 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono-num flex-wrap">
+            <span>{isEn ? 'No friends yet' : 'Пока никого'}</span>
+            <span className="text-[11px] text-slate-300 font-bold">
+              🎯 {REFERRAL_CONFIG.qualifyMinTrades} {isEn ? 'tr.' : 'сд.'} · 📅 {isEn ? 'D' : 'Д'}
+              {REFERRAL_CONFIG.qualifyMinDay} · 💰 ${REFERRAL_CONFIG.qualifyMinNetWorth}
+            </span>
           </div>
         ) : (
           <div className="space-y-2">
@@ -474,7 +480,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                     </div>
                   )}
                   {inv.rewardClaimed ? (
-                    <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1 shrink-0 whitespace-nowrap">
+                    <span className="min-w-[76px] text-[11px] font-bold text-emerald-400 flex items-center justify-end gap-1 shrink-0 whitespace-nowrap">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{isEn ? 'Paid' : 'Получено'}</span>
                     </span>
@@ -483,12 +489,12 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
                       type="button"
                       disabled={!canClaimInviterNow}
                       onClick={() => onClaimInviterReward(inv.id)}
-                      className="min-h-[36px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shrink-0 transition disabled:opacity-45 whitespace-nowrap"
+                      className="min-w-[76px] min-h-[36px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shrink-0 transition disabled:opacity-45 whitespace-nowrap"
                     >
                       +${REFERRAL_CONFIG.inviterPerFriendCash}
                     </button>
                   ) : (
-                    <span className="text-[11px] text-slate-500 font-semibold shrink-0 whitespace-nowrap">
+                    <span className="min-w-[76px] text-right text-[11px] text-slate-500 font-semibold shrink-0 whitespace-nowrap">
                       {isEn ? 'Pending' : 'Ожидаем'}
                     </span>
                   )}

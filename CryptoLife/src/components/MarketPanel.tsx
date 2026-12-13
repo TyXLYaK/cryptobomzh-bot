@@ -8,6 +8,8 @@ import {
   Lock,
   CandlestickChart,
   TrendingUp,
+  TrendingDown,
+  Minus,
   History,
   Share2,
   ChevronDown,
@@ -1478,32 +1480,39 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   {tfBadgeLabel}
                 </span>
                 <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  title={state.lang === 'en' ? trendSignal.enLabel : trendSignal.ruLabel}
+                  aria-label={state.lang === 'en' ? trendSignal.enLabel : trendSignal.ruLabel}
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border shrink-0 ${
                     trendSignal.tone === 'emerald'
-                      ? 'bg-emerald-400'
+                      ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-300'
                       : trendSignal.tone === 'rose'
-                        ? 'bg-rose-400'
+                        ? 'bg-rose-500/12 border-rose-400/35 text-rose-300'
                         : trendSignal.tone === 'amber'
-                          ? 'bg-amber-400'
-                          : 'bg-slate-400'
-                  }`}
-                />
-                <span
-                  className={`font-bold truncate ${
-                    trendSignal.tone === 'emerald'
-                      ? 'text-emerald-300'
-                      : trendSignal.tone === 'rose'
-                        ? 'text-rose-300'
-                        : trendSignal.tone === 'amber'
-                          ? 'text-amber-200'
-                          : 'text-slate-200'
+                          ? 'bg-amber-500/12 border-amber-400/35 text-amber-200'
+                          : 'bg-slate-800/80 border-slate-700/70 text-slate-300'
                   }`}
                 >
-                  {state.lang === 'en' ? trendSignal.enLabel : trendSignal.ruLabel}
+                  {trendSignal.kind === 'oversold_bounce' ? (
+                    <>
+                      <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                      <ArrowUp className="w-2.5 h-2.5 shrink-0" />
+                    </>
+                  ) : trendSignal.kind === 'overbought_peak' ? (
+                    <>
+                      <TrendingDown className="w-3.5 h-3.5 shrink-0" />
+                      <ArrowDown className="w-2.5 h-2.5 shrink-0" />
+                    </>
+                  ) : trendSignal.kind === 'uptrend' ? (
+                    <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                  ) : trendSignal.kind === 'downtrend' ? (
+                    <TrendingDown className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Minus className="w-3.5 h-3.5 shrink-0" />
+                  )}
                 </span>
                 <span className="text-slate-600 shrink-0">·</span>
                 <span
-                  className={`font-mono-num font-bold shrink-0 ${
+                  className={`font-mono-num font-bold shrink-0 inline-flex items-center gap-1 ${
                     rsiZone === 'oversold'
                       ? 'text-emerald-300'
                       : rsiZone === 'overbought'
@@ -1511,7 +1520,19 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         : 'text-slate-300'
                   }`}
                 >
-                  RSI {rsiValue ?? '--'}
+                  <span>RSI {rsiValue ?? '--'}</span>
+                  <span className="inline-block w-7 h-1.5 rounded-full bg-slate-800 overflow-hidden align-middle">
+                    <span
+                      className={`block h-full rounded-full ${
+                        rsiZone === 'oversold'
+                          ? 'bg-emerald-400'
+                          : rsiZone === 'overbought'
+                            ? 'bg-rose-400'
+                            : 'bg-sky-400'
+                      }`}
+                      style={{ width: `${Math.max(4, Math.min(100, rsiValue ?? 50))}%` }}
+                    />
+                  </span>
                 </span>
               </div>
 
@@ -1520,7 +1541,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   {state.lang === 'en' ? '24h' : '24ч'}
                 </span>
                 <span className="text-[10px] text-slate-400 font-bold shrink-0">L</span>
-                <div className="relative w-10 sm:w-24 h-1.5 rounded-full bg-slate-800 overflow-visible">
+                <div className="relative w-10 sm:w-20 h-1.5 rounded-full bg-slate-800 overflow-visible">
                   <div
                     className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-emerald-500/70 via-amber-400/70 to-rose-500/70"
                     style={{ width: `${rangePosPct}%` }}
@@ -1564,17 +1585,26 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 unrealizedPct !== null &&
                 unrealizedPct >= 1.5;
 
+              let shortBadge = '';
+              let shortCue = '';
+              let badgeCls = 'bg-slate-800/80 border-slate-700/70 text-slate-200';
               let verdictText = '';
               let verdictTone = 'text-slate-300';
               let showQuickFixSell = false;
 
               if (isWhaleSelected) {
+                shortBadge = state.lang === 'en' ? '🐋 Whales ×1.8' : '🐋 Киты ×1.8';
+                shortCue = state.lang === 'en' ? 'Spot in pieces' : 'Спот частями';
+                badgeCls = 'bg-sky-500/15 border-sky-400/40 text-sky-200';
                 verdictText =
                   state.lang === 'en'
                     ? 'Whale wave: 1.8x swings + fake spikes — trade dips in portions, go light on leverage'
                     : 'Волна китов: свечи ×1.8 и ложные шипы — бери частями на Спот, осторожнее с плечами';
                 verdictTone = 'text-sky-200';
               } else if (isHeavySpotSlip) {
+                shortBadge = state.lang === 'en' ? `⚠️ Slip +${(spotImpactSlip * 100).toFixed(1)}%` : `⚠️ Слип +${(spotImpactSlip * 100).toFixed(1)}%`;
+                shortCue = state.lang === 'en' ? 'Split / Limit order' : 'Дроби / Лимитка';
+                badgeCls = 'bg-amber-500/15 border-amber-400/40 text-amber-200';
                 verdictText =
                   state.lang === 'en'
                     ? `Large order slippage +${(spotImpactSlip * 100).toFixed(1)}% — split size, use Limit, or upgrade housing/P2P`
@@ -1582,6 +1612,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 verdictTone = 'text-amber-200';
               } else if (inSpotProfit && unrealizedPct !== null) {
                 const nearPeak = rsiZone === 'overbought' || rangePosPct >= 75;
+                shortBadge = `💰 +${unrealizedPct.toFixed(1)}% (0⚡)`;
+                shortCue = nearPeak
+                  ? state.lang === 'en'
+                    ? 'Near peak · Lock profit'
+                    : 'У пика · Фиксируй'
+                  : state.lang === 'en'
+                    ? 'In profit'
+                    : 'В плюсе';
+                badgeCls = 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200';
                 verdictText = nearPeak
                   ? state.lang === 'en'
                     ? `In profit +${unrealizedPct.toFixed(1)}% near peak — great time to take profit (0⚡)`
@@ -1592,24 +1631,36 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 verdictTone = 'text-emerald-300';
                 showQuickFixSell = spotSide !== 'sell';
               } else if (rangePosPct <= 25 && rsiZone === 'oversold') {
+                shortBadge = state.lang === 'en' ? '🟢 24h Low' : '🟢 Дно 24ч';
+                shortCue = state.lang === 'en' ? 'Partial buy 25–50%' : 'Добор 25–50%';
+                badgeCls = 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200';
                 verdictText =
                   state.lang === 'en'
                     ? `24h Low + ${tfBadgeLabel} oversold — strong zone for a partial 25–50% entry`
                     : `Дно 24ч + перепродано (${tfBadgeLabel}) — сильная зона для частичной покупки (25–50%)`;
                 verdictTone = 'text-emerald-300';
               } else if (rangePosPct <= 30 && rsiZone === 'overbought') {
+                shortBadge = state.lang === 'en' ? `⏳ ${tfBadgeLabel} Hot` : `⏳ Перегрев ${tfBadgeLabel}`;
+                shortCue = state.lang === 'en' ? 'Wait EMA dip' : 'Жди откат к EMA';
+                badgeCls = 'bg-amber-500/15 border-amber-400/40 text-amber-200';
                 verdictText =
                   state.lang === 'en'
                     ? `Still low on 24h (${rangePosPct}%), but ${tfBadgeLabel} is overheated — wait for a pullback to EMA`
                     : `По 24ч недорого (${rangePosPct}%), но ${tfBadgeLabel} перегрет — жди откат к EMA`;
                 verdictTone = 'text-amber-200';
               } else if (rangePosPct >= 75 && rsiZone === 'overbought') {
+                shortBadge = state.lang === 'en' ? '🔴 24h Peak' : '🔴 Пик 24ч';
+                shortCue = state.lang === 'en' ? 'Risky · Wait dip' : 'Опасно · Жди откат';
+                badgeCls = 'bg-rose-500/15 border-rose-400/40 text-rose-200';
                 verdictText =
                   state.lang === 'en'
                     ? `24h High + ${tfBadgeLabel} overbought — risky to chase; better wait or take profit`
                     : `Пик 24ч + перегрев (${tfBadgeLabel}) — покупать поздно, лучше ждать откат или фиксировать`;
                 verdictTone = 'text-rose-300';
               } else if (rangePosPct >= 78 && rsiZone === 'oversold') {
+                shortBadge = state.lang === 'en' ? `⚠️ High (${rangePosPct}%)` : `⚠️ У пика (${rangePosPct}%)`;
+                shortCue = state.lang === 'en' ? 'Micro dip · Risky' : 'Мелкий откат · Риск';
+                badgeCls = 'bg-amber-500/15 border-amber-400/40 text-amber-200';
                 verdictText =
                   state.lang === 'en'
                     ? `Near 24h High (${rangePosPct}%) — ${tfBadgeLabel} dip is just a micro pullback, risky entry`
@@ -1621,6 +1672,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 activeCoinStats.change1hPct >= 1.2 &&
                 (rsiZone === 'oversold' || trendSignal.kind === 'downtrend')
               ) {
+                shortBadge = state.lang === 'en' ? `📈 1h +${activeCoinStats.change1hPct.toFixed(1)}%` : `📈 Фон 1ч +${activeCoinStats.change1hPct.toFixed(1)}%`;
+                shortCue = state.lang === 'en' ? 'Dip near EMA' : 'Откат к EMA';
+                badgeCls = 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200';
                 verdictText =
                   state.lang === 'en'
                     ? `1h trend is up (+${activeCoinStats.change1hPct.toFixed(1)}%), ${tfBadgeLabel} dip — look for entry near EMA`
@@ -1632,36 +1686,54 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 btcDriverStats.change1hPct <= -1.2 &&
                 trendSignal.kind !== 'uptrend'
               ) {
+                shortBadge = `📉 BTC ${btcDriverStats.change1hPct.toFixed(1)}%`;
+                shortCue = state.lang === 'en' ? 'Alts pressured' : 'Альты под давлением';
+                badgeCls = 'bg-amber-500/15 border-amber-400/40 text-amber-200';
                 verdictText =
                   state.lang === 'en'
                     ? `BTC is dropping (${btcDriverStats.change1hPct.toFixed(1)}% 1h) — altcoins face pressure`
                     : `BTC снижается (${btcDriverStats.change1hPct.toFixed(1)}% за 1ч) — альты под давлением, не спеши`;
                 verdictTone = 'text-amber-200';
               } else if (rsiZone === 'oversold' || rangePosPct <= 20) {
+                shortBadge = state.lang === 'en' ? '🟢 Oversold' : '🟢 Перепродано';
+                shortCue = state.lang === 'en' ? 'Partial 25–50%' : 'Добор 25–50%';
+                badgeCls = 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200';
                 verdictText =
                   state.lang === 'en'
                     ? `${tfBadgeLabel}: oversold / near 24h Low — good zone for a partial entry`
                     : `${tfBadgeLabel}: перепродано / у дна 24ч — удачно для частичной покупки (25–50%)`;
                 verdictTone = 'text-emerald-300';
               } else if (rsiZone === 'overbought' || rangePosPct >= 80) {
+                shortBadge = state.lang === 'en' ? '🔴 Overheated' : '🔴 Перегрето';
+                shortCue = state.lang === 'en' ? 'Wait pullback' : 'Жди откат';
+                badgeCls = 'bg-rose-500/15 border-rose-400/40 text-rose-200';
                 verdictText =
                   state.lang === 'en'
                     ? `${tfBadgeLabel}: overheated / near 24h High — risky to buy late, wait for pullback`
                     : `${tfBadgeLabel}: перегрето / у пика 24ч — покупать поздно, лучше ждать откат`;
                 verdictTone = 'text-rose-300';
               } else if (trendSignal.kind === 'uptrend') {
+                shortBadge = state.lang === 'en' ? '📈 Uptrend' : '📈 Тренд вверх';
+                shortCue = state.lang === 'en' ? 'Buy dips to EMA' : 'Откаты к EMA';
+                badgeCls = 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200';
                 verdictText =
                   state.lang === 'en'
                     ? `${tfBadgeLabel} uptrend — dips toward yellow EMA often bounce`
                     : `${tfBadgeLabel}: тренд вверх — откаты к жёлтой EMA часто выкупают`;
                 verdictTone = 'text-emerald-200/90';
               } else if (trendSignal.kind === 'downtrend') {
+                shortBadge = state.lang === 'en' ? '📉 Downtrend' : '📉 Тренд вниз';
+                shortCue = state.lang === 'en' ? 'Wait EMA break' : 'Жди пробой EMA';
+                badgeCls = 'bg-rose-500/15 border-rose-400/35 text-rose-200';
                 verdictText =
                   state.lang === 'en'
                     ? `${tfBadgeLabel} downtrend — wait for candles to break back above EMA`
                     : `${tfBadgeLabel}: тренд вниз — не спеши ловить падение до пробоя EMA вверх`;
                 verdictTone = 'text-rose-200/90';
               } else {
+                shortBadge = state.lang === 'en' ? '⚖️ Range' : '⚖️ Боковик';
+                shortCue = state.lang === 'en' ? 'Edges / Limits' : 'Края / Лимитки';
+                badgeCls = 'bg-slate-800/80 border-slate-700/70 text-slate-200';
                 verdictText =
                   state.lang === 'en'
                     ? `${tfBadgeLabel} range — trade near L—H edges or set Limit orders`
@@ -1670,85 +1742,117 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               }
 
               return (
-                <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10.5px] leading-snug">
-                  <span className={`${verdictTone} font-medium flex-1 min-w-0 leading-snug break-words`}>
-                    {verdictText}
-                  </span>
-                  {showQuickFixSell && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playSfx?.('toggle');
-                        setSpotSide('sell');
-                        setSpotQty(Number(heldQty.toFixed(6)));
-                      }}
-                      className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-[10px] font-bold text-emerald-200 shrink-0 transition active:scale-95"
-                    >
-                      {state.lang === 'en' ? 'Fix →' : 'Продать →'}
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-
-            {analyticsExpanded && (
-              <div className="pt-1.5 border-t border-slate-800/70 space-y-1">
-                <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-num flex-wrap">
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <span className="text-slate-400">
-                      {state.lang === 'en' ? '1h:' : '1ч:'}{' '}
-                      <strong
-                        className={
-                          activeCoinStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }
+                <>
+                  <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10.5px] leading-snug">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold shrink-0 whitespace-nowrap ${badgeCls}`}
                       >
-                        {activeCoinStats.change1hPct >= 0 ? '+' : ''}
-                        {activeCoinStats.change1hPct.toFixed(1)}%
-                      </strong>
-                    </span>
-                    <span className="text-slate-400">
-                      {state.lang === 'en' ? '24h:' : '24ч:'}{' '}
-                      <strong
-                        className={
-                          activeCoinStats.change24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }
+                        {shortBadge}
+                      </span>
+                      <span className={`${verdictTone} font-semibold truncate`}>
+                        {shortCue}
+                      </span>
+                    </div>
+                    {showQuickFixSell && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSfx?.('toggle');
+                          setSpotSide('sell');
+                          setSpotQty(Number(heldQty.toFixed(6)));
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-[10px] font-bold text-emerald-200 shrink-0 transition active:scale-95"
                       >
-                        {activeCoinStats.change24hPct >= 0 ? '+' : ''}
-                        {activeCoinStats.change24hPct.toFixed(1)}%
-                      </strong>
-                    </span>
+                        {state.lang === 'en' ? 'Fix →' : 'Продать →'}
+                      </button>
+                    )}
                   </div>
 
-                  {activeCoin.id !== 'BTC' && btcDriverStats ? (
-                    <button
-                      type="button"
-                      onClick={() => onSelectCoin('BTC')}
-                      className="font-mono-num text-[10.5px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition shrink-0"
-                    >
-                      <span className="text-amber-300 font-bold">BTC</span>
-                      <span className="text-slate-500">{state.lang === 'en' ? '1h' : '1ч'}</span>
-                      <span
-                        className={`font-bold ${
-                          btcDriverStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  {analyticsExpanded && (
+                    <div className="pt-1.5 border-t border-slate-800/70 space-y-1.5">
+                      <div
+                        className={`text-[10.5px] font-bold flex items-center gap-1.5 ${
+                          trendSignal.tone === 'emerald'
+                            ? 'text-emerald-300'
+                            : trendSignal.tone === 'rose'
+                              ? 'text-rose-300'
+                              : trendSignal.tone === 'amber'
+                                ? 'text-amber-200'
+                                : 'text-slate-200'
                         }`}
                       >
-                        {btcDriverStats.change1hPct >= 0 ? '+' : ''}
-                        {btcDriverStats.change1hPct.toFixed(1)}%
-                      </span>
-                    </button>
-                  ) : (
-                    <span className="text-slate-400 truncate">
-                      {formatUsdUnit(activeCoinStats.low24h)} — {formatUsdUnit(activeCoinStats.high24h)}
-                    </span>
+                        {trendSignal.kind === 'oversold_bounce' || trendSignal.kind === 'uptrend' ? (
+                          <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                        ) : trendSignal.kind === 'overbought_peak' || trendSignal.kind === 'downtrend' ? (
+                          <TrendingDown className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Minus className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>{state.lang === 'en' ? trendSignal.enLabel : trendSignal.ruLabel}</span>
+                      </div>
+                      <div className={`text-[10.5px] leading-snug font-medium ${verdictTone}`}>
+                        {verdictText}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-num flex-wrap">
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className="text-slate-400">
+                            {state.lang === 'en' ? '1h:' : '1ч:'}{' '}
+                            <strong
+                              className={
+                                activeCoinStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }
+                            >
+                              {activeCoinStats.change1hPct >= 0 ? '+' : ''}
+                              {activeCoinStats.change1hPct.toFixed(1)}%
+                            </strong>
+                          </span>
+                          <span className="text-slate-400">
+                            {state.lang === 'en' ? '24h:' : '24ч:'}{' '}
+                            <strong
+                              className={
+                                activeCoinStats.change24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }
+                            >
+                              {activeCoinStats.change24hPct >= 0 ? '+' : ''}
+                              {activeCoinStats.change24hPct.toFixed(1)}%
+                            </strong>
+                          </span>
+                        </div>
+
+                        {activeCoin.id !== 'BTC' && btcDriverStats ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectCoin('BTC')}
+                            className="font-mono-num text-[10.5px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition shrink-0"
+                          >
+                            <span className="text-amber-300 font-bold">BTC</span>
+                            <span className="text-slate-500">{state.lang === 'en' ? '1h' : '1ч'}</span>
+                            <span
+                              className={`font-bold ${
+                                btcDriverStats.change1hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {btcDriverStats.change1hPct >= 0 ? '+' : ''}
+                              {btcDriverStats.change1hPct.toFixed(1)}%
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 truncate">
+                            {formatUsdUnit(activeCoinStats.low24h)} — {formatUsdUnit(activeCoinStats.high24h)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400 leading-snug">
+                        {state.lang === 'en'
+                          ? 'Pro rule (like real exchanges): 1h/4h show the main trend & 24h zone, 15m balances signal vs noise, and 2m times your exact entry.'
+                          : 'Как на реальной бирже: 1ч/4ч задают главный тренд и фон 24ч, 15м — рабочий баланс без шума, а 2м — точный прицел входа.'}
+                      </div>
+                    </div>
                   )}
-                </div>
-                <div className="text-[10px] text-slate-400 leading-snug">
-                  {state.lang === 'en'
-                    ? 'Pro rule (like real exchanges): 1h/4h show the main trend & 24h zone, 15m balances signal vs noise, and 2m times your exact entry.'
-                    : 'Как на реальной бирже: 1ч/4ч задают главный тренд и фон 24ч, 15м — рабочий баланс без шума, а 2м — точный прицел входа.'}
-                </div>
-              </div>
-            )}
+                </>
+              );
+            })()}
           </div>
           );
         })()}
@@ -2052,11 +2156,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                           </span>
                         )}
                       </span>
-                      <span className="shrink-0">
+                      <span className="shrink-0 flex items-center gap-1 font-mono-num whitespace-nowrap">
                         <span className="text-amber-300 font-bold">
                           {state.lang === 'en' ? 'Liq' : 'Ликв.'} ±{liqMovePct.toFixed(1)}%
                         </span>
-                        {' · '}⚡-{futFocusCost} 🧠+{m.getFuturesOpenStress(state.leverage)}
+                        <span className="text-slate-600">·</span>
+                        <span className="text-emerald-300 font-bold">⚡-{futFocusCost}</span>
+                        <span className="text-sky-300 font-bold">🧠-{m.getFuturesOpenStress(state.leverage)}</span>
                       </span>
                     </div>
                   );
@@ -2349,14 +2455,17 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400 px-0.5">
-                      <span>
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-slate-400 px-0.5 min-w-0">
+                      <span className="truncate min-w-0">
                         {state.lang === 'en' ? 'Win:' : 'Выплата:'}{' '}
                         <strong className="text-emerald-300">{formatUsd(estPayout)}</strong>{' '}
                         <span className="text-emerald-400">(+{formatUsd(estProfit)})</span>
                       </span>
-                      <span>
-                        {state.lang === 'en' ? 'Cap' : 'Лим.'} ${optHardCap} · ⚡-{optFocusCost} 🧠+{optStressGain}
+                      <span className="shrink-0 flex items-center gap-1 font-mono-num whitespace-nowrap">
+                        <span>{state.lang === 'en' ? 'Cap' : 'Лим.'} ${optHardCap}</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-emerald-300 font-bold">⚡-{optFocusCost}</span>
+                        <span className="text-sky-300 font-bold">🧠-{optStressGain}</span>
                       </span>
                     </div>
 

@@ -232,6 +232,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   const focusVal = Math.max(0, Math.min(m.maxFocus, Math.round(state.focus)));
   const stressVal = Math.max(0, Math.min(m.maxStress, Math.round(state.stress)));
+  const stressReserve = Math.max(0, m.maxStress - stressVal);
   const vault = normalizeBoostVault(state.boostVault);
   const vaultTicketsCount = getTotalVaultTicketsCount(vault);
   const vaultHasItems = hasAnyVaultItems(vault);
@@ -248,7 +249,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed)
   );
   const focusBarPct = m.maxFocus > 0 ? Math.min(100, Math.round((focusVal / m.maxFocus) * 100)) : 0;
-  const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressVal / m.maxStress) * 100)) : 0;
+  const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressReserve / m.maxStress) * 100)) : 0;
   const passiveRates = getPassiveRecoveryConfig(state);
   const secSuffix = en ? 's' : 'с';
   const displayFocusRegenSec =
@@ -388,15 +389,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
               >
                 <span aria-hidden="true">🧠</span>
-                <span>{stressVal}</span>
+                <span>{stressReserve}</span>
                 {displayFuturesDrainSec > 0 ? (
                   <span className="text-[9px] text-rose-300 font-semibold leading-none">
-                    +3·{displayFuturesDrainSec}{secSuffix}
+                    -3·{displayFuturesDrainSec}{secSuffix}
                   </span>
                 ) : (
                   displayStressReliefSec > 0 && (
                     <span className="text-[9px] text-sky-400/80 font-semibold leading-none">
-                      -{passiveRates.stressReliefAmount}·{formatCompactClock(displayStressReliefSec)}
+                      +{passiveRates.stressReliefAmount}·{formatCompactClock(displayStressReliefSec)}
                     </span>
                   )
                 )}
@@ -736,7 +737,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           </button>
 
-          {/* Column 3: Stress with aligned fraction & Quick Vault trigger */}
+          {/* Column 3: Mental Reserve (counts down from maxStress to 0) with Quick Vault trigger */}
           <button
             type="button"
             onClick={() => setQuickVaultOpen((v) => !v)}
@@ -744,8 +745,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             title={
               vault.antistressPool > 0
                 ? en
-                  ? `Stress · -${vault.antistressPool}🧠 in Boost Vault (tap for quick use)`
-                  : `Стресс · -${vault.antistressPool}🧠 на складе бустов (нажми для быстрого доступа)`
+                  ? `Mental Reserve · +${vault.antistressPool}🧠 in Boost Vault (tap for quick use)`
+                  : `Спокойствие · +${vault.antistressPool}🧠 на складе бустов (нажми для быстрого доступа)`
                 : stressTierLabel || t.statStress
             }
             className={`px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1 text-left transition ${
@@ -768,14 +769,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                           : 'text-sky-300'
                   }`}
                 >
-                  <span>{stressVal}</span>
+                  <span>{stressReserve}</span>
                   <span className="px-[1px] text-slate-500 font-semibold">/</span>
                   <span className="text-slate-300 font-bold">{m.maxStress}</span>
                 </span>
               </span>
               {vault.antistressPool > 0 && (
                 <span className="px-1 py-[1px] rounded bg-sky-400/15 border border-sky-400/40 text-[9px] font-mono-num font-extrabold text-sky-200 shrink-0 leading-none">
-                  -{vault.antistressPool}
+                  +{vault.antistressPool}
                 </span>
               )}
             </div>
@@ -790,7 +791,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
               {displayFuturesDrainSec > 0 ? (
                 <>
-                  <span className="text-rose-300 font-bold shrink-0">+3🧠</span>
+                  <span className="text-rose-300 font-bold shrink-0">-3🧠</span>
                   <span className="text-rose-300/90 font-semibold shrink-0">
                     {displayFuturesDrainSec}{secSuffix}
                   </span>
@@ -798,7 +799,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               ) : displayStressReliefSec > 0 ? (
                 <>
                   <span className="text-sky-300 font-bold shrink-0">
-                    -{passiveRates.stressReliefAmount}🧠
+                    +{passiveRates.stressReliefAmount}🧠
                   </span>
                   <span className="text-slate-400 font-semibold shrink-0">
                     {formatCompactClock(displayStressReliefSec)}
@@ -806,7 +807,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </>
               ) : (
                 <span className="text-[9.5px] text-slate-400 font-medium">
-                  {en ? 'Calm' : 'Норма'}
+                  {en ? 'Full' : 'Полная'}
                 </span>
               )}
             </div>
@@ -834,7 +835,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 className="min-h-[32px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num transition active:scale-95 shrink-0 whitespace-nowrap"
               >
                 {quickStressStep > 0
-                  ? `-${quickStressStep}🧠 (${vault.antistressPool})`
+                  ? `+${quickStressStep}🧠 (${vault.antistressPool})`
                   : `🧠 ${vault.antistressPool}/${BOOST_VAULT_CAPS.antistressPool}`}
               </button>
             </div>
@@ -862,10 +863,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <div className="space-y-2 pt-0.5">
             {(focusTierLabel || stressTierLabel) && (
               <div className="rounded-xl bg-amber-950/20 border border-amber-500/25 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[10px] text-amber-200 font-mono-num">
-                <span className="font-bold text-amber-300">
-                  {[focusTierLabel && `⚡ ${focusTierLabel}`, stressTierLabel && `🧠 ${stressTierLabel}`]
-                    .filter(Boolean)
-                    .join(' · ')}
+                <span className="font-bold flex items-center gap-1.5 flex-wrap">
+                  {focusTierLabel && <span className="text-emerald-300 whitespace-nowrap">⚡ {focusTierLabel}</span>}
+                  {focusTierLabel && stressTierLabel && <span className="text-slate-600">·</span>}
+                  {stressTierLabel && <span className="text-sky-300 whitespace-nowrap">🧠 {stressTierLabel}</span>}
                 </span>
                 <span className="text-slate-300">
                   {en

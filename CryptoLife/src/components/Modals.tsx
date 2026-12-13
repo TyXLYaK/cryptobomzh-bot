@@ -58,6 +58,7 @@ import {
   Trash2,
   AlertTriangle,
   FileText,
+  Info,
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
@@ -2438,6 +2439,76 @@ interface DailyTasksModalProps {
   onClaimStreak: () => void;
 }
 
+function getTaskCategoryVisual(statKey: string): { icon: string; boxCls: string } {
+  if (statKey.includes('trade')) {
+    return { icon: '📈', boxCls: 'bg-emerald-500/15 border-emerald-400/35' };
+  }
+  if (statKey.includes('job')) {
+    return { icon: '💼', boxCls: 'bg-amber-500/15 border-amber-400/35' };
+  }
+  if (statKey.includes('p2p')) {
+    return { icon: '🤝', boxCls: 'bg-sky-500/15 border-sky-400/35' };
+  }
+  if (statKey.includes('minigame')) {
+    return { icon: '🎮', boxCls: 'bg-fuchsia-500/15 border-fuchsia-400/35' };
+  }
+  return { icon: '🎯', boxCls: 'bg-indigo-500/15 border-indigo-400/35' };
+}
+
+function getDailyEventStatChips(
+  ev: ReturnType<typeof getActiveDailyEvent>,
+  en: boolean
+): Array<{ text: string; cls: string }> {
+  const chips: Array<{ text: string; cls: string }> = [];
+  if (ev.liquidDepthMult && ev.liquidDepthMult > 1) {
+    chips.push({
+      text: `+${Math.round((ev.liquidDepthMult - 1) * 100)}% 💧 ${en ? 'spot' : 'стакан'}`,
+      cls: 'bg-sky-500/15 border-sky-400/35 text-sky-200',
+    });
+  }
+  if (ev.dailyTaskCashMult && ev.dailyTaskCashMult > 1) {
+    chips.push({
+      text: `+${Math.round((ev.dailyTaskCashMult - 1) * 100)}% 💵 ${en ? 'quests' : 'задания'}`,
+      cls: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200',
+    });
+  }
+  if (ev.p2pLimitMult && ev.p2pLimitMult > 1) {
+    chips.push({
+      text: `+${Math.round((ev.p2pLimitMult - 1) * 100)}% 🤝 P2P`,
+      cls: 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200',
+    });
+  }
+  if (ev.seasonPtsMult && ev.seasonPtsMult > 1) {
+    chips.push({
+      text: `+${Math.round((ev.seasonPtsMult - 1) * 100)}% ⭐ pts`,
+      cls: 'bg-amber-500/15 border-amber-400/35 text-amber-200',
+    });
+  }
+  if (ev.sleepFocusBonus && ev.sleepFocusBonus > 0) {
+    chips.push({
+      text: `+${ev.sleepFocusBonus}⚡ 🌙`,
+      cls: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200',
+    });
+  }
+  if (ev.sleepStressRelief && ev.sleepStressRelief > 0) {
+    chips.push({
+      text: `+${ev.sleepStressRelief}🧠 🌙`,
+      cls: 'bg-sky-500/15 border-sky-400/35 text-sky-200',
+    });
+  }
+  if (typeof ev.scamBonus === 'number' && ev.scamBonus !== 0) {
+    const pct = Math.round(ev.scamBonus * 100);
+    chips.push({
+      text: `${pct > 0 ? '+' : ''}${pct}% ⚠️ P2P`,
+      cls:
+        pct < 0
+          ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+          : 'bg-rose-500/15 border-rose-400/35 text-rose-200',
+    });
+  }
+  return chips;
+}
+
 export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
   open,
   state,
@@ -2448,6 +2519,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [questTab, setQuestTab] = useState<'daily' | 'weekly'>('daily');
+  const [showDetails, setShowDetails] = useState(false);
   useEffect(() => {
     if (!open) return;
     setNowMs(Date.now());
@@ -2459,6 +2531,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
   const en = state.lang === 'en';
   const t = I18N[state.lang];
   const dailyEv = getActiveDailyEvent(state.day, nowMs);
+  const dailyEvChips = getDailyEventStatChips(dailyEv, en);
   const weekend = getWeekendSprintInfo(nowMs);
   const resetMs = getMsUntilRealMidnight(nowMs);
   const resetText = formatCompactDurationRuEn(resetMs, en);
@@ -2511,13 +2584,28 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowDetails((v) => !v)}
+                aria-pressed={showDetails}
+                aria-label={en ? 'Toggle quest details' : 'Показать описания'}
+                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition ${
+                  showDetails
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-slate-800/90 border-slate-700/70 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Info className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0c101b] border border-slate-800/90">
@@ -2568,226 +2656,299 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
           </div>
         </div>
 
-        <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
+        <div className="p-3.5 space-y-2.5 overflow-y-auto custom-scroll">
           {questTab === 'daily' && (
             <>
-          {/* Weekend Sprint Banner (Active or Upcoming Countdown) */}
-          {weekend.active ? (
-            <div className="rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 p-2.5 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-200">
-                  <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}</span>
-                </div>
-                <span className="text-[10px] font-mono-num font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded-md px-1.5 py-0.5 shrink-0">
-                  {en ? `Ends in ${formatCompactDurationRuEn(weekend.remainingMs, true)}` : `Ещё ${formatCompactDurationRuEn(weekend.remainingMs, false)}`}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-200 leading-snug">
-                {en
-                  ? '+25% season points · +20% daily quest cash · +25% P2P limits · +8⚡ extra sleep energy.'
-                  : '+25% очки сезона · +20% кэш за задания · +25% лимиты P2P · +8⚡ к энергии за сон.'}
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-300 font-semibold flex items-center gap-1.5 min-w-0">
-                <Zap className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
-                <span className="truncate">
-                  {en ? 'Weekend Sprint (Sat–Sun)' : 'Рывок выходного дня (Сб–Вс)'}
-                </span>
-              </span>
-              <span className="text-[10px] font-mono-num text-amber-300 font-bold shrink-0">
-                {en
-                  ? `in ${formatCompactDurationRuEn(weekend.nextStartsInMs, true)}`
-                  : `через ${formatCompactDurationRuEn(weekend.nextStartsInMs, false)}`}
-              </span>
-            </div>
-          )}
-
-          {/* 7-Day Real Calendar Login Streak */}
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="truncate">{t.streakTitle}</span>
-                  <span className="text-amber-300 font-mono-num shrink-0">
-                    · {state.loginStreak}
-                    {en ? 'd' : 'д'}
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
-                  {en ? '1 claim/day · missing resets' : '1 раз/день · пропуск сбрасывает'}
-                </div>
-              </div>
-              {streakAvailable ? (
-                <button
-                  type="button"
-                  onClick={onClaimStreak}
-                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-xs font-bold transition whitespace-nowrap shrink-0"
-                >
-                  {t.streakClaimBtn} (+${nextReward?.cash ?? 45})
-                </button>
-              ) : (
-                <span className="text-[11px] text-emerald-400/80 font-semibold shrink-0">{t.streakClaimedToday}</span>
-              )}
-            </div>
-            <div className="grid grid-cols-7 gap-1 font-mono-num">
-              {STREAK_REWARDS.map((sr) => {
-                const isNext = streakAvailable && sr.day === nextStreakDay;
-                const isClaimed = streakAvailable ? sr.day < nextStreakDay : sr.day <= nextStreakDay;
-                return (
-                  <div
-                    key={sr.day}
-                    className={`rounded-lg py-1.5 px-0.5 text-center border text-[10px] leading-tight ${
-                      isNext
-                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-100 font-bold'
-                        : isClaimed
-                          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                          : 'bg-slate-900/70 border-slate-800 text-slate-500'
-                    }`}
-                  >
-                    <div>{en ? `D${sr.day}` : `Д${sr.day}`}</div>
-                    <div className="mt-0.5 font-bold">${sr.cash}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Modern Real-Day Event */}
-          <div className="rounded-xl bg-indigo-950/25 border border-indigo-500/30 p-2.5 space-y-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-extrabold text-indigo-200 flex items-center gap-1.5 min-w-0">
-                <span>{dailyEv.icon}</span>
-                <span className="truncate">
-                  {t.dailyEventPrefix}: {en ? dailyEv.enTitle : dailyEv.ruTitle}
-                </span>
-              </span>
-              <span className="text-[10px] font-mono-num text-indigo-300/80 shrink-0">24h</span>
-            </div>
-            <p className="text-[11px] text-slate-300 leading-snug">
-              {en ? dailyEv.enDesc : dailyEv.ruDesc}
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 px-2.5 py-2 flex items-center gap-2 text-[11px] text-amber-100">
-            <Package className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>
-              {en
-                ? '⚡ & 🧠 rewards store in Boost Vault — tap ⚡/🧠 up top or Portfolio → Boosts'
-                : 'Награды ⚡ и 🧠 уходят на Склад бустов — тап ⚡/🧠 сверху или Портфель → Склад'}
-            </span>
-          </div>
-
-          {/* Daily Quests List */}
-          <div className="space-y-2.5">
-            {DAILY_TASKS.map((task) => {
-              const prog = Math.min(task.target, state.dailyStats[task.statKey] || 0);
-              const pct = Math.min(100, Math.round((prog / task.target) * 100));
-              const claimed = state.claimedDailyTaskIds.includes(task.id);
-              const canClaim = !claimed && prog >= task.target;
-              const effectiveCash = Math.round(task.rewardCash * taskCashMult);
-              const rewards = [
-                `+$${effectiveCash}`,
-                task.rewardFocus ? `⚡ +${task.rewardFocus}` : '',
-                task.rewardStress ? `🧠 ${task.rewardStress}` : '',
-              ]
-                .filter(Boolean)
-                .join(' · ');
-
-              return (
-                <div key={task.id} className="rounded-xl bg-[#070a12] border border-slate-800/85 p-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
-                        {en ? task.enTitle : task.ruTitle}{' '}
-                        <span className="text-slate-400 font-normal font-mono-num">
-                          ({prog}/{task.target})
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 truncate">
-                        {en ? task.enDesc : task.ruDesc}
-                      </div>
-                    </div>
-                    {claimed ? (
-                      <span className="text-[11px] text-emerald-400/80 font-bold shrink-0">{t.claimedBadge}</span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!canClaim}
-                        onClick={() => onClaimTask(task.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition whitespace-nowrap ${
-                          canClaim
-                            ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200'
-                            : 'bg-slate-800/70 border border-slate-700/60 text-slate-500 cursor-not-allowed'
-                        }`}
-                      >
-                        {t.claimRewardBtn}
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="text-[11px] text-emerald-300 font-mono-num shrink-0">
-                      {rewards}
-                      {taskCashMult > 1.01 && (
-                        <span className="ml-1 text-[10px] text-amber-300 font-bold">
-                          (+{Math.round((taskCashMult - 1) * 100)}%)
-                        </span>
-                      )}
+              {/* 7-Day Real Calendar Login Streak */}
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-white min-w-0">
+                    <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="truncate">{t.streakTitle}</span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-[10px] text-amber-300 font-mono-num shrink-0">
+                      {state.loginStreak}{en ? 'd' : 'д'}
                     </span>
                   </div>
+                  <span className="text-[10px] text-slate-400 font-mono-num shrink-0">
+                    {streakAvailable ? (
+                      <span className="text-emerald-300 font-bold">+${nextReward?.cash ?? 45}</span>
+                    ) : (
+                      <span className="text-emerald-400/80 font-semibold">{t.streakClaimedToday}</span>
+                    )}
+                  </span>
                 </div>
-              );
-            })}
-          </div>
 
-          {/* All-Complete Daily Contract Bonus */}
-          <div
-            className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-[11px] ${
-              allClaimed
-                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                : 'bg-[#070a12] border-slate-800/90 text-slate-300'
-            }`}
-          >
-            <div className="min-w-0">
-              <div className="font-bold">
-                {en
-                  ? `Daily Contract (${claimedCount}/${DAILY_TASKS.length})`
-                  : `Бонус за все задания (${claimedCount}/${DAILY_TASKS.length})`}
+                <div className="grid grid-cols-7 gap-1 font-mono-num">
+                  {STREAK_REWARDS.map((sr) => {
+                    const isNext = streakAvailable && sr.day === nextStreakDay;
+                    const isClaimed = streakAvailable ? sr.day < nextStreakDay : sr.day <= nextStreakDay;
+                    return (
+                      <div
+                        key={sr.day}
+                        className={`rounded-lg py-1.5 px-0.5 text-center border text-[10px] leading-tight ${
+                          isNext
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-100 font-bold'
+                            : isClaimed
+                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                              : 'bg-slate-900/70 border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        <div>{en ? `D${sr.day}` : `Д${sr.day}`}</div>
+                        <div className="mt-0.5 font-bold">${sr.cash}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {streakAvailable && (
+                  <button
+                    type="button"
+                    onClick={onClaimStreak}
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition active:scale-[0.98] flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span>{t.streakClaimBtn}</span>
+                    <span className="font-mono-num">+${nextReward?.cash ?? 45}</span>
+                  </button>
+                )}
               </div>
-              <div className="text-[10px] text-slate-400 font-mono-num">
-                +${DAILY_ALL_COMPLETE_BONUS.cash} · +{DAILY_ALL_COMPLETE_BONUS.focus}⚡ · {DAILY_ALL_COMPLETE_BONUS.stress}🧠
+
+              {/* Daily Quests List */}
+              <div className="space-y-2">
+                {DAILY_TASKS.map((task) => {
+                  const prog = Math.min(task.target, state.dailyStats[task.statKey] || 0);
+                  const pct = Math.min(100, Math.round((prog / task.target) * 100));
+                  const claimed = state.claimedDailyTaskIds.includes(task.id);
+                  const canClaim = !claimed && prog >= task.target;
+                  const effectiveCash = Math.round(task.rewardCash * taskCashMult);
+                  const cat = getTaskCategoryVisual(task.statKey);
+
+                  return (
+                    <div
+                      key={task.id}
+                      className={`rounded-xl border p-2.5 space-y-2 ${
+                        canClaim
+                          ? 'bg-emerald-950/20 border-emerald-400/50'
+                          : claimed
+                            ? 'bg-[#070a12]/65 border-emerald-500/20 opacity-75'
+                            : 'bg-[#070a12] border-slate-800/85'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center text-base shrink-0 ${cat.boxCls}`}
+                        >
+                          {cat.icon}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-white truncate">
+                              {en ? task.enTitle : task.ruTitle}
+                            </span>
+                            <span className="text-[11px] font-mono-num font-bold text-slate-300 shrink-0">
+                              {prog}/{task.target}
+                            </span>
+                          </div>
+                          {showDetails && (
+                            <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                              {en ? task.enDesc : task.ruDesc}
+                            </p>
+                          )}
+                          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1.5">
+                            <div
+                              className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-num font-bold">
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-300">
+                          💵 +${effectiveCash}
+                        </span>
+                        {taskCashMult > 1.01 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300">
+                            +{Math.round((taskCashMult - 1) * 100)}%
+                          </span>
+                        )}
+                        {task.rewardFocus > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">
+                            ⚡ +{task.rewardFocus}
+                          </span>
+                        )}
+                        {task.rewardStress < 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/25 text-sky-300">
+                            🧠 +{Math.abs(task.rewardStress)}
+                          </span>
+                        )}
+                      </div>
+
+                      {claimed ? (
+                        <div className="w-full py-1.5 rounded-lg bg-slate-900/80 border border-emerald-500/25 text-[11px] text-emerald-400/90 font-bold text-center">
+                          ✓ {t.claimedBadge}
+                        </div>
+                      ) : canClaim ? (
+                        <button
+                          type="button"
+                          onClick={() => onClaimTask(task.id)}
+                          className="w-full min-h-[38px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition active:scale-[0.98] flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        >
+                          <span>{t.claimRewardBtn}</span>
+                          <span className="font-mono-num">+${effectiveCash}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-            <span className="text-[11px] font-extrabold shrink-0">
-              {allClaimed
-                ? en
-                  ? 'Claimed ✓'
-                  : 'Получено ✓'
-                : en
-                  ? `Auto on ${DAILY_TASKS.length}/${DAILY_TASKS.length}`
-                  : `Авто при ${DAILY_TASKS.length}/${DAILY_TASKS.length}`}
-            </span>
-          </div>
+
+              {/* All-Complete Daily Contract Bonus */}
+              <div
+                className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] ${
+                  allClaimed
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                    : 'bg-[#070a12] border-slate-800/90 text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-base shrink-0">🏆</span>
+                  <div className="min-w-0">
+                    <div className="font-bold truncate">
+                      {en
+                        ? `Daily Contract (${claimedCount}/${DAILY_TASKS.length})`
+                        : `Бонус за все (${claimedCount}/${DAILY_TASKS.length})`}
+                    </div>
+                    <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
+                      <span className="text-emerald-300 whitespace-nowrap">+${DAILY_ALL_COMPLETE_BONUS.cash}</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-amber-300 whitespace-nowrap">+{DAILY_ALL_COMPLETE_BONUS.focus}⚡</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-sky-300 whitespace-nowrap">+{Math.abs(DAILY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] font-extrabold shrink-0 whitespace-nowrap">
+                  {allClaimed
+                    ? en
+                      ? 'Claimed ✓'
+                      : 'Получено ✓'
+                    : en
+                      ? `Auto ${DAILY_TASKS.length}/${DAILY_TASKS.length}`
+                      : `Авто ${DAILY_TASKS.length}/${DAILY_TASKS.length}`}
+                </span>
+              </div>
+
+              {/* Active Events & Special Boosts Section (Weekend Sprint + Day Event + Vault Hint) */}
+              <div className="pt-1.5 space-y-2 border-t border-slate-800/80">
+                <div className="flex items-center justify-between gap-2 px-0.5 text-xs">
+                  <span className="font-extrabold text-slate-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{en ? 'Active Events & Buffs' : 'События и бонусы'}</span>
+                  </span>
+                  {weekend.active && (
+                    <span className="text-[10px] font-mono-num font-bold text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-md px-1.5 py-0.5 shrink-0">
+                      {en ? 'Weekend Active' : 'Выходные'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Weekend Sprint Banner (Stat Chips instead of prose) */}
+                {weekend.active ? (
+                  <div className="rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-200 min-w-0">
+                        <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span className="truncate">{en ? 'Weekend Sprint' : 'Рывок выходного дня'}</span>
+                      </div>
+                      <span className="text-[10px] font-mono-num font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded-md px-1.5 py-0.5 shrink-0">
+                        {formatCompactDurationRuEn(weekend.remainingMs, en)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[10.5px] font-mono-num font-bold">
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-200">
+                        +25% ⭐ pts
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-emerald-200">
+                        +20% 💵
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-400/35 text-indigo-200">
+                        +25% 🤝 P2P
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-200">
+                        +8⚡ 🌙
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-300 font-semibold flex items-center gap-1.5 min-w-0">
+                      <Zap className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                      <span className="truncate">
+                        {en ? 'Weekend Sprint (Sat–Sun)' : 'Рывок выходного дня (Сб–Вс)'}
+                      </span>
+                    </span>
+                    <span className="text-[10px] font-mono-num text-amber-300 font-bold shrink-0">
+                      {en
+                        ? `in ${formatCompactDurationRuEn(weekend.nextStartsInMs, true)}`
+                        : `через ${formatCompactDurationRuEn(weekend.nextStartsInMs, false)}`}
+                    </span>
+                  </div>
+                )}
+
+                {/* Modern Real-Day Event (Icon + Stat Chips) */}
+                <div className="rounded-xl bg-indigo-950/25 border border-indigo-500/30 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-indigo-200 flex items-center gap-1.5 min-w-0">
+                      <span className="shrink-0">{dailyEv.icon}</span>
+                      <span className="truncate">{en ? dailyEv.enTitle : dailyEv.ruTitle}</span>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/30 text-[10px] font-mono-num text-indigo-200 shrink-0">
+                      24h
+                    </span>
+                  </div>
+                  {dailyEvChips.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 text-[10.5px] font-mono-num font-bold">
+                      {dailyEvChips.map((chip) => (
+                        <span key={chip.text} className={`px-1.5 py-0.5 rounded-md border ${chip.cls}`}>
+                          {chip.text}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {showDetails && (
+                    <p className="text-[11px] text-slate-300 leading-snug">
+                      {en ? dailyEv.enDesc : dailyEv.ruDesc}
+                    </p>
+                  )}
+                </div>
+
+                {/* Compact Boost Vault Hint */}
+                <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-100">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Package className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className="truncate">
+                      {en ? '⚡ & 🧠 go to Boost Vault' : 'Награды ⚡ и 🧠 → Склад бустов'}
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-mono-num text-amber-300 shrink-0">
+                    {en ? 'Top bar' : 'Тап сверху'}
+                  </span>
+                </div>
+              </div>
             </>
           )}
 
           {questTab === 'weekly' && (
-            <div className="space-y-2.5">
-              <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 px-2.5 py-2 flex items-center gap-2 text-[11px] text-amber-100/90 leading-snug">
-                <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span>
-                  {en
-                    ? 'Resets Mon 00:00 · awards cash, Season pts & ⚡ Vault'
-                    : 'Сброс Пн 00:00 · кэш, очки сезона и ⚡ на Склад'}
+            <div className="space-y-2">
+              <div className="rounded-xl bg-amber-950/20 border border-amber-500/30 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-100/90">
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">
+                    {en ? 'Mon 00:00 reset' : 'Сброс Пн 00:00'}
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono-num font-bold text-amber-200 shrink-0">
+                  💵 + ⭐ pts + ⚡
                 </span>
               </div>
 
@@ -2796,82 +2957,119 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                 const pct = Math.min(100, Math.round((prog / wt.target) * 100));
                 const claimed = weeklyClaimedIds.includes(wt.id);
                 const canClaim = !claimed && prog >= wt.target;
+                const cat = getTaskCategoryVisual(wt.statKey);
+
                 return (
                   <div
                     key={wt.id}
-                    className="rounded-xl bg-[#070a12] border border-slate-800/85 p-2.5 space-y-1.5"
+                    className={`rounded-xl border p-2.5 space-y-2 ${
+                      canClaim
+                        ? 'bg-amber-950/20 border-amber-400/50'
+                        : claimed
+                          ? 'bg-[#070a12]/65 border-emerald-500/20 opacity-75'
+                          : 'bg-[#070a12] border-slate-800/85'
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {en ? wt.enTitle : wt.ruTitle}{' '}
-                          <span className="text-slate-400 font-normal font-mono-num">
-                            ({prog}/{wt.target})
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center text-base shrink-0 ${cat.boxCls}`}
+                      >
+                        {cat.icon}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-white truncate">
+                            {en ? wt.enTitle : wt.ruTitle}
+                          </span>
+                          <span className="text-[11px] font-mono-num font-bold text-slate-300 shrink-0">
+                            {prog}/{wt.target}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {en ? wt.enDesc : wt.ruDesc}
+                        {showDetails && (
+                          <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                            {en ? wt.enDesc : wt.ruDesc}
+                          </p>
+                        )}
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1.5">
+                          <div
+                            className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
                       </div>
-                      {claimed ? (
-                        <span className="text-[11px] text-emerald-400/80 font-bold shrink-0">
-                          {t.claimedBadge}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-num font-bold">
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-300">
+                        💵 +${wt.rewardCash}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-200">
+                        ⭐ +{wt.rewardSeasonPts} pts
+                      </span>
+                      {wt.rewardFocus > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">
+                          ⚡ +{wt.rewardFocus}
                         </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canClaim}
-                          onClick={() => onClaimWeeklyTask(wt.id)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition whitespace-nowrap ${
-                            canClaim
-                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                              : 'bg-slate-800/70 border border-slate-700/60 text-slate-500 cursor-not-allowed'
-                          }`}
-                        >
-                          {t.claimRewardBtn}
-                        </button>
+                      )}
+                      {wt.rewardStress < 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/25 text-sky-300">
+                          🧠 +{Math.abs(wt.rewardStress)}
+                        </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
-                          style={{ width: `${pct}%` }}
-                        />
+
+                    {claimed ? (
+                      <div className="w-full py-1.5 rounded-lg bg-slate-900/80 border border-emerald-500/25 text-[11px] text-emerald-400/90 font-bold text-center">
+                        ✓ {t.claimedBadge}
                       </div>
-                      <span className="text-[11px] text-amber-200 font-mono-num shrink-0">
-                        +${wt.rewardCash} · +{wt.rewardSeasonPts} pts
-                      </span>
-                    </div>
+                    ) : canClaim ? (
+                      <button
+                        type="button"
+                        onClick={() => onClaimWeeklyTask(wt.id)}
+                        className="w-full min-h-[38px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition active:scale-[0.98] flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <span>{t.claimRewardBtn}</span>
+                        <span className="font-mono-num">+${wt.rewardCash}</span>
+                      </button>
+                    ) : null}
                   </div>
                 );
               })}
 
               <div
-                className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-[11px] ${
+                className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] ${
                   allWeeklyClaimed
                     ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
                     : 'bg-[#070a12] border-amber-500/30 text-slate-200'
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="font-bold">
-                    {en
-                      ? `Weekly Mega Bonus (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`
-                      : `Бонус за все контракты (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`}
-                  </div>
-                  <div className="text-[10px] text-amber-200/90 font-mono-num">
-                    +${WEEKLY_ALL_COMPLETE_BONUS.cash} · +{WEEKLY_ALL_COMPLETE_BONUS.seasonPts} pts · +{WEEKLY_ALL_COMPLETE_BONUS.focus}⚡
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-base shrink-0">🏆</span>
+                  <div className="min-w-0">
+                    <div className="font-bold truncate">
+                      {en
+                        ? `Weekly Mega Bonus (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`
+                        : `Бонус недели (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`}
+                    </div>
+                    <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
+                      <span className="text-emerald-300 whitespace-nowrap">+${WEEKLY_ALL_COMPLETE_BONUS.cash}</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-amber-200 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.seasonPts} pts</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-amber-300 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.focus}⚡</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-sky-300 whitespace-nowrap">+{Math.abs(WEEKLY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                    </div>
                   </div>
                 </div>
-                <span className="text-[11px] font-extrabold shrink-0">
+                <span className="text-[11px] font-extrabold shrink-0 whitespace-nowrap">
                   {allWeeklyClaimed
                     ? en
                       ? 'Claimed ✓'
                       : 'Получено ✓'
                     : en
-                      ? `Auto on ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`
-                      : `Авто при ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`}
+                      ? `Auto ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`
+                      : `Авто ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`}
                 </span>
               </div>
             </div>
@@ -4102,7 +4300,7 @@ export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
             />
           </div>
           <div className="text-xs text-emerald-300 font-bold font-mono-num">
-            +{formatUsd(activeJob.payout, 0)} · 🧠 +{activeJob.stressGain}
+            +{formatUsd(activeJob.payout, 0)} · <span className="text-rose-300">🧠 -{activeJob.stressGain}</span>
           </div>
         </div>
 
@@ -4151,7 +4349,7 @@ export const SleepOverlay: React.FC<SleepOverlayProps> = ({ state }) => {
         </div>
         <div className="text-3xl font-extrabold text-sky-300 font-mono-num">{state.sleepSecLeft}s</div>
         <div className="text-xs text-emerald-300 font-bold font-mono-num">
-          ⚡ +{focusGain} · 🧠 -{stressRelief}
+          ⚡ +{focusGain} · <span className="text-sky-300">🧠 +{stressRelief}</span>
         </div>
       </div>
     </div>

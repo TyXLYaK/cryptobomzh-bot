@@ -12,6 +12,7 @@ import {
   Gamepad2,
   Handshake,
   Home,
+  Info,
   Rocket,
   Shirt,
   SlidersHorizontal,
@@ -595,8 +596,8 @@ export function getReadyAffordableMilestone(state: GameState): ReadyMilestoneIte
       ruName: nextCloth.ruName,
       enName: nextCloth.enName,
       price: nextCloth.price,
-      ruHint: 'Новый образ · выше лимиты энергии и стресса',
-      enHint: 'New outfit · higher focus & stress caps',
+      ruHint: 'Новый образ · выше лимиты энергии и спокойствия',
+      enHint: 'New outfit · higher focus & calm caps',
     };
   }
 
@@ -782,45 +783,43 @@ export const QuickNextStepStrip: React.FC<{
         </button>
       </div>
 
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-              nextStep.urgent
-                ? 'bg-rose-500/20 border-rose-400/50'
-                : 'bg-[#070a12] border-slate-800/90'
-            }`}
-          >
-            {nextStep.icon}
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs sm:text-[13px] font-extrabold text-white leading-snug truncate">
-              {en ? nextStep.enTitle : nextStep.ruTitle}
-            </div>
-            <div className="text-[11px] text-slate-400 leading-snug truncate">
-              {en ? nextStep.enDesc : nextStep.ruDesc}
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() =>
-            onNavigate(nextStep.target.tab, nextStep.target.citySubtab, nextStep.target.socialSubtab, {
-              marketTab: nextStep.target.marketTab,
-              shopCategory: nextStep.target.shopCategory,
-            })
-          }
-          className={`h-8 px-3 rounded-xl text-[11px] font-black inline-flex items-center gap-0.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+      <div className="flex items-center gap-2.5">
+        <div
+          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
             nextStep.urgent
-              ? 'bg-rose-500 hover:bg-rose-400 text-white'
-              : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+              ? 'bg-rose-500/20 border-rose-400/50'
+              : 'bg-[#070a12] border-slate-800/90'
           }`}
         >
-          <span>{en ? nextStep.enCta : nextStep.ruCta}</span>
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
+          {nextStep.icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-xs sm:text-[13px] font-extrabold text-white leading-snug">
+            {en ? nextStep.enTitle : nextStep.ruTitle}
+          </div>
+        </div>
+        <span className="px-2 py-0.5 rounded-md bg-[#070a12] border border-slate-800/90 text-[10.5px] font-mono-num font-bold text-slate-300 shrink-0 whitespace-nowrap">
+          {nextStep.progressText}
+        </span>
       </div>
+
+      <button
+        type="button"
+        onClick={() =>
+          onNavigate(nextStep.target.tab, nextStep.target.citySubtab, nextStep.target.socialSubtab, {
+            marketTab: nextStep.target.marketTab,
+            shopCategory: nextStep.target.shopCategory,
+          })
+        }
+        className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition active:scale-[0.98] whitespace-nowrap ${
+          nextStep.urgent
+            ? 'bg-rose-500 hover:bg-rose-400 text-white'
+            : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm shadow-emerald-950/40'
+        }`}
+      >
+        <span>{en ? nextStep.enCta : nextStep.ruCta}</span>
+        <ChevronRight className="w-4 h-4 shrink-0" />
+      </button>
 
       {!nextStep.urgent && nextPassTier && ptsToNextPass > 0 && ptsToNextPass <= 150 && (
         <button
@@ -844,6 +843,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
   const en = state.lang === 'en';
   const [filter, setFilter] = useState<GuideChapterId>('all');
   const [hideDone, setHideDone] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   const {
     steps,
@@ -870,16 +870,31 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
 
   return (
     <div className="space-y-3">
-      {/* Guidebook Overall Progress Banner */}
+      {/* Compact Visual Progress Banner + (i) Details Toggle */}
       <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-white min-w-0">
             <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>{en ? 'Rise Guide · Box to Penthouse' : 'Путеводитель · От коробки до пентхауса'}</span>
+            <span className="truncate">{en ? 'Rise Roadmap' : 'Путь до пентхауса'}</span>
           </div>
-          <span className="text-xs font-extrabold font-mono-num text-emerald-300 shrink-0">
-            {doneCount}/{totalCount} ({pct}%)
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-extrabold font-mono-num text-emerald-300">
+              {doneCount}/{totalCount} · {pct}%
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowDetails((v) => !v)}
+              aria-pressed={showDetails}
+              aria-label={en ? 'Toggle step tips' : 'Показать подсказки'}
+              className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                showDetails
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Info className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
         <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
           <div
@@ -887,18 +902,21 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
             style={{ width: `${pct}%` }}
           />
         </div>
-        <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-slate-400">
-          <span>
-            🏠 {homeIdx + 1}/{HOUSING.length} · 🚗 {carIdx + 1}/{CARS.length} · 👕 {maxClothIdx + 1}/{CLOTHES.length} · 🔧 {upgradesOwned}/{UPGRADES.length}
+        <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-num text-slate-300">
+          <span className="flex items-center gap-2 flex-wrap">
+            <span>🏠 {homeIdx + 1}/{HOUSING.length}</span>
+            <span>🚗 {carIdx + 1}/{CARS.length}</span>
+            <span>👕 {maxClothIdx + 1}/{CLOTHES.length}</span>
+            <span>🔧 {upgradesOwned}/{UPGRADES.length}</span>
           </span>
-          <span className="text-emerald-300 font-bold">{formatUsd(netWorth, 0)}</span>
+          <span className="text-emerald-300 font-bold shrink-0">{formatUsd(netWorth, 0)}</span>
         </div>
       </div>
 
-      {/* Pinned Spotlight: Recommended Next Step Right Now */}
+      {/* Pinned Spotlight: Next Step Right Now */}
       {nextStep && (
         <div
-          className={`rounded-xl border p-3 space-y-2 ${
+          className={`rounded-xl border p-3 space-y-2.5 ${
             nextStep.urgent
               ? 'bg-gradient-to-br from-rose-950/60 to-[#070a12] border-rose-400/60'
               : 'bg-gradient-to-br from-emerald-950/55 via-[#0a1618] to-[#070a12] border-emerald-400/60 shadow-[0_6px_20px_rgba(16,185,129,0.14)]'
@@ -914,21 +932,21 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
               <span>
                 {nextStep.urgent
                   ? en
-                    ? 'Urgent Priority'
-                    : 'Срочный шаг'
+                    ? 'Urgent'
+                    : 'Срочно'
                   : en
-                    ? 'Recommended Next Step'
-                    : 'Твой следующий шаг сейчас'}
+                    ? 'Next Goal'
+                    : 'Следующий шаг'}
               </span>
             </span>
-            <span className="text-[10px] font-mono-num font-bold text-slate-300">
+            <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-700/70 text-[10.5px] font-mono-num font-bold text-slate-200">
               {nextStep.progressText}
             </span>
           </div>
 
-          <div className="flex items-start gap-2.5">
+          <div className="flex items-center gap-2.5">
             <div
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
                 nextStep.urgent
                   ? 'bg-rose-500/20 border-rose-400/50'
                   : 'bg-emerald-500/20 border-emerald-400/50'
@@ -940,13 +958,17 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
               <div className="text-xs sm:text-[13px] font-extrabold text-white leading-snug">
                 {en ? nextStep.enTitle : nextStep.ruTitle}
               </div>
-              <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
-                {en ? nextStep.enDesc : nextStep.ruDesc}
-              </p>
-              {(nextStep.ruTip || nextStep.enTip) && (
-                <p className="text-[10px] text-amber-300/90 mt-1">
-                  💡 {en ? nextStep.enTip : nextStep.ruTip}
-                </p>
+              {showDetails && (
+                <>
+                  <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                    {en ? nextStep.enDesc : nextStep.ruDesc}
+                  </p>
+                  {(nextStep.ruTip || nextStep.enTip) && (
+                    <p className="text-[10px] text-amber-300/90 mt-1">
+                      💡 {en ? nextStep.enTip : nextStep.ruTip}
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -954,14 +976,14 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
           <button
             type="button"
             onClick={() => fireNav(nextStep.target)}
-            className={`w-full h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition active:scale-[0.98] ${
+            className={`w-full min-h-[38px] rounded-xl text-xs font-black flex items-center justify-center gap-1 transition active:scale-[0.98] ${
               nextStep.urgent
                 ? 'bg-rose-500 hover:bg-rose-400 text-white'
                 : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-950/50'
             }`}
           >
             <span>{en ? nextStep.enCta : nextStep.ruCta}</span>
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-4 h-4 shrink-0" />
           </button>
         </div>
       )}
@@ -972,7 +994,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
           <button
             type="button"
             onClick={() => setFilter('all')}
-            className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
+            className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight flex items-center justify-center text-center ${
               filter === 'all'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-slate-400 hover:text-slate-200'
@@ -987,13 +1009,13 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                 key={ch.id}
                 type="button"
                 onClick={() => setFilter(ch.id)}
-                className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight ${
+                className={`min-h-[34px] rounded-lg text-[11px] font-extrabold transition px-1.5 leading-tight flex items-center justify-center gap-1 text-center truncate ${
                   active
                     ? 'bg-emerald-500 text-slate-950'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {en ? ch.enShort : ch.ruShort}
+                <span className="truncate">{en ? ch.enShort : ch.ruShort}</span>
               </button>
             );
           })}
@@ -1018,7 +1040,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
         )}
       </div>
 
-      {/* Chaptered Guidebook Timeline */}
+      {/* Chaptered Visual Timeline */}
       <div className="space-y-3">
         {visibleChapters.map((ch) => {
           const chSteps = steps.filter((s) => s.chapter === ch.id);
@@ -1047,14 +1069,14 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {renderedSteps.map((step) => {
                   const globalIdx = steps.findIndex((s) => s.id === step.id) + 1;
                   const isCurrent = nextStep?.id === step.id;
                   return (
                     <div
                       key={step.id}
-                      className={`rounded-xl border p-2.5 transition ${
+                      className={`rounded-xl border p-2.5 space-y-2 transition ${
                         isCurrent
                           ? 'bg-gradient-to-r from-emerald-950/40 to-[#070a12] border-emerald-400/55'
                           : step.done
@@ -1062,10 +1084,10 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                             : 'bg-[#070a12] border-slate-800/85'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2 min-w-0">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <div
-                            className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${
+                            className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
                               step.done
                                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                                 : isCurrent
@@ -1079,7 +1101,7 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                               step.icon
                             )}
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-[10px] font-mono-num text-slate-500 font-bold">
                                 #{globalIdx}
@@ -1094,32 +1116,33 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                                 {en ? step.enTitle : step.ruTitle}
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                              {en ? step.enDesc : step.ruDesc}
-                            </p>
+                            {showDetails && (
+                              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                                {en ? step.enDesc : step.ruDesc}
+                              </p>
+                            )}
                           </div>
                         </div>
 
-                        <div className="flex flex-col items-end gap-1 shrink-0">
-                          <span className="text-[10px] font-mono-num font-bold text-slate-400">
-                            {step.progressText}
-                          </span>
-                          {!step.done && (
-                            <button
-                              type="button"
-                              onClick={() => fireNav(step.target)}
-                              className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center gap-0.5 transition whitespace-nowrap ${
-                                isCurrent
-                                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                              }`}
-                            >
-                              <span>{en ? step.enCta : step.ruCta}</span>
-                              <ChevronRight className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-800 text-[10.5px] font-mono-num font-bold text-slate-300 shrink-0 whitespace-nowrap">
+                          {step.progressText}
+                        </span>
                       </div>
+
+                      {!step.done && (
+                        <button
+                          type="button"
+                          onClick={() => fireNav(step.target)}
+                          className={`w-full min-h-[36px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 transition active:scale-[0.98] whitespace-nowrap ${
+                            isCurrent
+                              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                              : 'bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 text-slate-100'
+                          }`}
+                        >
+                          <span>{en ? step.enCta : step.ruCta}</span>
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -1129,15 +1152,16 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
         })}
       </div>
 
-      {/* Footer Guidebook Hint */}
-      <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center gap-2 text-[11px] text-slate-400">
-        <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-        <span>
-          {en
-            ? 'Tip: Housing, cars, and outfits unlock step-by-step and open new story chapters in your Diary.'
-            : 'Совет: жильё, машины и одежда открываются по порядку и открывают новые главы в Дневнике пути.'}
-        </span>
-      </div>
+      {showDetails && (
+        <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 flex items-center gap-2 text-[11px] text-slate-400">
+          <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span>
+            {en
+              ? 'Housing, cars, and outfits unlock step-by-step and open new story chapters in your Diary.'
+              : 'Жильё, машины и одежда открываются по порядку и открывают новые главы в Дневнике пути.'}
+          </span>
+        </div>
+      )}
     </div>
   );
 };

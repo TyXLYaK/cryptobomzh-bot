@@ -105,7 +105,7 @@ function getScaledEventCopy(
       return {
         choices: {
           a: {
-            label: en ? `Settle quietly (-$${fine}, -2 stress)` : `Решить тихо (-$${fine}, -2 стресса)`,
+            label: en ? `Settle quietly (-$${fine}, +2 🧠)` : `Решить тихо (-$${fine}, +2 🧠)`,
             minCash: fine,
           },
         },
@@ -116,7 +116,7 @@ function getScaledEventCopy(
       return {
         choices: {
           a: {
-            label: en ? `Take gig (+$${reward}, -18 energy, +6 stress)` : `Взять заказ (+$${reward}, -18 энергии, +6 стресса)`,
+            label: en ? `Take gig (+$${reward}, -18 ⚡, -6 🧠)` : `Взять заказ (+$${reward}, -18 ⚡, -6 🧠)`,
           },
         },
       };
@@ -157,7 +157,7 @@ function getScaledEventCopy(
       return {
         choices: {
           a: {
-            label: en ? `Buy eSIM proxy (-$${proxyCost}, -8 stress)` : `Включить eSIM-прокси (-$${proxyCost}, -8 стресса)`,
+            label: en ? `Buy eSIM proxy (-$${proxyCost}, +8 🧠)` : `Включить eSIM-прокси (-$${proxyCost}, +8 🧠)`,
             minCash: proxyCost,
           },
           b: {

@@ -7,7 +7,7 @@ import {
 } from '../core/boostVault';
 import { getBoostRemainingMs } from '../core/donate';
 import type { BoostVaultTicketId, GameState } from '../types/game';
-import { getMaxFocus } from '../utils/gameEngine';
+import { getMaxFocus, getMaxStress } from '../utils/gameEngine';
 
 interface BoostVaultPanelProps {
   state: GameState;
@@ -74,6 +74,7 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
   const en = state.lang === 'en';
   const vault = normalizeBoostVault(state.boostVault, nowMs);
   const maxFocus = getMaxFocus(state);
+  const maxStress = getMaxStress(state);
   const missingFocus = Math.max(0, Math.round(maxFocus - state.focus));
   const curStress = Math.max(0, Math.round(state.stress));
 
@@ -132,8 +133,8 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
         : 'Пусто'
       : curStress <= 0
         ? en
-          ? 'At 0'
-          : 'На нуле'
+          ? 'Full'
+          : 'Полная'
         : dailyStressLeft <= 0
           ? en
             ? 'Daily cap'
@@ -222,13 +223,13 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
           </div>
         </div>
 
-        {/* Anti-Stress Reserve */}
+        {/* Mental Calm Reserve */}
         <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
                 <span>🧠</span>
-                <span className="truncate">{en ? 'Anti-Stress Reserve' : 'Запас антистресса'}</span>
+                <span className="truncate">{en ? 'Calm Reserve' : 'Запас спокойствия'}</span>
               </div>
               <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
                 {en
@@ -253,12 +254,12 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
             <span className="text-[10px] text-slate-400 leading-tight">
               {nextStressStep > 0
                 ? en
-                  ? `Exact relief from ${curStress}🧠`
-                  : `Снимет ровно до 0🧠`
+                  ? `Exact fill up to ${maxStress}🧠`
+                  : `Ровно до ${maxStress}🧠, без потерь`
                 : curStress <= 0
                   ? en
-                    ? 'You are already calm'
-                    : 'Стресс уже на нуле'
+                    ? 'Calm bar is full'
+                    : 'Шкала уже полная'
                   : en
                     ? 'Earn from Quests & Pass'
                     : 'Копится из заданий и пропуска'}
@@ -269,7 +270,7 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
               disabled={nextStressStep <= 0}
               className="min-h-[34px] px-3 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold font-mono-num transition active:scale-[0.97] shrink-0 whitespace-nowrap"
             >
-              {nextStressStep > 0 ? `-${nextStressStep}🧠` : stressDisabledReason}
+              {nextStressStep > 0 ? `+${nextStressStep}🧠` : stressDisabledReason}
             </button>
           </div>
         </div>

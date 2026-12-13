@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { BookOpen, ChevronRight, Home, Wrench } from 'lucide-react';
-import { CARS, CLOTHES, HOUSING, UPGRADES } from '../data/gameData';
+import { BookOpen, Home } from 'lucide-react';
+import { CARS, CLOTHES, HOUSING } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
 import { getStatusModifiers } from '../utils/gameEngine';
@@ -1048,7 +1048,6 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
   const clothIdx = Math.max(0, CLOTHES.findIndex((c) => c.id === state.clothingId));
   const currentCloth = CLOTHES[clothIdx] || CLOTHES[0];
 
-  const ownedUpgrades = UPGRADES.filter((u) => Boolean(state.upgrades[u.id]));
   const hasCoffeeProp = Boolean(state.upgrades.upg_coffee_press || state.upgrades.upg_thermal_mug);
   const hasTerminalProp = Boolean(
     state.upgrades.upg_alert_bot || state.upgrades.upg_quant_script || state.upgrades.upg_pro_desk
@@ -1073,11 +1072,8 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
           className="min-w-0 flex-1 text-left flex items-center gap-1.5 hover:opacity-90 transition"
         >
           <Home className="w-4 h-4 text-sky-400 shrink-0" />
-          <span className="text-xs sm:text-sm font-extrabold text-white leading-tight">
-            {currentHome.icon} {en ? currentHome.enName : currentHome.ruName}
-          </span>
-          <span className="text-[11px] font-mono-num font-bold text-sky-300 shrink-0">
-            {homeIdx + 1}/{HOUSING.length}
+          <span className="text-xs sm:text-sm font-extrabold text-white leading-tight truncate">
+            {en ? currentHome.enName : currentHome.ruName}
           </span>
         </button>
 
@@ -1200,31 +1196,6 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
             onClick={() => onOpenShopCategory('cars')}
           />
         </svg>
-      </div>
-
-      {/* Slim Setup & Scene Hint Bar — avoids duplicating Outfit/Car above Social Ladder */}
-      <div className="px-3 py-2 bg-[#080c16] border-t border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
-        <button
-          type="button"
-          onClick={() => onOpenShopCategory('upgrades')}
-          className="inline-flex items-center gap-1.5 text-slate-200 hover:text-indigo-200 font-bold transition min-w-0"
-        >
-          <Wrench className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-          <span>{en ? 'Setup' : 'Сетап'}:</span>
-          <span className="font-mono-num text-indigo-300">
-            {ownedUpgrades.length}/{UPGRADES.length}
-          </span>
-          {ownedUpgrades.length > 0 && (
-            <span className="truncate text-xs">
-              {ownedUpgrades.slice(-3).map((u) => u.icon).join('')}
-            </span>
-          )}
-          <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-        </button>
-
-        <span className="text-[10px] text-slate-500 truncate">
-          {en ? 'Tap hero or vehicle' : 'Нажми на героя или авто'}
-        </span>
       </div>
     </div>
   );

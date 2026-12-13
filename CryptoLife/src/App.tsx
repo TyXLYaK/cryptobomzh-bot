@@ -3091,8 +3091,8 @@ export default function App() {
             <span className="shrink-0">🫨</span>
             <span>
               {state.lang === 'en'
-                ? 'Your hands are shaking, you need to relieve tension (Lower your stress level)'
-                : 'У вас трясутся руки, нужно снять напряжение (Понизьте уровень стресса)'}
+                ? 'Your hands are shaking, calm reserve hit 0 (Restore 🧠)'
+                : 'У вас трясутся руки, спокойствие на нуле (Восстановите 🧠)'}
             </span>
           </div>
         </div>

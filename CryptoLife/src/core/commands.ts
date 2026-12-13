@@ -246,8 +246,8 @@ function fail(state: GameState, error: CommandError, msg?: LocalizedText, sfx: C
 const noMoneyMsg: LocalizedText = { ru: I18N.ru.noMoney, en: I18N.en.noMoney };
 
 const maxStressMsg: LocalizedText = {
-  ru: 'У вас трясутся руки, нужно снять напряжение (Понизьте уровень стресса)',
-  en: 'Your hands are shaking, you need to relieve tension (Lower your stress level)',
+  ru: 'У вас трясутся руки, спокойствие на нуле (Восстановите 🧠)',
+  en: 'Your hands are shaking, calm reserve hit 0 (Restore 🧠)',
 };
 
 function notEnoughFocusMsg(needed: number, cur: number): LocalizedText {
@@ -334,7 +334,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         item.stressGain < 0
           ? Math.min(-1, Math.round((item.stressGain - sb.foodStressRelief) * m.recoveryMult))
           : Math.max(0, Math.round(item.stressGain * sb.stressMult * m.stressGainMult));
-      const text = `${item.icon} ⚡ +${gainFocus} · 🧠 ${netStress > 0 ? '+' : ''}${netStress}`;
+      const displayCalm = -netStress;
+      const text = `${item.icon} ⚡ +${gainFocus} · 🧠 ${displayCalm > 0 ? `+${displayCalm}` : displayCalm}`;
       return {
         ok: true,
         sfx: 'cash',
@@ -597,12 +598,19 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       const payout = cfg.payout;
       const durationSec = cfg.timeCostSec;
+      const fmtShiftDur = (sec: number, en: boolean) => {
+        if (sec < 60) return `${sec}${en ? 's' : 'с'}`;
+        const m = Math.floor(sec / 60);
+        const sRem = sec % 60;
+        if (sRem === 0) return `${m}${en ? 'm' : 'м'}`;
+        return en ? `${m}m ${sRem}s` : `${m}м ${sRem}с`;
+      };
       return {
         ok: true,
         sfx: 'work',
         msg: {
-          ru: `Смена началась (${durationSec}с) · +$${payout} по завершении`,
-          en: `Shift started (${durationSec}s) · +$${payout} on finish`,
+          ru: `Смена началась (${fmtShiftDur(durationSec, false)}) · +$${payout} по завершении`,
+          en: `Shift started (${fmtShiftDur(durationSec, true)}) · +$${payout} on finish`,
         },
         state: {
           ...state,
@@ -670,8 +678,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         vaultNoteEn.push(`+${dep.storedEnergy}⚡`);
       }
       if (dep.storedStress > 0) {
-        vaultNoteRu.push(`-${dep.storedStress}🧠`);
-        vaultNoteEn.push(`-${dep.storedStress}🧠`);
+        vaultNoteRu.push(`+${dep.storedStress}🧠`);
+        vaultNoteEn.push(`+${dep.storedStress}🧠`);
       }
       const vaultSuffixRu = vaultNoteRu.length > 0 ? ` · ${vaultNoteRu.join(' ')} на склад` : '';
       const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
@@ -725,8 +733,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         vaultNoteEn.push(`+${dep.storedEnergy}⚡`);
       }
       if (dep.storedStress > 0) {
-        vaultNoteRu.push(`-${dep.storedStress}🧠`);
-        vaultNoteEn.push(`-${dep.storedStress}🧠`);
+        vaultNoteRu.push(`+${dep.storedStress}🧠`);
+        vaultNoteEn.push(`+${dep.storedStress}🧠`);
       }
       const vaultSuffixRu = vaultNoteRu.length > 0 ? ` · ${vaultNoteRu.join(' ')} на склад` : '';
       const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
@@ -805,8 +813,9 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         partsEn.push(`+${reward.focus}⚡`);
       }
       if (reward.stress) {
-        partsRu.push(`${reward.stress}🧠`);
-        partsEn.push(`${reward.stress}🧠`);
+        const displayRewardStress = -reward.stress;
+        partsRu.push(`${displayRewardStress > 0 ? '+' : ''}${displayRewardStress}🧠`);
+        partsEn.push(`${displayRewardStress > 0 ? '+' : ''}${displayRewardStress}🧠`);
       }
       if (reward.boostId && reward.boostHours) {
         partsRu.push(
@@ -922,8 +931,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         partsEn.push(`+${totalFocus}⚡`);
       }
       if (totalStress < 0) {
-        partsRu.push(`${totalStress}🧠`);
-        partsEn.push(`${totalStress}🧠`);
+        partsRu.push(`+${Math.abs(totalStress)}🧠`);
+        partsEn.push(`+${Math.abs(totalStress)}🧠`);
       }
       if (totalBoostHours > 0) {
         partsRu.push(
@@ -1012,22 +1021,22 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const vault = normalizeBoostVault(state.boostVault, nowMs);
       if (vault.antistressPool <= 0) {
         return fail(state, 'invalid', {
-          ru: 'На складе нет запаса антистресса',
-          en: 'No stored anti-stress in Vault',
+          ru: 'На складе нет запаса спокойствия',
+          en: 'No stored calm reserve in Vault',
         });
       }
       const curStress = Math.max(0, Math.round(state.stress));
       if (curStress <= 0) {
         return fail(state, 'limit', {
-          ru: 'Стресс уже на нуле — запас сохранён на складе',
-          en: 'Stress is already at 0 — reserve stays in Vault',
+          ru: 'Спокойствие уже полное — запас сохранён на складе',
+          en: 'Calm reserve is already full — reserve stays in Vault',
         });
       }
       const dailyLeft = Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed);
       if (dailyLeft <= 0) {
         return fail(state, 'limit', {
-          ru: `Дневной лимит антистресса (${BOOST_VAULT_CAPS.dailyStressLimit}🧠) исчерпан — обновится завтра`,
-          en: `Daily Vault anti-stress limit (${BOOST_VAULT_CAPS.dailyStressLimit}🧠) reached — resets tomorrow`,
+          ru: `Дневной лимит спокойствия (${BOOST_VAULT_CAPS.dailyStressLimit}🧠) исчерпан — обновится завтра`,
+          en: `Daily Vault calm limit (${BOOST_VAULT_CAPS.dailyStressLimit}🧠) reached — resets tomorrow`,
         });
       }
       const amount = Math.min(BOOST_VAULT_CAPS.antistressUseStep, curStress, vault.antistressPool, dailyLeft);
@@ -1041,8 +1050,8 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         ok: true,
         sfx: 'cash',
         msg: {
-          ru: `Склад: -${amount}🧠 стресса (осталось ${nextVault.antistressPool}🧠)`,
-          en: `Vault: -${amount}🧠 stress (${nextVault.antistressPool}🧠 left)`,
+          ru: `Склад: +${amount}🧠 спокойствия (осталось ${nextVault.antistressPool}🧠)`,
+          en: `Vault: +${amount}🧠 calm (${nextVault.antistressPool}🧠 left)`,
         },
         state: {
           ...state,
@@ -2296,7 +2305,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             msg = { ru: text, en: text };
           } else {
             stress -= 3;
-            msg = { ru: '-3 стресса', en: '-3 stress' };
+            msg = { ru: '+3 🧠 спокойствия', en: '+3 🧠 calm' };
           }
           break;
         }
@@ -2327,7 +2336,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             balance -= proxyCost;
             stress -= 8;
             sfx = 'trade';
-            msg = { ru: `Прокси включён (-$${proxyCost}, -8 стресса)`, en: `eSIM proxy active (-$${proxyCost})` };
+            msg = { ru: `Прокси включён (-$${proxyCost}, +8 🧠)`, en: `eSIM proxy active (-$${proxyCost}, +8 🧠)` };
           } else if (rng.next() < 0.3) {
             const lost = Math.min(balance, breachLoss);
             balance -= lost;

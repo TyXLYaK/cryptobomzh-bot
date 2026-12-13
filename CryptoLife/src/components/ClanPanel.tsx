@@ -189,6 +189,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   // Global Chat Recruitment UI state
   const [recruitTextDraft, setRecruitTextDraft] = useState('');
   const [recruitCooldownUntilMs, setRecruitCooldownUntilMs] = useState(0);
+  const [recruitExpanded, setRecruitExpanded] = useState(false);
 
   const [kickConfirmId, setKickConfirmId] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState<{ id: string; nick: string } | null>(null);
@@ -562,7 +563,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
               {isAnnouncementUnread && (
                 <span
                   title={isEn ? 'Unread clan announcement!' : 'Новое объявление клана!'}
-                  className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#0c101b] animate-pulse"
+                  className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#0c101b]"
                 />
               )}
             </button>
@@ -661,7 +662,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
           className="w-full rounded-2xl bg-amber-950/45 hover:bg-amber-950/65 border border-amber-400/60 px-3 py-2.5 flex items-center justify-between gap-2 text-left transition shadow-sm"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-xl bg-amber-500/25 border border-amber-400/50 flex items-center justify-center shrink-0 animate-pulse">
+            <span className="w-7 h-7 rounded-xl bg-amber-500/25 border border-amber-400/50 flex items-center justify-center shrink-0">
               <Bell className="w-3.5 h-3.5 text-amber-200" />
             </span>
             <div className="min-w-0">
@@ -844,7 +845,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                       {isEn ? 'Clan Announcement' : 'Объявление для соклановцев'}
                     </span>
                     {isAnnouncementUnread && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[9px] font-extrabold uppercase tracking-wide animate-pulse">
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[9px] font-extrabold uppercase tracking-wide">
                         🔔 {isEn ? 'NEW' : 'НОВОЕ'}
                       </span>
                     )}
@@ -1046,54 +1047,57 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
               </div>
             </div>
 
-            {/* Block 3: Global Clan Recruitment to Global Chat (Leader & Deputies only) */}
+            {/* Block 3: Compact Global Chat Recruitment Bar */}
             {canManageResearch && onSendGlobalClanRecruitment && (
-              <div className="rounded-2xl bg-[#0c101b] border border-indigo-500/35 p-3 space-y-2.5">
+              <div className="rounded-2xl bg-[#0c101b] border border-indigo-500/35 p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="font-bold text-xs text-indigo-100 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRecruitExpanded((v) => !v)}
+                    className="flex items-center gap-1.5 min-w-0 text-left flex-1"
+                  >
                     <Megaphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span>
-                      {isEn
-                        ? 'Global Chat Clan Invite'
-                        : 'Глобальное приглашение в общий чат'}
+                    <span className="font-bold text-xs text-indigo-100 truncate">
+                      {isEn ? 'Global Invite' : 'Зов в общий чат'}
                     </span>
-                  </div>
-                  <span className="text-[10px] font-mono-num text-slate-400">
-                    {recruitTextDraft.length}/110
-                  </span>
-                </div>
-
-                <div className="space-y-2">
-                  <textarea
-                    rows={3}
-                    maxLength={110}
-                    value={recruitTextDraft}
-                    onChange={(e) => setRecruitTextDraft(e.target.value)}
-                    placeholder={
-                      isEn
-                        ? 'Write recruitment message for Global Chat...'
-                        : 'Текст приглашения в общий чат (можно редактировать)...'
-                    }
-                    className="w-full min-h-[76px] rounded-xl bg-[#070a12] border border-slate-700/90 px-3 py-2.5 text-xs text-white leading-relaxed focus:outline-none focus:border-indigo-400 resize-none"
-                  />
+                    <Pencil className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
                   <button
                     type="button"
                     disabled={recruitCooldownSecLeft > 0}
                     onClick={handleSendRecruitToGlobalChat}
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-50 font-mono-num"
+                    className="h-8 px-3 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-[11px] font-bold flex items-center gap-1 shrink-0 transition disabled:opacity-50 font-mono-num whitespace-nowrap"
                   >
                     <span>📣</span>
                     <span>
                       {recruitCooldownSecLeft > 0
-                        ? isEn
-                          ? `Wait ${recruitCooldownSecLeft}s`
-                          : `Подождите ${recruitCooldownSecLeft}с`
+                        ? `${recruitCooldownSecLeft}s`
                         : isEn
-                          ? 'Post Invitation to Global Chat'
-                          : 'Отправить приглашение в общий чат'}
+                          ? 'Post'
+                          : 'Отправить'}
                     </span>
                   </button>
                 </div>
+
+                {recruitExpanded && (
+                  <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                    <div className="flex items-center justify-end text-[10px] font-mono-num text-slate-500">
+                      {recruitTextDraft.length}/110
+                    </div>
+                    <textarea
+                      rows={2}
+                      maxLength={110}
+                      value={recruitTextDraft}
+                      onChange={(e) => setRecruitTextDraft(e.target.value)}
+                      placeholder={
+                        isEn
+                          ? 'Invitation text for Global Chat...'
+                          : 'Текст приглашения в общий чат...'
+                      }
+                      className="w-full min-h-[56px] rounded-xl bg-[#070a12] border border-slate-700/90 px-2.5 py-2 text-xs text-white leading-snug focus:outline-none focus:border-indigo-400 resize-none"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -1290,14 +1294,14 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   <div className="text-xs font-semibold text-slate-200 truncate">
                     {isEn ? 'Leave clan' : 'Покинуть клан'}
                   </div>
-                  <div className="text-[11px] text-slate-400 leading-snug">
+                  <div className="text-[11px] text-slate-400 font-mono-num">
                     {myRoleId === 'leader'
                       ? isEn
-                        ? 'Leadership passes to longest-serving Deputy · 24h rejoin cooldown'
-                        : 'Лидерство перейдёт заму со стажем · кд 24ч на новый клан'
+                        ? '👑 → Deputy · ⏳ 24h CD'
+                        : '👑 → Заму · ⏳ 24ч КД'
                       : isEn
-                        ? 'Clan level & treasury stay intact · 24h rejoin cooldown'
-                        : 'Уровень и казна клана сохранятся · кд 24ч на новый клан'}
+                        ? '⏳ 24h rejoin cooldown'
+                        : '⏳ 24ч КД на новый клан'}
                   </div>
                 </div>
                 <button
@@ -1314,12 +1318,10 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 <div className="px-3.5 py-2.5 bg-rose-950/15 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-rose-200 truncate">
-                      {isEn ? 'Disband clan permanently' : 'Распустить клан навсегда'}
+                      {isEn ? 'Disband clan' : 'Распустить клан'}
                     </div>
-                    <div className="text-[11px] text-rose-300/75 leading-snug">
-                      {isEn
-                        ? 'Removes all members, chat, research & treasury. Tag confirmation required.'
-                        : 'Удалит клан, чат, науку и казну. Потребуется ввод тега для подтверждения.'}
+                    <div className="text-[11px] text-rose-300/75 font-mono-num">
+                      🗑️ {isEn ? 'Chat · Tech · Treasury' : 'Чат · Наука · Казна'}
                     </div>
                   </div>
                   <button
@@ -1342,16 +1344,14 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
             <div className="text-2xl">🚶</div>
             <div className="space-y-1">
               <div className="text-sm font-bold text-white">
-                {isEn ? 'You are not in a clan' : 'Ты не состоишь в клане'}
+                {isEn ? 'No clan yet' : 'Ты не в клане'}
               </div>
-              <p className="text-xs text-slate-400 leading-relaxed max-w-sm mx-auto">
+              <p className="text-xs text-slate-400 font-mono-num">
                 {isOnCooldown
-                  ? isEn
-                    ? `Wait ${cooldownText} after leaving your previous clan before joining or founding a new one.`
-                    : `После выхода из прошлого клана нужно подождать ещё ${cooldownText}, прежде чем вступить в новый.`
+                  ? `⏳ ${cooldownText}`
                   : isEn
-                    ? 'Join a player-created clan or found your own to unlock treasury buffs and daily clan tournaments.'
-                    : 'Вступи в клан игроков или создай свой за $50, чтобы открыть казну, науку и клановый чат.'}
+                    ? '🧬 Tech · 🏛️ Treasury · ⚔️ Wars'
+                    : '🧬 Наука · 🏛️ Казна · ⚔️ Битвы'}
               </p>
             </div>
             <button
@@ -1507,7 +1507,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
                 {researchSummary.stressReliefAmountBonus > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
-                    {isEn ? `-${researchSummary.stressReliefAmountBonus}🧠/regen` : `-${researchSummary.stressReliefAmountBonus}🧠/пассив`}
+                    {isEn ? `+${researchSummary.stressReliefAmountBonus}🧠/regen` : `+${researchSummary.stressReliefAmountBonus}🧠/пассив`}
                   </span>
                 )}
 
@@ -1519,7 +1519,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
                 {researchSummary.morningStressRelief > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
-                    {isEn ? `-${researchSummary.morningStressRelief}🧠/day` : `-${researchSummary.morningStressRelief}🧠/утро`}
+                    {isEn ? `+${researchSummary.morningStressRelief}🧠/day` : `+${researchSummary.morningStressRelief}🧠/утро`}
                   </span>
                 )}
 
@@ -1531,7 +1531,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
                 {researchSummary.sleepStressRelief > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
-                    {isEn ? `-${researchSummary.sleepStressRelief}🧠/sleep` : `-${researchSummary.sleepStressRelief}🧠/сон`}
+                    {isEn ? `+${researchSummary.sleepStressRelief}🧠/sleep` : `+${researchSummary.sleepStressRelief}🧠/сон`}
                   </span>
                 )}
 
@@ -1543,7 +1543,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
                 {researchSummary.foodStressRelief > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 text-[11px] font-bold font-mono-num whitespace-nowrap">
-                    {isEn ? `-${researchSummary.foodStressRelief}🧠/food` : `-${researchSummary.foodStressRelief}🧠/еда`}
+                    {isEn ? `+${researchSummary.foodStressRelief}🧠/food` : `+${researchSummary.foodStressRelief}🧠/еда`}
                   </span>
                 )}
 
@@ -2330,14 +2330,14 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                       ? 'Nothing found'
                       : 'Ничего не найдено'}
                 </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed max-w-xs mx-auto">
+                <p className="text-[11px] text-slate-400">
                   {directoryClans.length === 0
                     ? isEn
-                      ? 'All clans are created by players. Be the first to claim a legendary tag above!'
-                      : 'Все кланы создают сами игроки — первый клан пока свободен. Займи лучший тег выше!'
+                      ? 'Create the first clan above'
+                      : 'Создай первый клан выше'
                     : isEn
-                      ? 'Try a different tag or clan name.'
-                      : 'Попробуй другой тег или название.'}
+                      ? 'Try another tag'
+                      : 'Попробуй другой тег'}
                 </p>
               </div>
             ) : (

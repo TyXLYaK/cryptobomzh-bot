@@ -302,11 +302,11 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
               </div>
             </div>
             <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-3 py-2 min-w-0">
-              <div className="text-[11px] text-slate-400">
-                {isEn ? 'Entry stress' : 'Стресс за вход'}
+              <div className="text-[11px] text-slate-400 truncate">
+                {isEn ? 'Calm cost' : 'Расход спокойствия'}
               </div>
-              <div className="text-sm font-bold text-amber-300 mt-0.5">
-                🧠 +{effStress}
+              <div className="text-sm font-bold text-sky-300 mt-0.5 whitespace-nowrap">
+                🧠 -{effStress}
               </div>
             </div>
           </div>

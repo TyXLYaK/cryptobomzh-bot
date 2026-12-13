@@ -122,11 +122,11 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
                     <div className="text-xs font-bold text-slate-100 truncate">
                       {item.icon} {isEn ? item.enName : item.ruName}
                     </div>
-                    <div className="text-[10px] font-mono-num text-slate-400">
-                      <span className="text-emerald-300">+{actualFocus}⚡</span>
+                    <div className="text-[10px] font-mono-num text-slate-400 whitespace-nowrap">
+                      <span className="text-emerald-300 font-bold">+{actualFocus}⚡</span>
                       {' · '}
-                      <span className={actualStress <= 0 ? 'text-sky-300' : 'text-amber-300'}>
-                        {actualStress > 0 ? '+' : ''}{actualStress}🧠
+                      <span className={actualStress <= 0 ? 'text-sky-300 font-bold' : 'text-rose-400 font-bold'}>
+                        {-actualStress > 0 ? `+${-actualStress}` : -actualStress}🧠
                       </span>
                     </div>
                   </div>

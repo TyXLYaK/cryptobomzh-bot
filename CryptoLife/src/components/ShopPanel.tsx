@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coffee, Wrench, Home, Car, Shirt, Check, Lock, BookOpen } from 'lucide-react';
+import { Coffee, Wrench, Home, Car, Shirt, Check, Lock, Info } from 'lucide-react';
 import { CARS, CLOTHES, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
@@ -39,6 +39,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const [upgradeFilter, setUpgradeFilter] = useState<'avail' | 'all'>('avail');
   const [failedHomeImgs, setFailedHomeImgs] = useState<Record<string, boolean>>({});
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+  const [showDesc, setShowDesc] = useState(false);
 
   const redirectToStoryItem = (targetCat: 'housing' | 'cars' | 'clothing', targetId?: string) => {
     setCategory(targetCat === 'clothing' ? 'clothes' : targetCat);
@@ -81,182 +82,126 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const visibleUpgrades =
     upgradeFilter === 'avail' ? UPGRADES.filter((u) => !state.upgrades[u.id]) : UPGRADES;
 
-  const isStoryTab = category === 'housing' || category === 'cars' || category === 'clothes';
-  const storyUnlockedCount = activeHomeIdx + 1 + (activeCarIdx + 1) + (maxClothIdx + 1);
-  const storyTotalCount = HOUSING.length + CARS.length + CLOTHES.length;
-  const [lastStorySubcat, setLastStorySubcat] = useState<'housing' | 'cars' | 'clothes'>('housing');
-
-  useEffect(() => {
-    if (category === 'housing' || category === 'cars' || category === 'clothes') {
-      setLastStorySubcat(category);
-    }
-  }, [category]);
-
-  const topTabs: Array<{
-    id: 'consumables' | 'upgrades' | 'story';
+  const shopTabs: Array<{
+    id: ShopCategory;
     label: string;
     meta: string;
     icon: React.ReactNode;
-    active: boolean;
-    activeCardCls: string;
-    activeIconCls: string;
-    inactiveIconCls: string;
-    onClick: () => void;
+    activeCls: string;
   }> = [
     {
       id: 'consumables',
       label: t.shopTabTone,
-      meta: `${CONSUMABLES.length} ${en ? 'items' : 'поз.'}`,
-      icon: <Coffee className="w-4 h-4 sm:w-5 sm:h-5" />,
-      active: category === 'consumables',
-      activeCardCls: 'bg-amber-500/15 border-amber-400/60 text-amber-100 shadow-[0_6px_20px_rgba(245,158,11,0.12)]',
-      activeIconCls: 'bg-amber-500/20 border-amber-400/50 text-amber-300',
-      inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-amber-300/75',
-      onClick: () => {
-        playSfx?.('nav');
-        setCategory('consumables');
-      },
+      meta: `${CONSUMABLES.length}`,
+      icon: <Coffee className="w-4 h-4 shrink-0" />,
+      activeCls: 'bg-amber-500/20 border-amber-400/60 text-amber-100',
     },
     {
       id: 'upgrades',
-      label: t.shopTabUpgrades,
+      label: en ? 'Upgr.' : 'Апгр.',
       meta: `${ownedCount}/${UPGRADES.length}`,
-      icon: <Wrench className="w-4 h-4 sm:w-5 sm:h-5" />,
-      active: category === 'upgrades',
-      activeCardCls: 'bg-indigo-500/15 border-indigo-400/60 text-indigo-100 shadow-[0_6px_20px_rgba(99,102,241,0.14)]',
-      activeIconCls: 'bg-indigo-500/20 border-indigo-400/50 text-indigo-300',
-      inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-indigo-300/75',
-      onClick: () => {
-        playSfx?.('nav');
-        setCategory('upgrades');
-      },
+      icon: <Wrench className="w-4 h-4 shrink-0" />,
+      activeCls: 'bg-indigo-500/20 border-indigo-400/60 text-indigo-100',
     },
     {
-      id: 'story',
-      label: en ? 'Story' : 'Сюжет',
-      meta: `${storyUnlockedCount}/${storyTotalCount}`,
-      icon: <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />,
-      active: isStoryTab,
-      activeCardCls: 'bg-emerald-500/15 border-emerald-400/60 text-emerald-100 shadow-[0_6px_20px_rgba(16,185,129,0.14)]',
-      activeIconCls: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
-      inactiveIconCls: 'bg-slate-900/90 border-slate-800 text-emerald-300/75',
-      onClick: () => {
-        playSfx?.('nav');
-        setCategory(isStoryTab ? category : lastStorySubcat);
-      },
+      id: 'housing',
+      label: t.shopTabHousing,
+      meta: `${activeHomeIdx + 1}/${HOUSING.length}`,
+      icon: <Home className="w-4 h-4 shrink-0" />,
+      activeCls: 'bg-sky-500/20 border-sky-400/60 text-sky-100',
+    },
+    {
+      id: 'cars',
+      label: t.shopTabCars,
+      meta: `${activeCarIdx + 1}/${CARS.length}`,
+      icon: <Car className="w-4 h-4 shrink-0" />,
+      activeCls: 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100',
+    },
+    {
+      id: 'clothes',
+      label: en ? 'Style' : 'Стиль',
+      meta: `${maxClothIdx + 1}/${CLOTHES.length}`,
+      icon: <Shirt className="w-4 h-4 shrink-0" />,
+      activeCls: 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-100',
     },
   ];
 
   const wkLabel = en ? 'wk' : 'нед';
 
   return (
-    <div className="screen-enter space-y-3">
-      {/* 3 Clean Category Cards: Тонус, Апгрейды, Сюжет */}
+    <div className="screen-enter space-y-2.5">
+      {/* Compact 1-Row 5-Category Segmented Switcher (keeps products visible above the fold) */}
       <div
-        className="grid grid-cols-3 gap-2"
+        className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90"
         data-tour="shop-tabs"
       >
-        {topTabs.map((card) => (
-          <button
-            key={card.id}
-            type="button"
-            onClick={card.onClick}
-            aria-pressed={card.active}
-            className={`min-h-[78px] sm:min-h-[84px] rounded-2xl border px-2 py-2 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97] ${
-              card.active
-                ? card.activeCardCls
-                : 'bg-[#0c101b] border-slate-800/90 text-slate-300 hover:border-slate-700 hover:bg-slate-900/80'
-            }`}
-          >
-            <div
-              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center shrink-0 transition ${
-                card.active ? card.activeIconCls : card.inactiveIconCls
+        {shopTabs.map((item) => {
+          const active = category === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                playSfx?.('nav');
+                setCategory(item.id);
+              }}
+              aria-pressed={active}
+              className={`min-h-[48px] px-1 py-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.97] min-w-0 ${
+                active
+                  ? item.activeCls
+                  : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70'
               }`}
             >
-              {card.icon}
-            </div>
-            <span className="text-xs font-extrabold leading-tight text-center">
-              {card.label}
-            </span>
-            <span
-              className={`text-[10px] font-mono-num leading-none ${
-                card.active ? 'text-slate-200/90' : 'text-slate-500'
-              }`}
-            >
-              {card.meta}
-            </span>
-          </button>
-        ))}
+              {item.icon}
+              <span className="text-[10.5px] font-extrabold leading-none truncate max-w-full">
+                {item.label}
+              </span>
+              <span
+                className={`text-[9px] font-mono-num leading-none ${
+                  active ? 'opacity-90' : 'text-slate-500'
+                }`}
+              >
+                {item.meta}
+              </span>
+            </button>
+          );
+        })}
       </div>
-
-      {/* Inner Story Sub-Switcher (Жильё / Авто / Одежда) */}
-      {isStoryTab && (
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90">
-          <button
-            type="button"
-            onClick={() => {
-              playSfx?.('nav');
-              setCategory('housing');
-            }}
-            className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-              category === 'housing'
-                ? 'bg-sky-500/20 border border-sky-400/50 text-sky-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Home className="w-3.5 h-3.5 shrink-0" />
-            <span>{t.shopTabHousing}</span>
-            <span className="text-[10px] font-mono-num opacity-80">
-              {activeHomeIdx + 1}/{HOUSING.length}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playSfx?.('nav');
-              setCategory('cars');
-            }}
-            className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-              category === 'cars'
-                ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Car className="w-3.5 h-3.5 shrink-0" />
-            <span>{t.shopTabCars}</span>
-            <span className="text-[10px] font-mono-num opacity-80">
-              {activeCarIdx + 1}/{CARS.length}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playSfx?.('nav');
-              setCategory('clothes');
-            }}
-            className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-              category === 'clothes'
-                ? 'bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Shirt className="w-3.5 h-3.5 shrink-0" />
-            <span>{t.shopTabClothes}</span>
-            <span className="text-[10px] font-mono-num opacity-80">
-              {maxClothIdx + 1}/{CLOTHES.length}
-            </span>
-          </button>
-        </div>
-      )}
 
       {/* Category 1: Consumables */}
       {category === 'consumables' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-extrabold text-sm text-white">{t.consumablesTitle}</span>
-            <span className="text-amber-300 font-mono-num text-[11px]">
-              ⚡ {Math.round(state.focus)}/{m.maxFocus} · 🧠 {Math.round(state.stress)}/{m.maxStress}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="font-extrabold text-sm text-white truncate min-w-0">
+              {t.consumablesTitle}
             </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800/80 font-mono-num text-[11px] whitespace-nowrap shrink-0">
+                <span className="text-emerald-300 font-extrabold whitespace-nowrap">
+                  ⚡ {Math.round(state.focus)}/{m.maxFocus}
+                </span>
+                <span className="text-slate-600 font-bold">·</span>
+                <span className="text-sky-300 font-extrabold whitespace-nowrap">
+                  🧠 {Math.max(0, m.maxStress - Math.round(state.stress))}/{m.maxStress}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setShowDesc((v) => !v);
+                }}
+                aria-pressed={showDesc}
+                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
+                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
+                  showDesc
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -266,6 +211,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                 item.stressGain < 0
                   ? Math.min(-1, Math.round((item.stressGain - sb.foodStressRelief) * m.recoveryMult))
                   : Math.max(0, Math.round(item.stressGain * sb.stressMult * m.stressGainMult));
+              const displayCalm = -effStress;
               const canAfford = state.balance >= item.price;
 
               return (
@@ -273,21 +219,23 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   key={item.id}
                   className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2 flex flex-col gap-1.5"
                 >
-                  <div className="h-10 rounded-xl bg-gradient-to-br from-amber-500/18 via-orange-500/10 to-slate-900 border border-amber-400/25 flex items-center justify-center text-xl">
+                  <div className="h-14 rounded-xl bg-gradient-to-br from-amber-500/18 via-orange-500/10 to-slate-900 border border-amber-400/25 flex items-center justify-center text-2xl">
                     {item.icon}
                   </div>
-                  <div className="space-y-0.5">
-                    <div className="font-extrabold text-xs text-white leading-snug">
+                  <div className="space-y-0.5 text-center">
+                    <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug">
                       {en ? item.enName : item.ruName}
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">
-                      {en ? item.enDesc : item.ruDesc}
-                    </p>
+                    {showDesc && (
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {en ? item.enDesc : item.ruDesc}
+                      </p>
+                    )}
                   </div>
                   <div className="mt-auto pt-1 border-t border-slate-800/70 flex items-center justify-center gap-x-4 text-[11px] font-mono-num font-bold">
                     <span className="text-emerald-300">⚡ +{effFocus}</span>
-                    <span className={effStress > 0 ? 'text-rose-400' : 'text-sky-300'}>
-                      🧠 {effStress > 0 ? `+${effStress}` : effStress}
+                    <span className={displayCalm < 0 ? 'text-rose-400' : 'text-sky-300'}>
+                      🧠 {displayCalm > 0 ? `+${displayCalm}` : displayCalm}
                     </span>
                   </div>
                   <button
@@ -312,41 +260,59 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       {/* Category 2: Upgrades */}
       {category === 'upgrades' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="font-extrabold text-sm text-white flex items-center gap-2">
-              <span>{t.upgradesTitle}</span>
-              <span className="text-xs text-indigo-300 font-mono-num">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="font-extrabold text-sm text-white flex items-center gap-1.5 min-w-0 truncate">
+              <span className="truncate">{t.upgradesTitle}</span>
+              <span className="text-xs text-indigo-300 font-mono-num shrink-0">
                 {ownedCount}/{UPGRADES.length}
               </span>
             </div>
-            <div className="inline-flex p-0.5 rounded-lg bg-[#070a12] border border-slate-800">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="inline-flex p-0.5 rounded-lg bg-[#070a12] border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx?.('toggle');
+                    setUpgradeFilter('avail');
+                  }}
+                  className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
+                    upgradeFilter === 'avail'
+                      ? 'bg-indigo-600/30 text-indigo-100'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.shopFilterAvail} ({UPGRADES.length - ownedCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx?.('toggle');
+                    setUpgradeFilter('all');
+                  }}
+                  className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
+                    upgradeFilter === 'all'
+                      ? 'bg-slate-800 text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.shopFilterAll}
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   playSfx?.('toggle');
-                  setUpgradeFilter('avail');
+                  setShowDesc((v) => !v);
                 }}
-                className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
-                  upgradeFilter === 'avail'
-                    ? 'bg-indigo-600/30 text-indigo-100'
-                    : 'text-slate-400 hover:text-slate-200'
+                aria-pressed={showDesc}
+                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
+                className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                  showDesc
+                    ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {t.shopFilterAvail} ({UPGRADES.length - ownedCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx?.('toggle');
-                  setUpgradeFilter('all');
-                }}
-                className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
-                  upgradeFilter === 'all'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {t.shopFilterAll}
+                <Info className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -370,7 +336,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     }`}
                   >
                     <div
-                      className={`relative h-10 rounded-xl border flex items-center justify-center text-xl ${
+                      className={`relative h-14 rounded-xl border flex items-center justify-center text-2xl ${
                         owned
                           ? 'bg-gradient-to-br from-emerald-500/18 to-slate-900 border-emerald-400/35'
                           : 'bg-gradient-to-br from-indigo-500/18 via-violet-500/10 to-slate-900 border-indigo-400/25'
@@ -383,13 +349,15 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="space-y-0.5">
-                      <div className="font-extrabold text-xs text-white leading-snug">
+                    <div className="space-y-0.5 text-center">
+                      <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug">
                         {en ? upg.enName : upg.ruName}
                       </div>
-                      <p className="text-[11px] text-slate-400 leading-snug">
-                        {en ? upg.enDesc : upg.ruDesc}
-                      </p>
+                      {showDesc && (
+                        <p className="text-[11px] text-slate-400 leading-snug">
+                          {en ? upg.enDesc : upg.ruDesc}
+                        </p>
+                      )}
                     </div>
                     <div className="mt-auto pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
                       {bonusChips.map((chip) => (
@@ -428,11 +396,29 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       {/* Story Subview: Housing (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'housing' && (
         <div className="rounded-2xl bg-[#0c101b] border border-sky-500/25 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-extrabold text-sm text-white">{t.housingTitle}</span>
-            <span className="text-sky-300 font-semibold truncate">
-              {activeHome.icon} {en ? activeHome.enName : activeHome.ruName} ({activeHomeIdx + 1}/{HOUSING.length})
-            </span>
+          <div className="flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.housingTitle}</span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-sky-300 font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
+                {activeHome.icon} {en ? activeHome.enName : activeHome.ruName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setShowDesc((v) => !v);
+                }}
+                aria-pressed={showDesc}
+                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
+                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
+                  showDesc
+                    ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -446,17 +432,25 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               const canAfford = home.price === 0 || state.balance >= home.price;
               const bonusChips: StatChip[] = [
                 ...formatShopBonusChips(home.bonus, state.lang),
-                {
-                  text: `💳 $${home.bankLoanLimit.toLocaleString('en-US')}`,
-                  tone: 'amber',
-                },
-                {
-                  text: en ? `📋 ${home.maxLimitOrders} lim.` : `📋 ${home.maxLimitOrders} лим.`,
-                  tone: 'indigo',
-                },
+                ...(home.bankLoanLimit > 0
+                  ? [
+                      {
+                        text: `💳 $${home.bankLoanLimit >= 1000 ? `${(home.bankLoanLimit / 1000).toFixed(0)}k` : home.bankLoanLimit}`,
+                        tone: 'amber' as const,
+                      },
+                    ]
+                  : []),
+                ...(home.maxLimitOrders > 0
+                  ? [
+                      {
+                        text: en ? `📋 ${home.maxLimitOrders} lim.` : `📋 ${home.maxLimitOrders} лим.`,
+                        tone: 'indigo' as const,
+                      },
+                    ]
+                  : []),
                 {
                   text: `💸 -$${home.weeklyUpkeep}/${wkLabel}`,
-                  tone: 'slate',
+                  tone: 'slate' as const,
                 },
               ];
 
@@ -511,15 +505,17 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="space-y-0.5">
-                    <div className="font-extrabold text-xs text-white leading-snug">
+                  <div className="space-y-0.5 text-center">
+                    <div className="min-h-[28px] flex items-center justify-center font-extrabold text-xs text-white leading-tight px-0.5">
                       {en ? home.enName : home.ruName}
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">
-                      {en ? home.enDesc : home.ruDesc}
-                    </p>
+                    {showDesc && (
+                      <p className="text-[10.5px] text-slate-400 leading-snug">
+                        {en ? home.enDesc : home.ruDesc}
+                      </p>
+                    )}
                   </div>
-                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
+                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1 text-[10px] font-mono-num font-bold text-center">
                     {bonusChips.map((chip) => (
                       <span key={chip.text} className={`${STAT_TEXT_CLASS[chip.tone]} whitespace-nowrap`}>
                         {chip.text}
@@ -527,21 +523,21 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     ))}
                   </div>
                   {isCurrent ? (
-                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-sky-500/15 border border-sky-400/45 text-sky-200 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[36px] px-2 rounded-xl bg-sky-500/15 border border-sky-400/45 text-sky-200 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
-                      <span>{en ? 'Current Home' : 'Текущее жильё'}</span>
+                      <span className="truncate">{en ? 'Current Home' : 'Текущее жильё'}</span>
                     </div>
                   ) : isPassed ? (
-                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[36px] px-2 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
-                      <span>{en ? 'Passed Stage' : 'Пройдено'}</span>
+                      <span className="truncate">{en ? 'Passed' : 'Пройдено'}</span>
                     </div>
                   ) : gate.allowed ? (
                     <button
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyHousing(home.id)}
-                      className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[36px] px-2 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
                           ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -555,12 +551,12 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       onClick={() =>
                         redirectToStoryItem(gate.redirectCategory || 'cars', gate.requiredId)
                       }
-                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97]"
+                      className="w-full min-h-[36px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97] min-w-0"
                     >
-                      <span>{gate.requiredIcon}</span>
-                      <span>
+                      <span className="shrink-0">{gate.requiredIcon}</span>
+                      <span className="truncate">
                         {en
-                          ? `First: ${gate.requiredNameEn} →`
+                          ? `Need: ${gate.requiredNameEn} →`
                           : `Сначала: ${gate.requiredNameRu} →`}
                       </span>
                     </button>
@@ -568,15 +564,15 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => redirectToStoryItem('housing', gate.requiredId)}
-                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
+                      className="w-full min-h-[36px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center min-w-0"
                     >
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span>
+                      <Lock className="w-3 h-3 shrink-0 text-slate-500" />
+                      <span className="truncate">
                         {gate.requiredNameRu
                           ? en
-                            ? `Need #${gate.requiredStepNum}: ${gate.requiredNameEn}`
-                            : `Сначала #${gate.requiredStepNum}: ${gate.requiredNameRu}`
-                          : `$${home.price}`}
+                            ? `Stage #${gate.requiredStepNum}: ${gate.requiredNameEn}`
+                            : `Шаг #${gate.requiredStepNum}: ${gate.requiredNameRu}`
+                          : `$${home.price.toLocaleString('en-US')}`}
                       </span>
                     </button>
                   )}
@@ -590,11 +586,29 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       {/* Story Subview: Cars (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'cars' && (
         <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/25 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-extrabold text-sm text-white">{t.carsTitle}</span>
-            <span className="text-emerald-300 font-semibold truncate">
-              {activeCar.icon} {en ? activeCar.enName : activeCar.ruName} ({activeCarIdx + 1}/{CARS.length})
-            </span>
+          <div className="flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.carsTitle}</span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-emerald-300 font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
+                {activeCar.icon} {en ? activeCar.enName : activeCar.ruName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setShowDesc((v) => !v);
+                }}
+                aria-pressed={showDesc}
+                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
+                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
+                  showDesc
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -631,7 +645,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   }`}
                 >
                   <div
-                    className={`relative h-[76px] rounded-xl border overflow-hidden flex items-center justify-center px-2 pt-2.5 pb-1 ${
+                    className={`relative h-[88px] rounded-xl border overflow-hidden flex items-center justify-center px-2 pt-2.5 pb-1 ${
                       isCurrent
                         ? 'bg-gradient-to-b from-cyan-500/20 via-sky-900/20 to-[#050811] border-cyan-400/50 shadow-[inset_0_1px_12px_rgba(34,211,238,0.16)]'
                         : isNext
@@ -651,7 +665,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     </span>
                     <VehicleCardIcon
                       carId={car.id}
-                      className={`w-full h-full max-w-[148px] drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)] ${
+                      className={`w-full h-full max-w-[160px] drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)] ${
                         isLockedFuture ? 'saturate-50' : ''
                       }`}
                     />
@@ -666,13 +680,15 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="space-y-0.5">
-                    <div className="font-extrabold text-xs text-white leading-snug">
+                  <div className="space-y-0.5 text-center">
+                    <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug">
                       {en ? car.enName : car.ruName}
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">
-                      {en ? car.enDesc : car.ruDesc}
-                    </p>
+                    {showDesc && (
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {en ? car.enDesc : car.ruDesc}
+                      </p>
+                    )}
                   </div>
                   <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
                     {bonusChips.map((chip) => (
@@ -710,12 +726,12 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       onClick={() =>
                         redirectToStoryItem(gate.redirectCategory || 'housing', gate.requiredId)
                       }
-                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97]"
+                      className="w-full min-h-[36px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97] min-w-0"
                     >
-                      <span>{gate.requiredIcon}</span>
-                      <span>
+                      <span className="shrink-0">{gate.requiredIcon}</span>
+                      <span className="truncate">
                         {en
-                          ? `First: ${gate.requiredNameEn} →`
+                          ? `Need: ${gate.requiredNameEn} →`
                           : `Сначала: ${gate.requiredNameRu} →`}
                       </span>
                     </button>
@@ -723,15 +739,15 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => redirectToStoryItem('cars', gate.requiredId)}
-                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
+                      className="w-full min-h-[36px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center min-w-0"
                     >
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span>
+                      <Lock className="w-3 h-3 shrink-0 text-slate-500" />
+                      <span className="truncate">
                         {gate.requiredNameRu
                           ? en
-                            ? `Need #${gate.requiredStepNum}: ${gate.requiredNameEn}`
-                            : `Сначала #${gate.requiredStepNum}: ${gate.requiredNameRu}`
-                          : `$${car.price}`}
+                            ? `Stage #${gate.requiredStepNum}: ${gate.requiredNameEn}`
+                            : `Шаг #${gate.requiredStepNum}: ${gate.requiredNameRu}`
+                          : `$${car.price.toLocaleString('en-US')}`}
                       </span>
                     </button>
                   )}
@@ -745,11 +761,29 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       {/* Story Subview: Clothes (Sequential 1..10 + Re-equip any owned outfit) */}
       {category === 'clothes' && (
         <div className="rounded-2xl bg-[#0c101b] border border-fuchsia-500/25 p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-extrabold text-sm text-white">{t.clothesTitle}</span>
-            <span className="text-fuchsia-300 font-semibold truncate">
-              {activeCloth.icon} {en ? activeCloth.enName : activeCloth.ruName} ({maxClothIdx + 1}/{CLOTHES.length})
-            </span>
+          <div className="flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.clothesTitle}</span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-fuchsia-300 font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
+                {activeCloth.icon} {en ? activeCloth.enName : activeCloth.ruName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setShowDesc((v) => !v);
+                }}
+                aria-pressed={showDesc}
+                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
+                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
+                  showDesc
+                    ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
+                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -781,7 +815,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   }`}
                 >
                   <div
-                    className={`relative h-10 rounded-xl border flex items-center justify-center text-xl ${
+                    className={`relative h-16 rounded-xl border flex items-center justify-center text-2xl ${
                       isEquipped
                         ? 'bg-gradient-to-br from-fuchsia-500/22 via-purple-500/12 to-slate-900 border-fuchsia-400/45'
                         : isLockedFuture
@@ -805,16 +839,18 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     )}
                   </div>
 
-                  <div className="space-y-0.5">
-                    <div className="font-extrabold text-xs text-white leading-snug">
+                  <div className="space-y-0.5 text-center">
+                    <div className="min-h-[28px] flex items-center justify-center font-extrabold text-xs text-white leading-tight px-0.5">
                       {en ? cloth.enName : cloth.ruName}
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">
-                      {en ? cloth.enDesc : cloth.ruDesc}
-                    </p>
+                    {showDesc && (
+                      <p className="text-[10.5px] text-slate-400 leading-snug">
+                        {en ? cloth.enDesc : cloth.ruDesc}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
+                  <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1 text-[10px] font-mono-num font-bold text-center">
                     {bonusChips.length > 0 ? (
                       bonusChips.map((chip) => (
                         <span key={chip.text} className={`${STAT_TEXT_CLASS[chip.tone]} whitespace-nowrap`}>
@@ -829,15 +865,15 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   </div>
 
                   {isEquipped ? (
-                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/90 border border-fuchsia-400/45 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-900/90 border border-fuchsia-400/45 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
-                      <span>{en ? 'Equipped' : 'Надето'}</span>
+                      <span className="truncate">{en ? 'Equipped' : 'Надето'}</span>
                     </div>
                   ) : isOwned ? (
                     <button
                       type="button"
                       onClick={() => onEquipClothing(cloth.id)}
-                      className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition active:scale-[0.97]"
+                      className="w-full min-h-[36px] px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition active:scale-[0.97]"
                     >
                       {en ? 'Wear Outfit' : 'Надеть'}
                     </button>
@@ -846,7 +882,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       type="button"
                       data-tour="shop-buy"
                       onClick={() => onBuyClothing(cloth.id)}
-                      className={`w-full min-h-[38px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
+                      className={`w-full min-h-[36px] px-2.5 rounded-xl border text-xs font-black font-mono-num transition active:scale-[0.97] ${
                         canAfford
                           ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300/60 text-slate-950 shadow-[0_3px_12px_rgba(16,185,129,0.22)]'
                           : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-200'
@@ -860,12 +896,12 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       onClick={() =>
                         redirectToStoryItem(gate.redirectCategory || 'cars', gate.requiredId)
                       }
-                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97]"
+                      className="w-full min-h-[36px] px-2 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-[10px] font-extrabold leading-tight flex items-center justify-center gap-1 text-center transition active:scale-[0.97] min-w-0"
                     >
-                      <span>{gate.requiredIcon}</span>
-                      <span>
+                      <span className="shrink-0">{gate.requiredIcon}</span>
+                      <span className="truncate">
                         {en
-                          ? `First: ${gate.requiredNameEn} →`
+                          ? `Need: ${gate.requiredNameEn} →`
                           : `Сначала: ${gate.requiredNameRu} →`}
                       </span>
                     </button>
@@ -873,14 +909,14 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => redirectToStoryItem('clothing', gate.requiredId)}
-                      className="w-full min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center"
+                      className="w-full min-h-[36px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-800/90 text-slate-400 text-[10px] font-bold leading-tight flex items-center justify-center gap-1 text-center min-w-0"
                     >
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span>
+                      <Lock className="w-3 h-3 shrink-0 text-slate-500" />
+                      <span className="truncate">
                         {gate.requiredNameRu
                           ? en
-                            ? `Need #${gate.requiredStepNum}: ${gate.requiredNameEn}`
-                            : `Сначала #${gate.requiredStepNum}: ${gate.requiredNameRu}`
+                            ? `Stage #${gate.requiredStepNum}: ${gate.requiredNameEn}`
+                            : `Шаг #${gate.requiredStepNum}: ${gate.requiredNameRu}`
                           : prevCloth
                             ? en
                               ? `Need: ${prevCloth.enName}`

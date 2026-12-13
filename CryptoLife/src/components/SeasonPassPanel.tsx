@@ -96,15 +96,15 @@ const RewardDetails: React.FC<RewardChipsProps> = memo(({ reward, cashStr, isPro
         </div>
       )}
       {typeof reward.focus === 'number' && reward.focus > 0 && (
-        <div className="font-mono-num font-bold text-sky-300 flex items-center gap-1">
+        <div className="font-mono-num font-bold text-amber-300 flex items-center gap-1">
           <span className="shrink-0">⚡</span>
           <span>+{reward.focus}</span>
         </div>
       )}
       {typeof reward.stress === 'number' && reward.stress < 0 && (
-        <div className="font-mono-num font-bold text-teal-300 flex items-center gap-1">
+        <div className="font-mono-num font-bold text-sky-300 flex items-center gap-1">
           <span className="shrink-0">🧠</span>
-          <span>{reward.stress}</span>
+          <span>+{Math.abs(reward.stress)}</span>
         </div>
       )}
       {reward.boostId && reward.boostHours && (

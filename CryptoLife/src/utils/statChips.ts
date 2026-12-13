@@ -58,8 +58,8 @@ export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatC
   if (bonus.stressReliefAmountBonus) {
     chips.push({
       text: en
-        ? `-${bonus.stressReliefAmountBonus}🧠/regen`
-        : `-${bonus.stressReliefAmountBonus}🧠/пассив`,
+        ? `+${bonus.stressReliefAmountBonus}🧠/regen`
+        : `+${bonus.stressReliefAmountBonus}🧠/пассив`,
       tone: 'sky',
     });
   }
@@ -71,7 +71,7 @@ export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatC
   }
   if (bonus.sleepStressRelief) {
     chips.push({
-      text: en ? `-${bonus.sleepStressRelief}🧠/sleep` : `-${bonus.sleepStressRelief}🧠/сон`,
+      text: en ? `+${bonus.sleepStressRelief}🧠/sleep` : `+${bonus.sleepStressRelief}🧠/сон`,
       tone: 'sky',
     });
   }
@@ -83,7 +83,7 @@ export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatC
   }
   if (bonus.foodStressRelief) {
     chips.push({
-      text: en ? `-${bonus.foodStressRelief}🧠/food` : `-${bonus.foodStressRelief}🧠/еда`,
+      text: en ? `+${bonus.foodStressRelief}🧠/food` : `+${bonus.foodStressRelief}🧠/еда`,
       tone: 'sky',
     });
   }
@@ -95,7 +95,7 @@ export function formatShopBonusChips(bonus: ShopBonus, lang: 'ru' | 'en'): StatC
   }
   if (bonus.dayStressRelief) {
     chips.push({
-      text: en ? `-${bonus.dayStressRelief}🧠/day` : `-${bonus.dayStressRelief}🧠/утро`,
+      text: en ? `+${bonus.dayStressRelief}🧠/day` : `+${bonus.dayStressRelief}🧠/утро`,
       tone: 'sky',
     });
   }
@@ -161,7 +161,7 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
         { text: '+12⚡/max', tone: 'emerald' },
         { text: '+12🧠/max', tone: 'sky' },
         { text: en ? '+3⚡/food' : '+3⚡/еда', tone: 'emerald' },
-        { text: en ? '-3🧠/day' : '-3🧠/утро', tone: 'sky' },
+        { text: en ? '+3🧠/day' : '+3🧠/утро', tone: 'sky' },
         { text: en ? '⏱️-15s 🧠' : '⏱️-15с 🧠', tone: 'sky' },
       ];
     case 'clan_sleep_suite':
@@ -169,7 +169,7 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
         { text: '+14⚡/max', tone: 'emerald' },
         { text: '+14🧠/max', tone: 'sky' },
         { text: en ? '+6⚡/sleep' : '+6⚡/сон', tone: 'emerald' },
-        { text: en ? '-5🧠/sleep' : '-5🧠/сон', tone: 'sky' },
+        { text: en ? '+5🧠/sleep' : '+5🧠/сон', tone: 'sky' },
         { text: en ? '+1⚡/regen' : '+1⚡/пассив', tone: 'emerald' },
       ];
     case 'clan_vip_lounge':
@@ -185,10 +185,10 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
         { text: '+18⚡/max', tone: 'emerald' },
         { text: '+18🧠/max', tone: 'sky' },
         { text: en ? '+6⚡/sleep' : '+6⚡/сон', tone: 'emerald' },
-        { text: en ? '-5🧠/sleep' : '-5🧠/сон', tone: 'sky' },
+        { text: en ? '+5🧠/sleep' : '+5🧠/сон', tone: 'sky' },
         { text: en ? '⏱️-10s ⚡' : '⏱️-10с ⚡', tone: 'emerald' },
         { text: en ? '⏱️-15s 🧠' : '⏱️-15с 🧠', tone: 'sky' },
-        { text: en ? '-1🧠/regen' : '-1🧠/пассив', tone: 'sky' },
+        { text: en ? '+1🧠/regen' : '+1🧠/пассив', tone: 'sky' },
       ];
 
     // Branch 3: P2P
@@ -199,7 +199,7 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
     case 'clan_p2p_3':
       return [
         { text: '+1% P2P', tone: 'amber' },
-        { text: en ? '-3🧠/sleep' : '-3🧠/сон', tone: 'sky' },
+        { text: en ? '+3🧠/sleep' : '+3🧠/сон', tone: 'sky' },
       ];
     case 'clan_p2p_4':
       return [
@@ -231,12 +231,12 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
     case 'clan_job_1':
       return [
         { text: en ? '+2⚡/food' : '+2⚡/еда', tone: 'emerald' },
-        { text: en ? '-2🧠/food' : '-2🧠/еда', tone: 'sky' },
+        { text: en ? '+2🧠/food' : '+2🧠/еда', tone: 'sky' },
       ];
     case 'clan_job_2':
       return [
         { text: en ? '+3⚡/day' : '+3⚡/утро', tone: 'emerald' },
-        { text: en ? '-3🧠/day' : '-3🧠/утро', tone: 'sky' },
+        { text: en ? '+3🧠/day' : '+3🧠/утро', tone: 'sky' },
       ];
     case 'clan_job_agency':
       return [
@@ -246,7 +246,7 @@ export function getClanUpgradeChips(upgradeId: string, lang: 'ru' | 'en'): StatC
     case 'clan_job_4':
       return [
         { text: en ? '+4⚡/day' : '+4⚡/утро', tone: 'emerald' },
-        { text: en ? '-4🧠/sleep' : '-4🧠/сон', tone: 'sky' },
+        { text: en ? '+4🧠/sleep' : '+4🧠/сон', tone: 'sky' },
       ];
     case 'clan_job_5':
       return [
@@ -275,14 +275,14 @@ export function getDonateBoostChips(boostId: DonateBoostId, lang: 'ru' | 'en'): 
         { text: '+25⚡/max', tone: 'emerald' },
         { text: en ? '⏱️-15s ⚡' : '⏱️-15с ⚡', tone: 'emerald' },
         { text: en ? '+6⚡/day' : '+6⚡/утро', tone: 'emerald' },
-        { text: en ? '-4🧠/day' : '-4🧠/утро', tone: 'sky' },
+        { text: en ? '+4🧠/day' : '+4🧠/утро', tone: 'sky' },
       ];
     case 'boost_job_24h':
       return [
         { text: '+1% P2P', tone: 'amber' },
         { text: en ? '+0.6% edge' : '+0.6% сделка', tone: 'indigo' },
         { text: en ? '+4⚡/food' : '+4⚡/еда', tone: 'emerald' },
-        { text: en ? '-4🧠/sleep' : '-4🧠/сон', tone: 'sky' },
+        { text: en ? '+4🧠/sleep' : '+4🧠/сон', tone: 'sky' },
       ];
     case 'boost_trader_24h':
       return [
@@ -296,11 +296,11 @@ export function getDonateBoostChips(boostId: DonateBoostId, lang: 'ru' | 'en'): 
         { text: '+35⚡/max', tone: 'emerald' },
         { text: '+35🧠/max', tone: 'sky' },
         { text: en ? '+1⚡/regen' : '+1⚡/пассив', tone: 'emerald' },
-        { text: en ? '-1🧠/regen' : '-1🧠/пассив', tone: 'sky' },
+        { text: en ? '+1🧠/regen' : '+1🧠/пассив', tone: 'sky' },
         { text: en ? '⏱️-15s ⚡' : '⏱️-15с ⚡', tone: 'emerald' },
         { text: en ? '⏱️-5s 🧠' : '⏱️-5с 🧠', tone: 'sky' },
         { text: en ? '+8⚡/day' : '+8⚡/утро', tone: 'emerald' },
-        { text: en ? '-5🧠/day' : '-5🧠/утро', tone: 'sky' },
+        { text: en ? '+5🧠/day' : '+5🧠/утро', tone: 'sky' },
         { text: en ? '+0.8% edge' : '+0.8% сделка', tone: 'indigo' },
       ];
     default:

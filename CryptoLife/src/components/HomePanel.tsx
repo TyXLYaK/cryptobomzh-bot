@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Check,
   ChevronRight,
@@ -9,6 +9,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
+import { getStageArt } from '../data/stageArt';
 import { getUnlockedStoryChapters } from '../data/storyData';
 import type { Coin, GameState } from '../types/game';
 import {
@@ -23,6 +24,7 @@ import {
 import { HomeScene } from './HomeScene';
 import { QuickNextStepStrip, type RoadmapNavigateFn } from './NextStepCard';
 import type { ShopCategory } from './ShopPanel';
+import { VehicleCardIcon } from './VehicleArt';
 
 interface HomePanelProps {
   state: GameState;
@@ -46,6 +48,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   onOpenStoryDiary,
 }) => {
   const en = state.lang === 'en';
+  const [goalImgFailed, setGoalImgFailed] = useState(false);
   const netWorth = getNetWorth(state, coins);
   const career = getCareerProgress(netWorth);
   const weekend = getWeekendSprintInfo();
@@ -92,7 +95,8 @@ export const HomePanel: React.FC<HomePanelProps> = ({
     id: ShopCategory;
     gateKind: 'housing' | 'car' | 'clothing';
     title: string;
-    stepText: string;
+    stepIdx: number;
+    stepTotal: number;
     currentName: string;
     currentIcon: string;
     nextItem: { id: string; ruName: string; enName: string; price: number; icon: string } | null;
@@ -101,7 +105,8 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       id: 'housing',
       gateKind: 'housing',
       title: en ? 'Housing' : 'Жильё',
-      stepText: `${homeIdx + 1}/${HOUSING.length}`,
+      stepIdx: homeIdx + 1,
+      stepTotal: HOUSING.length,
       currentName: en ? currentHome.enName : currentHome.ruName,
       currentIcon: currentHome.icon,
       nextItem: nextHome,
@@ -110,7 +115,8 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       id: 'cars',
       gateKind: 'car',
       title: en ? 'Transport' : 'Машина',
-      stepText: `${carIdx + 1}/${CARS.length}`,
+      stepIdx: carIdx + 1,
+      stepTotal: CARS.length,
       currentName: en ? currentCar.enName : currentCar.ruName,
       currentIcon: currentCar.icon,
       nextItem: nextCar,
@@ -119,12 +125,36 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       id: 'clothes',
       gateKind: 'clothing',
       title: en ? 'Outfit' : 'Одежда',
-      stepText: `${maxClothIdx + 1}/${CLOTHES.length}`,
+      stepIdx: maxClothIdx + 1,
+      stepTotal: CLOTHES.length,
       currentName: en ? currentCloth.enName : currentCloth.ruName,
       currentIcon: currentCloth.icon,
       nextItem: nextCloth,
     },
   ];
+
+  // Pick the active visual goal: prioritize any story-unlocked pillar (prefer affordable), else first pending
+  const candidateGoals = pillars
+    .filter((p) => p.nextItem !== null)
+    .map((p) => {
+      const item = p.nextItem!;
+      const gate = getStoryPurchaseGate(state, p.gateKind, item.id);
+      return {
+        pillar: p,
+        item,
+        allowed: gate.allowed,
+        canBuy: gate.allowed && state.balance >= item.price,
+      };
+    });
+  const activeGoal =
+    candidateGoals.find((g) => g.canBuy) ||
+    candidateGoals.find((g) => g.allowed) ||
+    candidateGoals[0] ||
+    null;
+
+  const goalPct = activeGoal
+    ? Math.min(100, Math.max(0, Math.round((state.balance / Math.max(1, activeGoal.item.price)) * 100)))
+    : 100;
 
   return (
     <div className="screen-enter space-y-2.5 sm:space-y-3">
@@ -149,10 +179,8 @@ export const HomePanel: React.FC<HomePanelProps> = ({
               <div className="text-[11px] sm:text-xs font-extrabold text-amber-200 truncate">
                 {en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}
               </div>
-              <div className="text-[10px] text-slate-300 truncate">
-                {en
-                  ? '+25% season pts · +20% quest cash · +25% P2P · +8⚡ sleep'
-                  : '+25% очки сезона · +20% задания · +25% P2P · +8⚡ сон'}
+              <div className="text-[10px] text-slate-300 truncate font-mono-num">
+                {en ? '+25% pts · +20% tasks · +25% P2P' : '+25% очки · +20% задания · +25% P2P'}
               </div>
             </div>
           </div>
@@ -186,7 +214,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
             {en ? 'Daily Quests' : 'Задания'}
           </span>
           {readyTasksCount > 0 && (
-            <span className="absolute top-1.5 right-1.5 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num leading-tight">
+            <span className="pointer-events-none absolute top-1 right-1 px-1 py-0.2 rounded bg-amber-400 text-slate-950 text-[9.5px] font-black font-mono-num leading-tight">
               !{readyTasksCount}
             </span>
           )}
@@ -212,16 +240,17 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         onOpenRoadmap={onOpenRoadmap}
       />
 
-      {/* Clean Single-Card Social Ladder (Hairline List Rows — Zero Nested Card Clutter) */}
+      {/* Visual Next Goal + Social Ladder */}
       <div
         data-tour="home-pillars"
         className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden"
       >
+        {/* Header Bar */}
         <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center justify-between gap-2">
           <div className="text-xs font-extrabold text-white flex items-center gap-1.5 min-w-0">
             <span className="shrink-0">{career.current.icon}</span>
             <span className="truncate">
-              {en ? 'Social Ladder' : 'Социальная лестница'} ·{' '}
+              {en ? 'Status:' : 'Статус:'}{' '}
               <span className="text-emerald-300">
                 {en ? career.current.enTitle : career.current.ruTitle}
               </span>
@@ -232,6 +261,84 @@ export const HomePanel: React.FC<HomePanelProps> = ({
           </span>
         </div>
 
+        {/* Visual Next Goal Spotlight (Artwork + Savings Progress Bar) */}
+        {activeGoal && (
+          <button
+            type="button"
+            onClick={() => onOpenShopCategory(activeGoal.pillar.id)}
+            className="w-full p-3 border-b border-slate-800/80 bg-gradient-to-r from-[#0a131f] via-[#0c101b] to-[#0c101b] hover:brightness-110 transition flex items-center gap-3 text-left"
+          >
+            {/* Visual Thumbnail: Housing Photo / Vector Car / Outfit Emblem */}
+            {activeGoal.pillar.id === 'housing' ? (
+              <div
+                className={`relative w-24 h-16 rounded-xl overflow-hidden border border-sky-400/40 bg-gradient-to-br ${getStageArt(activeGoal.item.id).fallbackBg} shrink-0 flex items-center justify-center`}
+              >
+                {!goalImgFailed ? (
+                  <img
+                    src={getStageArt(activeGoal.item.id).src}
+                    alt={en ? activeGoal.item.enName : activeGoal.item.ruName}
+                    referrerPolicy="no-referrer"
+                    onError={() => setGoalImgFailed(true)}
+                    className="w-full h-full object-cover object-center"
+                  />
+                ) : (
+                  <span className="text-2xl">{activeGoal.item.icon}</span>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                <span className="absolute bottom-1 left-1.5 text-sm leading-none drop-shadow">
+                  {activeGoal.item.icon}
+                </span>
+              </div>
+            ) : activeGoal.pillar.id === 'cars' ? (
+              <div className="relative w-24 h-16 rounded-xl border border-cyan-400/40 bg-gradient-to-b from-cyan-500/15 via-slate-900/80 to-[#050811] shrink-0 flex items-center justify-center px-1.5 overflow-hidden">
+                <VehicleCardIcon carId={activeGoal.item.id} className="w-full h-full" />
+              </div>
+            ) : (
+              <div className="relative w-24 h-16 rounded-xl border border-fuchsia-400/40 bg-gradient-to-br from-fuchsia-500/20 via-purple-900/30 to-[#070a12] shrink-0 flex items-center justify-center text-3xl">
+                <span>{activeGoal.item.icon}</span>
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold text-slate-400 truncate">
+                  {en ? 'Next visual goal' : 'Ближайшая цель'} · {activeGoal.pillar.title}
+                </span>
+                <span className="text-[11px] font-mono-num font-extrabold text-emerald-300 shrink-0 tabular-nums">
+                  {goalPct}%
+                </span>
+              </div>
+              <div className="text-xs sm:text-[13px] font-extrabold text-white truncate">
+                {en ? activeGoal.item.enName : activeGoal.item.ruName}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-2 rounded-full bg-slate-800/90 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      activeGoal.canBuy
+                        ? 'bg-emerald-400'
+                        : 'bg-gradient-to-r from-sky-500 to-emerald-400'
+                    }`}
+                    style={{ width: `${goalPct}%` }}
+                  />
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-mono-num font-black shrink-0 whitespace-nowrap ${
+                    activeGoal.canBuy
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-slate-800/90 text-slate-200'
+                  }`}
+                >
+                  {activeGoal.canBuy
+                    ? `${en ? 'Buy' : 'Купить'} ${formatUsd(activeGoal.item.price, 0)}`
+                    : `${formatUsd(Math.min(state.balance, activeGoal.item.price), 0)} / ${formatUsd(activeGoal.item.price, 0)}`}
+                </span>
+              </div>
+            </div>
+          </button>
+        )}
+
+        {/* Compact 3-Row Progress List */}
         <div className="divide-y divide-slate-800/75">
           {pillars.map((p) => {
             const gate = p.nextItem
@@ -240,65 +347,55 @@ export const HomePanel: React.FC<HomePanelProps> = ({
             const storyAllowed = Boolean(gate?.allowed);
             const canBuyNow = Boolean(p.nextItem && storyAllowed && state.balance >= p.nextItem.price);
             const blockedByOther = Boolean(gate && !gate.allowed && gate.requiredNameRu);
+            const rowPct = Math.round((p.stepIdx / Math.max(1, p.stepTotal)) * 100);
 
             return (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => onOpenShopCategory(p.id)}
-                className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-900/55 active:bg-slate-900/80 transition"
+                className="w-full min-h-[54px] px-3.5 py-2 flex items-center justify-between gap-3 text-left hover:bg-slate-900/55 active:bg-slate-900/80 transition"
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <div className="w-9 h-9 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-center text-base shrink-0">
                     {p.currentIcon}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-xs leading-snug min-w-0">
-                      <span className="text-slate-400 font-semibold shrink-0">{p.title}:</span>
-                      <span className="font-extrabold text-white truncate">{p.currentName}</span>
-                      <span className="text-[10.5px] font-mono-num font-bold text-slate-500 shrink-0">
-                        {p.stepText}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs leading-none">
+                      <span className="font-extrabold text-white truncate">
+                        {p.title}: <span className="text-slate-300 font-semibold">{p.currentName}</span>
+                      </span>
+                      <span className="text-[10px] font-mono-num font-bold text-slate-500 shrink-0">
+                        {p.stepIdx}/{p.stepTotal}
                       </span>
                     </div>
-                    <div className="text-[11px] leading-snug truncate mt-0.5">
-                      {!p.nextItem ? (
-                        <span className="text-emerald-400 font-semibold">
-                          {en ? 'Max level reached' : 'Максимальный уровень'}
-                        </span>
-                      ) : blockedByOther && gate ? (
-                        <span className="text-slate-500">
-                          {en
-                            ? `After: ${gate.requiredIcon || ''} ${gate.requiredNameEn}`
-                            : `Сначала: ${gate.requiredIcon || ''} ${gate.requiredNameRu}`}
-                        </span>
-                      ) : (
-                        <span className={canBuyNow ? 'text-emerald-300 font-semibold' : 'text-slate-400'}>
-                          {en ? 'Next:' : 'След.:'} {p.nextItem.icon}{' '}
-                          {en ? p.nextItem.enName : p.nextItem.ruName}
-                        </span>
-                      )}
+                    <div className="h-1 w-full rounded-full bg-slate-900 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-500/75 transition-all"
+                        style={{ width: `${rowPct}%` }}
+                      />
                     </div>
                   </div>
                 </div>
 
                 {!p.nextItem ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 shrink-0">
-                    <Check className="w-3.5 h-3.5" />
+                  <span className="min-w-[74px] inline-flex items-center justify-end gap-1 text-[11px] font-bold text-emerald-400 shrink-0">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
                     <span>{en ? 'Max' : 'Макс'}</span>
                   </span>
                 ) : canBuyNow ? (
-                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-extrabold font-mono-num shrink-0 whitespace-nowrap shadow-sm shadow-emerald-950/50">
-                    {en ? 'Buy' : 'Купить'} {formatUsd(p.nextItem.price, 0)}
+                  <span className="min-w-[74px] inline-flex items-center justify-center px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-extrabold font-mono-num shrink-0 whitespace-nowrap shadow-sm shadow-emerald-950/50">
+                    {formatUsd(p.nextItem.price, 0)}
                   </span>
                 ) : blockedByOther ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-mono-num font-semibold text-slate-500 shrink-0">
-                    <Lock className="w-3 h-3" />
+                  <span className="min-w-[74px] inline-flex items-center justify-end gap-1 text-[11px] font-mono-num font-semibold text-slate-500 shrink-0">
+                    <Lock className="w-3 h-3 shrink-0" />
                     <span>{formatUsd(p.nextItem.price, 0)}</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-0.5 text-xs font-bold font-mono-num text-slate-300 shrink-0">
+                  <span className="min-w-[74px] inline-flex items-center justify-end gap-0.5 text-xs font-bold font-mono-num text-slate-300 shrink-0">
                     <span>{formatUsd(p.nextItem.price, 0)}</span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                   </span>
                 )}
               </button>

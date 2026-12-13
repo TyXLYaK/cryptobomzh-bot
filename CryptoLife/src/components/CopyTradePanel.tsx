@@ -462,8 +462,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
                           {isEn ? 'share' : 'доля'}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>
-                          🧠 +{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}
+                        <span className="text-sky-300 font-bold whitespace-nowrap">
+                          🧠 -{Math.max(1, Math.round(trader.entryStress * sb.stressMult * m.stressGainMult))}
                         </span>
                       </div>
 

@@ -487,7 +487,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       holdings: { ...createInitialState().holdings, BTC: 0.05 },
     };
     const nowMs = 1_700_000_000_000;
-    const expectedRu = 'У вас трясутся руки, нужно снять напряжение (Понизьте уровень стресса)';
+    const expectedRu = 'У вас трясутся руки, спокойствие на нуле (Восстановите 🧠)';
 
     const subNowMs = 3_600_000_000;
     const lockedCalls = [
@@ -808,13 +808,19 @@ describe('3-tier focus & stress mechanics across all markets', () => {
   test('all 6 side jobs use integer energy/stress costs and stay balanced', () => {
     expect(SIDE_JOB_IDS.length).toBe(6);
     const coins = createInitialCoins();
+    let prevTime = 0;
+    let prevPayout = 0;
     for (const jobId of SIDE_JOB_IDS) {
       const cfg = BALANCE.sideJob[jobId];
       expect(Number.isInteger(cfg.focusCost)).toBe(true);
       expect(Number.isInteger(cfg.stressGain)).toBe(true);
       expect(cfg.focusCost).toBeGreaterThan(0);
       expect(cfg.stressGain).toBeGreaterThan(0);
-      expect(cfg.payout).toBeGreaterThan(0);
+      expect(cfg.payout).toBeGreaterThan(prevPayout);
+      expect(cfg.timeCostSec).toBeGreaterThanOrEqual(25);
+      expect(cfg.timeCostSec).toBeGreaterThan(prevTime);
+      prevTime = cfg.timeCostSec;
+      prevPayout = cfg.payout;
 
       const st = { ...createInitialState(), focus: 100, stress: 0 };
       const res = applyCommand(st, { type: 'sideJob', job: jobId, nowMs: 1_000_000 }, { coins });
