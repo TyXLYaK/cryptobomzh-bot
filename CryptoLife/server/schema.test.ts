@@ -1092,9 +1092,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(don.dailyAdsDate).toBe('');
     }
 
-    // Cross-platform sync parity: Server & Edge enforce monotonic saveSeq rejection on /sync
-    expect(serverSrc.includes('existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
-    expect(edgeSrc.includes('existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
+    // Cross-platform sync parity: Server & Edge enforce strict monotonic saveSeq rejection on /sync
+    expect(serverSrc.includes('existingSaveSeq > incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
+    expect(edgeSrc.includes('existingSaveSeq > incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
 
     // useSocialSync wake reconciliation on app resume and login/guest progress adoption
     expect(socialSyncSrc.includes('lastWakeCheckMsRef')).toBe(true);
@@ -1116,15 +1116,19 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
         readFile(new URL('../src/core/achievements.ts', import.meta.url), 'utf8'),
       ]);
 
-    // 1. Client discards queued pre-mutation /sync packets and never locally drifts saveSeq in persistLocalOnly
+    // 1. Client discards queued pre-mutation /sync packets, keeps saveSeqRef render-proof, and persists before setState
     expect(apiSrc.includes('export function discardPendingSync')).toBe(true);
     expect(appSrc.includes('discardPendingSync()')).toBe(true);
     expect(socialSyncSrc.includes('discardPendingSync()')).toBe(true);
     expect(appSrc.includes('const exactSeq = Math.max(0, Math.floor(Number(nextState.saveSeq) || 0))')).toBe(true);
+    expect(appSrc.includes('saveSeqRef.current = nextSeq;')).toBe(true);
+    expect(appSrc.includes('const savedState = persist(finalState, nextCoins, immediateSync);')).toBe(true);
+    expect(simLoopSrc.includes('s = persist(s, nextCoins, shouldPersistNow || Boolean(s.gameOverReason));')).toBe(true);
+    expect(socialSyncSrc.includes('onAdoptSaveSeq?.(')).toBe(true);
 
-    // 2. Rewarded ad flow pauses simulation loop and flushes sync right before claimAdReward
+    // 2. Rewarded ad flow pauses simulation loop and flushes pending sync right before claimAdReward without duplicate saveSeq
     expect(appSrc.includes('adBusy')).toBe(true);
-    expect(appSrc.includes('await syncNow(buildSyncPayload(stateRef.current, coinsRef.current))')).toBe(true);
+    expect(appSrc.includes('await flushPendingSync({ keepalive: false })')).toBe(true);
 
     // 3. No false-positive same-saveSeq 1s rollback in useSocialSync
     expect(socialSyncSrc.includes('remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 1_000')).toBe(

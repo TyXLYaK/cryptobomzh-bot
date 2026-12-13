@@ -35,6 +35,7 @@ import {
   fetchPlayerProfile,
   fetchReferralStatus,
   fetchSavedStateWithStatus,
+  flushPendingSync,
   getActiveSaveStorageKey,
   getAuthUserId,
   getLocalSaveOwnerUserId,
@@ -99,7 +100,8 @@ interface UseSocialSyncParams {
     immediateSync?: boolean
   ) => void;
   dispatch: (cmd: GameCommand) => CommandResult;
-  persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => void;
+  persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => GameState;
+  onAdoptSaveSeq?: (seq: number) => void;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
   onAutoAuthenticated?: () => void;
@@ -131,6 +133,7 @@ export function useSocialSync({
   updateAndSave,
   dispatch,
   persist,
+  onAdoptSaveSeq,
   notify,
   playSfx,
   onAutoAuthenticated,
@@ -401,9 +404,17 @@ export function useSocialSync({
                 socialSubtab: stateRef.current.socialSubtab,
               };
           const needsRefPatch = Boolean(serverRefCode && baseRemoteState.referral.myCode !== serverRefCode);
+          const nextAdoptedSeq = needsRefPatch
+            ? Math.max(remoteSaveSeq, localSaveSeq) + 1
+            : Math.max(0, Math.floor(Number(baseRemoteState.saveSeq) || 0));
           const syncedState = needsRefPatch
-            ? { ...baseRemoteState, referral: { ...baseRemoteState.referral, myCode: serverRefCode! } }
+            ? {
+                ...baseRemoteState,
+                saveSeq: nextAdoptedSeq,
+                referral: { ...baseRemoteState.referral, myCode: serverRefCode! },
+              }
             : baseRemoteState;
+          onAdoptSaveSeq?.(nextAdoptedSeq);
           stateRef.current = syncedState;
           coinsRef.current = hydrated.coins;
           setState(syncedState);
@@ -428,10 +439,6 @@ export function useSocialSync({
             // Brand-new account on this server: never bleed a previous user's local save into it.
             stateToSync = { ...createInitialState(), lang: stateRef.current.lang };
             coinsToSync = createInitialCoins();
-            stateRef.current = stateToSync;
-            coinsRef.current = coinsToSync;
-            setState(stateToSync);
-            setCoins(coinsToSync);
           }
           if (currentUid) setLocalSaveOwnerUserId(currentUid);
           if (serverRefCode && stateToSync.referral.myCode !== serverRefCode) {
@@ -439,9 +446,14 @@ export function useSocialSync({
               ...stateToSync,
               referral: { ...stateToSync.referral, myCode: serverRefCode },
             };
-            stateRef.current = stateToSync;
-            setState(stateToSync);
           }
+          const bumpedSeq = Math.max(localSaveSeq, remoteSaveSeq, Math.floor(Number(stateToSync.saveSeq) || 0)) + 1;
+          stateToSync = { ...stateToSync, saveSeq: bumpedSeq };
+          onAdoptSaveSeq?.(bumpedSeq);
+          stateRef.current = stateToSync;
+          coinsRef.current = coinsToSync;
+          setState(stateToSync);
+          setCoins(coinsToSync);
           try {
             const serialized = JSON.stringify(buildBundle(stateToSync, coinsToSync));
             localStorage.setItem(getActiveSaveStorageKey(), serialized);
@@ -679,6 +691,7 @@ export function useSocialSync({
                   clanSubtab: stateRef.current.clanSubtab,
                 }
               : hydrated.state;
+          onAdoptSaveSeq?.(Math.max(0, Math.floor(Number(nextState.saveSeq) || 0)));
           stateRef.current = nextState;
           coinsRef.current = hydrated.coins;
           setState(nextState);
@@ -1733,8 +1746,8 @@ export function useSocialSync({
             stateRef.current = updated;
             return updated;
           });
-        } else if (res.error === 'not_in_clan') {
-          queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+        } else if (res.error === 'not_in_clan' && hasPendingSync()) {
+          void flushPendingSync({ keepalive: false });
         }
       });
     },
@@ -1814,7 +1827,7 @@ export function useSocialSync({
         }
       }
       setClanInvites([]);
-      queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+      if (hasPendingSync()) void flushPendingSync({ keepalive: false });
       if (hasSession()) {
         void fetchClans().then((list) => list && setLiveClans(list));
         void syncClanRoster(nextClan.tag);
@@ -1831,7 +1844,7 @@ export function useSocialSync({
     if (res.ok) {
       setLiveClanRoster(null);
       setClanCapacityInfo(null);
-      queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+      if (hasPendingSync()) void flushPendingSync({ keepalive: false });
       if (hasSession()) {
         const remote = await leaveClanRemote();
         if (wasLeader && remote.ok) {
@@ -1868,7 +1881,12 @@ export function useSocialSync({
       return false;
     }
 
+    let disbandAdminRev: number | undefined;
+    let disbandSaveSeq: number | undefined;
     if (hasSession()) {
+      if (hasPendingSync()) {
+        await flushPendingSync({ keepalive: false });
+      }
       const remote = await disbandClanRemote(cleanConfirm);
       if (!remote.ok) {
         playSfx('loss');
@@ -1883,30 +1901,41 @@ export function useSocialSync({
         notify(msg);
         return false;
       }
+      disbandAdminRev = remote.adminRevision;
+      disbandSaveSeq = remote.saveSeq;
     }
 
     const clanTag = cur.customSyndicate.tag;
     setLiveClanRoster(null);
     setClanCapacityInfo(null);
-    updateAndSave((prev) => ({
-      ...prev,
-      syndicateId: '',
-      customSyndicate: null,
-      clanXp: 0,
-      clanTreasury: 0,
-      clanContribTotal: 0,
-      clanUpgrades: {},
-      clanChatMessages: [],
-      unreadClanChat: false,
-      clanCooldownUntilMs: Date.now() + 24 * 60 * 60 * 1000,
-    }));
+    updateAndSave(
+      (prev) => ({
+        ...prev,
+        syndicateId: '',
+        customSyndicate: null,
+        clanXp: 0,
+        clanTreasury: 0,
+        clanContribTotal: 0,
+        clanUpgrades: {},
+        clanChatMessages: [],
+        unreadClanChat: false,
+        clanCooldownUntilMs: Date.now() + 24 * 60 * 60 * 1000,
+        ...(typeof disbandAdminRev === 'number' && Number.isFinite(disbandAdminRev)
+          ? { adminRevision: Math.max(Math.floor(Number(prev.adminRevision) || 0), Math.floor(disbandAdminRev)) }
+          : {}),
+        ...(typeof disbandSaveSeq === 'number' && Number.isFinite(disbandSaveSeq)
+          ? { saveSeq: Math.max(Math.floor(Number(prev.saveSeq) || 0), Math.floor(disbandSaveSeq)) }
+          : {}),
+      }),
+      coinsRef.current,
+      true
+    );
     playSfx('toggle');
     notify(
       cur.lang === 'en'
         ? `Clan [${clanTag}] has been disbanded.`
         : `Клан [${clanTag}] распущен.`
     );
-    queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
     if (hasSession()) {
       void fetchClans().then((list) => list && setLiveClans(list));
     }
@@ -1927,8 +1956,10 @@ export function useSocialSync({
       return;
     }
 
-    // Flush latest balance to server first so contribution validates against current cash
-    await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
+    // Flush latest pending balance to server first so contribution validates against current cash
+    if (hasPendingSync()) {
+      await flushPendingSync({ keepalive: false });
+    }
     const remote = await contributeClanRemote(amt);
     if (!remote.ok) {
       playSfx('loss');
@@ -2140,7 +2171,7 @@ export function useSocialSync({
     });
     if (res.ok) {
       setClanInvites([]);
-      queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+      if (hasPendingSync()) void flushPendingSync({ keepalive: false });
       if (hasSession()) {
         void fetchClans().then((list) => list && setLiveClans(list));
         void syncClanRoster(finalTag);
@@ -2461,7 +2492,7 @@ export function useSocialSync({
           }));
         }
         setClanInvites([]);
-        queueSync(buildSyncPayload(stateRef.current, coinsRef.current), true);
+        if (hasPendingSync()) void flushPendingSync({ keepalive: false });
         void fetchClans().then((list) => list && setLiveClans(list));
         void syncClanRoster(nextClan.tag);
       }

@@ -1176,7 +1176,7 @@ const server = Bun.serve({
         if (existingState) {
           const existingSaveSeq = Math.max(0, Math.floor(Number(existingState.saveSeq) || 0));
           const incomingSaveSeq = Math.max(0, Math.floor(Number(snapshotState.saveSeq) || 0));
-          if (existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0) {
+          if (existingSaveSeq > incomingSaveSeq && existingSaveSeq > 0) {
             await touchPlayerPresence(uid);
             return sendJson({
               ok: true,
@@ -3112,6 +3112,8 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'confirm_tag_mismatch' }, 400);
         }
 
+        let leaderAdminRev: number | undefined;
+        let leaderSaveSeq: number | undefined;
         await withTransaction(async (tx) => {
           const memRows = await tx.query<{ user_id: string }>(
             `select user_id from players where syndicate_tag = $1`,
@@ -3127,6 +3129,12 @@ const server = Bun.serve({
             );
             if (mSave.rows[0]?.state && typeof mSave.rows[0].state === 'object') {
               const prevSt = mSave.rows[0].state as Record<string, unknown>;
+              const nextAdminRev = Math.max(0, Math.floor(Number(prevSt.adminRevision) || 0)) + 1;
+              const nextSaveSeq = Math.max(0, Math.floor(Number(prevSt.saveSeq) || 0)) + 1;
+              if (mid === uid) {
+                leaderAdminRev = nextAdminRev;
+                leaderSaveSeq = nextSaveSeq;
+              }
               const nextState = {
                 ...prevSt,
                 syndicateId: '',
@@ -3137,8 +3145,8 @@ const server = Bun.serve({
                 clanUpgrades: {},
                 clanChatMessages: [],
                 unreadClanChat: false,
-                adminRevision: Math.max(0, Math.floor(Number(prevSt.adminRevision) || 0)) + 1,
-                saveSeq: Math.max(0, Math.floor(Number(prevSt.saveSeq) || 0)) + 1,
+                adminRevision: nextAdminRev,
+                saveSeq: nextSaveSeq,
               };
               await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
                 mid,
@@ -3152,7 +3160,12 @@ const server = Bun.serve({
           await tx.query(`delete from clans where tag = $1`, [clanTag]);
         });
 
-        return sendJson({ ok: true, disbandedTag: clanTag });
+        return sendJson({
+          ok: true,
+          disbandedTag: clanTag,
+          ...(leaderAdminRev !== undefined ? { adminRevision: leaderAdminRev } : {}),
+          ...(leaderSaveSeq !== undefined ? { saveSeq: leaderSaveSeq } : {}),
+        });
       }
 
       if (path === '/api/clans/contribute' && req.method === 'POST') {

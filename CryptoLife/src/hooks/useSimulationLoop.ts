@@ -69,7 +69,7 @@ interface UseSimulationLoopParams {
   setState: React.Dispatch<React.SetStateAction<GameState>>;
   setCoins: React.Dispatch<React.SetStateAction<Coin[]>>;
   setNowMs: React.Dispatch<React.SetStateAction<number>>;
-  persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => void;
+  persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => GameState;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
   spawnFloater: (text: string, tone: 'emerald' | 'rose' | 'amber' | 'sky') => void;
@@ -473,12 +473,12 @@ export function useSimulationLoop({
         }
       }
 
+      if (shouldPersistNow) {
+        s = persist(s, nextCoins, true);
+      }
       stateRef.current = s;
       if (visibleStateChanged) {
         setState(s);
-      }
-      if (shouldPersistNow) {
-        persist(s, nextCoins, true);
       }
     },
     [coinsRef, notify, persist, playSfx, setCoins, setState, spawnFloater, stateRef]
@@ -1256,11 +1256,11 @@ export function useSimulationLoop({
         notify(I18N[s.lang].seasonRolloverMsg);
       }
 
+      if (shouldPersistNow || s.daySecLeft % 5 === 0 || s.gameOverReason) {
+        s = persist(s, nextCoins, shouldPersistNow || Boolean(s.gameOverReason));
+      }
       stateRef.current = s;
       setState(s);
-      if (shouldPersistNow || s.daySecLeft % 5 === 0 || s.gameOverReason) {
-        persist(s, nextCoins, shouldPersistNow || Boolean(s.gameOverReason));
-      }
     }, 1000);
 
     return () => window.clearInterval(id);

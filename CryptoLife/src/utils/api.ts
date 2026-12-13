@@ -2182,6 +2182,8 @@ export async function leaveClanRemote(): Promise<{
 export async function disbandClanRemote(confirmTag: string): Promise<{
   ok: boolean;
   disbandedTag?: string;
+  adminRevision?: number;
+  saveSeq?: number;
   error?: string;
 }> {
   return postClanAction('/clans/disband', { confirmTag });

@@ -101,7 +101,6 @@ import {
   setLocalSaveOwnerUserId,
   setSelectedServerRegion,
   spendInGameStars,
-  syncNow,
   transferProgressFromPeerServer,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
@@ -409,6 +408,7 @@ export default function App() {
 
   const stateRef = useRef(state);
   const coinsRef = useRef(coins);
+  const saveSeqRef = useRef<number>(Math.max(0, Math.floor(Number(state.saveSeq) || 0)));
   const seasonRanksRef = useRef<{ personalRank?: number; clanRank?: number }>({});
   const toastTimerRef = useRef<number | null>(null);
   const floaterSeqRef = useRef(1);
@@ -447,6 +447,10 @@ export default function App() {
 
   const authGateBlockedRef = useRef(false);
 
+  const adoptSaveSeq = useCallback((seq: number) => {
+    saveSeqRef.current = Math.max(0, Math.floor(Number(seq) || 0));
+  }, []);
+
   const persistLocalOnly = useCallback((nextState: GameState, nextCoins: Coin[]) => {
     if (isSavingFrozen()) return;
     try {
@@ -457,6 +461,7 @@ export default function App() {
       // Preserve the authoritative server saveSeq verbatim — NEVER bump saveSeq locally without syncing to server,
       // otherwise this device drifts ahead of DB saveSeq and rejects/overwrites progress from other devices.
       const exactSeq = Math.max(0, Math.floor(Number(nextState.saveSeq) || 0));
+      saveSeqRef.current = exactSeq;
       const stampedState: GameState =
         nextState.saveSeq === exactSeq ? nextState : { ...nextState, saveSeq: exactSeq };
       stateRef.current = stampedState;
@@ -472,18 +477,20 @@ export default function App() {
   }, []);
 
   const persist = useCallback(
-    (nextState: GameState, nextCoins: Coin[], immediateSync = false) => {
-      if (isSavingFrozen()) return;
+    (nextState: GameState, nextCoins: Coin[], immediateSync = false): GameState => {
+      if (isSavingFrozen()) return nextState;
       try {
         if (authGateBlockedRef.current) {
           // While on the login gate or hydrating cloud save, never overwrite local save owner or push Day-1 to server.
-          return;
+          return nextState;
         }
         const nextSeq =
           Math.max(
+            saveSeqRef.current,
             Math.floor(Number(stateRef.current.saveSeq) || 0),
             Math.floor(Number(nextState.saveSeq) || 0)
           ) + 1;
+        saveSeqRef.current = nextSeq;
         const stampedState: GameState = { ...nextState, saveSeq: nextSeq };
         stateRef.current = stampedState;
         const serialized = JSON.stringify(buildBundle(stampedState, nextCoins));
@@ -493,8 +500,10 @@ export default function App() {
         const regionCloudKey = getSelectedServerRegion() === 'ru' ? `${CLOUD_KEY}_ru` : CLOUD_KEY;
         telegram.saveCloud(regionCloudKey, serialized, immediateSync);
         queueSync(buildSyncPayload(stampedState, nextCoins), immediateSync);
+        return stampedState;
       } catch {
         // Ignore storage quota issues
+        return nextState;
       }
     },
     []
@@ -619,9 +628,9 @@ export default function App() {
       );
       const nw = getNetWorth(updated, nextCoins);
       const finalState = nw > updated.peakNetWorth ? { ...updated, peakNetWorth: nw } : updated;
-      stateRef.current = finalState;
-      setState(finalState);
-      persist(finalState, nextCoins, immediateSync);
+      const savedState = persist(finalState, nextCoins, immediateSync);
+      stateRef.current = savedState;
+      setState(savedState);
     },
     [persist]
   );
@@ -776,6 +785,7 @@ export default function App() {
     updateAndSave,
     dispatch,
     persist,
+    onAdoptSaveSeq: adoptSaveSeq,
     notify,
     playSfx,
   });
@@ -815,6 +825,7 @@ export default function App() {
       const applied = setSelectedServerRegion(nextRegion);
       setServerRegionState(applied);
       const reloaded = loadGame(getActiveSaveStorageKey(applied));
+      saveSeqRef.current = Math.max(0, Math.floor(Number(reloaded.state.saveSeq) || 0));
       stateRef.current = reloaded.state;
       coinsRef.current = reloaded.coins;
       setState(reloaded.state);
@@ -834,8 +845,7 @@ export default function App() {
   const handleSwitchServerRegion = useCallback(
     (nextRegion: ServerRegion) => {
       if (nextRegion === getSelectedServerRegion()) return;
-      if (hasSession() && !authGateBlockedRef.current && !isSavingFrozen()) {
-        queueSync(buildSyncPayload(stateRef.current, coinsRef.current), false);
+      if (hasSession() && !authGateBlockedRef.current && !isSavingFrozen() && hasPendingSync()) {
         void flushPendingSync({ keepalive: true });
       }
       social.resetSessionState(false);
@@ -845,6 +855,7 @@ export default function App() {
         telegram.setCloudValue(SERVER_REGION_KEY, applied);
       }
       const reloaded = loadGame(getActiveSaveStorageKey(applied));
+      saveSeqRef.current = Math.max(0, Math.floor(Number(reloaded.state.saveSeq) || 0));
       stateRef.current = reloaded.state;
       coinsRef.current = reloaded.coins;
       setState(reloaded.state);
@@ -911,6 +922,7 @@ export default function App() {
         citySubtab: stateRef.current.citySubtab,
         socialSubtab: stateRef.current.socialSubtab,
       };
+      saveSeqRef.current = Math.max(0, Math.floor(Number(nextState.saveSeq) || 0));
       stateRef.current = nextState;
       coinsRef.current = hydrated.coins;
       setState(nextState);
@@ -2008,8 +2020,10 @@ export default function App() {
         return;
       }
 
-      // Guarantee server holds our latest state before /ads/reward mutates saves directly
-      await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
+      // Guarantee server holds our latest pending state before /ads/reward mutates saves directly
+      if (hasPendingSync()) {
+        await flushPendingSync({ keepalive: false });
+      }
       const claim = await claimAdReward();
       if (!claim.ok) {
         if (claim.error === 'ad_daily_limit_reached') {
@@ -2072,8 +2086,10 @@ export default function App() {
       }
       setPromoBusy(true);
       try {
-        // Flush latest progress before server mutates saves directly
-        await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
+        // Flush latest pending progress before server mutates saves directly
+        if (hasPendingSync()) {
+          await flushPendingSync({ keepalive: false });
+        }
         const res = await redeemPromoCode(rawCode);
         if (!res.ok) {
           const isEnLang = stateRef.current.lang === 'en';
@@ -2128,8 +2144,10 @@ export default function App() {
     if (starsWalletBalance >= sku.stars) {
       setBusyDonateSkuId(sku.id);
       try {
-        // Flush latest progress before server mutates saves directly
-        await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
+        // Flush latest pending progress before server mutates saves directly
+        if (hasPendingSync()) {
+          await flushPendingSync({ keepalive: false });
+        }
         const res = await spendInGameStars(sku.id);
         if (res.ok) {
           applyServerMutatedState(res.state, res.starsBalance);
@@ -2302,11 +2320,11 @@ export default function App() {
       saveSeq: state.saveSeq,
     };
     const freshCoins = createInitialCoins();
-    stateRef.current = freshState;
+    const savedFresh = persist(freshState, freshCoins, true);
+    stateRef.current = savedFresh;
     coinsRef.current = freshCoins;
-    setState(freshState);
+    setState(savedFresh);
     setCoins(freshCoins);
-    persist(freshState, freshCoins, true);
     playSfx('win');
   };
 
@@ -3404,8 +3422,7 @@ export default function App() {
             onToggleProfileHidden={() => {
               const next = !state.profileHidden;
               playSfx('toggle');
-              updateAndSave((s) => ({ ...s, profileHidden: next }));
-              queueSync(buildSyncPayload({ ...stateRef.current, profileHidden: next }, coinsRef.current), true);
+              updateAndSave((s) => ({ ...s, profileHidden: next }), coinsRef.current, true);
               notify(
                 next
                   ? state.lang === 'en'
@@ -3517,8 +3534,8 @@ export default function App() {
               if (hasSession()) {
                 await Promise.allSettled([
                   unregisterApkPushOnSignOut(),
-                  !authGateBlockedRef.current && !isSavingFrozen()
-                    ? syncNow(buildSyncPayload(stateRef.current, coinsRef.current))
+                  !authGateBlockedRef.current && !isSavingFrozen() && hasPendingSync()
+                    ? flushPendingSync({ keepalive: false })
                     : Promise.resolve(true),
                 ]);
               }
@@ -3532,6 +3549,7 @@ export default function App() {
               }
               const fresh = { ...createInitialState(), lang: stateRef.current.lang };
               const freshCoins = createInitialCoins();
+              saveSeqRef.current = 0;
               stateRef.current = fresh;
               coinsRef.current = freshCoins;
               setState(fresh);
@@ -3577,11 +3595,12 @@ export default function App() {
                 hapticsEnabled: state.hapticsEnabled,
               };
               const freshCoins = createInitialCoins();
-              stateRef.current = fresh;
+              saveSeqRef.current = 0;
+              const savedFresh = persist(fresh, freshCoins, true);
+              stateRef.current = savedFresh;
               coinsRef.current = freshCoins;
-              setState(fresh);
+              setState(savedFresh);
               setCoins(freshCoins);
-              persist(fresh, freshCoins, true);
               setSettingsOpen(false);
               playSfx('win');
               notify(

@@ -6426,7 +6426,7 @@ Deno.serve(async (request) => {
       if (existingState) {
         const existingSaveSeq = Math.max(0, Math.floor(Number(existingState.saveSeq) || 0));
         const incomingSaveSeq = Math.max(0, Math.floor(Number(snapshotState.saveSeq) || 0));
-        if (existingSaveSeq >= incomingSaveSeq && existingSaveSeq > 0) {
+        if (existingSaveSeq > incomingSaveSeq && existingSaveSeq > 0) {
           await touchPlayerPresence(userId);
           return json(
             {
@@ -9021,6 +9021,8 @@ Deno.serve(async (request) => {
         await db.from('players').update({ syndicate_tag: null }).eq('syndicate_tag', clanTag);
       }
 
+      let leaderAdminRev: number | undefined;
+      let leaderSaveSeq: number | undefined;
       if (memberIds.length > 0) {
         const { data: saveRows } = await db
           .from('saves')
@@ -9030,6 +9032,12 @@ Deno.serve(async (request) => {
         for (const row of saveRows || []) {
           if (row.state && typeof row.state === 'object' && !Array.isArray(row.state)) {
             const st = row.state as Record<string, unknown>;
+            const nextAdminRev = Math.max(0, Math.floor(Number(st.adminRevision) || 0)) + 1;
+            const nextSaveSeq = Math.max(0, Math.floor(Number(st.saveSeq) || 0)) + 1;
+            if (Number(row.user_id) === userId) {
+              leaderAdminRev = nextAdminRev;
+              leaderSaveSeq = nextSaveSeq;
+            }
             const nextState = {
               ...st,
               syndicateId: '',
@@ -9040,8 +9048,8 @@ Deno.serve(async (request) => {
               clanUpgrades: {},
               clanChatMessages: [],
               unreadClanChat: false,
-              adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)) + 1,
-              saveSeq: Math.max(0, Math.floor(Number(st.saveSeq) || 0)) + 1,
+              adminRevision: nextAdminRev,
+              saveSeq: nextSaveSeq,
             };
             await db
               .from('saves')
@@ -9055,7 +9063,16 @@ Deno.serve(async (request) => {
       await db.from('clan_invites').delete().eq('clan_tag', clanTag);
       await db.from('clans').delete().eq('tag', clanTag);
 
-      return json({ ok: true, disbandedTag: clanTag }, 200, origin);
+      return json(
+        {
+          ok: true,
+          disbandedTag: clanTag,
+          ...(leaderAdminRev !== undefined ? { adminRevision: leaderAdminRev } : {}),
+          ...(leaderSaveSeq !== undefined ? { saveSeq: leaderSaveSeq } : {}),
+        },
+        200,
+        origin
+      );
     }
 
     if (action === 'clans/contribute' && request.method === 'POST') {
