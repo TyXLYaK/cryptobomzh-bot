@@ -87,6 +87,7 @@ export function applyAdminGrantToSnapshot(
 
   if (payload.resetAccount === true) {
     const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+    const prevSeq = Number.isFinite(Number(base.saveSeq)) ? Math.max(0, Math.floor(Number(base.saveSeq))) : 0;
     const prevRef =
       base.referral && typeof base.referral === 'object' && !Array.isArray(base.referral)
         ? (base.referral as Record<string, unknown>)
@@ -186,6 +187,7 @@ export function applyAdminGrantToSnapshot(
         storySeenIds: [],
         lastPassiveAtMs: nowMs,
         adminRevision: prevRev + 1,
+        saveSeq: prevSeq + 1,
       },
     };
   }
@@ -399,7 +401,9 @@ export function applyAdminGrantToSnapshot(
   }
 
   const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+  const prevSeq = Number.isFinite(Number(base.saveSeq)) ? Math.max(0, Math.floor(Number(base.saveSeq))) : 0;
   base.adminRevision = prevRev + 1;
+  base.saveSeq = prevSeq + 1;
 
   return { ok: true, state: base };
 }

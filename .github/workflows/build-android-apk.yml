@@ -96,7 +96,7 @@ jobs:
       - name: Prepare Capacitor Android project
         working-directory: ${{ steps.root.outputs.dir }}
         env:
-          YANDEX_REWARDED_AD_UNIT_ID: ${{ vars.YANDEX_REWARDED_AD_UNIT_ID || secrets.YANDEX_REWARDED_AD_UNIT_ID || 'R-M-20630866-1' }}
+          YANDEX_REWARDED_AD_UNIT_ID: ${{ vars.YANDEX_REWARDED_AD_UNIT_ID || secrets.YANDEX_REWARDED_AD_UNIT_ID || 'R-M-20643736-1' }}
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
@@ -192,7 +192,7 @@ jobs:
             PKG_LINE=$(grep -E "^package " "$MAIN_ACT" | head -n 1)
             SAFE_AD_UNIT_ID=$(printf '%s' "$YANDEX_REWARDED_AD_UNIT_ID" | tr -cd 'A-Za-z0-9_-')
             if [ -z "$SAFE_AD_UNIT_ID" ]; then
-              SAFE_AD_UNIT_ID="R-M-20630866-1"
+              SAFE_AD_UNIT_ID="R-M-20643736-1"
             fi
             cat > "$MAIN_ACT" <<EOF
           ${PKG_LINE}

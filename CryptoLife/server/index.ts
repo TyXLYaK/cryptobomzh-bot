@@ -2050,6 +2050,13 @@ const server = Bun.serve({
                 { coins: hydrated.coins }
               );
               if (applied.ok) {
+                const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+                const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+                const nextWebhookState = {
+                  ...applied.state,
+                  adminRevision: nextAdminRev,
+                  saveSeq: nextSaveSeq,
+                };
                 const coinsSnapshot = hydrated.coins.map((c) => ({
                   id: c.id,
                   price: c.price,
@@ -2061,7 +2068,7 @@ const server = Bun.serve({
                    values ($1, $2::jsonb, $3::jsonb, now())
                    on conflict (user_id) do update set
                      state = excluded.state, coins = excluded.coins, updated_at = now()`,
-                  [userId, JSON.stringify(applied.state), JSON.stringify(coinsSnapshot)]
+                  [userId, JSON.stringify(nextWebhookState), JSON.stringify(coinsSnapshot)]
                 );
               }
             }
@@ -2245,6 +2252,13 @@ const server = Bun.serve({
             { coins: hydrated.coins }
           );
           if (applied.ok) {
+            const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+            const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+            const nextWebhookState = {
+              ...applied.state,
+              adminRevision: nextAdminRev,
+              saveSeq: nextSaveSeq,
+            };
             const coinsSnapshot = hydrated.coins.map((c) => ({
               id: c.id,
               price: c.price,
@@ -2256,7 +2270,7 @@ const server = Bun.serve({
                values ($1, $2::jsonb, $3::jsonb, now())
                on conflict (user_id) do update set
                  state = excluded.state, coins = excluded.coins, updated_at = now()`,
-              [extracted.userId, JSON.stringify(applied.state), JSON.stringify(coinsSnapshot)]
+              [extracted.userId, JSON.stringify(nextWebhookState), JSON.stringify(coinsSnapshot)]
             );
           }
         }
@@ -2600,7 +2614,18 @@ const server = Bun.serve({
               Math.max(0, Math.trunc(Number(statsObj.raceGames) || 0))
             ),
             raceMmr: Math.max(600, Math.trunc(Number(player.race_mmr) || Number(statsObj.raceMmr) || 1000)),
-            seasonMedals: [],
+            seasonMedals: (Array.isArray(snap?.seasonMedals) ? snap.seasonMedals : [])
+              .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+              .slice(0, 6)
+              .map((m) => ({
+                id: String(m.id || '').slice(0, 48),
+                season: Math.max(1, Math.trunc(Number(m.season) || 1)),
+                rank: Math.max(0, Math.trunc(Number(m.rank) || 0)),
+                icon: typeof m.icon === 'string' ? m.icon.slice(0, 8) : '🏅',
+                ruTitle: typeof m.ruTitle === 'string' ? m.ruTitle.slice(0, 48) : '',
+                enTitle: typeof m.enTitle === 'string' ? m.enTitle.slice(0, 48) : '',
+                points: Math.max(0, Math.round(Number(m.points) || 0)),
+              })),
             joinedAt: player.created_at || null,
           },
         });
@@ -2629,17 +2654,20 @@ const server = Bun.serve({
         const membersRes = await db.query<{
           user_id: string;
           season_points: number;
+          season_number: number;
           syndicate_tag: string;
           updated_at: string;
           state: Record<string, unknown> | null;
         }>(
-          `select p.user_id, p.season_points, p.syndicate_tag, p.updated_at, s.state
+          `select p.user_id, p.season_points, p.season_number, p.syndicate_tag, p.updated_at, s.state
            from players p
            left join saves s on s.user_id = p.user_id
            where p.syndicate_tag is not null and p.is_banned = false`
         );
 
         const nowMs = Date.now();
+        const currentSeasonNum =
+          Math.floor(Math.max(0, nowMs - Date.UTC(2026, 10, 16, 0, 0, 0)) / (21 * 86_400_000)) + 1;
         const statsMap = new Map<string, { members: number; onlineCount: number; teamPnl: number; totalPoints: number }>();
         for (const m of membersRes.rows) {
           const tag = (m.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
@@ -2647,11 +2675,15 @@ const server = Bun.serve({
           const prev = statsMap.get(tag) || { members: 0, onlineCount: 0, teamPnl: 0, totalPoints: 0 };
           const isOnline = isWithinOnlineWindow(m.updated_at, nowMs);
           const dailyPnl = Number(m.state?.dailyTournamentPnl || 0);
+          const memberSeasonPts =
+            Number(m.season_number || 1) === currentSeasonNum
+              ? Math.max(0, Math.round(Number(m.season_points || 0)))
+              : 0;
           statsMap.set(tag, {
             members: prev.members + 1,
             onlineCount: prev.onlineCount + (isOnline ? 1 : 0),
             teamPnl: Math.round((prev.teamPnl + (Number.isFinite(dailyPnl) ? dailyPnl : 0)) * 100) / 100,
-            totalPoints: prev.totalPoints + Math.max(0, Math.round(Number(m.season_points || 0))),
+            totalPoints: prev.totalPoints + memberSeasonPts,
           });
         }
 
@@ -3094,8 +3126,9 @@ const server = Bun.serve({
               [mid]
             );
             if (mSave.rows[0]?.state && typeof mSave.rows[0].state === 'object') {
+              const prevSt = mSave.rows[0].state as Record<string, unknown>;
               const nextState = {
-                ...mSave.rows[0].state,
+                ...prevSt,
                 syndicateId: '',
                 customSyndicate: null,
                 clanXp: 0,
@@ -3104,6 +3137,8 @@ const server = Bun.serve({
                 clanUpgrades: {},
                 clanChatMessages: [],
                 unreadClanChat: false,
+                adminRevision: Math.max(0, Math.floor(Number(prevSt.adminRevision) || 0)) + 1,
+                saveSeq: Math.max(0, Math.floor(Number(prevSt.saveSeq) || 0)) + 1,
               };
               await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
                 mid,
@@ -3173,6 +3208,8 @@ const server = Bun.serve({
           const nextClanXp = Math.max(0, Math.round(Number(updClan.rows[0].clan_xp || 0)));
           const nextClanTreasury = Math.max(0, Math.round(Number(updClan.rows[0].treasury_usd || 0) * 100) / 100);
 
+          const nextAdminRev = Math.max(0, Math.floor(Number(snap.adminRevision) || 0)) + 1;
+          const nextSaveSeq = Math.max(0, Math.floor(Number(snap.saveSeq) || 0)) + 1;
           const nextState = {
             ...snap,
             balance: nextBalance,
@@ -3181,6 +3218,8 @@ const server = Bun.serve({
             clanContribTotal: nextContrib,
             seasonBonusPoints: nextBonusPts,
             stress: nextStress,
+            adminRevision: nextAdminRev,
+            saveSeq: nextSaveSeq,
           };
           await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
             uid,
@@ -3199,6 +3238,8 @@ const server = Bun.serve({
             clanContribTotal: nextContrib,
             seasonBonusPoints: nextBonusPts,
             stress: nextStress,
+            adminRevision: nextAdminRev,
+            saveSeq: nextSaveSeq,
           };
         });
 
@@ -3427,8 +3468,9 @@ const server = Bun.serve({
             [targetUserId]
           );
           if (tSave.rows[0]?.state && typeof tSave.rows[0].state === 'object') {
+            const st = tSave.rows[0].state;
             const nextState = {
-              ...tSave.rows[0].state,
+              ...st,
               syndicateId: '',
               customSyndicate: null,
               clanXp: 0,
@@ -3437,6 +3479,8 @@ const server = Bun.serve({
               clanUpgrades: {},
               clanChatMessages: [],
               unreadClanChat: false,
+              adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)) + 1,
+              saveSeq: Math.max(0, Math.floor(Number(st.saveSeq) || 0)) + 1,
             };
             await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
               targetUserId,

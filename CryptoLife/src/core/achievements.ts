@@ -127,126 +127,7 @@ export function evaluateAchievements(
   // Automatic Season Rollover (21-day cycle) with Top-10 Personal & Clan Exclusive Rewards
   const seasonClock = getSeasonClockState(nowMs);
   if (seasonClock.seasonNumber > nextState.activeSeasonNumber) {
-    const league = getLeagueProgress(seasonPts).current;
-    const endedNum = nextState.activeSeasonNumber;
-    const isLegend = league.id === 'league_legend';
-    const isTopLeague = league.id === 'league_diamond' || league.id === 'league_gold';
-    const pRank =
-      seasonRanks?.personalRank && seasonRanks.personalRank > 0
-        ? Math.floor(seasonRanks.personalRank)
-        : 0;
-    const cRank =
-      hasClan(nextState) && seasonRanks?.clanRank && seasonRanks.clanRank > 0
-        ? Math.floor(seasonRanks.clanRank)
-        : 0;
-
-    const personalTier =
-      pRank > 0 && seasonPts > 0
-        ? SEASON_PERSONAL_TOP_REWARDS.find((t) => pRank >= t.minRank && pRank <= t.maxRank) ?? null
-        : null;
-    const clanTier =
-      cRank > 0 && hasClan(nextState)
-        ? SEASON_CLAN_TOP_REWARDS.find((t) => cRank >= t.minRank && cRank <= t.maxRank) ?? null
-        : null;
-
-    const updatedCosmetics = [...nextState.unlockedCosmetics];
-    const updatedFrames = [...nextState.unlockedMessageFrames];
-    const addCos = (id: string) => {
-      if (!updatedCosmetics.includes(id)) updatedCosmetics.push(id);
-    };
-    const addFrame = (id: string) => {
-      if (!updatedFrames.includes(id)) updatedFrames.push(id);
-    };
-
-    if (isLegend) addCos('cos_legend');
-    else if (isTopLeague) addCos('cos_gold');
-
-    let cashBonus = league.endCashReward;
-    let clanXpBonus = 0;
-    const newMedals: SeasonMedal[] = [];
-    const todayKey = getTodayDateKey(new Date(nowMs));
-
-    if (personalTier) {
-      cashBonus += personalTier.cashReward;
-      personalTier.cosmeticIds.forEach(addCos);
-      personalTier.messageFrameIds.forEach(addFrame);
-      newMedals.push({
-        id: `medal_s${endedNum}`,
-        season: endedNum,
-        rank: pRank,
-        leagueId: league.id,
-        icon: personalTier.icon,
-        ruTitle:
-          pRank === 1
-            ? `Чемпион Сезона #${endedNum}`
-            : pRank <= 3
-              ? `Топ-${pRank} Сезона #${endedNum}`
-              : `Топ-10 Сезона #${endedNum}`,
-        enTitle:
-          pRank === 1
-            ? `Season #${endedNum} Champion`
-            : pRank <= 3
-              ? `Season #${endedNum} #${pRank} Podium`
-              : `Season #${endedNum} Top-10`,
-        points: seasonPts,
-        earnedAt: todayKey,
-      });
-    } else {
-      const medalIcon = isLegend ? '🥇' : isTopLeague ? '🥈' : league.icon;
-      newMedals.push({
-        id: `medal_s${endedNum}`,
-        season: endedNum,
-        rank: pRank,
-        leagueId: league.id,
-        icon: medalIcon,
-        ruTitle: isLegend
-          ? `Легенда Сезона #${endedNum}`
-          : isTopLeague
-            ? `Призёр Сезона #${endedNum}`
-            : `Участник Сезона #${endedNum}`,
-        enTitle: isLegend
-          ? `Season #${endedNum} Legend`
-          : isTopLeague
-            ? `Season #${endedNum} Top Finisher`
-            : `Season #${endedNum} Finisher`,
-        points: seasonPts,
-        earnedAt: todayKey,
-      });
-    }
-
-    if (clanTier && nextState.customSyndicate?.tag) {
-      cashBonus += clanTier.cashReward;
-      clanXpBonus += clanTier.clanXpReward ?? 0;
-      clanTier.cosmeticIds.forEach(addCos);
-      clanTier.messageFrameIds.forEach(addFrame);
-      newMedals.push({
-        id: `medal_clan_s${endedNum}`,
-        season: endedNum,
-        rank: cRank,
-        leagueId: 'clan_season',
-        icon: clanTier.icon,
-        ruTitle: `Клан [${nextState.customSyndicate.tag}] #${cRank} · С${endedNum}`,
-        enTitle: `Clan [${nextState.customSyndicate.tag}] #${cRank} · S${endedNum}`,
-        points: seasonPts,
-        earnedAt: todayKey,
-      });
-    }
-
-    nextState = {
-      ...nextState,
-      balance: Number((nextState.balance + cashBonus).toFixed(2)),
-      clanXp: nextState.clanXp + clanXpBonus,
-      seasonMedals: [...newMedals, ...nextState.seasonMedals].slice(0, 24),
-      unlockedCosmetics: updatedCosmetics,
-      unlockedMessageFrames: updatedFrames,
-      activeSeasonNumber: seasonClock.seasonNumber,
-      seasonStartNetWorth: nw,
-      seasonBonusPoints: 0,
-      seasonP2pProfit: 0,
-      seasonPeakPoints: 0,
-      seasonPassClaimedFree: [],
-      seasonPassClaimedPro: [],
-    };
+    nextState = checkAndApplySeasonRollover(nextState, coins, nowMs, seasonRanks).state;
   }
 
   // Daily UTC Syndicate Tournament Rollover (requires positive realized PnL)
@@ -274,3 +155,152 @@ export function evaluateAchievements(
 
   return nextState;
 }
+
+export function checkAndApplySeasonRollover(
+  state: GameState,
+  coins: Coin[],
+  nowMs = Date.now(),
+  seasonRanks?: SeasonRolloverRanks
+): { state: GameState; rolledOver: boolean; endedSeasonNumber?: number } {
+  const seasonClock = getSeasonClockState(nowMs);
+  const currentSeason = seasonClock.seasonNumber;
+  const prevSeason = state.activeSeasonNumber || 0;
+  if (currentSeason <= prevSeason) {
+    return { state, rolledOver: false };
+  }
+
+  const nw = getNetWorth(state, coins);
+  const seasonPts = getSeasonPoints(state, nw);
+  const league = getLeagueProgress(seasonPts).current;
+  const isLegend = league.id === 'league_legend';
+  const isTopLeague = league.id === 'league_diamond' || league.id === 'league_gold';
+  const pRank =
+    seasonRanks?.personalRank && seasonRanks.personalRank > 0
+      ? Math.floor(seasonRanks.personalRank)
+      : 0;
+  const cRank =
+    hasClan(state) && seasonRanks?.clanRank && seasonRanks.clanRank > 0
+      ? Math.floor(seasonRanks.clanRank)
+      : 0;
+
+  const personalTier =
+    pRank > 0 && seasonPts > 0
+      ? SEASON_PERSONAL_TOP_REWARDS.find((t) => pRank >= t.minRank && pRank <= t.maxRank) ?? null
+      : null;
+  const clanTier =
+    cRank > 0 && hasClan(state)
+      ? SEASON_CLAN_TOP_REWARDS.find((t) => cRank >= t.minRank && cRank <= t.maxRank) ?? null
+      : null;
+
+  const updatedCosmetics = [...state.unlockedCosmetics];
+  const updatedFrames = [...state.unlockedMessageFrames];
+  const addCos = (id: string) => {
+    if (!updatedCosmetics.includes(id)) updatedCosmetics.push(id);
+  };
+  const addFrame = (id: string) => {
+    if (!updatedFrames.includes(id)) updatedFrames.push(id);
+  };
+
+  if (isLegend) addCos('cos_legend');
+  else if (isTopLeague) addCos('cos_gold');
+
+  let cashBonus = league.endCashReward;
+  let clanXpBonus = 0;
+  const newMedals: SeasonMedal[] = [];
+  const todayKey = getTodayDateKey(new Date(nowMs));
+
+  // Only mint medal if rolling over from an actual played season (> 0)
+  if (prevSeason > 0) {
+    if (personalTier) {
+      cashBonus += personalTier.cashReward;
+      personalTier.cosmeticIds.forEach(addCos);
+      personalTier.messageFrameIds.forEach(addFrame);
+      newMedals.push({
+        id: `medal_s${prevSeason}`,
+        season: prevSeason,
+        rank: pRank,
+        leagueId: league.id,
+        icon: personalTier.icon,
+        ruTitle:
+          pRank === 1
+            ? `Чемпион Сезона #${prevSeason}`
+            : pRank <= 3
+              ? `Топ-${pRank} Сезона #${prevSeason}`
+              : `Топ-10 Сезона #${prevSeason}`,
+        enTitle:
+          pRank === 1
+            ? `Season #${prevSeason} Champion`
+            : pRank <= 3
+              ? `Season #${prevSeason} #${pRank} Podium`
+              : `Season #${prevSeason} Top-10`,
+        points: seasonPts,
+        earnedAt: todayKey,
+      });
+    } else {
+      const medalIcon = isLegend ? '🥇' : isTopLeague ? '🥈' : league.icon;
+      newMedals.push({
+        id: `medal_s${prevSeason}`,
+        season: prevSeason,
+        rank: pRank,
+        leagueId: league.id,
+        icon: medalIcon,
+        ruTitle: isLegend
+          ? `Легенда Сезона #${prevSeason}`
+          : isTopLeague
+            ? `Призёр Сезона #${prevSeason}`
+            : `Участник Сезона #${prevSeason}`,
+        enTitle: isLegend
+          ? `Season #${prevSeason} Legend`
+          : isTopLeague
+            ? `Season #${prevSeason} Top Finisher`
+            : `Season #${prevSeason} Finisher`,
+        points: seasonPts,
+        earnedAt: todayKey,
+      });
+    }
+
+    if (clanTier && state.customSyndicate?.tag) {
+      cashBonus += clanTier.cashReward;
+      clanXpBonus += clanTier.clanXpReward ?? 0;
+      clanTier.cosmeticIds.forEach(addCos);
+      clanTier.messageFrameIds.forEach(addFrame);
+      newMedals.push({
+        id: `medal_clan_s${prevSeason}`,
+        season: prevSeason,
+        rank: cRank,
+        leagueId: 'clan_season',
+        icon: clanTier.icon,
+        ruTitle: `Клан [${state.customSyndicate.tag}] #${cRank} · С${prevSeason}`,
+        enTitle: `Clan [${state.customSyndicate.tag}] #${cRank} · S${prevSeason}`,
+        points: seasonPts,
+        earnedAt: todayKey,
+      });
+    }
+  }
+
+  // De-duplicate any existing medals for prevSeason
+  const existingOtherMedals = (state.seasonMedals || []).filter((m) => m.season !== prevSeason);
+
+  const nextState: GameState = {
+    ...state,
+    balance: Number((state.balance + (prevSeason > 0 ? cashBonus : 0)).toFixed(2)),
+    clanXp: state.clanXp + (prevSeason > 0 ? clanXpBonus : 0),
+    seasonMedals: [...newMedals, ...existingOtherMedals].slice(0, 24),
+    unlockedCosmetics: updatedCosmetics,
+    unlockedMessageFrames: updatedFrames,
+    activeSeasonNumber: currentSeason,
+    seasonStartNetWorth: nw,
+    seasonBonusPoints: 0,
+    seasonP2pProfit: 0,
+    seasonPeakPoints: 0,
+    seasonPassClaimedFree: [],
+    seasonPassClaimedPro: [],
+  };
+
+  return {
+    state: nextState,
+    rolledOver: true,
+    endedSeasonNumber: prevSeason > 0 ? prevSeason : undefined,
+  };
+}
+

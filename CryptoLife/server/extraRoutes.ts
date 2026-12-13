@@ -534,6 +534,7 @@ async function applyP2PSaveMutation(
   const nextSeasonP2p = Number((prevSeasonP2p + p2pNetWorthDelta).toFixed(2));
 
   const nextAdminRev = Math.max(0, Math.floor(Number(stateObj.adminRevision) || 0)) + 1;
+  const nextSaveSeq = Math.max(0, Math.floor(Number(stateObj.saveSeq) || 0)) + 1;
   const nextState: Record<string, unknown> = {
     ...stateObj,
     balance: nextBal,
@@ -542,6 +543,7 @@ async function applyP2PSaveMutation(
     dailyStats: prevDaily,
     seasonP2pProfit: nextSeasonP2p,
     adminRevision: nextAdminRev,
+    saveSeq: nextSaveSeq,
   };
 
   const coinsSnapshot = Array.isArray(saveRow?.coins) ? saveRow.coins : [];
@@ -3180,9 +3182,11 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       const prevRev = Number.isFinite(Number(applied.state.adminRevision))
         ? Math.floor(Number(applied.state.adminRevision))
         : 0;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
       const nextState: GameState = {
         ...applied.state,
         adminRevision: prevRev + 1,
+        saveSeq: nextSaveSeq,
         donate: {
           ...applied.state.donate,
           starsBalance: nextStars,
@@ -3272,10 +3276,12 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       const maxFocus = getMaxFocus(hydrated.state);
       const nextFocus = Math.max(curFocus, Math.min(maxFocus, curFocus + AD_REWARD_CONFIG.rewardFocus));
       const nextAdminRev = Math.max(0, Math.floor(Number(hydrated.state.adminRevision) || 0)) + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(hydrated.state.saveSeq) || 0)) + 1;
       const nextState: GameState = {
         ...hydrated.state,
         focus: nextFocus,
         adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
         donate: {
           ...hydrated.state.donate,
           starsBalance: nextStars,
@@ -3404,11 +3410,13 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
       const nextBalance = Number(((Number(hydrated.state.balance) || 0) + rewardCash).toFixed(2));
       const curAdminRev = Math.max(0, Math.floor(Number(hydrated.state.adminRevision) || 0));
-      const nextAdminRev = rewardCash > 0 ? curAdminRev + 1 : curAdminRev;
+      const nextAdminRev = curAdminRev + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(hydrated.state.saveSeq) || 0)) + 1;
       const nextState: GameState = {
         ...hydrated.state,
         balance: nextBalance,
         adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
         donate: {
           ...hydrated.state.donate,
           starsBalance: nextStars,
@@ -3667,11 +3675,18 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
         { coins: hydrated.coins }
       );
       if (!applied.ok) return;
+      const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+      const nextWebhookState: GameState = {
+        ...applied.state,
+        adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
+      };
       await tx.query(
         `insert into saves (user_id, state, coins, updated_at)
          values ($1, $2::jsonb, $3::jsonb, now())
          on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
-        [targetUid, JSON.stringify(applied.state), JSON.stringify(hydrated.coins)]
+        [targetUid, JSON.stringify(nextWebhookState), JSON.stringify(hydrated.coins)]
       );
     });
 

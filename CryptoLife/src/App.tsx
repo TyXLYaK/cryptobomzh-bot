@@ -74,6 +74,7 @@ import {
   claimAdReward,
   createStarsInvoice,
   createYooKassaPayment,
+  discardPendingSync,
   fetchMinigamesSummary,
   fetchSavedState,
   fetchStarsWallet,
@@ -88,6 +89,7 @@ import {
   getNicknameChangesLeft,
   getSelectedServerRegion,
   hasExplicitServerRegionChoice,
+  hasPendingSync,
   hasSession,
   isEuServerConfigured,
   isRuServerConfigured,
@@ -452,12 +454,11 @@ export default function App() {
         // While on the login gate or hydrating cloud save, never overwrite local save owner or push Day-1 to server.
         return;
       }
-      const nextSeq =
-        Math.max(
-          Math.floor(Number(stateRef.current.saveSeq) || 0),
-          Math.floor(Number(nextState.saveSeq) || 0)
-        ) + 1;
-      const stampedState: GameState = { ...nextState, saveSeq: nextSeq };
+      // Preserve the authoritative server saveSeq verbatim — NEVER bump saveSeq locally without syncing to server,
+      // otherwise this device drifts ahead of DB saveSeq and rejects/overwrites progress from other devices.
+      const exactSeq = Math.max(0, Math.floor(Number(nextState.saveSeq) || 0));
+      const stampedState: GameState =
+        nextState.saveSeq === exactSeq ? nextState : { ...nextState, saveSeq: exactSeq };
       stateRef.current = stampedState;
       const serialized = JSON.stringify(buildBundle(stampedState, nextCoins));
       localStorage.setItem(getActiveSaveStorageKey(), serialized);
@@ -1133,7 +1134,9 @@ export default function App() {
         void notifyGameEvent(payload);
       }
     },
+    seasonRanksRef,
     paused:
+      adBusy ||
       showStartupAuthGate ||
       tgServerGateActive ||
       social.hydratingAuth ||
@@ -1652,10 +1655,13 @@ export default function App() {
         }
         const balDelta = Number(res.balanceDelta) || 0;
         const dealsDelta = Math.max(0, Math.floor(Number(res.dealsCountDelta) || 0));
+        const curAdminRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
         const nextAdminRev =
           typeof res.adminRevision === 'number' && Number.isFinite(res.adminRevision)
-            ? Math.max(s.adminRevision || 0, Math.floor(res.adminRevision))
-            : s.adminRevision;
+            ? Math.max(curAdminRev, Math.floor(res.adminRevision))
+            : curAdminRev;
+        const revDelta = Math.max(0, nextAdminRev - curAdminRev);
+        const alignedSaveSeq = Math.max(0, Math.floor(Number(s.saveSeq) || 0)) + revDelta;
         const nextSeasonP2pProfit =
           typeof res.seasonP2pProfit === 'number' && Number.isFinite(res.seasonP2pProfit)
             ? Number(res.seasonP2pProfit.toFixed(2))
@@ -1666,6 +1672,7 @@ export default function App() {
           holdings: nextHoldings,
           seasonP2pProfit: nextSeasonP2pProfit,
           adminRevision: nextAdminRev,
+          saveSeq: alignedSaveSeq,
           stats: dealsDelta > 0 ? { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + dealsDelta } : s.stats,
           dailyStats:
             dealsDelta > 0
@@ -1930,11 +1937,15 @@ export default function App() {
         setStarsWalletBalance(Math.max(0, Math.floor(nextStars)));
       }
       if (!rawState) return;
+      // Drop any pre-mutation queued sync so an older adminRevision cannot fire right after and roll back state.
+      discardPendingSync();
       const hydrated = hydrateState({
         state: rawState as Partial<GameState>,
         coins: coinsRef.current,
       });
       const prevUi = stateRef.current;
+      const serverSeq = Math.max(0, Math.floor(Number(hydrated.state.saveSeq) || 0));
+      const fallbackSeq = Math.max(0, Math.floor(Number(prevUi.saveSeq) || 0));
       const mergedState: GameState = {
         ...hydrated.state,
         activeTab: prevUi.activeTab,
@@ -1942,7 +1953,7 @@ export default function App() {
         citySubtab: prevUi.citySubtab,
         socialSubtab: prevUi.socialSubtab,
         clanSubtab: prevUi.clanSubtab,
-        saveSeq: Math.max(Math.floor(Number(prevUi.saveSeq) || 0), Math.floor(Number(hydrated.state.saveSeq) || 0)),
+        saveSeq: serverSeq > 0 ? serverSeq : fallbackSeq,
       };
       stateRef.current = mergedState;
       setState(mergedState);
@@ -1975,6 +1986,11 @@ export default function App() {
 
     setAdBusy(true);
     try {
+      // Flush only if already pending so Adsgram opens immediately inside the user tap gesture when synced
+      if (hasPendingSync()) {
+        await flushPendingSync({ keepalive: false });
+      }
+
       const adRes = await runRewardedAd({
         onCountdownTick: (sec) => setAdCountdownSec(sec),
       });
@@ -1992,6 +2008,8 @@ export default function App() {
         return;
       }
 
+      // Guarantee server holds our latest state before /ads/reward mutates saves directly
+      await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
       const claim = await claimAdReward();
       if (!claim.ok) {
         if (claim.error === 'ad_daily_limit_reached') {
@@ -2054,6 +2072,8 @@ export default function App() {
       }
       setPromoBusy(true);
       try {
+        // Flush latest progress before server mutates saves directly
+        await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
         const res = await redeemPromoCode(rawCode);
         if (!res.ok) {
           const isEnLang = stateRef.current.lang === 'en';
@@ -2108,6 +2128,8 @@ export default function App() {
     if (starsWalletBalance >= sku.stars) {
       setBusyDonateSkuId(sku.id);
       try {
+        // Flush latest progress before server mutates saves directly
+        await syncNow(buildSyncPayload(stateRef.current, coinsRef.current));
         const res = await spendInGameStars(sku.id);
         if (res.ok) {
           applyServerMutatedState(res.state, res.starsBalance);
@@ -3110,8 +3132,10 @@ export default function App() {
                   onClearPendingRaceCode={() => setPendingRaceCode(null)}
                   onSyncRaceEconomy={(eco) => {
                     updateAndSave((s) => {
-                      const curRev = Math.floor(Number(s.adminRevision) || 0);
+                      const curRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
                       const revUp = eco.adminRevision > curRev;
+                      const revDelta = revUp ? Math.max(0, Math.floor(eco.adminRevision) - curRev) : 0;
+                      const alignedSaveSeq = Math.max(0, Math.floor(Number(s.saveSeq) || 0)) + revDelta;
                       const statsChanged =
                         (s.stats.raceMmr ?? 1000) !== eco.mmr ||
                         (s.stats.raceWins ?? 0) !== eco.wins ||
@@ -3122,6 +3146,7 @@ export default function App() {
                         ...s,
                         balance: revUp ? eco.balance : s.balance,
                         adminRevision: revUp ? eco.adminRevision : s.adminRevision,
+                        saveSeq: alignedSaveSeq,
                         stats: {
                           ...s.stats,
                           raceMmr: eco.mmr,

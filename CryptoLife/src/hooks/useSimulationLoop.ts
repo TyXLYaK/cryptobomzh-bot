@@ -80,6 +80,7 @@ interface UseSimulationLoopParams {
     pnlUsd?: number;
     reason?: 'tp' | 'sl' | 'liq';
   }) => void;
+  seasonRanksRef?: React.MutableRefObject<{ personalRank?: number; clanRank?: number }>;
   paused?: boolean;
 }
 
@@ -100,6 +101,7 @@ export function useSimulationLoop({
   playSfx,
   spawnFloater,
   onBotPushEvent,
+  seasonRanksRef,
   paused = false,
 }: UseSimulationLoopParams) {
   const pausedRef = useRef(paused);
@@ -465,7 +467,7 @@ export function useSimulationLoop({
         const pName =
           telegram.getUserInfo()?.displayName || 'CryptoHobo';
         const prevSeasonNum = s.activeSeasonNumber;
-        s = evaluateAchievements(s, nextCoins, pName, tickNowMs);
+        s = evaluateAchievements(s, nextCoins, pName, tickNowMs, seasonRanksRef?.current);
         if (s.activeSeasonNumber > prevSeasonNum) {
           notify(I18N[s.lang].seasonRolloverMsg);
         }
@@ -1249,7 +1251,7 @@ export function useSimulationLoop({
       const pName =
         telegram.getUserInfo()?.displayName || 'CryptoHobo';
       const prevSeasonNum = s.activeSeasonNumber;
-      s = evaluateAchievements(s, nextCoins, pName, tickNowMs);
+      s = evaluateAchievements(s, nextCoins, pName, tickNowMs, seasonRanksRef?.current);
       if (s.activeSeasonNumber > prevSeasonNum) {
         notify(I18N[s.lang].seasonRolloverMsg);
       }

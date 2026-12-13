@@ -113,11 +113,13 @@ async function applyRaceCashMutation(
   }
   const nextBal = Math.max(0, Number((prevBal + balanceDelta).toFixed(2)));
   const nextAdminRev = Math.max(0, Math.floor(Number(stateObj.adminRevision) || 0)) + 1;
+  const nextSaveSeq = Math.max(0, Math.floor(Number(stateObj.saveSeq) || 0)) + 1;
 
   const nextState: Record<string, unknown> = {
     ...stateObj,
     balance: nextBal,
     adminRevision: nextAdminRev,
+    saveSeq: nextSaveSeq,
   };
   const coinsSnapshot = Array.isArray(saveRow?.coins) ? saveRow.coins : [];
 

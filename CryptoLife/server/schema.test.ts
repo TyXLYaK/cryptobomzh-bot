@@ -1101,6 +1101,61 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(socialSyncSrc.includes('(remoteHasProgress && (!isSameOwner || mode === \'login\'))')).toBe(true);
     expect(socialSyncSrc.includes('telegram.onActivated(onAppVisible)')).toBe(true);
   });
+
+  test('Rewarded ads, server mutations saveSeq parity, stale-sync discard, anti-cheat, and season rollover stay hardened', async () => {
+    const [apiSrc, appSrc, socialSyncSrc, extraSrc, edgeSrc, serverSrc, racePanelSrc, simLoopSrc, achSrc] =
+      await Promise.all([
+        readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+        readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+        readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/RacePanel.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/hooks/useSimulationLoop.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/core/achievements.ts', import.meta.url), 'utf8'),
+      ]);
+
+    // 1. Client discards queued pre-mutation /sync packets and never locally drifts saveSeq in persistLocalOnly
+    expect(apiSrc.includes('export function discardPendingSync')).toBe(true);
+    expect(appSrc.includes('discardPendingSync()')).toBe(true);
+    expect(socialSyncSrc.includes('discardPendingSync()')).toBe(true);
+    expect(appSrc.includes('const exactSeq = Math.max(0, Math.floor(Number(nextState.saveSeq) || 0))')).toBe(true);
+
+    // 2. Rewarded ad flow pauses simulation loop and flushes sync right before claimAdReward
+    expect(appSrc.includes('adBusy')).toBe(true);
+    expect(appSrc.includes('await syncNow(buildSyncPayload(stateRef.current, coinsRef.current))')).toBe(true);
+
+    // 3. No false-positive same-saveSeq 1s rollback in useSocialSync
+    expect(socialSyncSrc.includes('remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 1_000')).toBe(
+      false
+    );
+
+    // 4. RU and EU server mutations bump saveSeq alongside adminRevision; EU ads/reward uses dateToStore & 150 cap
+    expect(extraSrc.includes('saveSeq: nextSaveSeq')).toBe(true);
+    expect(edgeSrc.includes('saveSeq: nextSaveSeq')).toBe(true);
+    expect(edgeSrc.includes('dailyAdsDate: dateToStore')).toBe(true);
+    expect(edgeSrc.includes('Math.min(150, curFocus + AD_REWARD_FOCUS)')).toBe(true);
+
+    // 5. Admin snapshot grant bumps saveSeq alongside adminRevision
+    const grantRes = applyAdminGrantToSnapshot(
+      { day: 3, balance: 500, adminRevision: 2, saveSeq: 14 },
+      { targetUserId: 99, addBalance: 100 }
+    );
+    expect(grantRes.ok).toBe(true);
+    if (grantRes.ok) {
+      expect(grantRes.state.adminRevision).toBe(3);
+      expect(grantRes.state.saveSeq).toBe(15);
+    }
+
+    // 6. RacePanel never fabricates adminRevision + 1 on client
+    expect(racePanelSrc.includes('(state.adminRevision || 0) + 1')).toBe(false);
+
+    // 7. Season rollover helper + RU player seasonMedals + simulation loop seasonRanksRef
+    expect(achSrc.includes('export function checkAndApplySeasonRollover')).toBe(true);
+    expect(simLoopSrc.includes('seasonRanksRef')).toBe(true);
+    expect(serverSrc.includes('Array.isArray(snap?.seasonMedals)')).toBe(true);
+  });
 });
 
 

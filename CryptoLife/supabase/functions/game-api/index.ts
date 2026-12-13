@@ -1648,6 +1648,7 @@ function applyAdminGrantToSnapshot(
 
   if (payload.resetAccount === true) {
     const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+    const prevSeq = Number.isFinite(Number(base.saveSeq)) ? Math.max(0, Math.floor(Number(base.saveSeq))) : 0;
     const prevRef =
       base.referral && typeof base.referral === 'object' && !Array.isArray(base.referral)
         ? (base.referral as Record<string, unknown>)
@@ -1747,6 +1748,7 @@ function applyAdminGrantToSnapshot(
         storySeenIds: [],
         lastPassiveAtMs: nowMs,
         adminRevision: prevRev + 1,
+        saveSeq: prevSeq + 1,
       },
     };
   }
@@ -1946,7 +1948,9 @@ function applyAdminGrantToSnapshot(
   if (!changed) return { ok: false, error: 'empty_grant' };
 
   const prevRev = Number.isFinite(Number(base.adminRevision)) ? Math.floor(Number(base.adminRevision)) : 0;
+  const prevSeq = Number.isFinite(Number(base.saveSeq)) ? Math.max(0, Math.floor(Number(base.saveSeq))) : 0;
   base.adminRevision = prevRev + 1;
+  base.saveSeq = prevSeq + 1;
   return { ok: true, state: base };
 }
 
@@ -4753,6 +4757,7 @@ async function applyP2PSaveMutation(
   const nextSeasonP2p = Number((prevSeasonP2p + p2pNetWorthDelta).toFixed(2));
 
   const nextAdminRev = Math.max(0, Math.floor(Number(stateObj.adminRevision) || 0)) + 1;
+  const nextSaveSeq = Math.max(0, Math.floor(Number(stateObj.saveSeq) || 0)) + 1;
   const nextState: Record<string, unknown> = {
     ...stateObj,
     balance: nextBal,
@@ -4761,6 +4766,7 @@ async function applyP2PSaveMutation(
     dailyStats: prevDaily,
     seasonP2pProfit: nextSeasonP2p,
     adminRevision: nextAdminRev,
+    saveSeq: nextSaveSeq,
   };
 
   const nowIso = new Date().toISOString();
@@ -5073,10 +5079,15 @@ Deno.serve(async (request) => {
           Date.now()
         );
         if (applied.ok) {
+          const stampedState: Record<string, unknown> = {
+            ...applied.state,
+            adminRevision: Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1,
+            saveSeq: Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1,
+          };
           await db.from('saves').upsert(
             {
               user_id: extracted.userId,
-              state: applied.state,
+              state: stampedState,
               coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
               updated_at: new Date().toISOString(),
             },
@@ -5214,10 +5225,15 @@ Deno.serve(async (request) => {
             );
 
             if (applied.ok) {
+              const stampedState: Record<string, unknown> = {
+                ...applied.state,
+                adminRevision: Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1,
+                saveSeq: Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1,
+              };
               await db.from('saves').upsert(
                 {
                   user_id: userId,
-                  state: applied.state,
+                  state: stampedState,
                   coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
                   updated_at: new Date().toISOString(),
                 },
@@ -7343,9 +7359,13 @@ Deno.serve(async (request) => {
       const prevRev = Number.isFinite(Number(applied.state.adminRevision))
         ? Math.floor(Number(applied.state.adminRevision))
         : 0;
+      const prevSeq = Number.isFinite(Number(applied.state.saveSeq))
+        ? Math.max(0, Math.floor(Number(applied.state.saveSeq)))
+        : 0;
       const nextState: Record<string, unknown> = {
         ...applied.state,
         adminRevision: prevRev + 1,
+        saveSeq: prevSeq + 1,
         donate: {
           ...prevDonate,
           starsBalance: nextStars,
@@ -7434,16 +7454,18 @@ Deno.serve(async (request) => {
           ? (prevState.donate as Record<string, unknown>)
           : {};
       const curFocus = Math.max(0, Math.round(Number(prevState.focus) || 0));
-      const nextFocus = Math.max(curFocus, Math.min(200, curFocus + AD_REWARD_FOCUS));
+      const nextFocus = Math.max(curFocus, Math.min(150, curFocus + AD_REWARD_FOCUS));
       const nextAdminRev = Math.max(0, Math.floor(Number(prevState.adminRevision) || 0)) + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(prevState.saveSeq) || 0)) + 1;
       const nextState: Record<string, unknown> = {
         ...prevState,
         focus: nextFocus,
         adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
         donate: {
           ...prevDonate,
           starsBalance: nextStars,
-          dailyAdsDate: todayUtc,
+          dailyAdsDate: dateToStore,
           dailyAdsCount: nextCount,
         },
       };
@@ -7554,11 +7576,13 @@ Deno.serve(async (request) => {
           : {};
       const nextBalance = Number(((Number(prevState.balance) || Number(pRow.balance) || 0) + rewardCash).toFixed(2));
       const curAdminRev = Math.max(0, Math.floor(Number(prevState.adminRevision) || 0));
-      const nextAdminRev = rewardCash > 0 ? curAdminRev + 1 : curAdminRev;
+      const nextAdminRev = curAdminRev + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(prevState.saveSeq) || 0)) + 1;
       const nextState: Record<string, unknown> = {
         ...prevState,
         balance: nextBalance,
         adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
         donate: {
           ...prevDonate,
           starsBalance: nextStars,
@@ -9005,8 +9029,9 @@ Deno.serve(async (request) => {
         const nowIso = new Date().toISOString();
         for (const row of saveRows || []) {
           if (row.state && typeof row.state === 'object' && !Array.isArray(row.state)) {
+            const st = row.state as Record<string, unknown>;
             const nextState = {
-              ...(row.state as Record<string, unknown>),
+              ...st,
               syndicateId: '',
               customSyndicate: null,
               clanXp: 0,
@@ -9015,6 +9040,8 @@ Deno.serve(async (request) => {
               clanUpgrades: {},
               clanChatMessages: [],
               unreadClanChat: false,
+              adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)) + 1,
+              saveSeq: Math.max(0, Math.floor(Number(st.saveSeq) || 0)) + 1,
             };
             await db
               .from('saves')
@@ -9085,6 +9112,8 @@ Deno.serve(async (request) => {
         .eq('tag', clanTag);
       if (clanUpdErr) throw clanUpdErr;
 
+      const nextAdminRev = Math.max(0, Math.floor(Number(snap.adminRevision) || 0)) + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(snap.saveSeq) || 0)) + 1;
       const nextState = {
         ...snap,
         balance: nextBalance,
@@ -9093,6 +9122,8 @@ Deno.serve(async (request) => {
         clanContribTotal: nextContrib,
         seasonBonusPoints: nextBonusPts,
         stress: nextStress,
+        adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
       };
       await db.from('saves').update({ state: nextState, updated_at: nowIso }).eq('user_id', userId);
       await db.from('players').update({ balance: nextBalance, updated_at: nowIso }).eq('user_id', userId);
@@ -9109,6 +9140,8 @@ Deno.serve(async (request) => {
           clanContribTotal: nextContrib,
           seasonBonusPoints: nextBonusPts,
           stress: nextStress,
+          adminRevision: nextAdminRev,
+          saveSeq: nextSaveSeq,
         },
         200,
         origin
@@ -9386,8 +9419,9 @@ Deno.serve(async (request) => {
         .eq('user_id', targetUserId)
         .maybeSingle();
       if (targetSave?.state && typeof targetSave.state === 'object' && !Array.isArray(targetSave.state)) {
+        const st = targetSave.state as Record<string, unknown>;
         const nextState = {
-          ...(targetSave.state as Record<string, unknown>),
+          ...st,
           syndicateId: '',
           customSyndicate: null,
           clanXp: 0,
@@ -9396,6 +9430,8 @@ Deno.serve(async (request) => {
           clanUpgrades: {},
           clanChatMessages: [],
           unreadClanChat: false,
+          adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)) + 1,
+          saveSeq: Math.max(0, Math.floor(Number(st.saveSeq) || 0)) + 1,
         };
         await db
           .from('saves')
@@ -14681,10 +14717,12 @@ Deno.serve(async (request) => {
         }
         const nextBal = Math.max(0, Number((prevBal + balanceDelta).toFixed(2)));
         const nextAdminRev = Math.max(0, Math.floor(Number(stateObj.adminRevision) || 0)) + 1;
+        const nextSaveSeq = Math.max(0, Math.floor(Number(stateObj.saveSeq) || 0)) + 1;
         const nextState: Record<string, unknown> = {
           ...stateObj,
           balance: nextBal,
           adminRevision: nextAdminRev,
+          saveSeq: nextSaveSeq,
         };
         const nowIso = new Date().toISOString();
         const { error: upsertErr } = await db.from('saves').upsert(

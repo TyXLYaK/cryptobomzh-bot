@@ -767,13 +767,20 @@ Deno.serve(async (request) => {
       );
 
       if (applied.ok) {
+        const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+        const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+        const stampedState = {
+          ...applied.state,
+          adminRevision: nextAdminRev,
+          saveSeq: nextSaveSeq,
+        };
         const nextCoins = Array.isArray(saveRow?.coins) ? saveRow.coins : [];
         const { error: rpcErr } = await db.rpc('atomic_apply_star_save', {
           p_user_id: userId,
           p_charge_id: chargeId,
           p_sku_id: sku.id,
           p_stars_amount: sku.stars,
-          p_next_state: applied.state,
+          p_next_state: stampedState,
           p_next_coins: nextCoins,
         });
         if (rpcErr) {
@@ -786,7 +793,7 @@ Deno.serve(async (request) => {
             .select('charge_id');
           if (!chargeErr && Array.isArray(insertedCharge) && insertedCharge.length > 0) {
             await db.from('saves').upsert(
-              { user_id: userId, state: applied.state, coins: nextCoins, updated_at: new Date().toISOString() },
+              { user_id: userId, state: stampedState, coins: nextCoins, updated_at: new Date().toISOString() },
               { onConflict: 'user_id' }
             );
           }

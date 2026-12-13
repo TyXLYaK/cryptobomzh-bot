@@ -23,6 +23,7 @@ import {
   contributeClanRemote,
   createClanRemote,
   disbandClanRemote,
+  discardPendingSync,
   fetchChatMessages,
   fetchClanInvites,
   fetchClanRosterDetails,
@@ -39,6 +40,7 @@ import {
   getLocalSaveOwnerUserId,
   getSelectedServerRegion,
   getServerReferralCode,
+  hasPendingSync,
   hasSession,
   inviteToClanRemote,
   joinClanRemote,
@@ -351,13 +353,12 @@ export function useSocialSync({
         // buffer for legacy saves without saveSeq.
         const bothHaveSeq = localSaveSeq > 0 && remoteSaveSeq > 0;
         const remoteNewerByOrderOrClock = bothHaveSeq
-          ? remoteSaveSeq > localSaveSeq ||
-            (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 1_000)
+          ? remoteSaveSeq > localSaveSeq
           : remoteSaveSeq > 0 && localSaveSeq === 0
             ? true
             : localSaveSeq > 0 && remoteSaveSeq === 0
               ? false
-              : remoteSavedAtMs > localSavedAtMs + 1_000;
+              : remoteSavedAtMs > localSavedAtMs + 5_000;
 
         const shouldAdoptRemote =
           Boolean(remote) &&
@@ -628,13 +629,44 @@ export function useSocialSync({
   const handleSyncViolation = useCallback(
     (info: SyncViolationInfo) => {
       if (info.serverState && typeof info.serverState === 'object') {
+        if (info.error === 'admin_sync') {
+          const cur = stateRef.current;
+          const srv = info.serverState;
+          const curAdminRev = Math.max(0, Math.floor(Number(cur.adminRevision) || 0));
+          const srvAdminRev = Math.max(0, Math.floor(Number(srv.adminRevision) || 0));
+          const curSeq = Math.max(0, Math.floor(Number(cur.saveSeq) || 0));
+          const srvSeq = Math.max(0, Math.floor(Number(srv.saveSeq) || 0));
+          const srvDonate =
+            srv.donate && typeof srv.donate === 'object'
+              ? (srv.donate as Record<string, unknown>)
+              : null;
+          const srvCharges = Array.isArray(srvDonate?.claimedChargeIds)
+            ? srvDonate.claimedChargeIds.filter((x): x is string => typeof x === 'string')
+            : [];
+          const curChargeSet = new Set(cur.donate?.claimedChargeIds || []);
+          const hasMissingCharges = srvCharges.some((cid) => !curChargeSet.has(cid));
+          // Ignore outdated in-flight skippedStale responses that are no newer than current local state
+          if (
+            srvAdminRev <= curAdminRev &&
+            !hasMissingCharges &&
+            curSeq > 0 &&
+            srvSeq <= curSeq
+          ) {
+            return;
+          }
+        }
+        const incomingCoins =
+          Array.isArray(info.serverCoins) && info.serverCoins.length > 0
+            ? info.serverCoins
+            : coinsRef.current;
         const parsed = parseSave(
           JSON.stringify({
             state: info.serverState,
-            coins: Array.isArray(info.serverCoins) ? info.serverCoins : [],
+            coins: incomingCoins,
           })
         );
         if (parsed.bundle) {
+          discardPendingSync();
           const hydrated = hydrateState(parsed.bundle);
           const nextState =
             info.error === 'admin_sync'
@@ -644,6 +676,7 @@ export function useSocialSync({
                   marketTradeTab: stateRef.current.marketTradeTab,
                   citySubtab: stateRef.current.citySubtab,
                   socialSubtab: stateRef.current.socialSubtab,
+                  clanSubtab: stateRef.current.clanSubtab,
                 }
               : hydrated.state;
           stateRef.current = nextState;
@@ -901,11 +934,12 @@ export function useSocialSync({
             remoteAdminRev > localAdminRev ||
             serverHasMissingChargeIds ||
             (localSaveSeq > 0 && remoteSaveSeq > 0
-              ? remoteSaveSeq > localSaveSeq ||
-                (remoteSaveSeq === localSaveSeq && remoteSavedAtMs > localSavedAtMs + 1_000)
+              ? remoteSaveSeq > localSaveSeq
               : remoteSaveSeq > 0 && localSaveSeq === 0
                 ? true
-                : remoteSavedAtMs > localSavedAtMs + 1_000);
+                : localSaveSeq > 0 && remoteSaveSeq === 0
+                  ? false
+                  : !hasPendingSync() && remoteSavedAtMs > localSavedAtMs + 5_000);
 
           if (remoteIsNewer) {
             handleSyncViolationRef.current({
@@ -1923,6 +1957,12 @@ export function useSocialSync({
           ? remote.seasonBonusPoints
           : prev.seasonBonusPoints + (remote.gainedSeasonPts || 0),
       stress: typeof remote.stress === 'number' ? remote.stress : Math.max(0, prev.stress - 2),
+      ...(typeof remote.adminRevision === 'number' && Number.isFinite(remote.adminRevision)
+        ? { adminRevision: Math.max(Math.floor(Number(prev.adminRevision) || 0), Math.floor(remote.adminRevision)) }
+        : {}),
+      ...(typeof remote.saveSeq === 'number' && Number.isFinite(remote.saveSeq)
+        ? { saveSeq: Math.max(Math.floor(Number(prev.saveSeq) || 0), Math.floor(remote.saveSeq)) }
+        : {}),
     }));
     notify(
       cur.lang === 'en'

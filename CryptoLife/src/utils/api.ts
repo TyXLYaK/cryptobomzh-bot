@@ -1206,6 +1206,15 @@ export function hasPendingSync(): boolean {
   return pending !== null || flushTimer !== null || inFlightSyncPromise !== null;
 }
 
+/** Drops any queued (not yet sent) local sync snapshot when adopting an authoritative server-mutated state. */
+export function discardPendingSync(): void {
+  pending = null;
+  if (flushTimer != null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+}
+
 export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<boolean> {
   if (!token) return false;
   if (flushTimer != null) {
@@ -2189,6 +2198,8 @@ export async function contributeClanRemote(amountUsd: number): Promise<{
   clanContribTotal?: number;
   seasonBonusPoints?: number;
   stress?: number;
+  adminRevision?: number;
+  saveSeq?: number;
   error?: string;
 }> {
   return postClanAction('/clans/contribute', { amountUsd });

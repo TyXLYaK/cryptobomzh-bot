@@ -1079,7 +1079,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         if (typeof res.balance === 'number') {
           economyCallbackRef.current?.({
             balance: res.balance,
-            adminRevision: res.adminRevision ?? (state.adminRevision || 0) + 1,
+            adminRevision:
+              typeof res.adminRevision === 'number' && Number.isFinite(res.adminRevision)
+                ? res.adminRevision
+                : (state.adminRevision || 0),
             mmr: myMmr,
             wins: economy?.wins ?? 0,
             podiums: economy?.podiums ?? 0,
