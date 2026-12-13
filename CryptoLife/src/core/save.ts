@@ -905,10 +905,17 @@ export function parseSave(raw: string | null): LoadResult {
 }
 
 export function buildBundle(state: GameState, coins: Coin[], nowMs = Date.now()): SavedBundle {
+  const compactState: GameState = {
+    ...state,
+    chatMessages: [],
+    clanChatMessages: [],
+    newsHistory: Array.isArray(state.newsHistory) ? state.newsHistory.slice(0, 10) : [],
+    tradeHistory: Array.isArray(state.tradeHistory) ? state.tradeHistory.slice(0, 30) : [],
+  };
   const baseBundle: Omit<SavedBundle, 'sig'> = {
     version: SAVE_VERSION,
     savedAtMs: nowMs,
-    state,
+    state: compactState,
     coins: coins.map((c) => ({
       id: c.id,
       price: c.price,

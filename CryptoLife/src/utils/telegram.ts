@@ -227,6 +227,7 @@ class TelegramMiniAppBridge {
   private lastCloudSaveAtMs = 0;
   private cloudSaveTimer: number | null = null;
   private pendingCloudSave: { key: string; valueStr: string } | null = null;
+  private cloudWriteToken = 0;
 
   private writeCloudNow(key: string, valueStr: string) {
     const tg = getTg();
@@ -239,12 +240,32 @@ class TelegramMiniAppBridge {
       }
       // Telegram CloudStorage supports up to 1024 keys x 4096 bytes; 12 chunks (~45.6 KB) fits full saves safely.
       if (chunks.length === 0 || chunks.length > 12) return;
-      this.lastCloudSaveAtMs = Date.now();
-      // Write payload chunks FIRST and commit _meta LAST so partial/interrupted saves never corrupt reads.
+      const writeTs = Date.now();
+      this.lastCloudSaveAtMs = writeTs;
+      const token = ++this.cloudWriteToken;
+      let remaining = chunks.length;
+      let failed = false;
+      // Write payload chunks FIRST and commit _meta ONLY AFTER all chunks finish cleanly.
       chunks.forEach((chunk, idx) => {
-        tg.CloudStorage?.setItem(`${key}_${idx}`, chunk);
+        tg.CloudStorage?.setItem(`${key}_${idx}`, chunk, (err) => {
+          if (failed || token !== this.cloudWriteToken) return;
+          if (err) {
+            failed = true;
+            return;
+          }
+          remaining -= 1;
+          if (remaining === 0) {
+            try {
+              tg.CloudStorage?.setItem(
+                `${key}_meta`,
+                JSON.stringify({ n: chunks.length, ts: writeTs })
+              );
+            } catch {
+              // Ignore
+            }
+          }
+        });
       });
-      tg.CloudStorage.setItem(`${key}_meta`, JSON.stringify({ n: chunks.length, ts: this.lastCloudSaveAtMs }));
     } catch {
       // Ignore
     }

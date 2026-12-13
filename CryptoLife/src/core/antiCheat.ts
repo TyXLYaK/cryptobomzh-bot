@@ -27,6 +27,7 @@ import {
 } from './boostVault';
 import { PREMIUM_AVATARS } from './donate';
 import type { AuthoritativeMarketCheck } from './marketFeed';
+import { REFERRAL_CONFIG, REFERRAL_MILESTONES } from './referral';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
 export const VALID_COIN_IDS = INITIAL_COINS.map((c) => c.id) as CoinId[];
@@ -85,6 +86,13 @@ export type SyncViolationReason =
   | 'price_tamper_detected'
   | 'forged_trade_price';
 
+export interface ServerReferralVerificationData {
+  inviteeIds: string[];
+  qualifiedInviteeIds: string[];
+  claimedInviteeIds?: string[];
+  boundReferralCode?: string | null;
+}
+
 export interface VerifySyncInput {
   existingState: Record<string, unknown> | null;
   existingCoins?: unknown[] | null;
@@ -93,6 +101,7 @@ export interface VerifySyncInput {
   incomingCoins: unknown[];
   isInClan: boolean;
   serverReferralCode?: string | null;
+  serverReferralData?: ServerReferralVerificationData | null;
   nowMs?: number;
   isAdmin?: boolean;
   /** Optional server-authoritative market snapshot & recent price corridors for anti-hack verification. */
@@ -116,6 +125,7 @@ export interface VerifySyncResult {
   day: number;
   tradesCount: number;
   grossAssets: number;
+  newlyClaimedInviteeUserIds: number[];
 }
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -644,6 +654,117 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     }
   }
 
+  // Reconcile server-backed referral state BEFORE Boost Vault check (milestones deposit energy to Vault)
+  const existingRef = asObj(existing?.referral);
+  const incomingRef = asObj(nextState.referral) || {};
+  const srvRef = input.serverReferralData;
+  const serverInviteeSet = new Set<string>(Array.isArray(srvRef?.inviteeIds) ? srvRef.inviteeIds : []);
+  const serverQualifiedSet = new Set<string>(
+    Array.isArray(srvRef?.qualifiedInviteeIds) ? srvRef.qualifiedInviteeIds : []
+  );
+  const serverClaimedSet = new Set<string>(
+    Array.isArray(srvRef?.claimedInviteeIds) ? srvRef.claimedInviteeIds : []
+  );
+
+  const existingInvMap = new Map<string, Record<string, unknown>>();
+  if (existingRef && Array.isArray(existingRef.invitees)) {
+    for (const rawInv of existingRef.invitees) {
+      const inv = asObj(rawInv);
+      if (inv && typeof inv.id === 'string' && inv.id) {
+        existingInvMap.set(inv.id, inv);
+      }
+    }
+  }
+
+  let verifiedNewInvClaimCount = 0;
+  const newlyClaimedInviteeUserIds: number[] = [];
+  const mergedInviteesMap = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(incomingRef.invitees)) {
+    for (const rawInv of incomingRef.invitees) {
+      const inv = asObj(rawInv);
+      const iid = inv && typeof inv.id === 'string' ? inv.id : '';
+      if (!inv || !iid) continue;
+      const prevInv = existingInvMap.get(iid);
+      const isKnown = Boolean(prevInv) || serverInviteeSet.has(iid);
+      if (!isKnown) continue;
+      const isQualified = Boolean(prevInv?.qualified) || serverQualifiedSet.has(iid);
+      const wasClaimed = Boolean(prevInv?.rewardClaimed) || serverClaimedSet.has(iid);
+      let finalClaimed = wasClaimed;
+      if (
+        !wasClaimed &&
+        isQualified &&
+        Boolean(inv.rewardClaimed) &&
+        verifiedNewInvClaimCount < REFERRAL_CONFIG.maxClaimsPerUtcDay
+      ) {
+        verifiedNewInvClaimCount += 1;
+        finalClaimed = true;
+        const m = /^tg_(\d+)$/.exec(iid);
+        if (m) {
+          const parsedUid = Number(m[1]);
+          if (Number.isSafeInteger(parsedUid) && parsedUid > 0) {
+            newlyClaimedInviteeUserIds.push(parsedUid);
+          }
+        }
+      }
+      mergedInviteesMap.set(iid, {
+        ...inv,
+        id: iid,
+        qualified: isQualified,
+        rewardClaimed: finalClaimed,
+      });
+    }
+  }
+  for (const [iid, prevInv] of existingInvMap.entries()) {
+    if (!mergedInviteesMap.has(iid)) {
+      mergedInviteesMap.set(iid, {
+        ...prevInv,
+        qualified: Boolean(prevInv.qualified) || serverQualifiedSet.has(iid),
+        rewardClaimed: Boolean(prevInv.rewardClaimed) || serverClaimedSet.has(iid),
+      });
+    }
+  }
+  const verifiedInvitees = Array.from(mergedInviteesMap.values()).slice(0, 60);
+  const verifiedQualifiedCount = Math.max(
+    serverQualifiedSet.size,
+    verifiedInvitees.filter((i) => Boolean(i.qualified)).length
+  );
+
+  const existingMilestoneSet = new Set<string>(
+    (existingRef && Array.isArray(existingRef.claimedMilestoneIds) ? existingRef.claimedMilestoneIds : []).filter(
+      (x): x is string => typeof x === 'string'
+    )
+  );
+  const incomingMilestoneArr = (
+    Array.isArray(incomingRef.claimedMilestoneIds) ? incomingRef.claimedMilestoneIds : []
+  ).filter((x): x is string => typeof x === 'string');
+  const verifiedMilestoneSet = new Set<string>(existingMilestoneSet);
+  let allowedReferralMilestoneCash = 0;
+  for (const ms of REFERRAL_MILESTONES) {
+    if (
+      incomingMilestoneArr.includes(ms.id) &&
+      !existingMilestoneSet.has(ms.id) &&
+      verifiedQualifiedCount >= ms.requiredQualified
+    ) {
+      verifiedMilestoneSet.add(ms.id);
+      allowedReferralMilestoneCash += ms.rewardCash;
+      allowedVaultEnergyGain += ms.rewardFocus;
+    }
+  }
+
+  const resolvedReferredByCode =
+    (typeof srvRef?.boundReferralCode === 'string' && srvRef.boundReferralCode ? srvRef.boundReferralCode : null) ||
+    (existingRef && typeof existingRef.referredByCode === 'string' && existingRef.referredByCode
+      ? existingRef.referredByCode
+      : null) ||
+    (typeof incomingRef.referredByCode === 'string' && incomingRef.referredByCode
+      ? incomingRef.referredByCode
+      : null);
+  const wasInviteeBonusClaimed = Boolean(existingRef?.inviteeBonusClaimed);
+  const allowedInviteeBonusClaim =
+    !wasInviteeBonusClaimed && Boolean(incomingRef.inviteeBonusClaimed) && Boolean(resolvedReferredByCode);
+  const allowedInviteeBonusCash = allowedInviteeBonusClaim ? REFERRAL_CONFIG.inviteeRewardCash : 0;
+  const finalInviteeBonusClaimed = wasInviteeBonusClaimed || allowedInviteeBonusClaim;
+
   const existingVault = normalizeBoostVault(existing?.boostVault, nowMs);
   const incomingVault = normalizeBoostVault(nextState.boostVault, nowMs);
   const sanitizedTickets: Partial<Record<BoostVaultTicketId, number>> = {};
@@ -712,12 +833,15 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       const maxDays = maxActiveDaysByBoost[bid] ?? 14;
       const maxLegitExp = Math.min(
         nowMs + maxDays * 86_400_000,
-        Math.max(nowMs, exExp) + extAllowance + 60_000
+        Math.max(nowMs, exExp) + extAllowance + 5 * 60_000
       );
       if (isAdmin) {
         verifiedActiveBoosts[bid] = incExp;
       } else if (extAllowance > 0 && incExp <= maxLegitExp) {
         verifiedActiveBoosts[bid] = incExp;
+      } else if (extAllowance > 0 && incExp <= maxLegitExp + 15 * 60_000) {
+        // Mild mobile device clock skew on legitimate Boost Vault ticket activation: clamp without striking.
+        verifiedActiveBoosts[bid] = maxLegitExp;
       } else if (incExp > Math.max(nowMs, exExp) + 5_000) {
         flag('unauthorized_stars_tamper');
       }
@@ -794,23 +918,25 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
         dailyAdsCount: 0,
       };
 
-  const existingRef = asObj(existing?.referral);
-  const incomingRef = asObj(nextState.referral) || {};
+  const todayUtcRef = new Date(nowMs).toISOString().slice(0, 10);
+  const prevRefDailyDate =
+    existingRef && typeof existingRef.dailyClaimsDate === 'string' ? existingRef.dailyClaimsDate : todayUtcRef;
+  const prevRefDailyCount =
+    prevRefDailyDate === todayUtcRef ? Math.max(0, Number(existingRef?.dailyClaimsCount) || 0) : 0;
+  const prevTotalClaimed = existingRef ? Math.max(0, Number(existingRef.totalClaimedInvitees) || 0) : 0;
+  const prevLastClaimAt = existingRef ? Math.max(0, Number(existingRef.lastClaimAtMs) || 0) : 0;
+
   nextState.referral = {
     ...incomingRef,
     myCode: input.serverReferralCode || (typeof incomingRef.myCode === 'string' ? incomingRef.myCode : ''),
-    invitees: existingRef && Array.isArray(existingRef.invitees) ? existingRef.invitees : [],
-    claimedMilestoneIds:
-      existingRef && Array.isArray(existingRef.claimedMilestoneIds) ? existingRef.claimedMilestoneIds : [],
-    totalClaimedInvitees: existingRef ? Math.max(0, Number(existingRef.totalClaimedInvitees) || 0) : 0,
-    dailyClaimsCount: existingRef ? Math.max(0, Number(existingRef.dailyClaimsCount) || 0) : 0,
-    dailyClaimsDate:
-      existingRef && typeof existingRef.dailyClaimsDate === 'string'
-        ? existingRef.dailyClaimsDate
-        : typeof incomingRef.dailyClaimsDate === 'string'
-          ? incomingRef.dailyClaimsDate
-          : new Date(nowMs).toISOString().slice(0, 10),
-    lastClaimAtMs: existingRef ? Math.max(0, Number(existingRef.lastClaimAtMs) || 0) : 0,
+    referredByCode: resolvedReferredByCode,
+    inviteeBonusClaimed: finalInviteeBonusClaimed,
+    invitees: verifiedInvitees,
+    claimedMilestoneIds: Array.from(verifiedMilestoneSet),
+    totalClaimedInvitees: prevTotalClaimed + verifiedNewInvClaimCount,
+    dailyClaimsCount: Math.min(REFERRAL_CONFIG.maxClaimsPerUtcDay, prevRefDailyCount + verifiedNewInvClaimCount),
+    dailyClaimsDate: verifiedNewInvClaimCount > 0 ? todayUtcRef : prevRefDailyDate,
+    lastClaimAtMs: verifiedNewInvClaimCount > 0 ? nowMs : prevLastClaimAt,
   };
 
   // Validate equipped avatar / cosmetic / message frame against verified ownership
@@ -1120,33 +1246,13 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     const nwDelta = nextMetrics.netWorth - prevMetrics.netWorth;
     const prevExposed = hasAnyOpenExposure(existing, prevMetrics.holdingsSum);
 
-    // Allow verified qualified referral reward points when an existing qualified invitee transitions to claimed
-    const existingInvMap = new Map<string, { qualified: boolean; rewardClaimed: boolean }>();
-    if (existingRef && Array.isArray(existingRef.invitees)) {
-      for (const rawInv of existingRef.invitees) {
-        const inv = asObj(rawInv);
-        if (inv && typeof inv.id === 'string') {
-          existingInvMap.set(inv.id, {
-            qualified: Boolean(inv.qualified),
-            rewardClaimed: Boolean(inv.rewardClaimed),
-          });
-        }
-      }
-    }
-    let verifiedNewInvClaimCount = 0;
-    if (Array.isArray(incomingRef.invitees)) {
-      for (const rawInv of incomingRef.invitees) {
-        const inv = asObj(rawInv);
-        const iid = inv && typeof inv.id === 'string' ? inv.id : '';
-        const prevInv = iid ? existingInvMap.get(iid) : undefined;
-        if (inv && prevInv && prevInv.qualified && !prevInv.rewardClaimed && Boolean(inv.rewardClaimed)) {
-          verifiedNewInvClaimCount += 1;
-        }
-      }
-    }
-    const cappedNewInvClaims = Math.min(3, verifiedNewInvClaimCount);
-    const allowedReferralBonusPts = cappedNewInvClaims * 120;
-    const allowedReferralCash = cappedNewInvClaims * 200;
+    // Allow verified qualified referral reward points & cash (invitees + milestones + invitee welcome bonus)
+    const cappedNewInvClaims = Math.min(REFERRAL_CONFIG.maxClaimsPerUtcDay, verifiedNewInvClaimCount);
+    const allowedReferralBonusPts = cappedNewInvClaims * Math.max(120, REFERRAL_CONFIG.inviterPerFriendSeasonPts);
+    const allowedReferralCash =
+      cappedNewInvClaims * Math.max(200, REFERRAL_CONFIG.inviterPerFriendCash) +
+      allowedReferralMilestoneCash +
+      allowedInviteeBonusCash;
 
     // Bonus points & daily tournament PnL tamper protection (allows legitimate Weekly Contracts + trading/futures/clan)
     const prevBonusPts = Math.max(0, Number(existing.seasonBonusPoints) || 0);
@@ -1294,10 +1400,13 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
 
     if (addedAssetCost > 0) {
       const cashSpent =
-        Math.max(0, prevMetrics.grossAssets - nextMetrics.grossAssets) +
-        Math.max(0, nextMetrics.debt - prevMetrics.debt);
+        Math.max(
+          Math.max(0, prevMetrics.grossAssets - nextMetrics.grossAssets),
+          Math.max(0, prevMetrics.balance - nextMetrics.balance)
+        ) + Math.max(0, nextMetrics.debt - prevMetrics.debt);
       const activityBuffer =
-        (activityDelta > 0 ? Math.max(1000, prevMetrics.grossAssets * 3) : 500) + allowedNonTradeCashGain;
+        (activityDelta > 0 || prevExposed ? Math.max(1000, prevMetrics.grossAssets * 3) : 500) +
+        allowedNonTradeCashGain;
       if (addedAssetCost > cashSpent + activityBuffer) {
         flag('unearned_asset_injection');
       }
@@ -1374,5 +1483,6 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     day: safeDay,
     tradesCount,
     grossAssets: nextMetrics.grossAssets,
+    newlyClaimedInviteeUserIds,
   };
 }

@@ -1098,7 +1098,7 @@ const server = Bun.serve({
         const coins = Array.isArray(body.coins) ? body.coins.slice(0, 20) : [];
         const snapshotState = body.state as Record<string, unknown>;
 
-        const [playerRes, existingSaveRes] = await Promise.all([
+        const [playerRes, existingSaveRes, invitedRefsRes, myRefBindRes] = await Promise.all([
           db.query<{
             is_banned: boolean;
             cheat_strikes: number;
@@ -1115,6 +1115,19 @@ const server = Bun.serve({
             coins: unknown[] | null;
             updated_at: string | null;
           }>(`select state, coins, updated_at from saves where user_id = $1`, [uid]),
+          db.query<{
+            invitee_user_id: string | number;
+            qualified: boolean;
+            inviter_reward_claimed: boolean;
+          }>(
+            `select invitee_user_id, qualified, inviter_reward_claimed
+             from referrals where inviter_user_id = $1`,
+            [uid]
+          ),
+          db.query<{ referral_code: string | null }>(
+            `select referral_code from referrals where invitee_user_id = $1`,
+            [uid]
+          ),
         ]);
 
         const playerRow = playerRes.rows[0];
@@ -1232,6 +1245,17 @@ const server = Bun.serve({
           : 180;
         const authoritativeMarket = sharedServerMarket.getVerificationContext(nowMs, MARKET_SECRET, lookbackSec);
 
+        const serverReferralData = {
+          inviteeIds: invitedRefsRes.rows.map((r) => `tg_${r.invitee_user_id}`),
+          qualifiedInviteeIds: invitedRefsRes.rows
+            .filter((r) => Boolean(r.qualified))
+            .map((r) => `tg_${r.invitee_user_id}`),
+          claimedInviteeIds: invitedRefsRes.rows
+            .filter((r) => Boolean(r.inviter_reward_claimed))
+            .map((r) => `tg_${r.invitee_user_id}`),
+          boundReferralCode: myRefBindRes.rows[0]?.referral_code ?? null,
+        };
+
         const verified = sanitizeAndVerifySync({
           existingState,
           existingCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : null,
@@ -1240,6 +1264,7 @@ const server = Bun.serve({
           incomingCoins: coins,
           isInClan,
           serverReferralCode: playerRow?.referral_code ?? null,
+          serverReferralData,
           nowMs,
           isAdmin: isAdminUser(uid),
           authoritativeMarket,
@@ -1315,6 +1340,17 @@ const server = Bun.serve({
               tgNotifParam,
             ]
           );
+
+          if (verified.newlyClaimedInviteeUserIds.length > 0) {
+            await tx.query(
+              `update referrals
+               set inviter_reward_claimed = true
+               where inviter_user_id = $1
+                 and invitee_user_id = any($2::bigint[])
+                 and qualified = true`,
+              [uid, verified.newlyClaimedInviteeUserIds]
+            );
+          }
 
           if (
             verified.day >= 2 &&

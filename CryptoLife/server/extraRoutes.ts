@@ -3025,8 +3025,13 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       return sendJson({ ok: false, error: 'invalid_source_save' }, 422);
     }
 
+    const prevTargetRev = Math.max(0, Math.floor(Number(existingTargetState?.adminRevision) || 0));
+    const prevTargetSeq = Math.max(0, Math.floor(Number(existingTargetState?.saveSeq) || 0));
+    const peerSeq = Math.max(0, Math.floor(Number(clonedState.saveSeq) || 0));
     const finalState: Record<string, unknown> = {
       ...verified.verifiedState,
+      adminRevision: prevTargetRev + 1,
+      saveSeq: Math.max(prevTargetSeq, peerSeq) + 1,
       migratedFromRegion: 'eu',
       migratedAtMs: nowMs,
     };

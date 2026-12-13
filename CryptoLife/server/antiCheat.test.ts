@@ -4,7 +4,8 @@ import {
   sanitizeAndVerifySync,
 } from '../src/core/antiCheat';
 import { applyCommand } from '../src/core/commands';
-import { SAVE_VERSION, hydrateState, loadGame, parseSave, serializeSave } from '../src/core/save';
+import { buildSyncPayload } from '../src/core/achievements';
+import { SAVE_VERSION, buildBundle, hydrateState, loadGame, parseSave, serializeSave } from '../src/core/save';
 import { SEASON_PASS_TIERS, STORAGE_KEY } from '../src/data/gameData';
 import { createInitialCoins, createInitialState, getSeasonClockState } from '../src/utils/gameEngine';
 
@@ -753,5 +754,202 @@ describe('server authoritative sync verification', () => {
     expect(forgedBonus.ok).toBe(false);
     expect(forgedBonus.reason).toBe('invalid_payload_values');
   });
+
+  test('buying housing/car with cash while holding crypto that pumps between syncs does not trigger unearned_asset_injection', () => {
+    const nowMs = Date.UTC(2026, 11, 2, 12, 0, 0);
+    const prevCoins = createInitialCoins();
+    const btcBase = prevCoins.find((c) => c.id === 'BTC')!.price;
+    const pumpedCoins = prevCoins.map((c) =>
+      c.id === 'BTC' ? { ...c, price: Number((btcBase * 1.15).toFixed(2)), prevPrice: btcBase } : c
+    );
+
+    const existingState = {
+      ...createInitialState(),
+      balance: 5_000,
+      housingId: 'home_box',
+      holdings: {
+        ...createInitialState().holdings,
+        BTC: 0.5, // ~$25k+ spot exposure
+      },
+    };
+    const nextState = {
+      ...existingState,
+      balance: 1_800, // spent $3,200 cash on loft
+      housingId: 'home_loft',
+    };
+
+    const res = sanitizeAndVerifySync({
+      existingState,
+      existingCoins: prevCoins,
+      existingUpdatedAtMs: nowMs - 8_000,
+      incomingState: nextState,
+      incomingCoins: pumpedCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.verifiedState.housingId).toBe('home_loft');
+  });
+
+  test('activating Boost Vault ticket with mild mobile device clock skew passes cleanly without unauthorized_stars_tamper', () => {
+    const nowMs = Date.UTC(2026, 11, 2, 12, 0, 0);
+    const baseCoins = createInitialCoins();
+    const existingState = {
+      ...createInitialState(),
+      boostVault: {
+        energyPool: 0,
+        antistressPool: 0,
+        tickets: { ticket_focus_24h: 1 },
+        dailyUsedDate: '2026-12-02',
+        dailyEnergyUsed: 0,
+        dailyStressUsed: 0,
+      },
+      donate: {
+        ...createInitialState().donate,
+        activeBoosts: {},
+      },
+    };
+
+    // Device clock is 3 minutes ahead of server UTC when activating 24h ticket
+    const skew3Min = sanitizeAndVerifySync({
+      existingState,
+      existingCoins: baseCoins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...existingState,
+        boostVault: { ...existingState.boostVault, tickets: {} },
+        donate: {
+          ...existingState.donate,
+          activeBoosts: { boost_focus_24h: nowMs + 24 * 3_600_000 + 3 * 60_000 },
+        },
+      },
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(skew3Min.ok).toBe(true);
+
+    // Device clock is 10 minutes ahead -> clamped cleanly without striking
+    const skew10Min = sanitizeAndVerifySync({
+      existingState,
+      existingCoins: baseCoins,
+      existingUpdatedAtMs: nowMs - 5_000,
+      incomingState: {
+        ...existingState,
+        boostVault: { ...existingState.boostVault, tickets: {} },
+        donate: {
+          ...existingState.donate,
+          activeBoosts: { boost_focus_24h: nowMs + 24 * 3_600_000 + 10 * 60_000 },
+        },
+      },
+      incomingCoins: baseCoins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(skew10Min.ok).toBe(true);
+    const clampedExp = Number(
+      ((skew10Min.verifiedState.donate as Record<string, unknown>).activeBoosts as Record<string, number>)
+        .boost_focus_24h
+    );
+    expect(clampedExp).toBeLessThanOrEqual(nowMs + 24 * 3_600_000 + 5 * 60_000);
+  });
+
+  test('server-verified referral invitee claim, milestone claim (with vault energy), and invitee welcome bonus pass and persist while forged invitees are stripped', () => {
+    const nowMs = Date.UTC(2026, 11, 2, 12, 0, 0);
+    const baseCoins = createInitialCoins();
+    const baseState = {
+      ...createInitialState(),
+      balance: 300,
+      seasonBonusPoints: 0,
+      referral: {
+        ...createInitialState().referral,
+        myCode: 'CB-ABCDEF',
+        referredByCode: 'CB-INVITE',
+        inviteeBonusClaimed: false,
+        invitees: [],
+        claimedMilestoneIds: [],
+      },
+    };
+
+    const incomingWithClaims = {
+      ...baseState,
+      balance: 300 + 45 + 50 + 35, // friend ($45) + ref_m1 ($50) + invitee welcome ($35)
+      seasonBonusPoints: 30, // friend (+30 pts)
+      boostVault: {
+        ...baseState.boostVault,
+        energyPool: 15, // ref_m1 deposits +15 energy into Boost Vault
+      },
+      referral: {
+        ...baseState.referral,
+        inviteeBonusClaimed: true,
+        invitees: [
+          { id: 'tg_777001', nick: 'Friend1', avatar: '😎', joinedAtMs: nowMs - 86_400_000, tradesCount: 5, day: 3, netWorth: 400, qualified: true, rewardClaimed: true },
+          { id: 'tg_999999', nick: 'FakeBot', avatar: '🤖', joinedAtMs: nowMs, tradesCount: 99, day: 99, netWorth: 9999, qualified: true, rewardClaimed: true },
+        ],
+        claimedMilestoneIds: ['ref_m1', 'ref_m10'], // ref_m10 should NOT be allowed (only 1 qualified)
+      },
+    };
+
+    const verified = sanitizeAndVerifySync({
+      existingState: baseState,
+      existingCoins: baseCoins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: incomingWithClaims,
+      incomingCoins: baseCoins,
+      isInClan: false,
+      serverReferralCode: 'CB-ABCDEF',
+      serverReferralData: {
+        inviteeIds: ['tg_777001'],
+        qualifiedInviteeIds: ['tg_777001'],
+        claimedInviteeIds: [],
+        boundReferralCode: 'CB-INVITE',
+      },
+      nowMs,
+    });
+
+    expect(verified.ok).toBe(true);
+    expect(verified.newlyClaimedInviteeUserIds).toEqual([777001]);
+    const refOut = verified.verifiedState.referral as Record<string, unknown>;
+    expect(refOut.inviteeBonusClaimed).toBe(true);
+    expect(refOut.claimedMilestoneIds).toEqual(['ref_m1']);
+    expect(refOut.totalClaimedInvitees).toBe(1);
+    const inviteesOut = refOut.invitees as Array<Record<string, unknown>>;
+    expect(inviteesOut.length).toBe(1);
+    expect(inviteesOut[0].id).toBe('tg_777001');
+    expect(inviteesOut[0].rewardClaimed).toBe(true);
+    expect((verified.verifiedState.boostVault as Record<string, unknown>).energyPool).toBe(15);
+    expect(verified.verifiedState.seasonBonusPoints).toBe(30);
+  });
+
+  test('buildBundle and buildSyncPayload strip transient chatMessages and clanChatMessages to stay compact', () => {
+    const coins = createInitialCoins();
+    const noisyState = {
+      ...createInitialState(),
+      chatMessages: Array.from({ length: 40 }, (_, i) => ({
+        id: `m_${i}`,
+        sender: 'User',
+        avatar: '😎',
+        text: 'A'.repeat(200),
+        time: '12:00',
+      })),
+      clanChatMessages: Array.from({ length: 40 }, (_, i) => ({
+        id: `cm_${i}`,
+        sender: 'ClanMate',
+        avatar: '🔥',
+        text: 'B'.repeat(200),
+        time: '12:00',
+      })),
+    };
+    const bundle = buildBundle(noisyState, coins);
+    expect(bundle.state.chatMessages).toEqual([]);
+    expect(bundle.state.clanChatMessages).toEqual([]);
+    const parsed = parseSave(JSON.stringify(bundle));
+    expect(parsed.status).toBe('ok');
+
+    const syncPayload = buildSyncPayload(noisyState, coins);
+    expect(syncPayload.state.chatMessages).toEqual([]);
+    expect(syncPayload.state.clanChatMessages).toEqual([]);
+  });
 });
+
 

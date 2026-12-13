@@ -2235,6 +2235,12 @@ function sanitizeAndVerifySync(input: {
   incomingCoins: unknown[];
   isInClan: boolean;
   serverReferralCode: string | null;
+  serverReferralData?: {
+    inviteeIds: string[];
+    qualifiedInviteeIds: string[];
+    claimedInviteeIds?: string[];
+    boundReferralCode?: string | null;
+  } | null;
   nowMs: number;
   isAdmin: boolean;
   authoritativeMarket?: AuthoritativeMarketCheck | null;
@@ -2543,6 +2549,118 @@ function sanitizeAndVerifySync(input: {
     }
   }
 
+  // Reconcile server-backed referral state BEFORE Boost Vault check (milestones deposit energy to Vault)
+  const existingRef = acObj(existing?.referral);
+  const incomingRef = acObj(nextState.referral) || {};
+  const srvRef = input.serverReferralData;
+  const serverInviteeSet = new Set<string>(Array.isArray(srvRef?.inviteeIds) ? srvRef.inviteeIds : []);
+  const serverQualifiedSet = new Set<string>(
+    Array.isArray(srvRef?.qualifiedInviteeIds) ? srvRef.qualifiedInviteeIds : []
+  );
+  const serverClaimedSet = new Set<string>(
+    Array.isArray(srvRef?.claimedInviteeIds) ? srvRef.claimedInviteeIds : []
+  );
+
+  const existingInvMap = new Map<string, Record<string, unknown>>();
+  if (existingRef && Array.isArray(existingRef.invitees)) {
+    for (const rawInv of existingRef.invitees) {
+      const inv = acObj(rawInv);
+      if (inv && typeof inv.id === 'string' && inv.id) {
+        existingInvMap.set(inv.id, inv);
+      }
+    }
+  }
+
+  let verifiedNewInvClaimCount = 0;
+  const newlyClaimedInviteeUserIds: number[] = [];
+  const mergedInviteesMap = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(incomingRef.invitees)) {
+    for (const rawInv of incomingRef.invitees) {
+      const inv = acObj(rawInv);
+      const iid = inv && typeof inv.id === 'string' ? inv.id : '';
+      if (!inv || !iid) continue;
+      const prevInv = existingInvMap.get(iid);
+      const isKnown = Boolean(prevInv) || serverInviteeSet.has(iid);
+      if (!isKnown) continue;
+      const isQualified = Boolean(prevInv?.qualified) || serverQualifiedSet.has(iid);
+      const wasClaimed = Boolean(prevInv?.rewardClaimed) || serverClaimedSet.has(iid);
+      let finalClaimed = wasClaimed;
+      if (!wasClaimed && isQualified && Boolean(inv.rewardClaimed) && verifiedNewInvClaimCount < 3) {
+        verifiedNewInvClaimCount += 1;
+        finalClaimed = true;
+        const m = /^tg_(\d+)$/.exec(iid);
+        if (m) {
+          const parsedUid = Number(m[1]);
+          if (Number.isSafeInteger(parsedUid) && parsedUid > 0) {
+            newlyClaimedInviteeUserIds.push(parsedUid);
+          }
+        }
+      }
+      mergedInviteesMap.set(iid, {
+        ...inv,
+        id: iid,
+        qualified: isQualified,
+        rewardClaimed: finalClaimed,
+      });
+    }
+  }
+  for (const [iid, prevInv] of existingInvMap.entries()) {
+    if (!mergedInviteesMap.has(iid)) {
+      mergedInviteesMap.set(iid, {
+        ...prevInv,
+        qualified: Boolean(prevInv.qualified) || serverQualifiedSet.has(iid),
+        rewardClaimed: Boolean(prevInv.rewardClaimed) || serverClaimedSet.has(iid),
+      });
+    }
+  }
+  const verifiedInvitees = Array.from(mergedInviteesMap.values()).slice(0, 60);
+  const verifiedQualifiedCount = Math.max(
+    serverQualifiedSet.size,
+    verifiedInvitees.filter((i) => Boolean(i.qualified)).length
+  );
+
+  const AC_REFERRAL_MILESTONES = [
+    { id: 'ref_m1', req: 1, cash: 50, focus: 15 },
+    { id: 'ref_m3', req: 3, cash: 120, focus: 25 },
+    { id: 'ref_m5', req: 5, cash: 250, focus: 35 },
+    { id: 'ref_m10', req: 10, cash: 500, focus: 50 },
+  ];
+  const existingMilestoneSet = new Set<string>(
+    (existingRef && Array.isArray(existingRef.claimedMilestoneIds) ? existingRef.claimedMilestoneIds : []).filter(
+      (x): x is string => typeof x === 'string'
+    )
+  );
+  const incomingMilestoneArr = (
+    Array.isArray(incomingRef.claimedMilestoneIds) ? incomingRef.claimedMilestoneIds : []
+  ).filter((x): x is string => typeof x === 'string');
+  const verifiedMilestoneSet = new Set<string>(existingMilestoneSet);
+  let acAllowedRefMilestoneCash = 0;
+  for (const ms of AC_REFERRAL_MILESTONES) {
+    if (
+      incomingMilestoneArr.includes(ms.id) &&
+      !existingMilestoneSet.has(ms.id) &&
+      verifiedQualifiedCount >= ms.req
+    ) {
+      verifiedMilestoneSet.add(ms.id);
+      acAllowedRefMilestoneCash += ms.cash;
+      acAllowedEnergyGain += ms.focus;
+    }
+  }
+
+  const resolvedReferredByCode =
+    (typeof srvRef?.boundReferralCode === 'string' && srvRef.boundReferralCode ? srvRef.boundReferralCode : null) ||
+    (existingRef && typeof existingRef.referredByCode === 'string' && existingRef.referredByCode
+      ? existingRef.referredByCode
+      : null) ||
+    (typeof incomingRef.referredByCode === 'string' && incomingRef.referredByCode
+      ? incomingRef.referredByCode
+      : null);
+  const wasInviteeBonusClaimed = Boolean(existingRef?.inviteeBonusClaimed);
+  const allowedInviteeBonusClaim =
+    !wasInviteeBonusClaimed && Boolean(incomingRef.inviteeBonusClaimed) && Boolean(resolvedReferredByCode);
+  const acAllowedInviteeBonusCash = allowedInviteeBonusClaim ? 35 : 0;
+  const finalInviteeBonusClaimed = wasInviteeBonusClaimed || allowedInviteeBonusClaim;
+
   const acExVault = acObj(existing?.boostVault) || {};
   const acExTickets = acObj(acExVault.tickets) || {};
   const acInVault = acObj(nextState.boostVault) || {};
@@ -2596,11 +2714,14 @@ function sanitizeAndVerifySync(input: {
     if (incExp > exExp) {
       const extMs = acAllowedBoostExtMs[bid] || 0;
       const maxDays = AC_BOOST_TO_TICKET[bid]?.maxDays ?? 14;
-      const maxLegit = Math.min(nowMs + maxDays * 86_400_000, Math.max(nowMs, exExp) + extMs + 60_000);
+      const maxLegit = Math.min(nowMs + maxDays * 86_400_000, Math.max(nowMs, exExp) + extMs + 5 * 60_000);
       if (isAdmin) {
         acVerifiedBoosts[bid] = incExp;
       } else if (extMs > 0 && incExp <= maxLegit) {
         acVerifiedBoosts[bid] = incExp;
+      } else if (extMs > 0 && incExp <= maxLegit + 15 * 60_000) {
+        // Mild mobile device clock skew on legitimate Boost Vault ticket activation: clamp without striking.
+        acVerifiedBoosts[bid] = maxLegit;
       } else if (incExp > Math.max(nowMs, exExp) + 5_000) {
         flag('unauthorized_stars_tamper');
       }
@@ -2669,21 +2790,25 @@ function sanitizeAndVerifySync(input: {
         dailyAdsCount: 0,
       };
 
-  const existingRef = acObj(existing?.referral);
-  const incomingRef = acObj(nextState.referral) || {};
+  const todayUtcRef = new Date(nowMs).toISOString().slice(0, 10);
+  const prevRefDailyDate =
+    existingRef && typeof existingRef.dailyClaimsDate === 'string' ? existingRef.dailyClaimsDate : todayUtcRef;
+  const prevRefDailyCount =
+    prevRefDailyDate === todayUtcRef ? Math.max(0, Number(existingRef?.dailyClaimsCount) || 0) : 0;
+  const prevTotalClaimed = existingRef ? Math.max(0, Number(existingRef.totalClaimedInvitees) || 0) : 0;
+  const prevLastClaimAt = existingRef ? Math.max(0, Number(existingRef.lastClaimAtMs) || 0) : 0;
+
   nextState.referral = {
     ...incomingRef,
     myCode: input.serverReferralCode || (typeof incomingRef.myCode === 'string' ? incomingRef.myCode : ''),
-    invitees: existingRef && Array.isArray(existingRef.invitees) ? existingRef.invitees : [],
-    claimedMilestoneIds:
-      existingRef && Array.isArray(existingRef.claimedMilestoneIds) ? existingRef.claimedMilestoneIds : [],
-    totalClaimedInvitees: existingRef ? Math.max(0, Number(existingRef.totalClaimedInvitees) || 0) : 0,
-    dailyClaimsCount: existingRef ? Math.max(0, Number(existingRef.dailyClaimsCount) || 0) : 0,
-    dailyClaimsDate:
-      existingRef && typeof existingRef.dailyClaimsDate === 'string'
-        ? existingRef.dailyClaimsDate
-        : new Date(nowMs).toISOString().slice(0, 10),
-    lastClaimAtMs: existingRef ? Math.max(0, Number(existingRef.lastClaimAtMs) || 0) : 0,
+    referredByCode: resolvedReferredByCode,
+    inviteeBonusClaimed: finalInviteeBonusClaimed,
+    invitees: verifiedInvitees,
+    claimedMilestoneIds: Array.from(verifiedMilestoneSet),
+    totalClaimedInvitees: prevTotalClaimed + verifiedNewInvClaimCount,
+    dailyClaimsCount: Math.min(3, prevRefDailyCount + verifiedNewInvClaimCount),
+    dailyClaimsDate: verifiedNewInvClaimCount > 0 ? todayUtcRef : prevRefDailyDate,
+    lastClaimAtMs: verifiedNewInvClaimCount > 0 ? nowMs : prevLastClaimAt,
   };
 
   const rawAvatar = typeof nextState.avatar === 'string' ? nextState.avatar.trim().slice(0, 64) : '';
@@ -2964,32 +3089,10 @@ function sanitizeAndVerifySync(input: {
       (Array.isArray(existing.spotLimitOrders) && existing.spotLimitOrders.length > 0) ||
       (Array.isArray(existing.userP2pOrders) && existing.userP2pOrders.length > 0);
 
-    const existingInvMap = new Map<string, { qualified: boolean; rewardClaimed: boolean }>();
-    if (existingRef && Array.isArray(existingRef.invitees)) {
-      for (const rawInv of existingRef.invitees) {
-        const inv = acObj(rawInv);
-        if (inv && typeof inv.id === 'string') {
-          existingInvMap.set(inv.id, {
-            qualified: Boolean(inv.qualified),
-            rewardClaimed: Boolean(inv.rewardClaimed),
-          });
-        }
-      }
-    }
-    let verifiedNewInvClaimCount = 0;
-    if (Array.isArray(incomingRef.invitees)) {
-      for (const rawInv of incomingRef.invitees) {
-        const inv = acObj(rawInv);
-        const iid = inv && typeof inv.id === 'string' ? inv.id : '';
-        const prevInv = iid ? existingInvMap.get(iid) : undefined;
-        if (inv && prevInv && prevInv.qualified && !prevInv.rewardClaimed && Boolean(inv.rewardClaimed)) {
-          verifiedNewInvClaimCount += 1;
-        }
-      }
-    }
     const cappedNewInvClaims = Math.min(3, verifiedNewInvClaimCount);
     const acAllowedReferralBonusPts = cappedNewInvClaims * 120;
-    const acAllowedReferralCash = cappedNewInvClaims * 200;
+    const acAllowedReferralCash =
+      cappedNewInvClaims * 200 + acAllowedRefMilestoneCash + acAllowedInviteeBonusCash;
 
     const prevBonusPts = Math.max(0, Number(existing.seasonBonusPoints) || 0);
     const nextBonusPts = Math.max(0, Number(nextState.seasonBonusPoints) || 0);
@@ -3123,9 +3226,12 @@ function sanitizeAndVerifySync(input: {
 
     if (addedAssetCost > 0) {
       const cashSpent =
-        Math.max(0, prevMetrics.grossAssets - nextMetrics.grossAssets) +
-        Math.max(0, nextMetrics.debt - prevMetrics.debt);
-      const buf = (actDelta > 0 ? Math.max(1000, prevMetrics.grossAssets * 3) : 500) + acAllowedNonTradeCash;
+        Math.max(
+          Math.max(0, prevMetrics.grossAssets - nextMetrics.grossAssets),
+          Math.max(0, prevMetrics.balance - nextMetrics.balance)
+        ) + Math.max(0, nextMetrics.debt - prevMetrics.debt);
+      const buf =
+        (actDelta > 0 || prevExposed ? Math.max(1000, prevMetrics.grossAssets * 3) : 500) + acAllowedNonTradeCash;
       if (addedAssetCost > cashSpent + buf) flag('unearned_asset_injection');
     }
   } else if (!existing && !isAdmin) {
@@ -3197,6 +3303,7 @@ function sanitizeAndVerifySync(input: {
     day: safeDay,
     tradesCount: Math.max(0, Math.trunc(Number((acObj(nextState.stats) || {}).tradesCount) || 0)),
     grossAssets: nextMetrics.grossAssets,
+    newlyClaimedInviteeUserIds,
   };
 }
 
@@ -6291,8 +6398,13 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'invalid_source_save' }, 422, origin);
       }
 
+      const prevTargetRev = Math.max(0, Math.floor(Number(existingTargetState?.adminRevision) || 0));
+      const prevTargetSeq = Math.max(0, Math.floor(Number(existingTargetState?.saveSeq) || 0));
+      const peerSeq = Math.max(0, Math.floor(Number(clonedState.saveSeq) || 0));
       const finalState: Record<string, unknown> = {
         ...verified.verifiedState,
+        adminRevision: prevTargetRev + 1,
+        saveSeq: Math.max(prevTargetSeq, peerSeq) + 1,
         migratedFromRegion: 'ru',
         migratedAtMs: nowMs,
       };
@@ -6349,14 +6461,24 @@ Deno.serve(async (request) => {
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
-      const [playerFullRes, { data: existingSave }] = await Promise.all([
-        db
-          .from('players')
-          .select('is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code, first_trades_count')
-          .eq('user_id', userId)
-          .maybeSingle(),
-        db.from('saves').select('state, coins, updated_at').eq('user_id', userId).maybeSingle(),
-      ]);
+      const [playerFullRes, { data: existingSave }, { data: invitedRefsRows }, { data: myRefBindRow }] =
+        await Promise.all([
+          db
+            .from('players')
+            .select('is_banned, cheat_strikes, cheat_reason, syndicate_tag, referral_code, first_trades_count')
+            .eq('user_id', userId)
+            .maybeSingle(),
+          db.from('saves').select('state, coins, updated_at').eq('user_id', userId).maybeSingle(),
+          db
+            .from('referrals')
+            .select('invitee_user_id, qualified, inviter_reward_claimed')
+            .eq('inviter_user_id', userId),
+          db
+            .from('referrals')
+            .select('referral_code')
+            .eq('invitee_user_id', userId)
+            .maybeSingle(),
+        ]);
 
       let playerRow: {
         is_banned?: boolean | null;
@@ -6488,6 +6610,16 @@ Deno.serve(async (request) => {
         ? Math.max(180, Math.min(1800, Math.ceil((nowMs - existingUpdatedAtMs) / 1000) + 120))
         : 180;
       const authoritativeMarket = sharedServerMarket.getVerificationContext(nowMs, marketSecret, lookbackSec);
+      const serverReferralData = {
+        inviteeIds: (invitedRefsRows || []).map((r) => `tg_${r.invitee_user_id}`),
+        qualifiedInviteeIds: (invitedRefsRows || [])
+          .filter((r) => Boolean(r.qualified))
+          .map((r) => `tg_${r.invitee_user_id}`),
+        claimedInviteeIds: (invitedRefsRows || [])
+          .filter((r) => Boolean(r.inviter_reward_claimed))
+          .map((r) => `tg_${r.invitee_user_id}`),
+        boundReferralCode: typeof myRefBindRow?.referral_code === 'string' ? myRefBindRow.referral_code : null,
+      };
       const verified = sanitizeAndVerifySync({
         existingState,
         existingCoins: Array.isArray(existingSave?.coins) ? existingSave.coins : null,
@@ -6496,6 +6628,7 @@ Deno.serve(async (request) => {
         incomingCoins: coins,
         isInClan,
         serverReferralCode: typeof playerRow?.referral_code === 'string' ? playerRow.referral_code : null,
+        serverReferralData,
         nowMs,
         isAdmin: isAdminUser(userId),
         authoritativeMarket,
@@ -6575,6 +6708,16 @@ Deno.serve(async (request) => {
           .update(coreProfileUpdate)
           .eq('user_id', userId);
         if (coreUpdErr) throw coreUpdErr;
+      }
+
+      // Persist newly claimed inviter rewards back to referrals table for cross-device consistency
+      if (verified.newlyClaimedInviteeUserIds.length > 0) {
+        await db
+          .from('referrals')
+          .update({ inviter_reward_claimed: true })
+          .eq('inviter_user_id', userId)
+          .in('invitee_user_id', verified.newlyClaimedInviteeUserIds)
+          .eq('qualified', true);
       }
 
       // Mark referral qualified if invitee crossed day >= 2, trades >= 3, grossAssets >= 150

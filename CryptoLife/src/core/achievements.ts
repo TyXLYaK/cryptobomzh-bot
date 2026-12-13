@@ -20,8 +20,15 @@ import {
 
 // The cloud snapshot is for recovery only; client values never create leaderboard scores.
 export function buildSyncPayload(s: GameState, c: Coin[]): SyncPayload {
+  const compactState: GameState = {
+    ...s,
+    chatMessages: [],
+    clanChatMessages: [],
+    newsHistory: Array.isArray(s.newsHistory) ? s.newsHistory.slice(0, 10) : [],
+    tradeHistory: Array.isArray(s.tradeHistory) ? s.tradeHistory.slice(0, 30) : [],
+  };
   return {
-    state: s,
+    state: compactState,
     coins: c.map((x) => ({
       id: x.id,
       price: x.price,
