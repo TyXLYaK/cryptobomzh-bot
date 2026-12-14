@@ -11,14 +11,14 @@ describe('Boost Vault (Склад бустов) — routing, balance & anti-chea
     const coins = createInitialCoins();
     let state = createInitialState();
     state.focus = 100;
-    state.stress = 0;
+    state.stress = 100;
     state.dailyStats.tradesToday = 5;
     state.weeklyStats = { tradesWeek: 20, jobsWeek: 0, p2pWeek: 0, minigamesWeek: 0 };
 
     const dailyRes = applyCommand(state, { type: 'claimTask', taskId: 'dt_trades', nowMs }, { coins });
     expect(dailyRes.ok).toBe(true);
     expect(dailyRes.state.focus).toBe(100);
-    expect(dailyRes.state.stress).toBe(0);
+    expect(dailyRes.state.stress).toBe(100);
     expect(dailyRes.state.boostVault?.energyPool).toBe(12);
     expect(dailyRes.state.boostVault?.antistressPool).toBe(6);
 
@@ -65,7 +65,7 @@ describe('Boost Vault (Склад бустов) — routing, balance & anti-chea
     const coins = createInitialCoins();
     let state = createInitialState();
     state.focus = 100;
-    state.stress = 0;
+    state.stress = 100;
     state.boostVault = normalizeBoostVault(
       {
         energyPool: 120,
@@ -78,9 +78,16 @@ describe('Boost Vault (Склад бустов) — routing, balance & anti-chea
       nowMs
     );
 
-    // Blocked when full energy / 0 stress
+    // Blocked when full energy / full calm
     expect(applyCommand(state, { type: 'useVaultEnergy', nowMs }, { coins }).ok).toBe(false);
     expect(applyCommand(state, { type: 'useVaultAntistress', nowMs }, { coins }).ok).toBe(false);
+
+    // Exact partial calm withdrawal: 88/100 only uses 12 calm, keeping 88 in vault
+    const partialCalm = applyCommand({ ...state, stress: 88 }, { type: 'useVaultAntistress', nowMs }, { coins });
+    expect(partialCalm.ok).toBe(true);
+    expect(partialCalm.state.stress).toBe(100);
+    expect(partialCalm.state.boostVault?.antistressPool).toBe(88);
+    expect(partialCalm.state.boostVault?.dailyStressUsed).toBe(12);
 
     // Exact partial withdrawal: 88/100 only uses 12 energy, keeping 108 in vault
     state.focus = 88;

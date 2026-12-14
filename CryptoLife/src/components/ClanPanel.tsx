@@ -36,6 +36,7 @@ import {
   CLAN_ROLE_ICON_CHOICES,
   CLAN_ROLE_LIMITS,
   CLAN_UPGRADES,
+  CLAN_WEEKLY_CONTRACTS,
   getClanMaxMembers,
   I18N,
 } from '../data/gameData';
@@ -47,6 +48,8 @@ import type {
   ClanRoleId,
   ClanRoleLabels,
   ClanSubtab,
+  ClanWeeklyContractId,
+  ClanWeeklyContractsProgress,
   Coin,
   CustomSyndicate,
   GameState,
@@ -64,6 +67,7 @@ import {
   getClanRoleIcon,
   getClanRoleLabel,
   getClanRoster,
+  getMsUntilNextWeek,
   getPlayerClanRole,
   getPlayerClanRoleId,
   getPlayerSyndicateInfo,
@@ -86,6 +90,7 @@ interface ClanPanelProps {
   liveClans?: RemoteClan[] | null;
   liveRoster?: RemoteClanMember[] | null;
   clanCapacityInfo?: ClanCapacityInfo | null;
+  weeklyContracts?: ClanWeeklyContractsProgress | null;
   clanInvites?: ClanInviteRow[];
   creatingClan?: boolean;
   joiningTag?: string | null;
@@ -93,6 +98,7 @@ interface ClanPanelProps {
   onLeaveSyndicate: () => void;
   onCreateSyndicate: (tag: string, name: string, icon: string, motto?: string) => Promise<boolean> | boolean | void;
   onContributeClan: (amountUsd: number) => void;
+  onClaimWeeklyContract?: (contractId: ClanWeeklyContractId) => Promise<boolean> | void;
   onBuyClanUpgrade: (upgradeId: string) => void;
   onResetClanResearch?: () => void;
   onSendGlobalClanRecruitment?: (customText: string) => boolean;
@@ -127,6 +133,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   liveClans,
   liveRoster,
   clanCapacityInfo,
+  weeklyContracts,
   clanInvites = [],
   creatingClan = false,
   joiningTag = null,
@@ -134,6 +141,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   onLeaveSyndicate,
   onCreateSyndicate,
   onContributeClan,
+  onClaimWeeklyContract,
   onBuyClanUpgrade,
   onResetClanResearch,
   onSendGlobalClanRecruitment,
@@ -185,6 +193,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   // Clan Research Tree UI state
   const [selectedBranch, setSelectedBranch] = useState<ClanResearchBranchId>('trading');
   const [confirmResetResearchOpen, setConfirmResetResearchOpen] = useState(false);
+  const [claimingContractId, setClaimingContractId] = useState<ClanWeeklyContractId | null>(null);
 
   // Global Chat Recruitment UI state
   const [recruitTextDraft, setRecruitTextDraft] = useState('');
@@ -1046,6 +1055,139 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Block 2.5: Shared Weekly Clan Contracts */}
+            {(() => {
+              const wc = weeklyContracts || {
+                weekKey: '',
+                trades: 0,
+                minigames: 0,
+                treasuryUsd: 0,
+                completedIds: [],
+                claimedContractIds: [],
+              };
+              const weekResetLabel = formatDurationHhMmSs(getMsUntilNextWeek(nowMs), state.lang);
+              const doneCount = CLAN_WEEKLY_CONTRACTS.filter((c) => Number(wc[c.metric] || 0) >= c.target).length;
+              return (
+                <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="font-bold text-xs text-white truncate">
+                        {isEn ? 'Weekly Contracts' : 'Контракты недели'}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-[10px] font-mono-num font-bold text-amber-300 whitespace-nowrap">
+                        {doneCount}/{CLAN_WEEKLY_CONTRACTS.length}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono-num text-slate-400 flex items-center gap-1 whitespace-nowrap shrink-0">
+                      <Clock className="w-3 h-3 text-slate-500" />
+                      {weekResetLabel}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {CLAN_WEEKLY_CONTRACTS.map((def) => {
+                      const rawVal = Number(wc[def.metric] || 0);
+                      const val = def.metric === 'treasuryUsd' ? Math.round(rawVal) : Math.floor(rawVal);
+                      const cappedVal = Math.min(def.target, val);
+                      const pct = Math.min(100, Math.round((cappedVal / def.target) * 100));
+                      const completed = rawVal >= def.target;
+                      const claimed = wc.claimedContractIds.includes(def.id);
+                      const busy = claimingContractId === def.id;
+                      const progText =
+                        def.metric === 'treasuryUsd'
+                          ? `$${cappedVal}/$${def.target}`
+                          : `${cappedVal}/${def.target}`;
+
+                      return (
+                        <div
+                          key={def.id}
+                          className={`rounded-xl bg-[#070a12] border p-2.5 space-y-1.5 ${
+                            claimed
+                              ? 'border-emerald-500/35'
+                              : completed
+                                ? 'border-amber-400/50'
+                                : 'border-slate-800/80'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-sm shrink-0">{def.icon}</span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate">
+                                  {isEn ? def.enTitle : def.ruTitle}
+                                </div>
+                                <div className="text-[10px] text-slate-400 leading-snug">
+                                  {isEn ? def.enDesc : def.ruDesc}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-mono-num font-bold text-slate-200 whitespace-nowrap shrink-0">
+                              {progText}
+                            </span>
+                          </div>
+
+                          <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                claimed
+                                  ? 'bg-emerald-400'
+                                  : completed
+                                    ? 'bg-amber-400'
+                                    : 'bg-sky-400/80'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono-num text-slate-300">
+                              <span className="text-sky-300">+{def.clanXpReward} XP</span>
+                              <span className="text-amber-300">+${def.clanTreasuryReward}</span>
+                              {'memberVaultEnergy' in def && def.memberVaultEnergy ? (
+                                <span className="text-emerald-300">+{def.memberVaultEnergy}⚡</span>
+                              ) : null}
+                              {'memberVaultStress' in def && def.memberVaultStress ? (
+                                <span className="text-purple-300">+{def.memberVaultStress}🧠</span>
+                              ) : null}
+                              <span className="text-indigo-300">+{def.memberSeasonPts} 🏆</span>
+                            </div>
+
+                            {claimed ? (
+                              <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0">
+                                <Check className="w-3 h-3" />
+                                <span>{isEn ? 'Claimed' : 'Получено'}</span>
+                              </span>
+                            ) : completed && onClaimWeeklyContract ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setClaimingContractId(def.id);
+                                  try {
+                                    await onClaimWeeklyContract(def.id);
+                                  } finally {
+                                    setClaimingContractId(null);
+                                  }
+                                }}
+                                className="min-h-[36px] px-3 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/60 text-amber-100 text-[11px] font-extrabold transition active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0"
+                              >
+                                {busy ? '...' : isEn ? 'Claim' : 'Забрать'}
+                              </button>
+                            ) : (
+                              <span className="text-[10px] font-mono-num text-slate-500 whitespace-nowrap shrink-0">
+                                {pct}%
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Block 3: Compact Global Chat Recruitment Bar */}
             {canManageResearch && onSendGlobalClanRecruitment && (

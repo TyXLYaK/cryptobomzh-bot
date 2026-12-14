@@ -9,15 +9,19 @@ import type {
   ChatMessage,
   ClanRoleId,
   ClanRoleLabels,
+  ClanWeeklyContractId,
+  ClanWeeklyContractsProgress,
   Coin,
   CopyTraderProfile,
   CustomSyndicate,
   GameState,
 } from '../types/game';
+import { normalizeBoostVault } from '../core/boostVault';
 import type { PlayerActionTarget } from '../components/Modals';
 import {
   auth,
   bindReferralRemote,
+  claimClanContractRemote,
   clearSession,
   consumeInitialAuthSave,
   contributeClanRemote,
@@ -74,6 +78,8 @@ import {
 import {
   createInitialCoins,
   createInitialState,
+  getMaxFocus,
+  getMaxStress,
   getPlayerClanRole,
   getSeasonClockState,
   hasClan,
@@ -164,6 +170,7 @@ export function useSocialSync({
   const [liveClans, setLiveClans] = useState<RemoteClan[] | null>(null);
   const [liveClanRoster, setLiveClanRoster] = useState<RemoteClanMember[] | null>(null);
   const [clanCapacityInfo, setClanCapacityInfo] = useState<ClanCapacityInfo | null>(null);
+  const [clanWeeklyContracts, setClanWeeklyContracts] = useState<ClanWeeklyContractsProgress | null>(null);
   const [clanInvites, setClanInvites] = useState<ClanInviteRow[]>([]);
   const [creatingClan, setCreatingClan] = useState(false);
   const [joiningClanTag, setJoiningClanTag] = useState<string | null>(null);
@@ -516,6 +523,7 @@ export function useSocialSync({
     setLiveAllTimeTopMeta(null);
     setLiveClanRoster(null);
     setClanCapacityInfo(null);
+    setClanWeeklyContracts(null);
     setClanInvites([]);
     setDmThreads([]);
     setDmUnreadCount(0);
@@ -1100,6 +1108,7 @@ export function useSocialSync({
       if (details.isMember === false && details.myTag === '') {
         setLiveClanRoster(null);
         setClanCapacityInfo(null);
+        setClanWeeklyContracts(null);
         updateAndSave((prev) => {
           if (!hasClan(prev)) return prev;
           return {
@@ -1124,6 +1133,7 @@ export function useSocialSync({
       }
 
       setLiveClanRoster(details.members);
+      setClanWeeklyContracts(details.weeklyContracts ?? null);
       if (details.maxMembers) {
         setClanCapacityInfo({
           maxMembers: details.maxMembers,
@@ -1859,6 +1869,7 @@ export function useSocialSync({
     if (res.ok) {
       setLiveClanRoster(null);
       setClanCapacityInfo(null);
+      setClanWeeklyContracts(null);
       if (hasPendingSync()) void flushPendingSync({ keepalive: false });
       if (hasSession()) {
         const remote = await leaveClanRemote();
@@ -1923,6 +1934,7 @@ export function useSocialSync({
     const clanTag = cur.customSyndicate.tag;
     setLiveClanRoster(null);
     setClanCapacityInfo(null);
+    setClanWeeklyContracts(null);
     updateAndSave(
       (prev) => ({
         ...prev,
@@ -2002,7 +2014,10 @@ export function useSocialSync({
         typeof remote.seasonBonusPoints === 'number'
           ? remote.seasonBonusPoints
           : prev.seasonBonusPoints + (remote.gainedSeasonPts || 0),
-      stress: typeof remote.stress === 'number' ? remote.stress : Math.max(0, prev.stress - 2),
+      stress:
+        typeof remote.stress === 'number'
+          ? Math.min(getMaxStress(prev), Math.max(0, Math.round(remote.stress)))
+          : Math.min(getMaxStress(prev), prev.stress + 2),
       ...(typeof remote.adminRevision === 'number' && Number.isFinite(remote.adminRevision)
         ? { adminRevision: Math.max(Math.floor(Number(prev.adminRevision) || 0), Math.floor(remote.adminRevision)) }
         : {}),
@@ -2019,6 +2034,86 @@ export function useSocialSync({
       void syncClanRoster(cur.customSyndicate.tag);
     }
     void fetchClans().then((list) => list && setLiveClans(list));
+  };
+
+  const handleClaimClanContract = async (contractId: ClanWeeklyContractId): Promise<boolean> => {
+    const cur = stateRef.current;
+    if (!hasClan(cur) || !hasSession()) return false;
+    if (hasPendingSync()) {
+      await flushPendingSync({ keepalive: false });
+    }
+    const remote = await claimClanContractRemote(contractId);
+    if (!remote.ok) {
+      playSfx('loss');
+      const errMsg =
+        remote.error === 'already_claimed'
+          ? cur.lang === 'en'
+            ? 'Reward already claimed this week.'
+            : 'Награда за этот контракт уже получена на этой неделе.'
+          : remote.error === 'contract_not_completed'
+            ? cur.lang === 'en'
+              ? 'Contract target not reached yet.'
+              : 'Цель кланового контракта ещё не выполнена.'
+            : cur.lang === 'en'
+              ? 'Could not claim contract reward.'
+              : 'Не удалось забрать награду контракта.';
+      notify(errMsg);
+      return false;
+    }
+
+    if (remote.weeklyContracts) {
+      setClanWeeklyContracts(remote.weeklyContracts);
+    }
+    const nowMs = Date.now();
+    playSfx('win');
+    updateAndSave((prev) => {
+      const nextVault = remote.boostVault
+        ? normalizeBoostVault(remote.boostVault, nowMs)
+        : prev.boostVault;
+      const nextFocus =
+        typeof remote.focus === 'number' && Number.isFinite(remote.focus)
+          ? Math.min(getMaxFocus(prev), Math.max(0, Math.round(remote.focus)))
+          : prev.focus;
+      const nextStress =
+        typeof remote.stress === 'number' && Number.isFinite(remote.stress)
+          ? Math.min(getMaxStress(prev), Math.max(0, Math.round(remote.stress)))
+          : prev.stress;
+      return {
+        ...prev,
+        boostVault: nextVault,
+        focus: nextFocus,
+        stress: nextStress,
+        clanXp: typeof remote.clanXp === 'number' ? remote.clanXp : prev.clanXp,
+        clanTreasury: typeof remote.clanTreasury === 'number' ? remote.clanTreasury : prev.clanTreasury,
+        seasonBonusPoints:
+          typeof remote.seasonBonusPoints === 'number'
+            ? remote.seasonBonusPoints
+            : prev.seasonBonusPoints + (remote.gainedSeasonPts || 0),
+        ...(typeof remote.adminRevision === 'number' && Number.isFinite(remote.adminRevision)
+          ? { adminRevision: Math.max(Math.floor(Number(prev.adminRevision) || 0), Math.floor(remote.adminRevision)) }
+          : {}),
+        ...(typeof remote.saveSeq === 'number' && Number.isFinite(remote.saveSeq)
+          ? { saveSeq: Math.max(Math.floor(Number(prev.saveSeq) || 0), Math.floor(remote.saveSeq)) }
+          : {}),
+      };
+    });
+
+    const parts: string[] = [];
+    if ((remote.gainedEnergy || 0) > 0) parts.push(`+${remote.gainedEnergy}⚡`);
+    if ((remote.gainedStress || 0) > 0) parts.push(`+${remote.gainedStress}🧠`);
+    if ((remote.gainedSeasonPts || 0) > 0) parts.push(`+${remote.gainedSeasonPts} 🏆`);
+    if ((remote.clanXpGain || 0) > 0) parts.push(`+${remote.clanXpGain} XP`);
+    if ((remote.clanTreasuryGain || 0) > 0) parts.push(`+$${remote.clanTreasuryGain}`);
+    notify(
+      cur.lang === 'en'
+        ? `📜 Clan Contract claimed: ${parts.join(' · ')}`
+        : `📜 Контракт клана получен: ${parts.join(' · ')}`
+    );
+    if (cur.customSyndicate?.tag) {
+      void syncClanRoster(cur.customSyndicate.tag);
+    }
+    void fetchClans().then((list) => list && setLiveClans(list));
+    return true;
   };
 
   const handleBuyClanUpgrade = async (upgradeId: string): Promise<void> => {
@@ -2589,6 +2684,7 @@ export function useSocialSync({
     liveClans,
     liveClanRoster,
     clanCapacityInfo,
+    clanWeeklyContracts,
     clanInvites,
     creatingClan,
     joiningClanTag,
@@ -2610,6 +2706,7 @@ export function useSocialSync({
     handleLeaveSyndicate,
     handleDisbandClan,
     handleContributeClan,
+    handleClaimClanContract,
     handleBuyClanUpgrade,
     handleResetClanResearch,
     handleCreateCustomSyndicate,

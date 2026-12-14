@@ -368,7 +368,7 @@ export function useSimulationLoop({
           const coin = nextCoins.find((c) => c.id === closedPos.coinId) || nextCoins[0];
           const returned = Math.max(0, closedPos.margin + pnl);
           const meaningfulMove = Math.abs(rawPricePnl) >= 0.5;
-          const stressDelta = pnl > 0 ? -3 : pnl < 0 ? 3 : 0;
+          const calmDelta = closeReasonCode === 'liq' ? -10 : pnl > 0 ? 2 : pnl < 0 ? -5 : 0;
           const tInfo = getTournamentBonusMult(s, 'futures', closedPos.coinId, tickNowMs);
           const nextUnlocked = [...s.unlockedCosmetics];
           if (meaningfulMove && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
@@ -376,7 +376,7 @@ export function useSimulationLoop({
             ...s,
             balance: Number((s.balance + returned).toFixed(2)),
             futuresPos: null,
-            stress: Math.max(0, Math.min(curMaxStress, Math.round(s.stress + stressDelta))),
+            stress: Math.max(0, Math.min(curMaxStress, Math.round(s.stress + calmDelta))),
             unlockedCosmetics: nextUnlocked,
             dailyTournamentPnl: Number((s.dailyTournamentPnl + pnl * tInfo.mult).toFixed(2)),
             seasonBonusPoints: Math.max(0, s.seasonBonusPoints + Math.round(pnl * 0.25)),
@@ -910,7 +910,7 @@ export function useSimulationLoop({
         s = {
           ...s,
           balance: Number((s.balance + doneJob.payout).toFixed(2)),
-          stress: Math.min(curMaxStress, Math.round(s.stress + doneJob.stressGain)),
+          stress: Math.max(0, Math.round(s.stress - doneJob.stressGain)),
           activeSideJob: null,
           dailyStats: { ...s.dailyStats, jobsToday: s.dailyStats.jobsToday + 1 },
           weeklyStats: {
@@ -991,7 +991,7 @@ export function useSimulationLoop({
             ...s,
             sleepSecLeft: 0,
             focus: Math.min(curMaxFocus, Math.round(s.focus + focusGain)),
-            stress: Math.max(0, Math.round(s.stress - stressRelief)),
+            stress: Math.min(curMaxStress, Math.round(s.stress + stressRelief)),
           };
           shouldPersistNow = true;
           playSfx('win');
@@ -1181,7 +1181,7 @@ export function useSimulationLoop({
           balance: nextBalance,
           debt: nextDebt,
           focus: Math.min(curMaxFocus, Math.round(s.focus + 15 + sb.dayFocusBonus)),
-          stress: Math.max(0, Math.round(s.stress - (5 + sb.dayStressRelief))),
+          stress: Math.min(curMaxStress, Math.round(s.stress + 5 + sb.dayStressRelief)),
           // Keep real-calendar-day quest stats intact across 5-minute in-game day rollovers; only reset in-game P2P order limits
           dailyStats: { ...s.dailyStats, p2pUserOrdersToday: 0 },
           p2pSellerUsedToday: {},

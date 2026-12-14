@@ -80,10 +80,10 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
             <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                 <Brain className="w-3.5 h-3.5 text-sky-400" />
-                <span>{en ? 'Stress relief' : 'Стресс'}</span>
+                <span>{en ? 'Calmness' : 'Спокойствие'}</span>
               </div>
               <div className="mt-1 text-base font-extrabold font-mono-num text-sky-300">
-                {report.stressRelief > 0 ? `-${report.stressRelief}` : en ? 'Calm' : 'Спокоен'}
+                {report.stressRelief > 0 ? `+${report.stressRelief}` : en ? 'Full' : 'Полное'}
               </div>
               <div className="text-[10px] text-slate-500 font-mono-num">
                 {report.stressAfter}/{report.maxStress}

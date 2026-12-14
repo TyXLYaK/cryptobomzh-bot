@@ -1,6 +1,12 @@
 // Клиентский слой синхронизации с backend.
 // Игра остаётся local-first: локальное сохранение главное, сервер — фон и лидерборд.
-import type { ClanRoleId, ClanRoleLabels, CoinId, CopyTraderProfile } from '../types/game';
+import type {
+  ClanRoleId,
+  ClanRoleLabels,
+  ClanWeeklyContractsProgress,
+  CoinId,
+  CopyTraderProfile,
+} from '../types/game';
 import type { AdminGrantPayload, AdminPlayerRow } from '../core/admin';
 import type { AdminTrafficSourcesResponse } from '../core/attribution';
 import type { MafiaChatChannel, MafiaRoomSummary, MafiaRoomView } from '../core/mafia';
@@ -2089,6 +2095,7 @@ export interface ClanRosterDetails {
   officerCount?: number;
   deputyLimit?: number;
   officerLimit?: number;
+  weeklyContracts?: ClanWeeklyContractsProgress;
 }
 
 export interface ClanInviteRow {
@@ -2134,6 +2141,10 @@ export async function fetchClanRosterDetails(tag: string): Promise<ClanRosterDet
     officerCount: typeof res.officerCount === 'number' ? res.officerCount : undefined,
     deputyLimit: typeof res.deputyLimit === 'number' ? res.deputyLimit : undefined,
     officerLimit: typeof res.officerLimit === 'number' ? res.officerLimit : undefined,
+    weeklyContracts:
+      res.weeklyContracts && typeof res.weeklyContracts === 'object'
+        ? (res.weeklyContracts as ClanWeeklyContractsProgress)
+        : undefined,
   };
 }
 
@@ -2241,6 +2252,28 @@ export async function researchClanRemote(
   error?: string;
 }> {
   return postClanAction('/clans/research', payload);
+}
+
+export async function claimClanContractRemote(contractId: string): Promise<{
+  ok: boolean;
+  contractId?: string;
+  clanXp?: number;
+  clanTreasury?: number;
+  clanXpGain?: number;
+  clanTreasuryGain?: number;
+  gainedEnergy?: number;
+  gainedStress?: number;
+  gainedSeasonPts?: number;
+  boostVault?: Record<string, unknown>;
+  focus?: number;
+  stress?: number;
+  seasonBonusPoints?: number;
+  weeklyContracts?: ClanWeeklyContractsProgress;
+  adminRevision?: number;
+  saveSeq?: number;
+  error?: string;
+}> {
+  return postClanAction('/clans/contracts/claim', { contractId });
 }
 
 async function postClanAction<T extends { ok?: boolean; error?: string }>(

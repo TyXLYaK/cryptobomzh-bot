@@ -76,7 +76,7 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
   const maxFocus = getMaxFocus(state);
   const maxStress = getMaxStress(state);
   const missingFocus = Math.max(0, Math.round(maxFocus - state.focus));
-  const curStress = Math.max(0, Math.round(state.stress));
+  const missingStress = Math.max(0, Math.round(maxStress - state.stress));
 
   const dailyEnergyLeft = Math.max(0, BOOST_VAULT_CAPS.dailyEnergyLimit - vault.dailyEnergyUsed);
   const dailyStressLeft = Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed);
@@ -89,7 +89,7 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
   );
   const nextStressStep = Math.min(
     BOOST_VAULT_CAPS.antistressUseStep,
-    curStress,
+    missingStress,
     vault.antistressPool,
     dailyStressLeft
   );
@@ -131,7 +131,7 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
       ? en
         ? 'Empty'
         : 'Пусто'
-      : curStress <= 0
+      : missingStress <= 0
         ? en
           ? 'Full'
           : 'Полная'
@@ -256,7 +256,7 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
                 ? en
                   ? `Exact fill up to ${maxStress}🧠`
                   : `Ровно до ${maxStress}🧠, без потерь`
-                : curStress <= 0
+                : missingStress <= 0
                   ? en
                     ? 'Calm bar is full'
                     : 'Шкала уже полная'

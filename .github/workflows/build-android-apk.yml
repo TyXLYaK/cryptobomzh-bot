@@ -72,6 +72,8 @@ jobs:
           VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
           VITE_ADSGRAM_BLOCK_ID: ${{ vars.VITE_ADSGRAM_BLOCK_ID || secrets.VITE_ADSGRAM_BLOCK_ID }}
           VITE_STORE_CHANNEL: rustore
+          VITE_RUSTORE_APP_URL: ${{ vars.VITE_RUSTORE_APP_URL || secrets.VITE_RUSTORE_APP_URL }}
+          VITE_GOOGLE_PLAY_APP_URL: ${{ vars.VITE_GOOGLE_PLAY_APP_URL || secrets.VITE_GOOGLE_PLAY_APP_URL }}
           VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
           VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
@@ -454,6 +456,8 @@ jobs:
           VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
           VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
           VITE_STORE_CHANNEL: google_play
+          VITE_RUSTORE_APP_URL: ${{ vars.VITE_RUSTORE_APP_URL || secrets.VITE_RUSTORE_APP_URL }}
+          VITE_GOOGLE_PLAY_APP_URL: ${{ vars.VITE_GOOGLE_PLAY_APP_URL || secrets.VITE_GOOGLE_PLAY_APP_URL }}
           VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
           VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}

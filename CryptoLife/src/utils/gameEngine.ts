@@ -161,7 +161,8 @@ export function createInitialState(): GameState {
     loanBorrowAmount: 50,
     loanRepayAmount: 0,
     focus: 100,
-    stress: 10,
+    stress: 90,
+    stressScaleVersion: 2,
     day: 1,
     daySecLeft: DAY_SECONDS,
     rentDaysLeft: 7,
@@ -592,13 +593,13 @@ export function getStatusModifiers(state: GameState) {
   const maxStress = 100 + sb.maxStressBonus;
   const focus = Math.max(0, Math.min(maxFocus, Math.round(Number(state.focus) || 0)));
   const stress = Math.max(0, Math.min(maxStress, Math.round(Number(state.stress) || 0)));
-  const stressPct = maxStress > 0 ? (stress / maxStress) * 100 : 100;
+  const calmPct = maxStress > 0 ? (stress / maxStress) * 100 : 0;
   const dailyEv = getActiveDailyEvent(state.day);
 
-  // Stress tiers scale proportionally with maxStress (neutral <45%, Tense 45-69%, Panicked 70-84%, Tilt >=85%)
-  const isTense = stressPct >= 45 && stressPct < 70;
-  const isPanicked = stressPct >= 70 && stressPct < 85;
-  const isTilt = stressPct >= 85;
+  // Calm/mental reserve tiers scale proportionally with maxStress (normal >55%, Tense 31-55%, Panicked 16-30%, Tilt <=15%)
+  const isTense = calmPct > 30 && calmPct <= 55;
+  const isPanicked = calmPct > 15 && calmPct <= 30;
+  const isTilt = calmPct <= 15;
   const stressTier: StressTier = isTilt ? 'tilt' : isPanicked ? 'panicked' : isTense ? 'tense' : 'normal';
 
   // Focus tiers stay at fixed low-energy thresholds so raising maxFocus adds pure safe working energy
@@ -718,7 +719,7 @@ export function getStatusModifiers(state: GameState) {
 
   const hasStressShield = Boolean(state.upgrades.stress_shield);
   const getFuturesOpenStress = (lev: number) => {
-    let add = lev >= 50 ? 5 : lev >= 25 ? 3 : 1;
+    let add = lev >= 50 ? 10 : lev >= 25 ? 7 : 4;
     if (isTilt) add += 4;
     else if (isPanicked) add += 2;
     else if (isTense) add += 1;
@@ -760,7 +761,7 @@ export function getStatusModifiers(state: GameState) {
     exhaustedFocus: isBurnout,
     highStress: isPanicked || isTilt,
     severeStress: isTilt,
-    calmStress: stressPct < 30,
+    calmStress: calmPct > 70,
   };
 }
 
@@ -1397,8 +1398,9 @@ export function getSeasonClockState(nowMs = Date.now()): SeasonClockState {
   const secLeft = Math.max(0, Math.floor((seasonLengthMs - intoSeasonMs) / 1000));
   const daysLeft = Math.floor(secLeft / 86400);
   const hoursLeft = Math.floor((secLeft % 86400) / 3600);
+  const minsLeft = Math.floor((secLeft % 3600) / 60);
   const progressPct = Math.min(100, Math.max(0, Math.round((intoSeasonMs / seasonLengthMs) * 100)));
-  return { seasonNumber, secLeft, daysLeft, hoursLeft, progressPct };
+  return { seasonNumber, secLeft, daysLeft, hoursLeft, minsLeft, progressPct };
 }
 
 const WHALE_COINS: CoinId[] = INITIAL_COINS.map((c) => c.id);

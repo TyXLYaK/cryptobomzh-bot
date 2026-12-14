@@ -274,7 +274,7 @@ describe('spot, limit & futures anti-abuse', () => {
 
   test('bank borrow/repay reject invalid or dust amounts, enforce credit cap, and block micro-repay stress wipe', () => {
     const coins = createInitialCoins();
-    const state = { ...createInitialState(), balance: 200, stress: 60 };
+    const state = { ...createInitialState(), balance: 200, stress: 40 };
 
     expect(applyCommand(state, { type: 'borrow', amount: -50 }, { coins }).ok).toBe(false);
     expect(applyCommand(state, { type: 'borrow', amount: Number.NaN }, { coins }).ok).toBe(false);
@@ -283,6 +283,7 @@ describe('spot, limit & futures anti-abuse', () => {
     const borrowed = applyCommand(state, { type: 'borrow', amount: 500 }, { coins });
     expect(borrowed.ok).toBe(true);
     expect(borrowed.state.debt).toBe(150); // home_box credit cap
+    expect(borrowed.state.stress).toBeLessThan(state.stress);
 
     // Dust repayment (< $1 while debt >= $1) rejected
     const dustRepay = applyCommand(borrowed.state, { type: 'repay', amount: 0.01 }, { coins });
@@ -298,12 +299,12 @@ describe('spot, limit & futures anti-abuse', () => {
     expect(partialRepay.ok).toBe(true);
     expect(partialRepay.state.stress).toBe(smallRepay.state.stress);
 
-    // Full debt payoff (>= $20) grants stress relief, while net stress over borrow+repay stays >= 0
+    // Full debt payoff (>= $20) restores calm reserve, while net calm over borrow+repay stays negative (cannot farm calm)
     const fullRepay = applyCommand(partialRepay.state, { type: 'repay', amount: 120 }, { coins });
     expect(fullRepay.ok).toBe(true);
     expect(fullRepay.state.debt).toBe(0);
-    expect(fullRepay.state.stress).toBeLessThan(partialRepay.state.stress);
-    expect(fullRepay.state.stress).toBeGreaterThan(state.stress);
+    expect(fullRepay.state.stress).toBeGreaterThan(partialRepay.state.stress);
+    expect(fullRepay.state.stress).toBeLessThan(state.stress);
   });
 
   test('P2P commands block risky micro-dust spam and cap risky spend to offer size', () => {
@@ -502,13 +503,49 @@ describe('save hydration & migration hardening', () => {
     expect(corrupted.state.balance).toBe(0);
     expect(corrupted.state.debt).toBe(0);
     expect(corrupted.state.focus).toBe(100);
-    expect(corrupted.state.stress).toBe(0);
+    // Legacy v3 stress=-40 clamps to 0 legacy stress -> migrates once to 100 calm reserve
+    expect(corrupted.state.stress).toBe(100);
+    expect(corrupted.state.stressScaleVersion).toBe(2);
     expect(corrupted.state.day).toBe(1);
     expect(corrupted.state.leverage).toBe(10);
     expect(corrupted.state.holdings.BTC).toBe(0);
     expect(corrupted.state.holdings.ETH).toBe(0);
     expect(corrupted.state.holdings.SOL).toBe(2.5);
     expect(corrupted.state.futuresPos).toBeNull();
+
+    // v5 stressScaleVersion=2 sanitizes negative calm reserve to 0 without inverting
+    const corruptedV5 = hydrateState({
+      version: 5,
+      state: { stress: -40, stressScaleVersion: 2 },
+    });
+    expect(corruptedV5.state.stress).toBe(0);
+    expect(corruptedV5.state.stressScaleVersion).toBe(2);
+
+    // Legacy v4 saves invert once using dynamic maxStress (starter 100 and upgraded 150) and never double-invert
+    const migratedStarter = hydrateState({ version: 4, state: { stress: 30 } });
+    expect(migratedStarter.state.stress).toBe(70);
+    expect(migratedStarter.state.stressScaleVersion).toBe(2);
+    const rehydratedStarter = hydrateState({ version: 5, state: migratedStarter.state });
+    expect(rehydratedStarter.state.stress).toBe(70);
+
+    const migratedMaxed = hydrateState({
+      version: 4,
+      state: {
+        housingId: 'home_penthouse',
+        clothingId: 'cloth_gold',
+        ownedClothingIds: ['cloth_rags', 'cloth_gold'],
+        upgrades: {
+          upg_coffee_machine: true,
+          upg_chair: true,
+          upg_dual_monitor: true,
+        },
+        stress: 40,
+      },
+    });
+    expect(migratedMaxed.state.stress).toBe(72); // upgraded maxStress=112 -> 112 - 40 = 72
+    expect(migratedMaxed.state.stressScaleVersion).toBe(2);
+    const rehydratedMaxed = hydrateState({ version: 5, state: migratedMaxed.state });
+    expect(rehydratedMaxed.state.stress).toBe(72);
 
     // Legacy social/friends migrates to referral tab
     const migratedFriends = hydrateState({
@@ -904,7 +941,8 @@ describe('secret admin grant logic & allowlists', () => {
     expect(granted.state.adminRevision).toBe(1);
     expect(granted.state.balance).toBe(5100);
     expect(granted.state.debt).toBe(0);
-    expect(granted.state.stress).toBe(0);
+    expect(granted.state.stress).toBe(100);
+    expect(granted.state.stressScaleVersion).toBe(2);
     expect(granted.state.focus).toBe(100);
     expect(granted.state.housingId).toBe('home_penthouse');
     expect(granted.state.carId).toBe('car_hyper');

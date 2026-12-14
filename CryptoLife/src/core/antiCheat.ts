@@ -719,6 +719,44 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     }
   }
 
+  // Minigame Hot Hand (every 3rd consecutive PvP win -> +15⚡ +10🧠 to Vault, +25 season pts)
+  const existingStatsObj = asObj(existing?.stats) || {};
+  const nextStatsObj = asObj(nextState.stats) || {};
+  const prevMinigameStreakRewards = Math.max(
+    0,
+    Math.floor(Number(existingStatsObj.minigameStreakRewards) || 0)
+  );
+  const nextMinigameStreakRewards = Math.max(
+    0,
+    Math.floor(Number(nextStatsObj.minigameStreakRewards) || 0)
+  );
+  const pvpMinigameGain = existing
+    ? Math.max(
+        Math.max(0, Math.floor(Number(nextStatsObj.mafiaGames) || 0) - Math.floor(Number(existingStatsObj.mafiaGames) || 0)) +
+          Math.max(0, Math.floor(Number(nextStatsObj.battleshipGames) || 0) - Math.floor(Number(existingStatsObj.battleshipGames) || 0)) +
+          Math.max(0, Math.floor(Number(nextStatsObj.raceGames) || 0) - Math.floor(Number(existingStatsObj.raceGames) || 0)),
+        Math.max(0, Math.floor(Number(nextStatsObj.seasonMinigameGames) || 0) - Math.floor(Number(existingStatsObj.seasonMinigameGames) || 0))
+      )
+    : Math.max(0, Math.floor(Number(nextStatsObj.seasonMinigameGames) || 0));
+  const maxNewStreakRewards = existing
+    ? pvpMinigameGain >= 1
+      ? Math.min(8, Math.floor((pvpMinigameGain + 2) / 3))
+      : 0
+    : Math.min(8, Math.floor(pvpMinigameGain / 3));
+  const verifiedNewStreakRewards = Math.max(
+    0,
+    Math.min(maxNewStreakRewards, nextMinigameStreakRewards - prevMinigameStreakRewards)
+  );
+  if (!isAdmin && nextMinigameStreakRewards > prevMinigameStreakRewards + maxNewStreakRewards) {
+    nextState.stats = {
+      ...nextStatsObj,
+      minigameStreakRewards: prevMinigameStreakRewards + verifiedNewStreakRewards,
+    };
+  }
+  allowedVaultEnergyGain += verifiedNewStreakRewards * 15;
+  allowedVaultStressGain += verifiedNewStreakRewards * 10;
+  const allowedStreakBonusPts = verifiedNewStreakRewards * 25;
+
   // Reconcile server-backed referral state BEFORE Boost Vault check (milestones deposit energy to Vault)
   const existingRef = asObj(existing?.referral);
   const incomingRef = asObj(nextState.referral) || {};
@@ -1348,11 +1386,13 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
           Math.round(realizedProfitBase * 0.55 + clanContribDelta * 0.25) +
             (activityDelta > 0 || prevExposed ? 60 : 15)
         );
-    const maxAllowedBonusDelta = allowedWeeklySeasonPts + allowedReferralBonusPts + tradeClanBonusAllowance;
+    const maxAllowedBonusDelta =
+      allowedWeeklySeasonPts + allowedReferralBonusPts + allowedStreakBonusPts + tradeClanBonusAllowance;
     if (bonusDelta > maxAllowedBonusDelta) {
       if (
         bonusDelta > maxAllowedBonusDelta + (!hasTradeOrExposureActivity ? 5 : 500) ||
-        (!hasTradeOrExposureActivity && bonusDelta - allowedWeeklySeasonPts - allowedReferralBonusPts > 5)
+        (!hasTradeOrExposureActivity &&
+          bonusDelta - allowedWeeklySeasonPts - allowedReferralBonusPts - allowedStreakBonusPts > 5)
       ) {
         flag('invalid_payload_values');
       }

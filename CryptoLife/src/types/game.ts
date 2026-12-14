@@ -197,7 +197,35 @@ export interface SeasonClockState {
   secLeft: number;
   daysLeft: number;
   hoursLeft: number;
+  minsLeft: number;
   progressPct: number;
+}
+
+export type ClanWeeklyContractId = 'cw_trades' | 'cw_minigames' | 'cw_treasury';
+
+export interface ClanWeeklyContractDef {
+  id: ClanWeeklyContractId;
+  metric: 'trades' | 'minigames' | 'treasuryUsd';
+  target: number;
+  icon: string;
+  ruTitle: string;
+  enTitle: string;
+  ruDesc: string;
+  enDesc: string;
+  clanXpReward: number;
+  clanTreasuryReward: number;
+  memberVaultEnergy?: number;
+  memberVaultStress?: number;
+  memberSeasonPts: number;
+}
+
+export interface ClanWeeklyContractsProgress {
+  weekKey: string;
+  trades: number;
+  minigames: number;
+  treasuryUsd: number;
+  completedIds: string[];
+  claimedContractIds: string[];
 }
 
 export interface Coin {
@@ -755,7 +783,10 @@ export interface GameState {
   loanBorrowAmount: number;
   loanRepayAmount: number;
   focus: number;
+  /** Calm / mental reserve counting down from maxStress (calm/full) to 0 (tilt/empty), matching focus. */
   stress: number;
+  /** 2 = reserve scale (maxStress -> 0). Missing/1 = legacy ascending scale (0 -> maxStress), auto-migrated in hydrateState. */
+  stressScaleVersion?: number;
   day: number;
   daySecLeft: number;
   rentDaysLeft: number;
@@ -811,6 +842,11 @@ export interface GameState {
     racePodiums?: number;
     raceGames?: number;
     raceMmr?: number;
+    minigameWinStreak?: number;
+    minigameBestStreak?: number;
+    minigameStreakRewards?: number;
+    seasonMinigameWins?: number;
+    seasonMinigameGames?: number;
   };
   peakNetWorth: number;
   activeSeasonNumber: number;

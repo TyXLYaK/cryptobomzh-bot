@@ -49,6 +49,7 @@ import {
 import { sharedServerMarket } from '../src/core/marketFeed';
 import { PRICE_TICK_MS } from '../src/core/world';
 import { SEASON_DAYS, SEASON_EPOCH_MS } from '../src/data/gameData';
+import { depositRewardToBoostVault } from '../src/core/boostVault';
 import {
   areAllNightActionsSubmitted,
   buildMafiaRolePool,
@@ -250,6 +251,45 @@ async function touchPlayerPresence(uid: number): Promise<void> {
   } catch {
     // non-fatal heartbeat update
   }
+}
+
+function getServerIsoWeekKey(nowMs = Date.now()): string {
+  const d = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+  const day = d.getUTCDay();
+  const diffToMon = (day + 6) % 7;
+  const mon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - diffToMon));
+  return `W-${mon.toISOString().slice(0, 10)}`;
+}
+
+const CLAN_WEEKLY_CONTRACT_DEFS = [
+  { id: 'cw_trades', metric: 'trades' as const, target: 40, clanXp: 120, clanTreasury: 150, energy: 20, stress: 0, pts: 20 },
+  { id: 'cw_minigames', metric: 'minigames' as const, target: 12, clanXp: 140, clanTreasury: 180, energy: 0, stress: 15, pts: 30 },
+  { id: 'cw_treasury', metric: 'treasuryUsd' as const, target: 500, clanXp: 160, clanTreasury: 250, energy: 15, stress: 10, pts: 35 },
+] as const;
+
+function normalizeClanWeeklyContracts(raw: unknown, weekKey = getServerIsoWeekKey()): {
+  weekKey: string;
+  trades: number;
+  minigames: number;
+  treasuryUsd: number;
+  completedIds: string[];
+} {
+  const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  if (!rec || rec.weekKey !== weekKey) {
+    return { weekKey, trades: 0, minigames: 0, treasuryUsd: 0, completedIds: [] };
+  }
+  const completedSet = new Set(
+    Array.isArray(rec.completedIds)
+      ? rec.completedIds.filter((x): x is string => typeof x === 'string' && /^cw_[a-z_]+$/.test(x))
+      : []
+  );
+  return {
+    weekKey,
+    trades: Math.max(0, Math.floor(Number(rec.trades) || 0)),
+    minigames: Math.max(0, Math.floor(Number(rec.minigames) || 0)),
+    treasuryUsd: Math.max(0, Math.round((Number(rec.treasuryUsd) || 0) * 100) / 100),
+    completedIds: Array.from(completedSet),
+  };
 }
 import type { CoinId, CopyTraderRecentTrade, CopyTraderStyle, GameState } from '../src/types/game';
 
@@ -1563,23 +1603,50 @@ const server = Bun.serve({
             );
           }
 
-          // Persist legitimate profitable-trade Clan XP gains onto the clan row so XP never rolls back on leave
+          // Persist legitimate profitable-trade Clan XP & weekly clan contract progress onto the clan row
           if (verified.syndicateTag && existingState && typeof existingState === 'object') {
             const prevClanXp = Math.max(0, Math.round(Number((existingState as Record<string, unknown>).clanXp) || 0));
             const nextClanXp = Math.max(0, Math.round(Number(verified.verifiedState.clanXp) || 0));
             const prevContrib = Math.max(0, Number((existingState as Record<string, unknown>).clanContribTotal) || 0);
             const nextContrib = Math.max(0, Number(verified.verifiedState.clanContribTotal) || 0);
-            const prevTrades = Math.max(
-              0,
-              Number(((existingState as Record<string, unknown>).stats as Record<string, unknown> | undefined)?.tradesCount) || 0
-            );
+            const prevStatsRec = ((existingState as Record<string, unknown>).stats || {}) as Record<string, unknown>;
+            const nextStatsRec = (verified.verifiedState.stats || {}) as Record<string, unknown>;
+            const prevTrades = Math.max(0, Math.trunc(Number(prevStatsRec.tradesCount) || 0));
             const nextTrades = Math.max(0, Math.trunc(Number(verified.tradesCount) || 0));
-            if (nextTrades > prevTrades && nextContrib <= prevContrib && nextClanXp > prevClanXp) {
-              const tradeXpDelta = Math.min(80, nextClanXp - prevClanXp);
-              await tx.query(`update clans set clan_xp = clan_xp + $2 where tag = $1`, [
-                verified.syndicateTag,
-                tradeXpDelta,
-              ]);
+            const tradesGain = Math.max(0, Math.min(40, nextTrades - prevTrades));
+            const prevMiniWins =
+              Math.max(0, Math.trunc(Number(prevStatsRec.mafiaWins) || 0)) +
+              Math.max(0, Math.trunc(Number(prevStatsRec.battleshipWins) || 0)) +
+              Math.max(0, Math.trunc(Number(prevStatsRec.raceWins) || 0));
+            const nextMiniWins =
+              Math.max(0, Math.trunc(Number(nextStatsRec.mafiaWins) || 0)) +
+              Math.max(0, Math.trunc(Number(nextStatsRec.battleshipWins) || 0)) +
+              Math.max(0, Math.trunc(Number(nextStatsRec.raceWins) || 0));
+            const miniWinsGain = Math.max(0, Math.min(10, nextMiniWins - prevMiniWins));
+
+            const tradeXpDelta =
+              tradesGain > 0 && nextContrib <= prevContrib && nextClanXp > prevClanXp
+                ? Math.min(80, nextClanXp - prevClanXp)
+                : 0;
+
+            if (tradeXpDelta > 0 || tradesGain > 0 || miniWinsGain > 0) {
+              const clanWcRes = await tx.query<{ weekly_contracts: unknown }>(
+                `select weekly_contracts from clans where tag = $1`,
+                [verified.syndicateTag]
+              );
+              if (clanWcRes.rows[0]) {
+                const curWeekKey = getServerIsoWeekKey();
+                const wc = normalizeClanWeeklyContracts(clanWcRes.rows[0].weekly_contracts, curWeekKey);
+                wc.trades += tradesGain;
+                wc.minigames += miniWinsGain;
+                await tx.query(
+                  `update clans
+                   set clan_xp = clan_xp + $2,
+                       weekly_contracts = $3::jsonb
+                   where tag = $1`,
+                  [verified.syndicateTag, tradeXpDelta, JSON.stringify(wc)]
+                );
+              }
             }
           }
         });
@@ -3007,8 +3074,9 @@ const server = Bun.serve({
           member_roles: unknown;
           clan_xp: number;
           treasury_usd: number;
+          weekly_contracts: unknown;
         }>(
-          `select founder_user_id, founder_name, motto, icon, role_labels, member_roles, clan_xp, treasury_usd from clans where tag = $1`,
+          `select founder_user_id, founder_name, motto, icon, role_labels, member_roles, clan_xp, treasury_usd, weekly_contracts from clans where tag = $1`,
           [clanTag]
         );
         const clanInfo = clanInfoRes.rows[0];
@@ -3086,6 +3154,16 @@ const server = Bun.serve({
         const maxMembers = getClanMaxMembers(clanLevel);
         const isMember = myTag === clanTag;
         const myRole = isMember ? getMemberRoleFromClan(founderId, memberRoles, String(uid)) : undefined;
+        const curWeekKey = getServerIsoWeekKey(nowMs);
+        const wc = normalizeClanWeeklyContracts(clanInfo?.weekly_contracts, curWeekKey);
+        let claimedContractIds: string[] = [];
+        if (isMember) {
+          const claimRes = await db.query<{ contract_id: string }>(
+            `select contract_id from clan_contract_claims where user_id = $1 and week_key = $2`,
+            [uid, curWeekKey]
+          );
+          claimedContractIds = claimRes.rows.map((r) => String(r.contract_id));
+        }
 
         return sendJson({
           members,
@@ -3105,6 +3183,10 @@ const server = Bun.serve({
           officerCount,
           deputyLimit: CLAN_ROLE_LIMITS.deputy,
           officerLimit: CLAN_ROLE_LIMITS.officer,
+          weeklyContracts: {
+            ...wc,
+            claimedContractIds,
+          },
         });
       }
 
@@ -3472,13 +3554,25 @@ const server = Bun.serve({
             return { ok: false as const, error: 'insufficient_balance' };
           }
 
+          const curWeekKey = getServerIsoWeekKey();
+          const curClanRes = await tx.query<{ weekly_contracts: unknown }>(
+            `select weekly_contracts from clans where tag = $1`,
+            [clanTag]
+          );
+          if (!curClanRes.rows[0]) {
+            return { ok: false as const, error: 'clan_not_found' };
+          }
+          const nextWc = normalizeClanWeeklyContracts(curClanRes.rows[0].weekly_contracts, curWeekKey);
+          nextWc.treasuryUsd = Math.round((nextWc.treasuryUsd + amt) * 100) / 100;
+
           const updClan = await tx.query<{ clan_xp: number; treasury_usd: number }>(
             `update clans
              set clan_xp = clan_xp + $2,
-                 treasury_usd = round((treasury_usd + $3)::numeric, 2)::double precision
+                 treasury_usd = round((treasury_usd + $3)::numeric, 2)::double precision,
+                 weekly_contracts = $4::jsonb
              where tag = $1
              returning clan_xp, treasury_usd`,
-            [clanTag, gainedXp, amt]
+            [clanTag, gainedXp, amt, JSON.stringify(nextWc)]
           );
           if (!updClan.rows[0]) {
             return { ok: false as const, error: 'clan_not_found' };
@@ -3487,7 +3581,11 @@ const server = Bun.serve({
           const nextBalance = Math.max(0, Math.round((curBal - amt) * 100) / 100);
           const nextContrib = Math.round((Math.max(0, Number(snap.clanContribTotal || 0)) + amt) * 100) / 100;
           const nextBonusPts = Math.max(0, Math.round(Number(snap.seasonBonusPoints || 0))) + gainedSeasonPts;
-          const nextStress = Math.max(0, Math.round(Number(snap.stress || 0)) - 2);
+          const curStress = Math.round(Number(snap.stress ?? (snap.stressScaleVersion === 2 ? 90 : 0)));
+          const nextStress =
+            snap.stressScaleVersion === 2
+              ? Math.min(300, Math.max(0, curStress + 2))
+              : Math.max(0, curStress - 2);
           const nextClanXp = Math.max(0, Math.round(Number(updClan.rows[0].clan_xp || 0)));
           const nextClanTreasury = Math.max(0, Math.round(Number(updClan.rows[0].treasury_usd || 0) * 100) / 100);
 
@@ -3528,6 +3626,154 @@ const server = Bun.serve({
 
         if (!out.ok) {
           return sendJson({ ok: false, error: out.error }, out.error === 'clan_not_found' ? 404 : 400);
+        }
+        return sendJson(out);
+      }
+
+      if (path === '/api/clans/contracts/claim' && req.method === 'POST') {
+        const uid = authUserId(req);
+        if (!uid) return sendJson({ ok: false, error: 'unauthorized' }, 401);
+        const body = await readJson(req, 1_024);
+        const contractId = typeof body?.contractId === 'string' ? body.contractId.trim() : '';
+        const def = CLAN_WEEKLY_CONTRACT_DEFS.find((c) => c.id === contractId);
+        if (!def) {
+          return sendJson({ ok: false, error: 'invalid_contract' }, 400);
+        }
+
+        const meRes = await db.query<{ syndicate_tag: string | null; is_banned: boolean }>(
+          `select syndicate_tag, is_banned from players where user_id = $1`,
+          [uid]
+        );
+        if (meRes.rows[0]?.is_banned) return sendJson({ ok: false, error: 'account_banned' }, 403);
+        const clanTag = (meRes.rows[0]?.syndicate_tag || '').trim().toUpperCase().slice(0, 4);
+        if (!clanTag) return sendJson({ ok: false, error: 'not_in_clan' }, 403);
+
+        const nowMs = Date.now();
+        const curWeekKey = getServerIsoWeekKey(nowMs);
+
+        const out = await withTransaction(async (tx) => {
+          const cRes = await tx.query<{
+            clan_xp: number;
+            treasury_usd: number;
+            weekly_contracts: unknown;
+          }>(`select clan_xp, treasury_usd, weekly_contracts from clans where tag = $1`, [clanTag]);
+          const clanRow = cRes.rows[0];
+          if (!clanRow) return { ok: false as const, status: 404, error: 'clan_not_found' };
+
+          const wc = normalizeClanWeeklyContracts(clanRow.weekly_contracts, curWeekKey);
+          const progressVal = Number(wc[def.metric] || 0);
+          if (progressVal < def.target) {
+            return { ok: false as const, status: 400, error: 'contract_not_completed' };
+          }
+
+          const existingClaim = await tx.query<{ id: number }>(
+            `select id from clan_contract_claims where user_id = $1 and week_key = $2 and contract_id = $3`,
+            [uid, curWeekKey, def.id]
+          );
+          if (existingClaim.rows[0]) {
+            return { ok: false as const, status: 409, error: 'already_claimed' };
+          }
+
+          await tx.query(
+            `insert into clan_contract_claims (clan_tag, user_id, week_key, contract_id)
+             values ($1, $2, $3, $4)`,
+            [clanTag, uid, curWeekKey, def.id]
+          );
+
+          const saveRes = await tx.query<{ state: Record<string, unknown> | null }>(
+            `select state from saves where user_id = $1`,
+            [uid]
+          );
+          const snap = saveRes.rows[0]?.state;
+          if (!snap || typeof snap !== 'object') {
+            return { ok: false as const, status: 400, error: 'save_not_found' };
+          }
+
+          let nextClanXp = Math.max(0, Math.round(Number(clanRow.clan_xp ?? 100)));
+          let nextClanTreasury = Math.max(0, Math.round(Number(clanRow.treasury_usd ?? 50) * 100) / 100);
+          let clanXpGain = 0;
+          let clanTreasuryGain = 0;
+          if (!wc.completedIds.includes(def.id)) {
+            wc.completedIds.push(def.id);
+            clanXpGain = def.clanXp;
+            clanTreasuryGain = def.clanTreasury;
+            nextClanXp += clanXpGain;
+            nextClanTreasury = Math.round((nextClanTreasury + clanTreasuryGain) * 100) / 100;
+          }
+
+          await tx.query(
+            `update clans
+             set clan_xp = $2,
+                 treasury_usd = $3,
+                 weekly_contracts = $4::jsonb
+             where tag = $1`,
+            [clanTag, nextClanXp, nextClanTreasury, JSON.stringify(wc)]
+          );
+
+          const dep = depositRewardToBoostVault(
+            snap.boostVault as GameState['boostVault'] | undefined,
+            { focus: def.energy, stress: def.stress > 0 ? -def.stress : 0 },
+            nowMs
+          );
+          const curFocus = Math.max(0, Math.round(Number(snap.focus ?? 100)));
+          const nextFocus =
+            dep.overflowEnergy > 0 ? Math.min(300, Math.max(0, curFocus + dep.overflowEnergy)) : curFocus;
+          const isV2 = snap.stressScaleVersion === 2;
+          const curStress = Math.round(Number(snap.stress ?? (isV2 ? 90 : 0)));
+          const nextStress =
+            dep.overflowStress > 0
+              ? isV2
+                ? Math.min(300, Math.max(0, curStress + dep.overflowStress))
+                : Math.max(0, curStress - dep.overflowStress)
+              : curStress;
+          const nextSeasonPts = Math.max(0, Math.round(Number(snap.seasonBonusPoints || 0))) + def.pts;
+          const nextAdminRev = Math.max(0, Math.floor(Number(snap.adminRevision) || 0)) + 1;
+          const nextSaveSeq = Math.max(0, Math.floor(Number(snap.saveSeq) || 0)) + 1;
+
+          const nextState = {
+            ...snap,
+            boostVault: dep.vault,
+            focus: nextFocus,
+            stress: nextStress,
+            seasonBonusPoints: nextSeasonPts,
+            clanXp: nextClanXp,
+            clanTreasury: nextClanTreasury,
+            adminRevision: nextAdminRev,
+            saveSeq: nextSaveSeq,
+          };
+          await tx.query(`update saves set state = $2::jsonb, updated_at = now() where user_id = $1`, [
+            uid,
+            JSON.stringify(nextState),
+          ]);
+
+          const claimedRes = await tx.query<{ contract_id: string }>(
+            `select contract_id from clan_contract_claims where user_id = $1 and week_key = $2`,
+            [uid, curWeekKey]
+          );
+          const claimedContractIds = claimedRes.rows.map((r) => String(r.contract_id));
+
+          return {
+            ok: true as const,
+            contractId: def.id,
+            clanXp: nextClanXp,
+            clanTreasury: nextClanTreasury,
+            clanXpGain,
+            clanTreasuryGain,
+            gainedEnergy: def.energy,
+            gainedStress: def.stress,
+            gainedSeasonPts: def.pts,
+            boostVault: dep.vault,
+            focus: nextFocus,
+            stress: nextStress,
+            seasonBonusPoints: nextSeasonPts,
+            weeklyContracts: { ...wc, claimedContractIds },
+            adminRevision: nextAdminRev,
+            saveSeq: nextSaveSeq,
+          };
+        });
+
+        if (!out.ok) {
+          return sendJson({ ok: false, error: out.error }, out.status);
         }
         return sendJson(out);
       }

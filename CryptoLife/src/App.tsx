@@ -19,6 +19,7 @@ import { getListingRoundState } from './core/listing';
 import { extractIncomingTrafficSource } from './core/attribution';
 import { buildSyncPayload, evaluateAchievements } from './core/achievements';
 import { getDonateSku, type DonateSkuDef } from './core/donate';
+import { BOOST_VAULT_CAPS, normalizeBoostVault } from './core/boostVault';
 import {
   buildBundle,
   hydrateState,
@@ -373,7 +374,13 @@ export default function App() {
   const [coins, setCoins] = useState<Coin[]>(initialData.current.coins);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [toasts, setToasts] = useState<
-    Array<{ id: number; text: string; tone: 'emerald' | 'rose' | 'amber' | 'sky' }>
+    Array<{
+      id: number;
+      text: string;
+      tone: 'emerald' | 'rose' | 'amber' | 'sky';
+      actionLabel?: string;
+      onAction?: () => void;
+    }>
   >([]);
   const [celebrationBursts, setCelebrationBursts] = useState<number[]>([]);
   const [dailyOpen, setDailyOpen] = useState(false);
@@ -507,31 +514,37 @@ export default function App() {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const notify = useCallback((msg: string) => {
-    const text = String(msg || '').trim();
-    if (!text) return;
-    const lower = text.toLowerCase();
-    const tone: 'emerald' | 'rose' | 'amber' | 'sky' =
-      /ошиб|не хватает|недостат|отклон|убыт|ликвид|банкрот|запрещ|error|failed|insufficient|liquidat|not enough|blocked|limit reached/i.test(
-        lower
-      )
-        ? 'rose'
-        : /💌|личн|сезон|стрик|⭐|pro|vip|dm|streak|season/i.test(lower)
-          ? 'amber'
-          : /\+\$|прибыл|наград|куплено|открыто|получен|забра|переехал|побед|claimed|profit|bought|unlocked|reward|won/i.test(
-                lower
-              )
-            ? 'emerald'
-            : 'sky';
-    const id = toastSeqRef.current++;
-    setToasts((prev) => {
-      const deduped = prev.filter((item) => item.text !== text);
-      return [...deduped.slice(-2), { id, text, tone }];
-    });
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3000);
-  }, []);
+  const notify = useCallback(
+    (msg: string, action?: { label: string; onAction: () => void }) => {
+      const text = String(msg || '').trim();
+      if (!text) return;
+      const lower = text.toLowerCase();
+      const tone: 'emerald' | 'rose' | 'amber' | 'sky' =
+        /ошиб|не хватает|недостат|отклон|убыт|ликвид|банкрот|запрещ|error|failed|insufficient|liquidat|not enough|blocked|limit reached/i.test(
+          lower
+        )
+          ? 'rose'
+          : /💌|личн|сезон|стрик|⭐|pro|vip|dm|streak|season/i.test(lower)
+            ? 'amber'
+            : /\+\$|прибыл|наград|куплено|открыто|получен|забра|переехал|побед|claimed|profit|bought|unlocked|reward|won/i.test(
+                  lower
+                )
+              ? 'emerald'
+              : 'sky';
+      const id = toastSeqRef.current++;
+      setToasts((prev) => {
+        const deduped = prev.filter((item) => item.text !== text);
+        return [
+          ...deduped.slice(-2),
+          { id, text, tone, actionLabel: action?.label, onAction: action?.onAction },
+        ];
+      });
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, action ? 4200 : 3000);
+    },
+    []
+  );
 
   const triggerCelebration = useCallback(() => {
     const id = celebrationSeqRef.current++;
@@ -867,6 +880,55 @@ export default function App() {
       }
       if (!res.ok && res.error === 'maxStress') {
         triggerMaxStressEffect();
+      } else if (!res.ok && res.error === 'noFocus' && res.msg) {
+        const en = before.lang === 'en';
+        const vault = normalizeBoostVault(before.boostVault);
+        const vaultCapLeft = Math.max(0, BOOST_VAULT_CAPS.dailyEnergyLimit - vault.dailyEnergyUsed);
+        const vaultStep = Math.min(BOOST_VAULT_CAPS.energyUseStep, vault.energyPool, vaultCapLeft);
+        const recoveryAction =
+          vaultStep > 0
+            ? {
+                label: en ? `⚡ +${vaultStep} Vault` : `⚡ +${vaultStep} Склад`,
+                onAction: () => {
+                  const used = applyCommand(stateRef.current, { type: 'useVaultEnergy', nowMs: Date.now() }, { coins: coinsRef.current });
+                  if (used.ok) {
+                    const nextSaved = persist(used.state, coinsRef.current, false);
+                    stateRef.current = nextSaved;
+                    setState(nextSaved);
+                    if (used.sfx) playSfx(used.sfx);
+                    if (used.msg) notify(en ? used.msg.en : used.msg.ru);
+                  } else if (used.msg) {
+                    notify(en ? used.msg.en : used.msg.ru);
+                  }
+                },
+              }
+            : !before.sleptToday && !before.activeSideJob && before.balance < 15
+              ? {
+                  label: en ? '😴 Sleep' : '😴 Поспать',
+                  onAction: () => {
+                    const slept = applyCommand(stateRef.current, { type: 'sleep' }, { coins: coinsRef.current });
+                    if (slept.ok) {
+                      const nextSaved = persist(slept.state, coinsRef.current, false);
+                      stateRef.current = nextSaved;
+                      setState(nextSaved);
+                      if (slept.sfx) playSfx(slept.sfx);
+                      if (slept.msg) notify(en ? slept.msg.en : slept.msg.ru);
+                    } else if (slept.msg) {
+                      notify(en ? slept.msg.en : slept.msg.ru);
+                    }
+                  },
+                }
+              : {
+                  label: en ? '🍔 Recover' : '🍔 Восстановиться',
+                  onAction: () => {
+                    setShopJumpRequest((prev) => ({
+                      category: 'consumables',
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
+                    handleSwitchTab('city', 'shop');
+                  },
+                };
+        notify(en ? res.msg.en : res.msg.ru, recoveryAction);
       } else if (res.msg) {
         notify(before.lang === 'en' ? res.msg.en : res.msg.ru);
       }
@@ -3060,11 +3122,10 @@ export default function App() {
         {toasts.length > 0 && (
           <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none">
             {toasts.map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
                 onClick={() => dismissToast(item.id)}
-                className={`pointer-events-auto toast-enter px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border ${
+                className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border flex items-center gap-2 ${
                   item.tone === 'rose'
                     ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
                     : item.tone === 'amber'
@@ -3074,8 +3135,21 @@ export default function App() {
                         : 'bg-slate-900/95 border-sky-400/45 text-white'
                 }`}
               >
-                {item.text}
-              </button>
+                <span>{item.text}</span>
+                {item.actionLabel && item.onAction && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      item.onAction?.();
+                      dismissToast(item.id);
+                    }}
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
+                  >
+                    {item.actionLabel}
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         )}
@@ -3103,11 +3177,10 @@ export default function App() {
         {toasts.length > 0 && (
           <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none">
             {toasts.map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
                 onClick={() => dismissToast(item.id)}
-                className={`pointer-events-auto toast-enter px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border ${
+                className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-2xl backdrop-blur-md text-center border flex items-center gap-2 ${
                   item.tone === 'rose'
                     ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
                     : item.tone === 'amber'
@@ -3117,8 +3190,21 @@ export default function App() {
                         : 'bg-slate-900/95 border-sky-400/45 text-white'
                 }`}
               >
-                {item.text}
-              </button>
+                <span>{item.text}</span>
+                {item.actionLabel && item.onAction && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      item.onAction?.();
+                      dismissToast(item.id);
+                    }}
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
+                  >
+                    {item.actionLabel}
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         )}
@@ -3220,11 +3306,10 @@ export default function App() {
           className="fixed left-1/2 -translate-x-1/2 z-[110] flex flex-col items-center gap-1.5 max-w-[92vw] pointer-events-none"
         >
           {toasts.map((item) => (
-            <button
+            <div
               key={item.id}
-              type="button"
               onClick={() => dismissToast(item.id)}
-              className={`pointer-events-auto toast-enter px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xl backdrop-blur-md text-center border transition active:scale-95 ${
+              className={`pointer-events-auto toast-enter cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xl backdrop-blur-md text-center border transition flex items-center gap-2 ${
                 item.tone === 'rose'
                   ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
                   : item.tone === 'amber'
@@ -3234,8 +3319,21 @@ export default function App() {
                       : 'bg-slate-900/95 border-sky-400/45 text-white'
               }`}
             >
-              {item.text}
-            </button>
+              <span>{item.text}</span>
+              {item.actionLabel && item.onAction && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    item.onAction?.();
+                    dismissToast(item.id);
+                  }}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
+                >
+                  {item.actionLabel}
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -3263,21 +3361,63 @@ export default function App() {
         </div>
       )}
 
-      {stressBannerVisible && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[115] pointer-events-none max-w-[92vw] w-max">
-          <div
-            key={stressShakeSeq}
-            className="stress-fade-banner px-4 py-2.5 rounded-xl bg-rose-950/95 border border-rose-400/70 text-xs sm:text-sm font-extrabold text-rose-100 shadow-2xl backdrop-blur-md text-center flex items-center gap-2"
-          >
-            <span className="shrink-0">🫨</span>
-            <span>
-              {state.lang === 'en'
-                ? 'Your hands are shaking, calm reserve hit 0 (Restore 🧠)'
-                : 'У вас трясутся руки, спокойствие на нуле (Восстановите 🧠)'}
-            </span>
+      {stressBannerVisible && (() => {
+        const vault = normalizeBoostVault(state.boostVault);
+        const vaultStressCapLeft = Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed);
+        const vaultStressStep = Math.min(
+          BOOST_VAULT_CAPS.antistressUseStep,
+          vault.antistressPool,
+          vaultStressCapLeft
+        );
+        const canSleepCheap = !state.sleptToday && !state.activeSideJob && state.balance < 15;
+        const btnLabel =
+          vaultStressStep > 0
+            ? state.lang === 'en'
+              ? `🧠 +${vaultStressStep} Vault`
+              : `🧠 +${vaultStressStep} Склад`
+            : canSleepCheap
+              ? state.lang === 'en'
+                ? '😴 Sleep'
+                : '😴 Поспать'
+              : state.lang === 'en'
+                ? '🍵 Recover'
+                : '🍵 Восстановиться';
+        return (
+          <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[115] pointer-events-auto max-w-[94vw] w-max">
+            <div
+              key={stressShakeSeq}
+              className="stress-fade-banner px-3.5 py-2 rounded-xl bg-rose-950/95 border border-rose-400/70 text-xs sm:text-sm font-extrabold text-rose-100 shadow-2xl backdrop-blur-md flex items-center gap-2.5"
+            >
+              <span className="shrink-0">🫨</span>
+              <span className="truncate">
+                {state.lang === 'en'
+                  ? 'Hands shaking · calm reserve at 0'
+                  : 'Руки трясутся · спокойствие на нуле'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStressBannerVisible(false);
+                  if (vaultStressStep > 0) {
+                    handleUseVaultAntistress();
+                  } else if (canSleepCheap) {
+                    handleSleep();
+                  } else {
+                    setShopJumpRequest((prev) => ({
+                      category: 'consumables',
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
+                    handleSwitchTab('city', 'shop');
+                  }
+                }}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold whitespace-nowrap transition active:scale-95"
+              >
+                {btnLabel}
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Floating numeric feedback popups */}
       <div className="fixed top-20 inset-x-0 z-[105] pointer-events-none">
@@ -3980,7 +4120,6 @@ export default function App() {
                     playSfx('nav');
                     updateAndSave((s) => ({ ...s, socialSubtab: sub }));
                   }}
-                  onShare={handleShareProfile}
                   onEquipCosmetic={handleEquipCosmetic}
                   onEquipMessageFrame={handleEquipMessageFrame}
                   onInspectPlayer={social.handleInspectPlayer}
@@ -4015,6 +4154,7 @@ export default function App() {
                   liveClans={social.liveClans}
                   liveRoster={social.liveClanRoster}
                   clanCapacityInfo={social.clanCapacityInfo}
+                  weeklyContracts={social.clanWeeklyContracts}
                   clanInvites={social.clanInvites}
                   creatingClan={social.creatingClan}
                   joiningTag={social.joiningClanTag}
@@ -4023,6 +4163,7 @@ export default function App() {
                   onDisbandClan={social.handleDisbandClan}
                   onCreateSyndicate={social.handleCreateCustomSyndicate}
                   onContributeClan={social.handleContributeClan}
+                  onClaimWeeklyContract={social.handleClaimClanContract}
                   onBuyClanUpgrade={social.handleBuyClanUpgrade}
                   onResetClanResearch={social.handleResetClanResearch}
                   onOpenClanChat={social.handleOpenClanChat}
@@ -4083,34 +4224,19 @@ export default function App() {
                     });
                   }}
                   onRecordMinigameResult={(game, won) => {
-                    updateAndSave((s) => ({
-                      ...s,
-                      dailyStats: {
-                        ...s.dailyStats,
-                        minigamesToday: (s.dailyStats.minigamesToday || 0) + 1,
-                      },
-                      weeklyStats: {
-                        ...(s.weeklyStats || {
-                          tradesWeek: 0,
-                          jobsWeek: 0,
-                          minigamesWeek: 0,
-                          p2pWeek: 0,
-                        }),
-                        minigamesWeek: (s.weeklyStats?.minigamesWeek || 0) + 1,
-                      },
-                      stats: {
-                        ...s.stats,
-                        mafiaGames: (s.stats.mafiaGames || 0) + (game === 'mafia' ? 1 : 0),
-                        mafiaWins: (s.stats.mafiaWins || 0) + (game === 'mafia' && won ? 1 : 0),
-                        battleshipGames:
-                          (s.stats.battleshipGames || 0) + (game === 'battleship' ? 1 : 0),
-                        battleshipWins:
-                          (s.stats.battleshipWins || 0) + (game === 'battleship' && won ? 1 : 0),
-                        battleshipBotWins:
-                          (s.stats.battleshipBotWins || 0) +
-                          (game === 'battleship_bot' && won ? 1 : 0),
-                      },
-                    }));
+                    const prevRewards = stateRef.current.stats.minigameStreakRewards || 0;
+                    const res = dispatch({
+                      type: 'recordMinigameResult',
+                      game,
+                      won,
+                      nowMs: Date.now(),
+                    });
+                    if (
+                      res.ok &&
+                      (res.state.stats.minigameStreakRewards || 0) > prevRewards
+                    ) {
+                      triggerCelebration();
+                    }
                   }}
                   onPostChatInvite={(channel, text) => {
                     social.handleSendChat(text, channel);
@@ -5058,6 +5184,10 @@ export default function App() {
             secLeft={energyWarningSecLeft}
             onBuyConsumable={(id) => {
               const res = dispatch({ type: 'buyConsumable', id });
+              if (res.ok && res.state.focus > 0) resetEnergyWarning();
+            }}
+            onUseVaultEnergy={() => {
+              const res = handleUseVaultEnergy();
               if (res.ok && res.state.focus > 0) resetEnergyWarning();
             }}
             onDeclineClose={() => {

@@ -24,7 +24,7 @@ import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
  * (переименование поля, смена единиц, перенос данных), и добавляй миграцию
  * в MIGRATIONS ниже.
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export interface SavedCoin {
   id: CoinId;
@@ -302,6 +302,11 @@ export function hydrateState(
       racePodiums: Math.max(0, Math.floor(Number(parsed.state.stats?.racePodiums) || 0)),
       raceGames: Math.max(0, Math.floor(Number(parsed.state.stats?.raceGames) || 0)),
       raceMmr: Math.max(600, Math.floor(Number(parsed.state.stats?.raceMmr) || 1000)),
+      minigameWinStreak: Math.max(0, Math.floor(Number(parsed.state.stats?.minigameWinStreak) || 0)),
+      minigameBestStreak: Math.max(0, Math.floor(Number(parsed.state.stats?.minigameBestStreak) || 0)),
+      minigameStreakRewards: Math.max(0, Math.floor(Number(parsed.state.stats?.minigameStreakRewards) || 0)),
+      seasonMinigameWins: Math.max(0, Math.floor(Number(parsed.state.stats?.seasonMinigameWins) || 0)),
+      seasonMinigameGames: Math.max(0, Math.floor(Number(parsed.state.stats?.seasonMinigameGames) || 0)),
     },
     ...(() => {
       const todayRealKey = getTodayDateKey(new Date(nowMs));
@@ -720,9 +725,20 @@ export function hydrateState(
   const maxStress = getMaxStress(merged, nowMs);
   const passiveRates = getPassiveRecoveryConfig(merged, nowMs);
   merged.focus = Math.max(0, Math.min(maxFocus, Math.round(merged.focus)));
-  merged.stress = Math.max(0, Math.min(maxStress, Math.round(merged.stress)));
+  // One-time migration from legacy ascending stress (0=calm..maxStress=tilt) to unified reserve scale (maxStress=calm..0=tilt).
+  if (parsed.state.stressScaleVersion !== 2) {
+    if (Number.isFinite(rawStress)) {
+      const clampedLegacy = Math.max(0, Math.min(maxStress, Math.round(rawStress)));
+      merged.stress = Math.max(0, Math.min(maxStress, maxStress - clampedLegacy));
+    } else {
+      merged.stress = Math.max(0, Math.min(maxStress, Math.round(baseState.stress)));
+    }
+  } else {
+    merged.stress = Math.max(0, Math.min(maxStress, Math.round(merged.stress)));
+  }
+  merged.stressScaleVersion = 2;
 
-  // Offline passive energy and stress relief while player was away
+  // Offline passive energy and calm/stress recovery while player was away
   let offlineSecTotal = 0;
   let offlineFocusGain = 0;
   let offlineStressRelief = 0;
@@ -750,7 +766,7 @@ export function hydrateState(
       merged.stress = recovered.stress;
       offlineSecTotal = offlineSec;
       offlineFocusGain = Math.max(0, recovered.focus - beforeFocus);
-      offlineStressRelief = Math.max(0, beforeStress - recovered.stress);
+      offlineStressRelief = Math.max(0, recovered.stress - beforeStress);
     }
   }
 
@@ -893,6 +909,10 @@ const MIGRATIONS: Record<number, (bundle: SavedBundle) => SavedBundle> = {
       },
     };
   },
+  // 4 -> 5: единая шкала спокойствия/стресса (maxStress -> 0, как у энергии).
+  // Само преобразование значения выполняется в hydrateState с учётом всех бонусов maxStress
+  // (жильё, авто, одежда, клан, бусты) и флага stressScaleVersion = 2.
+  4: (bundle) => bundle,
 };
 
 export type LoadStatus = 'empty' | 'ok' | 'migrated' | 'corrupt' | 'from_future' | 'tampered';

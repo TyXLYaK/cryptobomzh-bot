@@ -142,6 +142,64 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
         </button>
       </div>
 
+      {(() => {
+        const streak = Math.max(0, Math.floor(Number(state.stats.minigameWinStreak) || 0));
+        const bestStreak = Math.max(streak, Math.floor(Number(state.stats.minigameBestStreak) || 0));
+        const seasonWins = Math.max(0, Math.floor(Number(state.stats.seasonMinigameWins) || 0));
+        const seasonGames = Math.max(0, Math.floor(Number(state.stats.seasonMinigameGames) || 0));
+        const litSegments = streak === 0 ? 0 : streak % 3 === 0 ? 3 : streak % 3;
+        const arenaTier =
+          seasonWins >= 15
+            ? { icon: '💎', ru: 'Чемпион', en: 'Champion', cls: 'text-cyan-300' }
+            : seasonWins >= 8
+              ? { icon: '🥇', ru: 'Мастер', en: 'Master', cls: 'text-amber-300' }
+              : seasonWins >= 3
+                ? { icon: '🥈', ru: 'Боец', en: 'Contender', cls: 'text-slate-200' }
+                : { icon: '🥉', ru: 'Новичок', en: 'Rookie', cls: 'text-amber-600/90' };
+        return (
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2.5 text-[11px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-bold text-slate-200 truncate">
+                {isEn ? 'Hot Hand' : 'Горячая рука'}
+              </span>
+              <div className="flex items-center gap-1 shrink-0" aria-label={`${litSegments}/3`}>
+                {[0, 1, 2].map((idx) => (
+                  <span
+                    key={idx}
+                    className={`h-2 w-3.5 rounded-sm transition ${
+                      idx < litSegments
+                        ? 'bg-gradient-to-r from-amber-400 to-rose-400'
+                        : 'bg-slate-800 border border-slate-700/80'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="font-mono-num font-extrabold text-amber-300 shrink-0 whitespace-nowrap">
+                🔥{streak}
+              </span>
+              <span className="hidden sm:inline text-[10px] text-slate-400 font-mono-num whitespace-nowrap">
+                · 3W = +15⚡ +10🧠 +25pts
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 font-mono-num whitespace-nowrap">
+              <span className={`font-extrabold ${arenaTier.cls}`}>
+                {arenaTier.icon} {isEn ? arenaTier.en : arenaTier.ru}
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-slate-300 font-bold">
+                {seasonWins}/{seasonGames}W
+              </span>
+              {bestStreak >= 2 && (
+                <span className="text-[10px] text-slate-400">
+                  ({isEn ? 'Best' : 'Пик'} {bestStreak})
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Active Mini-Game Panel (individually code-split with retry + error boundary) */}
       <LazyErrorBoundary lang={state.lang} resetKey={activeGame}>
         <Suspense fallback={panelFallback}>

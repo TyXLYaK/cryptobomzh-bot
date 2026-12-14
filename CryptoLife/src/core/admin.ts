@@ -118,7 +118,8 @@ export function applyAdminGrantToSnapshot(
         balance: STARTING_BALANCE,
         debt: 0,
         focus: 100,
-        stress: 10,
+        stress: 90,
+        stressScaleVersion: 2,
         day: 1,
         daySecLeft: 180,
         rentDaysLeft: 7,
@@ -366,7 +367,8 @@ export function applyAdminGrantToSnapshot(
 
   if (payload.resetDebtAndStress) {
     base.debt = 0;
-    base.stress = 0;
+    base.stress = 100;
+    base.stressScaleVersion = 2;
     base.focus = 100;
     changed = true;
   }

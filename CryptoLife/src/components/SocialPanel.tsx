@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Trophy,
   Award,
-  Share2,
   Medal,
   Check,
   Lock,
@@ -34,7 +33,6 @@ import { hasSeasonPassPro } from '../core/donate';
 import type { Coin, GameState, SocialSubtab } from '../types/game';
 import {
   formatUsd,
-  getCareerProgress,
   getCosmeticDef,
   getLeagueProgress,
   getMessageFrameDef,
@@ -61,7 +59,6 @@ interface SocialPanelProps {
   liveClans?: RemoteClan[] | null;
   loadingLiveTop?: boolean;
   onSetSubtab: (tab: SocialSubtab) => void;
-  onShare: () => void;
   onEquipCosmetic: (cosmeticId: string) => void;
   onEquipMessageFrame?: (frameId: string) => void;
   onInspectPlayer?: (player: {
@@ -124,7 +121,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   liveClans,
   loadingLiveTop = false,
   onSetSubtab,
-  onShare,
   onEquipCosmetic,
   onEquipMessageFrame,
   onInspectPlayer,
@@ -179,9 +175,20 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
 
   const unlockedAchCount = ACHIEVEMENTS.filter((a) => Boolean(state.upgrades[`ach_${a.id}`])).length;
   const playerNetWorth = getNetWorth(state, coins);
-  const career = getCareerProgress(playerNetWorth);
 
   const seasonClock = getSeasonClockState(nowMs);
+  const seasonCountdownLabel =
+    seasonClock.daysLeft > 0
+      ? isEn
+        ? `${seasonClock.daysLeft}d ${seasonClock.hoursLeft}h`
+        : `${seasonClock.daysLeft}д ${seasonClock.hoursLeft}ч`
+      : seasonClock.hoursLeft > 0
+        ? isEn
+          ? `${seasonClock.hoursLeft}h ${seasonClock.minsLeft}m`
+          : `${seasonClock.hoursLeft}ч ${seasonClock.minsLeft}м`
+        : isEn
+          ? `${Math.max(1, seasonClock.minsLeft)}m`
+          : `${Math.max(1, seasonClock.minsLeft)}м`;
   const seasonPoints = getSeasonPoints(state, playerNetWorth);
   const league = getLeagueProgress(seasonPoints);
   const seasonRows = getSeasonLeaderboard(state, playerNetWorth, playerName, nowMs);
@@ -469,33 +476,6 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-3">
-      {/* Compact Career Strip (shown on Top & Medals so Season stays focused) */}
-      {state.socialSubtab !== 'season' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3.5 py-2.5 flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-white truncate">
-              <span>{career.current.icon}</span>
-              <span className="truncate">{isEn ? career.current.enTitle : career.current.ruTitle}</span>
-              <span className="font-mono-num text-emerald-400 shrink-0">{formatUsd(playerNetWorth, 0)}</span>
-            </div>
-            <div className="mt-1.5 h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all"
-                style={{ width: `${career.progressPct}%` }}
-              />
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onShare}
-            className="h-9 px-3 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-400/40 text-indigo-100 text-xs font-bold flex items-center gap-1.5 shrink-0 transition whitespace-nowrap"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>{t.shareBtn}</span>
-          </button>
-        </div>
-      )}
-
       {/* 3-Tab Segmented Navigation: Рейтинг, Сезон, Медали */}
       <div
         className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-3 gap-1.5"
@@ -571,8 +551,8 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                   ? `All Seasons · ${activeTotalPlayers}`
                   : `Все сезоны · ${activeTotalPlayers}`
                 : isEn
-                  ? `Season #${seasonClock.seasonNumber}`
-                  : `Сезон #${seasonClock.seasonNumber}`}
+                  ? `Season #${seasonClock.seasonNumber} · ${seasonCountdownLabel}`
+                  : `Сезон #${seasonClock.seasonNumber} · ${seasonCountdownLabel}`}
             </span>
           </div>
 

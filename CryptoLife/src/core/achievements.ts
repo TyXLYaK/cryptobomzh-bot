@@ -302,6 +302,13 @@ export function checkAndApplySeasonRollover(
     seasonPeakPoints: 0,
     seasonPassClaimedFree: [],
     seasonPassClaimedPro: [],
+    stats: {
+      ...state.stats,
+      minigameWinStreak: 0,
+      minigameStreakRewards: 0,
+      seasonMinigameWins: 0,
+      seasonMinigameGames: 0,
+    },
   };
 
   return {

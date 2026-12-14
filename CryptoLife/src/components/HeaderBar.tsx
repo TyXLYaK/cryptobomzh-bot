@@ -17,6 +17,7 @@ import {
   hasAnyVaultItems,
   normalizeBoostVault,
 } from '../core/boostVault';
+import { BALANCE } from '../core/balance';
 import type { Coin, GameState } from '../types/game';
 import {
   formatUsd,
@@ -232,7 +233,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   const focusVal = Math.max(0, Math.min(m.maxFocus, Math.round(state.focus)));
   const stressVal = Math.max(0, Math.min(m.maxStress, Math.round(state.stress)));
-  const stressReserve = Math.max(0, m.maxStress - stressVal);
   const vault = normalizeBoostVault(state.boostVault);
   const vaultTicketsCount = getTotalVaultTicketsCount(vault);
   const vaultHasItems = hasAnyVaultItems(vault);
@@ -244,18 +244,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   );
   const quickStressStep = Math.min(
     BOOST_VAULT_CAPS.antistressUseStep,
-    stressVal,
+    Math.max(0, m.maxStress - stressVal),
     vault.antistressPool,
     Math.max(0, BOOST_VAULT_CAPS.dailyStressLimit - vault.dailyStressUsed)
   );
   const focusBarPct = m.maxFocus > 0 ? Math.min(100, Math.round((focusVal / m.maxFocus) * 100)) : 0;
-  const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressReserve / m.maxStress) * 100)) : 0;
+  const stressBarPct = m.maxStress > 0 ? Math.min(100, Math.round((stressVal / m.maxStress) * 100)) : 0;
   const passiveRates = getPassiveRecoveryConfig(state);
   const secSuffix = en ? 's' : 'с';
   const displayFocusRegenSec =
     focusVal < m.maxFocus ? (focusRegenSecLeft > 0 ? focusRegenSecLeft : passiveRates.focusRegenSec) : 0;
   const displayStressReliefSec =
-    stressVal > 0 ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : passiveRates.stressReliefSec) : 0;
+    stressVal < m.maxStress ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : passiveRates.stressReliefSec) : 0;
   const displayFuturesDrainSec = state.futuresPos ? (futuresDrainSecLeft > 0 ? futuresDrainSecLeft : 20) : 0;
 
   const focusBarClass =
@@ -363,7 +363,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 <span>{focusVal}</span>
                 {displayFuturesDrainSec > 0 ? (
                   <span className="text-[9px] text-rose-300 font-semibold leading-none">
-                    -5·{displayFuturesDrainSec}{secSuffix}
+                    -{BALANCE.passive.futuresDrainFocus}·{displayFuturesDrainSec}{secSuffix}
                   </span>
                 ) : (
                   displayFocusRegenSec > 0 && (
@@ -389,10 +389,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
               >
                 <span aria-hidden="true">🧠</span>
-                <span>{stressReserve}</span>
+                <span>{stressVal}</span>
                 {displayFuturesDrainSec > 0 ? (
                   <span className="text-[9px] text-rose-300 font-semibold leading-none">
-                    -3·{displayFuturesDrainSec}{secSuffix}
+                    -{BALANCE.passive.futuresDrainStress}·{displayFuturesDrainSec}{secSuffix}
                   </span>
                 ) : (
                   displayStressReliefSec > 0 && (
@@ -715,7 +715,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
               {displayFuturesDrainSec > 0 ? (
                 <>
-                  <span className="text-rose-300 font-bold shrink-0">-5⚡</span>
+                  <span className="text-rose-300 font-bold shrink-0">-{BALANCE.passive.futuresDrainFocus}⚡</span>
                   <span className="text-rose-300/90 font-semibold shrink-0">
                     {displayFuturesDrainSec}{secSuffix}
                   </span>
@@ -769,7 +769,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                           : 'text-sky-300'
                   }`}
                 >
-                  <span>{stressReserve}</span>
+                  <span>{stressVal}</span>
                   <span className="px-[1px] text-slate-500 font-semibold">/</span>
                   <span className="text-slate-300 font-bold">{m.maxStress}</span>
                 </span>
@@ -791,7 +791,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
               {displayFuturesDrainSec > 0 ? (
                 <>
-                  <span className="text-rose-300 font-bold shrink-0">-3🧠</span>
+                  <span className="text-rose-300 font-bold shrink-0">-{BALANCE.passive.futuresDrainStress}🧠</span>
                   <span className="text-rose-300/90 font-semibold shrink-0">
                     {displayFuturesDrainSec}{secSuffix}
                   </span>

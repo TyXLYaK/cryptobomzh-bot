@@ -104,7 +104,7 @@ export function shouldShowStoreReviewPrompt(
   if (!url) return false;
   if (!state.tutorialDone) return false;
   if (state.gameOverReason) return false;
-  if (state.stress >= 75) return false;
+  if (state.stress <= 25) return false;
 
   const firstSeenAt = ensureFirstSeenTimestamp(nowMs);
   if (nowMs - firstSeenAt < MIN_INSTALL_AGE_MS) return false;

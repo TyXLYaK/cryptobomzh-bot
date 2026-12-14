@@ -183,7 +183,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                 </span>
                 <span className="text-slate-600 font-bold">·</span>
                 <span className="text-sky-300 font-extrabold whitespace-nowrap">
-                  🧠 {Math.max(0, m.maxStress - Math.round(state.stress))}/{m.maxStress}
+                  🧠 {Math.max(0, Math.min(m.maxStress, Math.round(state.stress)))}/{m.maxStress}
                 </span>
               </div>
               <button

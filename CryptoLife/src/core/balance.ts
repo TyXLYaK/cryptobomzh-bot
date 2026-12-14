@@ -92,19 +92,19 @@ export const BALANCE = {
     cash: STARTING_BALANCE,
   },
   focusCosts: {
-    spotBuy: 2,
+    spotBuy: 4,
     spotSell: 0,
-    limitOrder: 2,
-    futuresOpen: 4,
-    futuresLev25Extra: 2,
-    futuresLev50Extra: 4,
-    option30s: 3,
-    option60s: 2,
-    listingEnter: 5,
-    copyStart: 4,
-    p2pEscrow: 2,
-    p2pRisky: 3,
-    p2pOrder: 2,
+    limitOrder: 4,
+    futuresOpen: 7,
+    futuresLev25Extra: 3,
+    futuresLev50Extra: 6,
+    option30s: 6,
+    option60s: 5,
+    listingEnter: 8,
+    copyStart: 7,
+    p2pEscrow: 4,
+    p2pRisky: 6,
+    p2pOrder: 4,
   },
   spot: {
     baseFeeRate: 0.004,
@@ -167,8 +167,8 @@ export const BALANCE = {
   },
   bank: {
     loanLimit: BANK_LOAN_LIMIT,
-    borrowStress: 4,
-    repayStressRelief: 3,
+    borrowStress: 7,
+    repayStressRelief: 4,
   },
   sleep: {
     durationSec: SLEEP_DURATION_SEC,
@@ -179,20 +179,20 @@ export const BALANCE = {
     stressReliefSec: 180,
     stressReliefAmount: 1,
     futuresDrainSec: 20,
-    futuresDrainFocus: 5,
-    futuresDrainStress: 3,
+    futuresDrainFocus: 7,
+    futuresDrainStress: 5,
     futuresZeroWarningSec: 10,
   },
   sideJob: {
     maxGrossAssets: SIDE_JOB_MAX_GROSS_ASSETS,
     minFocusCost: 4,
     minPayout: 12,
-    dogwalk: { timeCostSec: 25, focusCost: 6, stressGain: 1, payout: 18 } as SideJobBalance,
-    courier: { timeCostSec: 40, focusCost: 9, stressGain: 3, payout: 30 } as SideJobBalance,
-    barista: { timeCostSec: 60, focusCost: 13, stressGain: 5, payout: 46 } as SideJobBalance,
-    promo: { timeCostSec: 85, focusCost: 17, stressGain: 7, payout: 64 } as SideJobBalance,
-    loader: { timeCostSec: 115, focusCost: 22, stressGain: 10, payout: 90 } as SideJobBalance,
-    qa_test: { timeCostSec: 150, focusCost: 26, stressGain: 13, payout: 122 } as SideJobBalance,
+    dogwalk: { timeCostSec: 25, focusCost: 9, stressGain: 3, payout: 18 } as SideJobBalance,
+    courier: { timeCostSec: 40, focusCost: 13, stressGain: 5, payout: 30 } as SideJobBalance,
+    barista: { timeCostSec: 60, focusCost: 18, stressGain: 8, payout: 46 } as SideJobBalance,
+    promo: { timeCostSec: 85, focusCost: 24, stressGain: 11, payout: 64 } as SideJobBalance,
+    loader: { timeCostSec: 115, focusCost: 30, stressGain: 15, payout: 90 } as SideJobBalance,
+    qa_test: { timeCostSec: 150, focusCost: 36, stressGain: 19, payout: 122 } as SideJobBalance,
   },
   listing: {
     roundDurationMs: 150_000,
@@ -203,6 +203,7 @@ export const BALANCE = {
     maxStakeCap: 500,
     maxNetWorthShare: 0.35,
     feeRate: 0.02,
+    entryStressByTier: { 1: 5, 2: 8, 3: 12 } as Record<1 | 2 | 3, number>,
   },
   options: {
     minStake: 10,
@@ -211,8 +212,8 @@ export const BALANCE = {
     payout30s: 1.8,
     payout60s: 1.83,
     whaleSpreadPenalty: 0.14,
-    entryStress30s: 3,
-    entryStress60s: 2,
+    entryStress30s: 6,
+    entryStress60s: 4,
   },
   copy: {
     tradeIntervalMs: 30_000,
@@ -269,17 +270,17 @@ export function stepPassiveFocusStress(
   let nextStress = Math.max(0, Math.min(stressCap, Math.round(stress)));
   let changed = false;
 
-  // Open futures drain: -5⚡ focus & +3🧠 stress every 20s
+  // Open futures drain: -7⚡ focus & -5🧠 calm every 20s
   let futuresDrainSec = 0;
   if (hasFuturesPos) {
     futuresDrainSec = prevTimers.futuresDrainSec + 1;
     if (futuresDrainSec >= cfg.futuresDrainSec) {
       futuresDrainSec = 0;
       const drainedFocus = Math.max(0, Math.round(nextFocus - cfg.futuresDrainFocus));
-      const gainedStress = Math.min(stressCap, Math.round(nextStress + cfg.futuresDrainStress));
-      if (drainedFocus !== nextFocus || gainedStress !== nextStress) changed = true;
+      const drainedStress = Math.max(0, Math.round(nextStress - cfg.futuresDrainStress));
+      if (drainedFocus !== nextFocus || drainedStress !== nextStress) changed = true;
       nextFocus = drainedFocus;
-      nextStress = gainedStress;
+      nextStress = drainedStress;
     }
   }
 
@@ -295,15 +296,15 @@ export function stepPassiveFocusStress(
     }
   }
 
-  // Passive Stress relief: baseline -1🧠 every 3 minutes (180s), accelerated by upgrades/clan/boosts
+  // Passive Calm/Stress recovery: baseline +1🧠 every 3 minutes (180s), accelerated by upgrades/clan/boosts
   let stressReliefSec = 0;
-  if (nextStress > 0) {
+  if (nextStress < stressCap) {
     stressReliefSec = prevTimers.stressReliefSec + 1;
     if (stressReliefSec >= stressReliefIntervalSec) {
       stressReliefSec = 0;
-      const relievedStress = Math.max(0, Math.round(nextStress - stressReliefStep));
-      if (relievedStress !== nextStress) changed = true;
-      nextStress = relievedStress;
+      const healedStress = Math.min(stressCap, Math.round(nextStress + stressReliefStep));
+      if (healedStress !== nextStress) changed = true;
+      nextStress = healedStress;
     }
   }
 
@@ -317,7 +318,7 @@ export function stepPassiveFocusStress(
       futuresDrainSec,
     },
     focusRegenSecLeft: nextFocus < focusCap ? Math.max(1, focusRegenIntervalSec - focusRegenSec) : 0,
-    stressReliefSecLeft: nextStress > 0 ? Math.max(1, stressReliefIntervalSec - stressReliefSec) : 0,
+    stressReliefSecLeft: nextStress < stressCap ? Math.max(1, stressReliefIntervalSec - stressReliefSec) : 0,
     futuresDrainSecLeft: hasFuturesPos ? Math.max(1, cfg.futuresDrainSec - futuresDrainSec) : 0,
   };
 }
@@ -331,7 +332,7 @@ export interface OfflineRecoveryResult {
 }
 
 /**
- * Applies passive energy and stress recovery
+ * Applies passive energy and calm/stress recovery (both counting up toward their max caps)
  * for elapsed real-world wall-clock seconds while the player was offline or backgrounded.
  */
 export function applyOfflinePassiveRecovery(
@@ -352,7 +353,7 @@ export function applyOfflinePassiveRecovery(
   const focusCap = Math.max(100, Math.min(300, Math.round(maxFocus)));
   const stressCap = Math.max(100, Math.min(300, Math.round(maxStress)));
   const clampedFocus = Math.max(0, Math.min(focusCap, Number.isFinite(focus) ? Math.round(focus) : focusCap));
-  const clampedStress = Math.max(0, Math.min(stressCap, Number.isFinite(stress) ? Math.round(stress) : 0));
+  const clampedStress = Math.max(0, Math.min(stressCap, Number.isFinite(stress) ? Math.round(stress) : stressCap));
   const safeElapsed = Math.max(0, Math.min(7 * 86_400, Math.floor(Number(elapsedSec) || 0)));
 
   const prevFocusSec = Math.max(0, Math.floor(Number(prevTimers?.focusRegenSec) || 0));
@@ -374,14 +375,14 @@ export function applyOfflinePassiveRecovery(
 
   let nextStress = clampedStress;
   let stressReliefSec = prevStressSec;
-  if (nextStress > 0 && safeElapsed > 0) {
+  if (nextStress < stressCap && safeElapsed > 0) {
     const totalStressSec = prevStressSec + safeElapsed;
     const ticks = Math.floor(totalStressSec / stressReliefIntervalSec);
     if (ticks > 0) {
-      nextStress = Math.max(0, Math.round(nextStress - ticks * stressReliefStep));
+      nextStress = Math.min(stressCap, Math.round(nextStress + ticks * stressReliefStep));
     }
-    stressReliefSec = nextStress > 0 ? totalStressSec % stressReliefIntervalSec : 0;
-  } else if (nextStress <= 0) {
+    stressReliefSec = nextStress < stressCap ? totalStressSec % stressReliefIntervalSec : 0;
+  } else if (nextStress >= stressCap) {
     stressReliefSec = 0;
   }
 
@@ -389,7 +390,7 @@ export function applyOfflinePassiveRecovery(
     focus: nextFocus,
     stress: nextStress,
     focusGained: Math.round(nextFocus - clampedFocus),
-    stressRelieved: Math.round(clampedStress - nextStress),
+    stressRelieved: Math.round(nextStress - clampedStress),
     timers: {
       focusRegenSec,
       stressReliefSec,

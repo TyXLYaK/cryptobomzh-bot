@@ -2325,41 +2325,69 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <div className="space-y-1" data-tour="market-futures-cta">
                 {(() => {
                   const notional = effectiveFutMargin * state.leverage;
-                  const liqMovePct = 90 / Math.max(1, state.leverage);
+                  const roundTripFee = notional * BALANCE.futures.takerFeeRate * 2;
+                  const liqMoveFrac = Math.max(
+                    0.005,
+                    (0.95 - 2 * state.leverage * BALANCE.futures.takerFeeRate) / Math.max(1, state.leverage)
+                  );
+                  const longLiqPrice = activeCoin.price * Math.max(0.000001, 1 - liqMoveFrac);
+                  const shortLiqPrice = activeCoin.price * (1 + liqMoveFrac);
                   const tpNum = Number(tpInput) > 0 ? Number(tpInput) : null;
                   const slNum = Number(slInput) > 0 ? Number(slInput) : null;
+                  const tpUsd = tpNum ? (effectiveFutMargin * tpNum) / 100 : null;
+                  const slUsd = slNum ? (effectiveFutMargin * slNum) / 100 : null;
                   return (
-                    <div className="flex items-center justify-between gap-1.5 px-0.5 text-[10px] font-mono-num text-slate-400">
-                      <span className="truncate">
-                        {effectiveFutMargin > 0 ? (
-                          <>
-                            <strong className="text-slate-200">{formatUsd(notional, 0)}</strong>
-                            <span className="text-indigo-300"> ({futPct}%)</span>
-                            {tpNum ? (
-                              <span className="text-emerald-300 ml-1">
-                                TP+{formatUsd((effectiveFutMargin * tpNum) / 100, 0)}
+                    <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-2 space-y-1 text-[10px] font-mono-num">
+                      <div className="flex items-center justify-between gap-2 text-slate-400">
+                        <span className="truncate">
+                          {effectiveFutMargin > 0 ? (
+                            <>
+                              <strong className="text-slate-200">{formatUsd(notional, 0)}</strong>
+                              <span className="text-indigo-300"> ({futPct}%)</span>
+                              <span className="text-slate-600"> · </span>
+                              <span>
+                                {state.lang === 'en' ? 'Fee' : 'Комис.'} -
+                                {formatUsd(roundTripFee, roundTripFee >= 10 ? 0 : 2)}
                               </span>
-                            ) : null}
-                            {slNum ? (
-                              <span className="text-rose-300 ml-1">
-                                SL-{formatUsd((effectiveFutMargin * slNum) / 100, 0)}
-                              </span>
-                            ) : null}
-                          </>
-                        ) : (
-                          <span>
-                            {state.lang === 'en' ? 'Max' : 'Макс'}: {formatUsd(maxFutMargin)}
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 flex items-center gap-1 font-mono-num whitespace-nowrap">
-                        <span className="text-amber-300 font-bold">
-                          {state.lang === 'en' ? 'Liq' : 'Ликв.'} ±{liqMovePct.toFixed(1)}%
+                            </>
+                          ) : (
+                            <span>
+                              {state.lang === 'en' ? 'Max' : 'Макс'}: {formatUsd(maxFutMargin)}
+                            </span>
+                          )}
                         </span>
-                        <span className="text-slate-600">·</span>
-                        <span className="text-emerald-300 font-bold">⚡-{futFocusCost}</span>
-                        <span className="text-sky-300 font-bold">🧠-{m.getFuturesOpenStress(state.leverage)}</span>
-                      </span>
+                        <span className="shrink-0 flex items-center gap-1 whitespace-nowrap">
+                          <span className="text-emerald-300 font-bold">⚡-{futFocusCost}</span>
+                          <span className="text-sky-300 font-bold">🧠-{m.getFuturesOpenStress(state.leverage)}</span>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="truncate text-amber-300/95 font-semibold">
+                          {state.lang === 'en' ? 'Liq' : 'Ликв.'} L {formatUsdUnit(longLiqPrice)} · S{' '}
+                          {formatUsdUnit(shortLiqPrice)}
+                        </span>
+                        <span className="shrink-0 flex items-center gap-1.5 whitespace-nowrap">
+                          {tpUsd !== null || slUsd !== null ? (
+                            <>
+                              {tpUsd !== null && (
+                                <span className="text-emerald-400 font-bold">
+                                  TP +{formatUsd(tpUsd, tpUsd >= 10 ? 0 : 2)}
+                                </span>
+                              )}
+                              {slUsd !== null && (
+                                <span className="text-rose-400 font-bold">
+                                  SL -{formatUsd(slUsd, slUsd >= 10 ? 0 : 2)}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-500">
+                              ±{(liqMoveFrac * 100).toFixed(1)}% {state.lang === 'en' ? 'move' : 'ход'}
+                            </span>
+                          )}
+                        </span>
+                      </div>
                     </div>
                   );
                 })()}
@@ -3123,6 +3151,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           return true;
         });
         const histStats = computeTraderStats(filteredHistory);
+        const allJournalStats = computeTraderStats(state.tradeHistory);
 
         return (
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
@@ -3154,40 +3183,110 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <>
                     {/* Compact Trader Summary Strip */}
                     {histStats.closedCount > 0 && (
-                      <div className="grid grid-cols-4 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] border border-slate-800/80 py-2 text-center font-mono-num">
-                        <div className="px-1">
-                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Winrate' : 'Винрейт'}</div>
-                          <div className="text-xs font-extrabold text-emerald-300">{histStats.winRatePct}%</div>
-                        </div>
-                        <div className="px-1">
-                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Net PnL' : 'Итог'}</div>
-                          <div
-                            className={`text-xs font-extrabold ${
-                              histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {histStats.totalPnl >= 0 ? '+' : ''}
-                            {formatUsd(histStats.totalPnl, 0)}
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-4 divide-x divide-slate-800/80 rounded-xl bg-[#070a12] border border-slate-800/80 py-2 text-center font-mono-num">
+                          <div className="px-1">
+                            <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Winrate' : 'Винрейт'}</div>
+                            <div className="text-xs font-extrabold text-emerald-300">{histStats.winRatePct}%</div>
+                          </div>
+                          <div className="px-1">
+                            <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Net PnL' : 'Итог'}</div>
+                            <div
+                              className={`text-xs font-extrabold ${
+                                histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {histStats.totalPnl >= 0 ? '+' : ''}
+                              {formatUsd(histStats.totalPnl, 0)}
+                            </div>
+                          </div>
+                          <div className="px-1">
+                            <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Best' : 'Лучшая'}</div>
+                            <div className="text-xs font-extrabold text-emerald-400">
+                              {histStats.bestTrade && (histStats.bestTrade.pnlUsd ?? 0) >= 0 ? '+' : ''}
+                              {formatUsd(histStats.bestTrade?.pnlUsd ?? 0, 0)}
+                            </div>
+                          </div>
+                          <div className="px-1">
+                            <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Avg' : 'Средн.'}</div>
+                            <div
+                              className={`text-xs font-extrabold ${
+                                histStats.avgPnl >= 0 ? 'text-sky-300' : 'text-rose-400'
+                              }`}
+                            >
+                              {histStats.avgPnl >= 0 ? '+' : ''}
+                              {formatUsd(histStats.avgPnl, 0)}
+                            </div>
                           </div>
                         </div>
-                        <div className="px-1">
-                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Best' : 'Лучшая'}</div>
-                          <div className="text-xs font-extrabold text-emerald-400">
-                            {histStats.bestTrade && (histStats.bestTrade.pnlUsd ?? 0) >= 0 ? '+' : ''}
-                            {formatUsd(histStats.bestTrade?.pnlUsd ?? 0, 0)}
+
+                        {(allJournalStats.spotStats.closedCount > 0 || allJournalStats.futuresStats.closedCount > 0) && (
+                          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-2 space-y-1.5 text-[11px] font-mono-num">
+                            <div className="grid grid-cols-2 divide-x divide-slate-800/80 gap-2">
+                              <div className="pr-2 flex items-center justify-between gap-1 min-w-0">
+                                <span className="text-slate-400 truncate">
+                                  {state.lang === 'en' ? 'Spot' : 'Спот'} ({allJournalStats.spotStats.closedCount})
+                                </span>
+                                <span
+                                  className={`font-bold shrink-0 ${
+                                    allJournalStats.spotStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                  }`}
+                                >
+                                  {allJournalStats.spotStats.closedCount > 0
+                                    ? `${allJournalStats.spotStats.winRatePct}% · ${
+                                        allJournalStats.spotStats.totalPnl >= 0 ? '+' : ''
+                                      }${formatUsd(allJournalStats.spotStats.totalPnl, 0)}`
+                                    : '—'}
+                                </span>
+                              </div>
+                              <div className="pl-2 flex items-center justify-between gap-1 min-w-0">
+                                <span className="text-slate-400 truncate">
+                                  {state.lang === 'en' ? 'Futures' : 'Фьючи'} ({allJournalStats.futuresStats.closedCount})
+                                </span>
+                                <span
+                                  className={`font-bold shrink-0 ${
+                                    allJournalStats.futuresStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                  }`}
+                                >
+                                  {allJournalStats.futuresStats.closedCount > 0
+                                    ? `${allJournalStats.futuresStats.winRatePct}% · ${
+                                        allJournalStats.futuresStats.totalPnl >= 0 ? '+' : ''
+                                      }${formatUsd(allJournalStats.futuresStats.totalPnl, 0)}`
+                                    : '—'}
+                                </span>
+                              </div>
+                            </div>
+
+                            {(allJournalStats.bestCoin || allJournalStats.worstCoin || allJournalStats.profitFactor > 0) && (
+                              <div className="pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0.5 text-[10px]">
+                                <div className="flex items-center gap-2 min-w-0 truncate">
+                                  {allJournalStats.bestCoin && (
+                                    <span className="text-emerald-400 font-semibold truncate">
+                                      {state.lang === 'en' ? 'Top' : 'Топ'}: {allJournalStats.bestCoin.coinId}{' '}
+                                      {allJournalStats.bestCoin.totalPnl >= 0 ? '+' : ''}
+                                      {formatUsd(allJournalStats.bestCoin.totalPnl, 0)}
+                                    </span>
+                                  )}
+                                  {allJournalStats.worstCoin && (
+                                    <span className="text-rose-400 font-semibold truncate">
+                                      {state.lang === 'en' ? 'Worst' : 'Минус'}: {allJournalStats.worstCoin.coinId}{' '}
+                                      {allJournalStats.worstCoin.totalPnl >= 0 ? '+' : ''}
+                                      {formatUsd(allJournalStats.worstCoin.totalPnl, 0)}
+                                    </span>
+                                  )}
+                                </div>
+                                {allJournalStats.profitFactor > 0 && (
+                                  <span className="text-slate-400 shrink-0">
+                                    PF{' '}
+                                    <strong className="text-slate-200">
+                                      {allJournalStats.profitFactor >= 99 ? '∞' : allJournalStats.profitFactor.toFixed(2)}
+                                    </strong>
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                        <div className="px-1">
-                          <div className="text-[10px] text-slate-400">{state.lang === 'en' ? 'Avg' : 'Средн.'}</div>
-                          <div
-                            className={`text-xs font-extrabold ${
-                              histStats.avgPnl >= 0 ? 'text-sky-300' : 'text-rose-400'
-                            }`}
-                          >
-                            {histStats.avgPnl >= 0 ? '+' : ''}
-                            {formatUsd(histStats.avgPnl, 0)}
-                          </div>
-                        </div>
+                        )}
                       </div>
                     )}
 

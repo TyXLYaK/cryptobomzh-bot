@@ -717,6 +717,90 @@ class DenoMarketEngine {
 
 const sharedServerMarket = new DenoMarketEngine();
 
+function getServerIsoWeekKey(nowMs = Date.now()): string {
+  const d = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+  const day = d.getUTCDay();
+  const diffToMon = (day + 6) % 7;
+  const mon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - diffToMon));
+  return `W-${mon.toISOString().slice(0, 10)}`;
+}
+
+const AC_CLAN_WEEKLY_CONTRACT_DEFS = [
+  { id: 'cw_trades', metric: 'trades' as const, target: 40, clanXp: 120, clanTreasury: 150, energy: 20, stress: 0, pts: 20 },
+  { id: 'cw_minigames', metric: 'minigames' as const, target: 12, clanXp: 140, clanTreasury: 180, energy: 0, stress: 15, pts: 30 },
+  { id: 'cw_treasury', metric: 'treasuryUsd' as const, target: 500, clanXp: 160, clanTreasury: 250, energy: 15, stress: 10, pts: 35 },
+] as const;
+
+function normalizeClanWeeklyContracts(raw: unknown, weekKey = getServerIsoWeekKey()): {
+  weekKey: string;
+  trades: number;
+  minigames: number;
+  treasuryUsd: number;
+  completedIds: string[];
+} {
+  const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  if (!rec || rec.weekKey !== weekKey) {
+    return { weekKey, trades: 0, minigames: 0, treasuryUsd: 0, completedIds: [] };
+  }
+  const completedSet = new Set(
+    Array.isArray(rec.completedIds)
+      ? rec.completedIds.filter((x): x is string => typeof x === 'string' && /^cw_[a-z_]+$/.test(x))
+      : []
+  );
+  return {
+    weekKey,
+    trades: Math.max(0, Math.floor(Number(rec.trades) || 0)),
+    minigames: Math.max(0, Math.floor(Number(rec.minigames) || 0)),
+    treasuryUsd: Math.max(0, Math.round((Number(rec.treasuryUsd) || 0) * 100) / 100),
+    completedIds: Array.from(completedSet),
+  };
+}
+
+function depositEnergyStressToEdgeVault(
+  rawVault: unknown,
+  energyGain: number,
+  stressReliefGain: number,
+  nowMs = Date.now()
+): {
+  vault: Record<string, unknown>;
+  overflowEnergy: number;
+  overflowStress: number;
+} {
+  const todayStr = new Date(Number.isFinite(nowMs) ? nowMs : Date.now()).toISOString().slice(0, 10);
+  const obj = rawVault && typeof rawVault === 'object' && !Array.isArray(rawVault)
+    ? (rawVault as Record<string, unknown>)
+    : {};
+  const curEn = Math.max(0, Math.min(120, Math.floor(Number(obj.energyPool) || 0)));
+  const curSt = Math.max(0, Math.min(100, Math.floor(Number(obj.antistressPool) || 0)));
+  const sameDay = String(obj.dailyUsedDate || '') === todayStr;
+  const dailyEnergyUsed = sameDay ? Math.max(0, Math.min(100, Math.floor(Number(obj.dailyEnergyUsed) || 0))) : 0;
+  const dailyStressUsed = sameDay ? Math.max(0, Math.min(80, Math.floor(Number(obj.dailyStressUsed) || 0))) : 0;
+  const tickets =
+    obj.tickets && typeof obj.tickets === 'object' && !Array.isArray(obj.tickets)
+      ? { ...(obj.tickets as Record<string, unknown>) }
+      : {};
+
+  const eGain = Math.max(0, Math.round(energyGain));
+  const storedEn = Math.min(eGain, Math.max(0, 120 - curEn));
+  const overflowEnergy = Math.max(0, eGain - storedEn);
+
+  const sGain = Math.max(0, Math.round(stressReliefGain));
+  const storedSt = Math.min(sGain, Math.max(0, 100 - curSt));
+  const overflowStress = Math.max(0, sGain - storedSt);
+
+  return {
+    vault: {
+      energyPool: curEn + storedEn,
+      antistressPool: curSt + storedSt,
+      tickets,
+      dailyUsedDate: todayStr,
+      dailyEnergyUsed,
+      dailyStressUsed,
+    },
+    overflowEnergy,
+    overflowStress,
+  };
+}
 
 type StarSkuCategory = 'avatars' | 'cosmetics' | 'boosts' | 'cash' | 'pass' | 'stars';
 type StarBoostId =
@@ -1726,7 +1810,8 @@ function applyAdminGrantToSnapshot(
         balance: 100,
         debt: 0,
         focus: 100,
-        stress: 10,
+        stress: 90,
+        stressScaleVersion: 2,
         day: 1,
         daySecLeft: 180,
         rentDaysLeft: 7,
@@ -1962,7 +2047,8 @@ function applyAdminGrantToSnapshot(
 
   if (payload.resetDebtAndStress === true) {
     base.debt = 0;
-    base.stress = 0;
+    base.stress = 100;
+    base.stressScaleVersion = 2;
     base.focus = 100;
     changed = true;
   }
@@ -2651,6 +2737,38 @@ function sanitizeAndVerifySync(input: {
     }
   }
 
+  // Minigame Hot Hand (every 3rd consecutive PvP win -> +15⚡ +10🧠 to Vault, +25 season pts)
+  const acExStatsObj = acObj(existing?.stats) || {};
+  const acInStatsObj = acObj(nextState.stats) || {};
+  const acPrevStreakRewards = Math.max(0, Math.floor(Number(acExStatsObj.minigameStreakRewards) || 0));
+  const acNextStreakRewards = Math.max(0, Math.floor(Number(acInStatsObj.minigameStreakRewards) || 0));
+  const acPvpMinigameGain = existing
+    ? Math.max(
+        Math.max(0, Math.floor(Number(acInStatsObj.mafiaGames) || 0) - Math.floor(Number(acExStatsObj.mafiaGames) || 0)) +
+          Math.max(0, Math.floor(Number(acInStatsObj.battleshipGames) || 0) - Math.floor(Number(acExStatsObj.battleshipGames) || 0)) +
+          Math.max(0, Math.floor(Number(acInStatsObj.raceGames) || 0) - Math.floor(Number(acExStatsObj.raceGames) || 0)),
+        Math.max(0, Math.floor(Number(acInStatsObj.seasonMinigameGames) || 0) - Math.floor(Number(acExStatsObj.seasonMinigameGames) || 0))
+      )
+    : Math.max(0, Math.floor(Number(acInStatsObj.seasonMinigameGames) || 0));
+  const acMaxNewStreakRewards = existing
+    ? acPvpMinigameGain >= 1
+      ? Math.min(8, Math.floor((acPvpMinigameGain + 2) / 3))
+      : 0
+    : Math.min(8, Math.floor(acPvpMinigameGain / 3));
+  const acVerifiedNewStreakRewards = Math.max(
+    0,
+    Math.min(acMaxNewStreakRewards, acNextStreakRewards - acPrevStreakRewards)
+  );
+  if (!isAdmin && acNextStreakRewards > acPrevStreakRewards + acMaxNewStreakRewards) {
+    nextState.stats = {
+      ...acInStatsObj,
+      minigameStreakRewards: acPrevStreakRewards + acVerifiedNewStreakRewards,
+    };
+  }
+  acAllowedEnergyGain += acVerifiedNewStreakRewards * 15;
+  acAllowedStressGain += acVerifiedNewStreakRewards * 10;
+  const acAllowedStreakBonusPts = acVerifiedNewStreakRewards * 25;
+
   // Reconcile server-backed referral state BEFORE Boost Vault check (milestones deposit energy to Vault)
   const existingRef = acObj(existing?.referral);
   const incomingRef = acObj(nextState.referral) || {};
@@ -3224,11 +3342,13 @@ function sanitizeAndVerifySync(input: {
           Math.round(realizedProfitBase * 0.55 + clanContribDelta * 0.25) +
             (actDelta > 0 || prevExposed ? 60 : 15)
         );
-    const maxAllowedBonusDelta = acAllowedWeeklySeasonPts + acAllowedReferralBonusPts + tradeClanBonusAllowance;
+    const maxAllowedBonusDelta =
+      acAllowedWeeklySeasonPts + acAllowedReferralBonusPts + acAllowedStreakBonusPts + tradeClanBonusAllowance;
     if (bonusDelta > maxAllowedBonusDelta) {
       if (
         bonusDelta > maxAllowedBonusDelta + (!hasTradeOrExposureAct ? 5 : 500) ||
-        (!hasTradeOrExposureAct && bonusDelta - acAllowedWeeklySeasonPts - acAllowedReferralBonusPts > 5)
+        (!hasTradeOrExposureAct &&
+          bonusDelta - acAllowedWeeklySeasonPts - acAllowedReferralBonusPts - acAllowedStreakBonusPts > 5)
       ) {
         flag('invalid_payload_values');
       }
@@ -7107,12 +7227,44 @@ Deno.serve(async (request) => {
         const nextContrib = Math.max(0, Number(verified.verifiedState.clanContribTotal || 0));
         const tradesGain = Math.max(
           0,
-          Math.trunc(Number(nextStats.tradesCount || 0)) - Math.trunc(Number(prevStats.tradesCount || 0))
+          Math.min(40, Math.trunc(Number(nextStats.tradesCount || 0)) - Math.trunc(Number(prevStats.tradesCount || 0)))
         );
+        const prevMiniWins =
+          Math.max(0, Math.trunc(Number(prevStats.mafiaWins || 0))) +
+          Math.max(0, Math.trunc(Number(prevStats.battleshipWins || 0))) +
+          Math.max(0, Math.trunc(Number(prevStats.raceWins || 0)));
+        const nextMiniWins =
+          Math.max(0, Math.trunc(Number(nextStats.mafiaWins || 0))) +
+          Math.max(0, Math.trunc(Number(nextStats.battleshipWins || 0))) +
+          Math.max(0, Math.trunc(Number(nextStats.raceWins || 0)));
+        const miniWinsGain = Math.max(0, Math.min(10, nextMiniWins - prevMiniWins));
+
         // Only credit trade-earned XP (donations go through authoritative /clans/contribute)
-        if (tradesGain > 0 && nextContrib <= prevContrib + 0.01 && nextXp > prevXp) {
-          const tradeXpDelta = Math.min(80, Math.min(tradesGain * 12, nextXp - prevXp));
-          if (tradeXpDelta > 0) {
+        const tradeXpDelta =
+          tradesGain > 0 && nextContrib <= prevContrib + 0.01 && nextXp > prevXp
+            ? Math.min(80, Math.min(tradesGain * 12, nextXp - prevXp))
+            : 0;
+
+        if (tradeXpDelta > 0 || tradesGain > 0 || miniWinsGain > 0) {
+          const { data: clanWcRow, error: clanWcErr } = await db
+            .from('clans')
+            .select('clan_xp, weekly_contracts')
+            .eq('tag', activeClanTag)
+            .maybeSingle();
+          if (!clanWcErr && clanWcRow) {
+            const curClanXp = Math.max(0, Math.round(Number(clanWcRow.clan_xp ?? 100)));
+            const curWeekKey = getServerIsoWeekKey();
+            const nextWc = normalizeClanWeeklyContracts(clanWcRow.weekly_contracts, curWeekKey);
+            nextWc.trades += tradesGain;
+            nextWc.minigames += miniWinsGain;
+            await db
+              .from('clans')
+              .update({
+                clan_xp: curClanXp + tradeXpDelta,
+                weekly_contracts: nextWc,
+              })
+              .eq('tag', activeClanTag);
+          } else if (tradeXpDelta > 0) {
             const { data: clanXpRow, error: clanXpErr } = await db
               .from('clans')
               .select('clan_xp')
@@ -9092,16 +9244,25 @@ Deno.serve(async (request) => {
 
       let { data: clanRow, error: clanRowErr } = await db
         .from('clans')
-        .select('founder_user_id, founder_name, motto, icon, role_labels, member_roles, clan_xp, treasury_usd')
+        .select('founder_user_id, founder_name, motto, icon, role_labels, member_roles, clan_xp, treasury_usd, weekly_contracts')
         .eq('tag', clanTag)
         .maybeSingle();
       if (clanRowErr) {
-        const legacyClanRow = await db
+        const { data: midClanRow, error: midErr } = await db
           .from('clans')
-          .select('founder_user_id, founder_name, motto, icon, role_labels, member_roles')
+          .select('founder_user_id, founder_name, motto, icon, role_labels, member_roles, clan_xp, treasury_usd')
           .eq('tag', clanTag)
           .maybeSingle();
-        clanRow = legacyClanRow.data as typeof clanRow;
+        if (!midErr) {
+          clanRow = midClanRow as typeof clanRow;
+        } else {
+          const legacyClanRow = await db
+            .from('clans')
+            .select('founder_user_id, founder_name, motto, icon, role_labels, member_roles')
+            .eq('tag', clanTag)
+            .maybeSingle();
+          clanRow = legacyClanRow.data as typeof clanRow;
+        }
       }
       const founderId = clanRow?.founder_user_id ? String(clanRow.founder_user_id) : '';
       const founderName = typeof clanRow?.founder_name === 'string' ? clanRow.founder_name : '';
@@ -9206,6 +9367,19 @@ Deno.serve(async (request) => {
       const myRole = isMember
         ? getMemberRoleFromClan(founderId, memberRoles, String(userId))
         : undefined;
+      const curWeekKey = getServerIsoWeekKey(nowMs);
+      const wc = normalizeClanWeeklyContracts((clanRow as Record<string, unknown> | null)?.weekly_contracts, curWeekKey);
+      let claimedContractIds: string[] = [];
+      if (isMember) {
+        const { data: claimRows, error: claimListErr } = await db
+          .from('clan_contract_claims')
+          .select('contract_id')
+          .eq('user_id', userId)
+          .eq('week_key', curWeekKey);
+        if (!claimListErr && Array.isArray(claimRows)) {
+          claimedContractIds = claimRows.map((r) => String(r.contract_id));
+        }
+      }
 
       return json(
         {
@@ -9226,6 +9400,10 @@ Deno.serve(async (request) => {
           officerCount,
           deputyLimit: CLAN_ROLE_LIMITS.deputy,
           officerLimit: CLAN_ROLE_LIMITS.officer,
+          weeklyContracts: {
+            ...wc,
+            claimedContractIds,
+          },
         },
         200,
         origin
@@ -9723,11 +9901,19 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
       }
 
-      const { data: clanRow } = await db
+      let { data: clanRow, error: clanWcSelErr } = await db
         .from('clans')
-        .select('clan_xp, treasury_usd')
+        .select('clan_xp, treasury_usd, weekly_contracts')
         .eq('tag', clanTag)
         .maybeSingle();
+      if (clanWcSelErr) {
+        const fallbackClanRow = await db
+          .from('clans')
+          .select('clan_xp, treasury_usd')
+          .eq('tag', clanTag)
+          .maybeSingle();
+        clanRow = fallbackClanRow.data as typeof clanRow;
+      }
       if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
 
       const gainedXp = Math.max(5, Math.round(amt * 0.6));
@@ -9737,14 +9923,29 @@ Deno.serve(async (request) => {
       const nextBalance = Math.max(0, Math.round((curBal - amt) * 100) / 100);
       const nextContrib = Math.round((Math.max(0, Number(snap.clanContribTotal || 0)) + amt) * 100) / 100;
       const nextBonusPts = Math.max(0, Math.round(Number(snap.seasonBonusPoints || 0))) + gainedSeasonPts;
-      const nextStress = Math.max(0, Math.round(Number(snap.stress || 0)) - 2);
+      const curStress = Math.round(Number(snap.stress ?? (snap.stressScaleVersion === 2 ? 90 : 0)));
+      const nextStress =
+        snap.stressScaleVersion === 2
+          ? Math.min(300, Math.max(0, curStress + 2))
+          : Math.max(0, curStress - 2);
       const nowIso = new Date().toISOString();
 
-      const { error: clanUpdErr } = await db
-        .from('clans')
-        .update({ clan_xp: nextClanXp, treasury_usd: nextClanTreasury })
-        .eq('tag', clanTag);
-      if (clanUpdErr) throw clanUpdErr;
+      if (!clanWcSelErr) {
+        const curWeekKey = getServerIsoWeekKey();
+        const nextWc = normalizeClanWeeklyContracts((clanRow as Record<string, unknown>).weekly_contracts, curWeekKey);
+        nextWc.treasuryUsd = Math.round((nextWc.treasuryUsd + amt) * 100) / 100;
+        const { error: clanUpdErr } = await db
+          .from('clans')
+          .update({ clan_xp: nextClanXp, treasury_usd: nextClanTreasury, weekly_contracts: nextWc })
+          .eq('tag', clanTag);
+        if (clanUpdErr) throw clanUpdErr;
+      } else {
+        const { error: clanUpdErr } = await db
+          .from('clans')
+          .update({ clan_xp: nextClanXp, treasury_usd: nextClanTreasury })
+          .eq('tag', clanTag);
+        if (clanUpdErr) throw clanUpdErr;
+      }
 
       const nextAdminRev = Math.max(0, Math.floor(Number(snap.adminRevision) || 0)) + 1;
       const nextSaveSeq = Math.max(0, Math.floor(Number(snap.saveSeq) || 0)) + 1;
@@ -9774,6 +9975,157 @@ Deno.serve(async (request) => {
           clanContribTotal: nextContrib,
           seasonBonusPoints: nextBonusPts,
           stress: nextStress,
+          adminRevision: nextAdminRev,
+          saveSeq: nextSaveSeq,
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'clans/contracts/claim' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const contractId = typeof body?.contractId === 'string' ? body.contractId.trim() : '';
+      const def = AC_CLAN_WEEKLY_CONTRACT_DEFS.find((c) => c.id === contractId);
+      if (!def) {
+        return json({ ok: false, error: 'invalid_contract' }, 400, origin);
+      }
+
+      const { data: me } = await db
+        .from('players')
+        .select('syndicate_tag, is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (me?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+      const clanTag = typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 4) : '';
+      if (!clanTag) return json({ ok: false, error: 'not_in_clan' }, 403, origin);
+
+      const { data: clanRow, error: clanWcErr } = await db
+        .from('clans')
+        .select('clan_xp, treasury_usd, weekly_contracts')
+        .eq('tag', clanTag)
+        .maybeSingle();
+      if (clanWcErr) return json({ ok: false, error: 'contracts_not_migrated' }, 503, origin);
+      if (!clanRow) return json({ ok: false, error: 'clan_not_found' }, 404, origin);
+
+      const nowMs = Date.now();
+      const curWeekKey = getServerIsoWeekKey(nowMs);
+      const wc = normalizeClanWeeklyContracts(clanRow.weekly_contracts, curWeekKey);
+      const progressVal = Number(wc[def.metric] || 0);
+      if (progressVal < def.target) {
+        return json({ ok: false, error: 'contract_not_completed' }, 400, origin);
+      }
+
+      const { data: existingClaim, error: existingClaimErr } = await db
+        .from('clan_contract_claims')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('week_key', curWeekKey)
+        .eq('contract_id', def.id)
+        .maybeSingle();
+      if (existingClaimErr) return json({ ok: false, error: 'contracts_not_migrated' }, 503, origin);
+      if (existingClaim) return json({ ok: false, error: 'already_claimed' }, 409, origin);
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const snap = saveRow?.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+        ? (saveRow.state as Record<string, unknown>)
+        : null;
+      if (!snap) return json({ ok: false, error: 'save_not_found' }, 400, origin);
+
+      const { error: insertClaimErr } = await db
+        .from('clan_contract_claims')
+        .insert({
+          clan_tag: clanTag,
+          user_id: userId,
+          week_key: curWeekKey,
+          contract_id: def.id,
+        });
+      if (insertClaimErr) {
+        if (String(insertClaimErr.code || '') === '23505') {
+          return json({ ok: false, error: 'already_claimed' }, 409, origin);
+        }
+        throw insertClaimErr;
+      }
+
+      let nextClanXp = Math.max(0, Math.round(Number(clanRow.clan_xp ?? 100)));
+      let nextClanTreasury = Math.max(0, Math.round(Number(clanRow.treasury_usd ?? 50) * 100) / 100);
+      let clanXpGain = 0;
+      let clanTreasuryGain = 0;
+      if (!wc.completedIds.includes(def.id)) {
+        wc.completedIds.push(def.id);
+        clanXpGain = def.clanXp;
+        clanTreasuryGain = def.clanTreasury;
+        nextClanXp += clanXpGain;
+        nextClanTreasury = Math.round((nextClanTreasury + clanTreasuryGain) * 100) / 100;
+      }
+
+      const { error: clanUpdErr } = await db
+        .from('clans')
+        .update({
+          clan_xp: nextClanXp,
+          treasury_usd: nextClanTreasury,
+          weekly_contracts: wc,
+        })
+        .eq('tag', clanTag);
+      if (clanUpdErr) throw clanUpdErr;
+
+      const dep = depositEnergyStressToEdgeVault(snap.boostVault, def.energy, def.stress, nowMs);
+      const curFocus = Math.max(0, Math.round(Number(snap.focus ?? 100)));
+      const nextFocus =
+        dep.overflowEnergy > 0 ? Math.min(300, Math.max(0, curFocus + dep.overflowEnergy)) : curFocus;
+      const isV2 = snap.stressScaleVersion === 2;
+      const curStress = Math.round(Number(snap.stress ?? (isV2 ? 90 : 0)));
+      const nextStress =
+        dep.overflowStress > 0
+          ? isV2
+            ? Math.min(300, Math.max(0, curStress + dep.overflowStress))
+            : Math.max(0, curStress - dep.overflowStress)
+          : curStress;
+      const nextSeasonPts = Math.max(0, Math.round(Number(snap.seasonBonusPoints || 0))) + def.pts;
+      const nextAdminRev = Math.max(0, Math.floor(Number(snap.adminRevision) || 0)) + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(snap.saveSeq) || 0)) + 1;
+      const nowIso = new Date(nowMs).toISOString();
+
+      const nextState = {
+        ...snap,
+        boostVault: dep.vault,
+        focus: nextFocus,
+        stress: nextStress,
+        seasonBonusPoints: nextSeasonPts,
+        clanXp: nextClanXp,
+        clanTreasury: nextClanTreasury,
+        adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
+      };
+      await db.from('saves').update({ state: nextState, updated_at: nowIso }).eq('user_id', userId);
+
+      const { data: claimRows } = await db
+        .from('clan_contract_claims')
+        .select('contract_id')
+        .eq('user_id', userId)
+        .eq('week_key', curWeekKey);
+      const claimedContractIds = Array.isArray(claimRows) ? claimRows.map((r) => String(r.contract_id)) : [def.id];
+
+      return json(
+        {
+          ok: true,
+          contractId: def.id,
+          clanXp: nextClanXp,
+          clanTreasury: nextClanTreasury,
+          clanXpGain,
+          clanTreasuryGain,
+          gainedEnergy: def.energy,
+          gainedStress: def.stress,
+          gainedSeasonPts: def.pts,
+          boostVault: dep.vault,
+          focus: nextFocus,
+          stress: nextStress,
+          seasonBonusPoints: nextSeasonPts,
+          weeklyContracts: { ...wc, claimedContractIds },
           adminRevision: nextAdminRev,
           saveSeq: nextSaveSeq,
         },

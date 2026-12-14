@@ -119,6 +119,18 @@ const emailOtpNotifMigrationUrl = new URL(
   '../supabase/migrations/202612100021_email_otp_and_apk_notifications.sql',
   import.meta.url
 );
+const starsPromosAdsMigrationUrl = new URL(
+  '../supabase/migrations/202612100022_stars_promos_and_ads.sql',
+  import.meta.url
+);
+const raceLapRecordsMigrationUrl = new URL(
+  '../supabase/migrations/202612110023_race_lap_records.sql',
+  import.meta.url
+);
+const clanContractsMigrationUrl = new URL(
+  '../supabase/migrations/202612140024_clan_contracts.sql',
+  import.meta.url
+);
 
 describe('Supabase SQL migrations & Edge Function parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
@@ -146,12 +158,20 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       await db.exec(await readFile(raceGrandPrixMigrationUrl, 'utf8'));
       await db.exec(await readFile(clanSuccessionBankMigrationUrl, 'utf8'));
       await db.exec(await readFile(emailOtpNotifMigrationUrl, 'utf8'));
+      await db.exec(await readFile(starsPromosAdsMigrationUrl, 'utf8'));
+      await db.exec(await readFile(raceLapRecordsMigrationUrl, 'utf8'));
+      await db.exec(await readFile(clanContractsMigrationUrl, 'utf8'));
 
       const columns = await db.query<{ table_name: string; column_name: string }>(
         `select table_name, column_name from information_schema.columns
-         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications')`
+         where table_schema = 'public' and table_name in ('players', 'saves', 'star_purchases', 'referrals', 'chat_messages', 'clans', 'clan_invites', 'clan_contract_claims', 'direct_messages', 'p2p_orders', 'p2p_deals', 'p2p_deal_messages', 'p2p_reviews', 'p2p_settlements', 'support_tickets', 'mafia_rooms', 'mafia_room_players', 'mafia_messages', 'battleship_rooms', 'battleship_messages', 'race_rooms', 'race_messages', 'race_lap_records', 'web_accounts', 'telegram_auth_links', 'email_verification_codes', 'player_device_tokens', 'player_notifications')`
       );
       const names = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+      expect(names.has('clans.weekly_contracts')).toBe(true);
+      expect(names.has('clan_contract_claims.clan_tag')).toBe(true);
+      expect(names.has('clan_contract_claims.user_id')).toBe(true);
+      expect(names.has('clan_contract_claims.week_key')).toBe(true);
+      expect(names.has('clan_contract_claims.contract_id')).toBe(true);
       expect(names.has('players.nickname_changes')).toBe(true);
       expect(names.has('players.nickname_changed_at')).toBe(true);
       expect(names.has('telegram_auth_links.code_hash')).toBe(true);
@@ -1419,6 +1439,111 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(gameDataSrc.includes('via Telegram Stars')).toBe(false);
     expect(socialSrc.includes('Telegram Stars Frame')).toBe(false);
     expect(socialSrc.includes('Рамка за Telegram Stars')).toBe(false);
+  });
+
+  test('Top countdown, Futures simulator & analytics, Energy rescue, Hot Hand streaks, and Weekly Clan Contracts parity', async () => {
+    const [
+      { createInitialCoins, createInitialState, getSeasonClockState },
+      { applyCommand },
+      { checkAndApplySeasonRollover },
+      { computeTraderStats },
+      serverSrc,
+      dbSrc,
+      edgeSrc,
+      apiSrc,
+      socialSyncSrc,
+      clanPanelSrc,
+      socialPanelSrc,
+      marketPanelSrc,
+      energyModalSrc,
+      minigamesHubSrc,
+      antiCheatSrc,
+    ] = await Promise.all([
+      import('../src/utils/gameEngine'),
+      import('../src/core/commands'),
+      import('../src/core/achievements'),
+      import('../src/utils/traderStats'),
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./db.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/ClanPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/EnergyDepletionModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/MinigamesHub.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/core/antiCheat.ts', import.meta.url), 'utf8'),
+    ]);
+
+    // 1. Season clock exposes minsLeft & Top UI displays countdown without career/share strip
+    const clock = getSeasonClockState(Date.now());
+    expect(typeof clock.minsLeft).toBe('number');
+    expect(clock.minsLeft).toBeGreaterThanOrEqual(0);
+    expect(clock.minsLeft).toBeLessThan(60);
+    expect(socialPanelSrc.includes('seasonCountdownLabel')).toBe(true);
+    expect(socialPanelSrc.includes('getCareerProgress')).toBe(false);
+
+    // 2. Trade journal analytics (spot/futures split, profitFactor, bestCoin, worstCoin)
+    const stats = computeTraderStats([
+      { id: '1', day: 1, time: '10:00', kind: 'spot', side: 'sell', coinId: 'btc', qty: 0.1, price: 50000, pnlUsd: 120 },
+      { id: '2', day: 1, time: '10:05', kind: 'futures', side: 'long', coinId: 'eth', qty: 1, price: 3000, pnlUsd: -40, leverage: 5 },
+      { id: '3', day: 1, time: '10:10', kind: 'futures', side: 'short', coinId: 'sol', qty: 5, price: 150, pnlUsd: 80, leverage: 3 },
+    ]);
+    expect(stats.spotStats.count).toBe(1);
+    expect(stats.spotStats.totalPnl).toBe(120);
+    expect(stats.futuresStats.count).toBe(2);
+    expect(stats.futuresStats.totalPnl).toBe(40);
+    expect(stats.profitFactor).toBe(5);
+    expect(stats.bestCoin?.coinId).toBe('btc');
+    expect(stats.worstCoin?.coinId).toBe('eth');
+    expect(marketPanelSrc.includes('longLiqPrice')).toBe(true);
+    expect(marketPanelSrc.includes('roundTripFee')).toBe(true);
+    expect(marketPanelSrc.includes('allJournalStats')).toBe(true);
+
+    // 3. Energy depletion Boost Vault rescue
+    expect(energyModalSrc.includes('onUseVaultEnergy')).toBe(true);
+
+    // 4. Hot Hand 3-win streak awards +15 energy / +10 stress relief to Boost Vault & +25 season pts, resets on season rollover
+    const coins = createInitialCoins();
+    let s = createInitialState();
+    for (let i = 0; i < 3; i++) {
+      const r = applyCommand(s, { type: 'recordMinigameResult', game: 'race', won: true, nowMs: 1_700_000_000_000 + i * 1000 }, { coins });
+      expect(r.ok).toBe(true);
+      s = r.state;
+    }
+    expect(s.stats.minigameWinStreak).toBe(3);
+    expect(s.stats.minigameBestStreak).toBe(3);
+    expect(s.stats.minigameStreakRewards).toBe(1);
+    expect(s.stats.seasonMinigameWins).toBe(3);
+    expect(s.stats.seasonMinigameGames).toBe(3);
+    expect(s.boostVault?.energyPool).toBe(15);
+    expect(s.boostVault?.antistressPool).toBe(10);
+    expect(s.seasonBonusPoints).toBe(25);
+
+    const { state: nextSeasonState, rolledOver } = checkAndApplySeasonRollover(
+      { ...s, activeSeasonNumber: Math.max(0, s.activeSeasonNumber - 1) },
+      coins
+    );
+    expect(rolledOver).toBe(true);
+    expect(nextSeasonState.stats.minigameWinStreak).toBe(0);
+    expect(nextSeasonState.stats.minigameStreakRewards).toBe(0);
+    expect(nextSeasonState.stats.seasonMinigameWins).toBe(0);
+    expect(nextSeasonState.stats.seasonMinigameGames).toBe(0);
+    expect(nextSeasonState.stats.minigameBestStreak).toBe(3);
+    expect(minigamesHubSrc.includes('seasonMinigameWins')).toBe(true);
+    expect(antiCheatSrc.includes('verifiedNewStreakRewards')).toBe(true);
+    expect(edgeSrc.includes('acVerifiedNewStreakRewards')).toBe(true);
+
+    // 5. Shared Weekly Clan Contracts RU / EU / Client parity
+    expect(dbSrc.includes('clan_contract_claims')).toBe(true);
+    expect(serverSrc.includes("path === '/api/clans/contracts/claim'")).toBe(true);
+    expect(serverSrc.includes('weekly_contracts')).toBe(true);
+    expect(edgeSrc.includes("action === 'clans/contracts/claim'")).toBe(true);
+    expect(edgeSrc.includes('weekly_contracts')).toBe(true);
+    expect(apiSrc.includes('export async function claimClanContractRemote')).toBe(true);
+    expect(socialSyncSrc.includes('handleClaimClanContract')).toBe(true);
+    expect(clanPanelSrc.includes('CLAN_WEEKLY_CONTRACTS')).toBe(true);
   });
 });
 

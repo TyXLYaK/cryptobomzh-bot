@@ -31,7 +31,7 @@ function getTierMeta(tier: 1 | 2 | 3, isEn: boolean) {
       label: isEn ? 'Tier 1 · Steady Infra' : 'Тир 1 · Надёжный',
       tone: 'text-emerald-400',
       range: isEn ? '0.65x – 2.2x' : '0.65x – 2.2x',
-      stress: '+3',
+      stress: `-${BALANCE.listing.entryStressByTier[1]}`,
     };
   }
   if (tier === 2) {
@@ -39,14 +39,14 @@ function getTierMeta(tier: 1 | 2 | 3, isEn: boolean) {
       label: isEn ? 'Tier 2 · DeFi / AI Hype' : 'Тир 2 · Хайп',
       tone: 'text-amber-300',
       range: isEn ? '0.42x – 3.5x' : '0.42x – 3.5x',
-      stress: '+5',
+      stress: `-${BALANCE.listing.entryStressByTier[2]}`,
     };
   }
   return {
     label: isEn ? 'Tier 3 · Meme Degen' : 'Тир 3 · Деген-риск',
     tone: 'text-rose-400',
     range: isEn ? '0.16x – 6.0x' : '0.16x – 6.0x',
-    stress: '+8',
+    stress: `-${BALANCE.listing.entryStressByTier[3]}`,
   };
 }
 
@@ -217,7 +217,7 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
   const m = getStatusModifiers(state);
   const sb = getShopBonuses(state);
   const effFeeRate = Math.min(0.12, BALANCE.listing.feeRate + m.derivateFeeAdd);
-  const baseStress = round.token.tier === 3 ? 8 : round.token.tier === 2 ? 5 : 3;
+  const baseStress = BALANCE.listing.entryStressByTier[round.token.tier];
   const effStress = Math.max(1, Math.round(baseStress * sb.stressMult * m.stressGainMult));
   const focusCost = getActionFocusCost(state, BALANCE.focusCosts.listingEnter);
   const netAllocationPreview = Number((effectiveStake * (1 - effFeeRate)).toFixed(2));

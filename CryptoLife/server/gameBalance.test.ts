@@ -75,7 +75,7 @@ describe('game economy balance', () => {
   });
 
   test('trade upgrades reduce stressed slippage rather than marking up sale prices', () => {
-    const state = { ...createInitialState(), stress: 80 };
+    const state = { ...createInitialState(), stress: 20 };
     const upgradedState = {
       ...state,
       upgrades: { ...state.upgrades, upg_news_feed: true },
@@ -143,8 +143,8 @@ describe('game economy balance', () => {
 
 describe('3-tier focus & stress mechanics across all markets', () => {
   test('neutral zone keeps clean 1.0x baseline without OP flow buff', () => {
-    const base = { ...createInitialState(), focus: 100, stress: 10 };
-    const edgeNeutral = { ...createInitialState(), focus: 50, stress: 44 };
+    const base = { ...createInitialState(), focus: 100, stress: 90 };
+    const edgeNeutral = { ...createInitialState(), focus: 50, stress: 56 };
     for (const st of [base, edgeNeutral]) {
       const m = getStatusModifiers(st);
       expect(m.stressTier).toBe('normal');
@@ -164,9 +164,9 @@ describe('3-tier focus & stress mechanics across all markets', () => {
 
   test('3 stress tiers and 3 focus tiers escalate across every market system and cap spot fee safely', () => {
     const base = createInitialState();
-    const sTense = getStatusModifiers({ ...base, focus: 80, stress: 55 });
-    const sPanic = getStatusModifiers({ ...base, focus: 80, stress: 75 });
-    const sTilt = getStatusModifiers({ ...base, focus: 80, stress: 90 });
+    const sTense = getStatusModifiers({ ...base, focus: 80, stress: 45 });
+    const sPanic = getStatusModifiers({ ...base, focus: 80, stress: 25 });
+    const sTilt = getStatusModifiers({ ...base, focus: 80, stress: 10 });
 
     expect(sTense.stressTier).toBe('tense');
     expect(sPanic.stressTier).toBe('panicked');
@@ -180,9 +180,9 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(sTilt.maxLeverage).toBe(5);
     expect(sPanic.maxLeverage).toBe(20);
 
-    const fTired = getStatusModifiers({ ...base, focus: 40, stress: 10 });
-    const fDrained = getStatusModifiers({ ...base, focus: 20, stress: 10 });
-    const fBurnout = getStatusModifiers({ ...base, focus: 5, stress: 10 });
+    const fTired = getStatusModifiers({ ...base, focus: 40, stress: 90 });
+    const fDrained = getStatusModifiers({ ...base, focus: 20, stress: 90 });
+    const fBurnout = getStatusModifiers({ ...base, focus: 5, stress: 90 });
 
     expect(fTired.focusTier).toBe('tired');
     expect(fDrained.focusTier).toBe('drained');
@@ -196,7 +196,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(fDrained.extraFocusCost).toBeGreaterThanOrEqual(1);
     expect(fBurnout.extraFocusCost).toBeGreaterThan(fDrained.extraFocusCost);
 
-    const worstState = { ...base, focus: 0, stress: 100 };
+    const worstState = { ...base, focus: 0, stress: 0 };
     const worstMod = getStatusModifiers(worstState);
     expect(worstMod.spotFeeMult).toBe(2.3);
     expect(getSpotFeeRate(worstState)).toBeCloseTo(0.0092, 6);
@@ -210,7 +210,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       day: 7,
       balance: 5000,
       focus: 80,
-      stress: 10,
+      stress: 90,
       selectedCoin: 'BTC' as const,
       holdings: { ...createInitialState().holdings, BTC: 0.05 },
     };
@@ -284,7 +284,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(foodAtZero.state.focus).toBeGreaterThan(0);
 
     // Leverage cap enforcement in high stress / burnout
-    const stressed = { ...base, leverage: 25, stress: 90 };
+    const stressed = { ...base, leverage: 25, stress: 10 };
     expect(applyCommand(stressed, { type: 'setLeverage', leverage: 25 }, { coins }).error).toBe('locked');
     expect(
       applyCommand(stressed, { type: 'openFutures', side: 'long', margin: 50, tpPct: null, slPct: null }, { coins })
@@ -292,10 +292,10 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     ).toBe('locked');
   });
 
-  test('passive focus (+1/150s), stress (-1/180s), and open futures (-5/+3 every 20s) timers work accurately', () => {
-    // 1. Open futures drains -5 focus and +3 stress every 20s regardless of leverage
+  test('passive focus (+1/150s), calm (+1/180s), and open futures (-7⚡/-5🧠 every 20s) timers work accurately', () => {
+    // 1. Open futures drains -7 focus and -5 calm every 20s regardless of leverage
     let focus = 80;
-    let stress = 10;
+    let stress = 90;
     let timers = { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 0 };
 
     for (let sec = 1; sec <= 20; sec++) {
@@ -306,17 +306,17 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       if (sec < 20) {
         expect(res.futuresDrainSecLeft).toBe(20 - sec);
         expect(focus).toBe(80);
-        expect(stress).toBe(10);
+        expect(stress).toBe(90);
       } else {
         expect(res.futuresDrainSecLeft).toBe(20);
         expect(res.changed).toBe(true);
-        expect(focus).toBe(75);
-        expect(stress).toBe(13);
+        expect(focus).toBe(80 - BALANCE.passive.futuresDrainFocus);
+        expect(stress).toBe(90 - BALANCE.passive.futuresDrainStress);
       }
     }
 
-    // 2. Without futures, starter focus recovers +1 every 150s and stress recovers -1 every 180s
-    let res = stepPassiveFocusStress(75, 13, false, { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 5 });
+    // 2. Without futures, starter focus recovers +1 every 150s and calm recovers +1 every 180s
+    let res = stepPassiveFocusStress(73, 85, false, { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 5 });
     expect(res.futuresDrainSecLeft).toBe(0);
     expect(res.timers.futuresDrainSec).toBe(0);
     expect(res.focusRegenSecLeft).toBe(149);
@@ -324,7 +324,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
 
     timers = { focusRegenSec: 0, stressReliefSec: 0, futuresDrainSec: 0 };
     focus = 98;
-    stress = 2;
+    stress = 98;
     for (let sec = 1; sec <= 180; sec++) {
       res = stepPassiveFocusStress(focus, stress, false, timers);
       focus = res.focus;
@@ -335,13 +335,13 @@ describe('3-tier focus & stress mechanics across all markets', () => {
         expect(res.changed).toBe(true);
       }
     }
-    // At t=180: stress dropped -1 to 1, focus gained +1 again only at t=300
+    // At t=180: calm recovered +1 to 99, focus gained +1 again only at t=300
     expect(focus).toBe(99);
-    expect(stress).toBe(1);
+    expect(stress).toBe(99);
     expect(res.focusRegenSecLeft).toBe(120);
     expect(res.stressReliefSecLeft).toBe(180);
 
-    // Next 180 ticks hit 100 focus (clamped, timer 0) and 0 stress (clamped, timer 0)
+    // Next 180 ticks hit 100 focus (clamped, timer 0) and 100 calm (clamped, timer 0)
     for (let sec = 181; sec <= 360; sec++) {
       res = stepPassiveFocusStress(focus, stress, false, timers);
       focus = res.focus;
@@ -349,7 +349,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       timers = res.timers;
     }
     expect(focus).toBe(100);
-    expect(stress).toBe(0);
+    expect(stress).toBe(100);
     expect(res.focusRegenSecLeft).toBe(0);
     expect(res.stressReliefSecLeft).toBe(0);
     expect(BALANCE.passive.futuresZeroWarningSec).toBe(10);
@@ -358,7 +358,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     // while declining closes the futures position cleanly at the current coin price
     const coins = createInitialCoins();
     const opened = applyCommand(
-      { ...createInitialState(), day: 7, balance: 1000, focus: 50, stress: 10, leverage: 5 },
+      { ...createInitialState(), day: 7, balance: 1000, focus: 50, stress: 90, leverage: 5 },
       { type: 'openFutures', side: 'long', margin: 100, tpPct: null, slPct: null },
       { coins }
     );
@@ -473,14 +473,14 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(radarBonus.mult).toBeCloseTo(1.34, 4);
   });
 
-  test('stress === 100 locks stress-adding actions while keeping relief and exits unlocked, and slider margins work cleanly', () => {
+  test('stress === 0 locks calm-draining actions while keeping relief and exits unlocked, and slider margins work cleanly', () => {
     const coins = createInitialCoins();
     const base = {
       ...createInitialState(),
       day: 7,
       balance: 2000,
       focus: 100,
-      stress: 100,
+      stress: 0,
       debt: 100,
       leverage: 5,
       selectedCoin: 'BTC' as const,
@@ -509,13 +509,13 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       expect(res.msg?.ru).toBe(expectedRu);
     }
 
-    // Stress relief, repaying debt, and selling spot remain unlocked at 100 stress
+    // Calm recovery, repaying debt, and selling spot remain unlocked at 0 calm
     expect(applyCommand(base, { type: 'buyConsumable', id: 'coffee' }, { coins }).ok).toBe(true);
     expect(applyCommand(base, { type: 'repay', amount: 50 }, { coins }).ok).toBe(true);
     expect(applyCommand(base, { type: 'spotTrade', side: 'sell', qty: 0.001, nowMs }, { coins }).ok).toBe(true);
 
     // Exact fractional / non-preset slider futures margins work across leverages
-    const calmState = { ...base, stress: 10, leverage: 25, balance: 1000 };
+    const calmState = { ...base, stress: 90, leverage: 25, balance: 1000 };
     const sliderOpen = applyCommand(
       calmState,
       { type: 'openFutures', side: 'long', margin: 37.5, tpPct: null, slPct: null },
@@ -525,20 +525,20 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(sliderOpen.state.futuresPos?.margin).toBe(37.5);
   });
 
-  test('offline passive recovery restores energy (+1/150s starter) and reduces stress (-1/180s) while player is away', () => {
-    // 600s (10 minutes) offline -> +4 focus (600/150), -3 stress (600/180 = 3 rem 60)
+  test('offline passive recovery restores energy (+1/150s starter) and calm (+1/180s) while player is away', () => {
+    // 600s (10 minutes) offline -> +4 focus (600/150), +3 calm (600/180 = 3 rem 60)
     const r = applyOfflinePassiveRecovery(40, 50, 600);
     expect(r.focus).toBe(44);
     expect(r.focusGained).toBe(4);
-    expect(r.stress).toBe(47);
+    expect(r.stress).toBe(53);
     expect(r.stressRelieved).toBe(3);
     expect(r.timers.focusRegenSec).toBe(0);
     expect(r.timers.stressReliefSec).toBe(60);
 
-    // Hydrating a saved bundle from 12.5 minutes ago applies offline recovery automatically
+    // Hydrating a legacy v4 bundle from 12.5 minutes ago migrates stress (30 -> 70) and applies offline recovery (+4 -> 74)
     const savedAt = 1_700_000_000_000;
-    const nowAt = savedAt + 750 * 1000; // 12.5 min -> +5 focus (750/150), -4 stress (750/180)
-    const hydrated = hydrateState(
+    const nowAt = savedAt + 750 * 1000; // 12.5 min -> +5 focus (750/150), +4 calm (750/180)
+    const hydratedLegacy = hydrateState(
       {
         version: 4,
         savedAtMs: savedAt,
@@ -546,9 +546,25 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       },
       nowAt
     );
-    expect(hydrated.state.focus).toBe(25);
-    expect(hydrated.state.stress).toBe(26);
-    expect(hydrated.state.lastPassiveAtMs).toBe(nowAt);
+    expect(hydratedLegacy.state.focus).toBe(25);
+    expect(hydratedLegacy.state.stress).toBe(74);
+    expect(hydratedLegacy.state.stressScaleVersion).toBe(2);
+    expect(hydratedLegacy.state.lastPassiveAtMs).toBe(nowAt);
+
+    // Hydrating a v5 bundle keeps unified scale without inverting and builds WelcomeBack offlineReport after >=45m
+    const hydratedV5 = hydrateState(
+      {
+        version: 5,
+        savedAtMs: savedAt,
+        state: { day: 3, focus: 20, stress: 70, stressScaleVersion: 2, lastPassiveAtMs: savedAt },
+      },
+      savedAt + 3600 * 1000 // 60 min -> +24 focus (3600/150), +20 calm (3600/180)
+    );
+    expect(hydratedV5.state.focus).toBe(44);
+    expect(hydratedV5.state.stress).toBe(90);
+    expect(hydratedV5.offlineReport?.stressRelief).toBe(20);
+    expect(hydratedV5.offlineReport?.stressAfter).toBe(90);
+    expect(hydratedV5.offlineReport?.maxStress).toBe(100);
   });
 
   test('P2P v2 seasonal trust enforces 5-deal calibration, 65/35 speed+reliability formula, fault isolation, carryover limits, auto-sleep, and game-wide buffs/debuffs', () => {
@@ -665,7 +681,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(isP2PMakerSleeping(now, 0, true, now)).toBe(true); // manual pause overrides
 
     // 6. Game-wide buffs for Elite vs debuffs for Scammer
-    const neutralState = { ...createInitialState(), focus: 100, stress: 10 };
+    const neutralState = { ...createInitialState(), focus: 100, stress: 90 };
     const eliteState = {
       ...neutralState,
       p2pTrust: { ratingPct: 99, ratedDeals: 14, scamStrikes: 0, dealsToday: 0 },
@@ -786,23 +802,23 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     expect(sb.tradeEdge).toBeLessThanOrEqual(0.11);
     expect(getSpotFeeRate(maxedState)).toBeGreaterThanOrEqual(BALANCE.spot.minFeeRate);
 
-    // Higher maxStress unlocks actions at stress=100 (below 150) and locks at stress=150
+    // Higher maxStress scales tense/tilt proportionally (50/150 = 33.3% -> tense) and locks at stress=0
     const coins = createInitialCoins();
-    const at100Stress = { ...maxedState, focus: 120, stress: 100 };
-    expect(getStatusModifiers(at100Stress).stressTier).toBe('tense'); // 100/150 = 66.7%
+    const at50Calm = { ...maxedState, focus: 120, stress: 50 };
+    expect(getStatusModifiers(at50Calm).stressTier).toBe('tense'); // 50/150 = 33.3%
     expect(
-      applyCommand(at100Stress, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 }, { coins }).ok
+      applyCommand(at50Calm, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 }, { coins }).ok
     ).toBe(true);
 
-    const at150Stress = { ...maxedState, focus: 120, stress: 150 };
+    const at0Calm = { ...maxedState, focus: 120, stress: 0 };
     expect(
-      applyCommand(at150Stress, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 }, { coins }).error
+      applyCommand(at0Calm, { type: 'spotTrade', side: 'buy', qty: 0.001, nowMs: 1_700_000_000_000 }, { coins }).error
     ).toBe('maxStress');
 
-    // Passive & offline recovery respect dynamic maxFocus up to 150
-    const offRec = applyOfflinePassiveRecovery(145, 20, 1200, undefined, 150, 150);
+    // Passive & offline recovery respect dynamic maxFocus/maxStress up to 150
+    const offRec = applyOfflinePassiveRecovery(145, 130, 1200, undefined, 150, 150);
     expect(offRec.focus).toBe(150);
-    expect(offRec.stress).toBe(14);
+    expect(offRec.stress).toBe(136);
   });
 
   test('all 6 side jobs use integer energy/stress costs and stay balanced', () => {
@@ -822,7 +838,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       prevTime = cfg.timeCostSec;
       prevPayout = cfg.payout;
 
-      const st = { ...createInitialState(), focus: 100, stress: 0 };
+      const st = { ...createInitialState(), focus: 100, stress: 100 };
       const res = applyCommand(st, { type: 'sideJob', job: jobId, nowMs: 1_000_000 }, { coins });
       expect(res.ok).toBe(true);
       expect(res.state.focus).toBe(100 - cfg.focusCost);
@@ -850,7 +866,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       ...createInitialState(),
       balance: 100,
       focus: 100,
-      stress: 55,
+      stress: 45,
       upgrades: { upg_ebike_tune: true },
       carId: 'car_sedan',
       clothingId: 'cloth_jacket',
@@ -1209,7 +1225,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       ...createInitialState(),
       balance: 100,
       focus: 50,
-      stress: 30,
+      stress: 70,
       dailyStats: { tradesToday: 10, jobsToday: 5, p2pDealsToday: 5, minigamesToday: 2 },
     };
     const ev = getActiveDailyEvent(qs.day, satMs);

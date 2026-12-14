@@ -475,6 +475,52 @@ export const WEEKLY_TASKS: WeeklyTask[] = [
   },
 ];
 
+export const CLAN_WEEKLY_CONTRACTS = [
+  {
+    id: 'cw_trades',
+    metric: 'trades',
+    target: 40,
+    icon: '📈',
+    ruTitle: 'Сделки клана',
+    enTitle: 'Clan Trade Volume',
+    ruDesc: 'Закройте всем кланом 40 сделок на бирже за неделю',
+    enDesc: 'Complete 40 exchange trades across the clan this week',
+    clanXpReward: 120,
+    clanTreasuryReward: 150,
+    memberVaultEnergy: 20,
+    memberSeasonPts: 20,
+  },
+  {
+    id: 'cw_minigames',
+    metric: 'minigames',
+    target: 12,
+    icon: '🎮',
+    ruTitle: 'Арена клана',
+    enTitle: 'Clan Arena Wins',
+    ruDesc: 'Выиграйте соклановцами 12 матчей в Мафии, Морском бою или Гонках',
+    enDesc: 'Win 12 matches in Mafia, Battleship, or Race together',
+    clanXpReward: 140,
+    clanTreasuryReward: 180,
+    memberVaultStress: 15,
+    memberSeasonPts: 30,
+  },
+  {
+    id: 'cw_treasury',
+    metric: 'treasuryUsd',
+    target: 500,
+    icon: '🏦',
+    ruTitle: 'Общак недели',
+    enTitle: 'Weekly War Chest',
+    ruDesc: 'Пополните казну клана на $500 за текущую неделю',
+    enDesc: 'Contribute $500 to clan treasury this week',
+    clanXpReward: 160,
+    clanTreasuryReward: 250,
+    memberVaultEnergy: 15,
+    memberVaultStress: 10,
+    memberSeasonPts: 35,
+  },
+] as const;
+
 export const SEASON_PASS_TIERS: SeasonPassTierDef[] = [
   { tier: 1, points: 100, free: { cash: 40, focus: 8 }, pro: { cash: 100, focus: 12, stress: -8 } },
   { tier: 2, points: 220, free: { cash: 50, stress: -8 }, pro: { cash: 120, boostId: 'boost_focus_24h', boostHours: 24 } },
@@ -2858,8 +2904,8 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
         'Margin caps your max loss. Start at x2–x5 and always set SL%, especially during Whale Waves 🐋 (30% fake spikes liquidate high leverage).',
       ruWhat: 'Поля TP% и SL% над кнопками входа',
       enWhat: 'TP% and SL% auto-close fields',
-      ruWhy: 'Открытый фьючерс тратит -5⚡ и -3🧠 каждые 20с — не держи его вечно.',
-      enWhy: 'Open futures drain -5⚡ and -3🧠 every 20s — close once target hits.',
+      ruWhy: 'Открытый фьючерс тратит -7⚡ и -5🧠 каждые 20с — не держи его вечно.',
+      enWhy: 'Open futures drain -7⚡ and -5🧠 every 20s — close once target hits.',
       ruTerms: [
         { sym: 'Маржа', label: 'залог сделки (макс. риск)' },
         { sym: 'Ликв.', label: 'цена, при которой залог сгорает' },

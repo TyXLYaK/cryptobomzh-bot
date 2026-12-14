@@ -620,6 +620,20 @@ export async function initSchema(): Promise<void> {
   await db.exec(`alter table clans add column if not exists member_roles jsonb not null default '{}'::jsonb;`);
   await db.exec(`alter table clans add column if not exists clan_xp integer not null default 100;`);
   await db.exec(`alter table clans add column if not exists treasury_usd double precision not null default 50;`);
+  await db.exec(`alter table clans add column if not exists weekly_contracts jsonb not null default '{}'::jsonb;`);
+  await db.exec(`
+    create table if not exists clan_contract_claims (
+      id bigserial primary key,
+      clan_tag text not null,
+      user_id bigint not null references players(user_id) on delete cascade,
+      week_key text not null,
+      contract_id text not null,
+      claimed_at timestamptz not null default now(),
+      unique (user_id, week_key, contract_id)
+    );
+    create index if not exists clan_contract_claims_clan_week_idx
+      on clan_contract_claims (clan_tag, week_key);
+  `);
   await db.exec(`
     update players
     set clan_joined_at = coalesce(clan_joined_at, created_at, now())
