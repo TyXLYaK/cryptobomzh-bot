@@ -146,14 +146,21 @@ describe('Crypto Grand Prix racing engine', () => {
 
     const openStep = stepRaceOneTick(started, 51_000);
     const chaserOpenSpeed = openStep.state.racers[1].lastSpeedMs;
+    const defenderOpenSpeed = openStep.state.racers[0].lastSpeedMs;
 
     const defended = JSON.parse(JSON.stringify(started));
+    defended.racers[0].ers = 40;
     defended.racers[0].ersDefendTicks = 3;
     const defStep = stepRaceOneTick(defended, 51_000);
     const chaserDefSpeed = defStep.state.racers[1].lastSpeedMs;
+    const defenderDefSpeed = defStep.state.racers[0].lastSpeedMs;
 
-    expect(chaserDefSpeed).toBeLessThan(chaserOpenSpeed);
+    // Defense shuts down slipstream + ~85% of ERS attack without slowing defender, and refunds ERS on block
+    expect(chaserDefSpeed).toBeLessThan(chaserOpenSpeed * 0.92);
     expect(defStep.state.racers[1].inSlipstream).toBe(false);
+    expect(defenderDefSpeed).toBeGreaterThanOrEqual(defenderOpenSpeed);
+    expect(defStep.state.racers[0].ers).toBeGreaterThan(40);
+    expect(defStep.state.feed.some((f) => f.ru.includes('🛡️'))).toBe(true);
   });
 
   test('tyre puncture triggers below 15% wear and clears after pit stop', () => {

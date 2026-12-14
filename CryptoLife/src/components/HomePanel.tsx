@@ -4,8 +4,10 @@ import {
   ChevronRight,
   Compass,
   Lock,
+  Rocket,
   Target,
   TrendingUp,
+  X,
   Zap,
 } from 'lucide-react';
 import { CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
@@ -50,6 +52,13 @@ export const HomePanel: React.FC<HomePanelProps> = ({
 }) => {
   const en = state.lang === 'en';
   const [goalImgFailed, setGoalImgFailed] = useState(false);
+  const [starterDismissed, setStarterDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cryptobomzh_starter_checklist_dismissed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const netWorth = getNetWorth(state, coins);
   const career = getCareerProgress(netWorth);
   const weekend = getWeekendSprintInfo();
@@ -157,8 +166,122 @@ export const HomePanel: React.FC<HomePanelProps> = ({
     ? Math.min(100, Math.max(0, Math.round((state.balance / Math.max(1, activeGoal.item.price)) * 100)))
     : 100;
 
+  const hasAnyShopBuy =
+    state.housingId !== 'home_box' ||
+    state.carId !== 'car_none' ||
+    ownedClothes.size > 1 ||
+    Object.entries(state.upgrades || {}).some(([k, v]) => Boolean(v) && !k.startsWith('ach_'));
+
+  const starterSteps = [
+    {
+      id: 'first_trade',
+      done: state.stats.tradesCount >= 1 || state.stats.futuresOpened >= 1,
+      label: en ? 'Make your 1st trade on the Exchange' : 'Сделай 1-ю сделку на бирже',
+      cta: en ? 'Trade' : 'На биржу',
+      onClick: onGoToExchange,
+    },
+    {
+      id: 'first_bonus',
+      done: !canClaimStreakToday(state) || state.claimedDailyTaskIds.length > 0,
+      label: en ? 'Claim your daily login bonus' : 'Забери ежедневный бонус',
+      cta: en ? 'Claim' : 'Забрать',
+      onClick: onOpenDaily,
+    },
+    {
+      id: 'first_upgrade',
+      done: hasAnyShopBuy,
+      label: en ? 'Buy your 1st outfit, food or upgrade' : 'Купи первую вещь или улучшение',
+      cta: en ? 'Shop' : 'В магазин',
+      onClick: () => onOpenShopCategory('clothes'),
+    },
+  ];
+  const starterDoneCount = starterSteps.filter((s) => s.done).length;
+  const showStarterChecklist =
+    !starterDismissed &&
+    starterDoneCount < starterSteps.length &&
+    state.day <= 3 &&
+    state.stats.tradesCount < 8;
+
   return (
     <div className="screen-enter space-y-2.5 sm:space-y-3">
+      {/* Compact First-60-Seconds Starter Guide (auto-hides once complete) */}
+      {showStarterChecklist && (
+        <div className="rounded-2xl bg-gradient-to-br from-emerald-950/55 via-[#0c101b] to-sky-950/35 border border-emerald-400/40 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                <Rocket className="w-3.5 h-3.5 text-emerald-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-white truncate">
+                  {en ? 'Quick Start · 3 First Steps' : 'Быстрый старт · 3 первых шага'}
+                </div>
+                <div className="text-[10px] text-emerald-200/80 font-mono-num">
+                  {en
+                    ? `Completed ${starterDoneCount}/${starterSteps.length}`
+                    : `Выполнено ${starterDoneCount} из ${starterSteps.length}`}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label={en ? 'Hide guide' : 'Скрыть подсказку'}
+              onClick={() => {
+                setStarterDismissed(true);
+                try {
+                  localStorage.setItem('cryptobomzh_starter_checklist_dismissed_v1', '1');
+                } catch {
+                  // ignore
+                }
+              }}
+              className="w-7 h-7 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {starterSteps.map((step, idx) => (
+              <div
+                key={step.id}
+                className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2 ${
+                  step.done
+                    ? 'bg-emerald-500/10 border-emerald-400/30 opacity-75'
+                    : 'bg-[#070a12]/90 border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                      step.done
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-slate-800 border border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {step.done ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+                  </span>
+                  <span
+                    className={`text-[11px] sm:text-xs font-bold truncate ${
+                      step.done ? 'line-through text-emerald-200/80' : 'text-slate-100'
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                </div>
+                {!step.done && (
+                  <button
+                    type="button"
+                    onClick={step.onClick}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-extrabold text-[11px] whitespace-nowrap shrink-0 transition"
+                  >
+                    {step.cta}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Interactive Cartoon Life Scene */}
       <HomeScene
         state={state}

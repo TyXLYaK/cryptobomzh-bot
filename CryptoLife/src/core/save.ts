@@ -6,6 +6,7 @@ import {
   getIsoWeekKey,
   getMaxFocus,
   getMaxStress,
+  getNetWorth,
   getPassiveRecoveryConfig,
   getTodayDateKey,
 } from '../utils/gameEngine';
@@ -38,6 +39,17 @@ export interface SavedBundle {
   coins?: SavedCoin[];
   savedAtMs?: number;
   sig?: string;
+}
+
+export interface OfflineRecoveryReport {
+  offlineSec: number;
+  focusGain: number;
+  stressRelief: number;
+  focusAfter: number;
+  maxFocus: number;
+  stressAfter: number;
+  maxStress: number;
+  savedNetWorth: number;
 }
 
 function fnv1aHash(input: string, seed: number): string {
@@ -132,7 +144,7 @@ export function hydrateState(
   parsed: SavedBundle | null,
   nowMs = Date.now(),
   opts?: { resetToStartScreen?: boolean }
-): { state: GameState; coins: Coin[] } {
+): { state: GameState; coins: Coin[]; offlineReport?: OfflineRecoveryReport } {
   const baseState = createInitialState();
   const baseCoins = createInitialCoins();
   if (!parsed?.state) return { state: { ...baseState, lastPassiveAtMs: nowMs }, coins: baseCoins };
@@ -711,6 +723,9 @@ export function hydrateState(
   merged.stress = Math.max(0, Math.min(maxStress, Math.round(merged.stress)));
 
   // Offline passive energy and stress relief while player was away
+  let offlineSecTotal = 0;
+  let offlineFocusGain = 0;
+  let offlineStressRelief = 0;
   const refPassiveMs =
     Number.isFinite(Number(parsed.state.lastPassiveAtMs)) && Number(parsed.state.lastPassiveAtMs) > 0
       ? Number(parsed.state.lastPassiveAtMs)
@@ -720,6 +735,8 @@ export function hydrateState(
   if (refPassiveMs > 0 && nowMs > refPassiveMs) {
     const offlineSec = Math.floor((nowMs - refPassiveMs) / 1000);
     if (offlineSec > 0) {
+      const beforeFocus = merged.focus;
+      const beforeStress = merged.stress;
       const recovered = applyOfflinePassiveRecovery(
         merged.focus,
         merged.stress,
@@ -731,6 +748,9 @@ export function hydrateState(
       );
       merged.focus = recovered.focus;
       merged.stress = recovered.stress;
+      offlineSecTotal = offlineSec;
+      offlineFocusGain = Math.max(0, recovered.focus - beforeFocus);
+      offlineStressRelief = Math.max(0, beforeStress - recovered.stress);
     }
   }
 
@@ -781,7 +801,28 @@ export function hydrateState(
     merged.marketTradeTab = 'spot';
   }
 
-  return { state: merged, coins: mergedCoins };
+  const hasRealProgress =
+    merged.day > 1 ||
+    merged.stats.tradesCount > 0 ||
+    merged.stats.futuresOpened > 0 ||
+    merged.balance > 150 ||
+    merged.housingId !== 'home_box';
+
+  const offlineReport: OfflineRecoveryReport | undefined =
+    offlineSecTotal >= 45 * 60 && hasRealProgress
+      ? {
+          offlineSec: offlineSecTotal,
+          focusGain: offlineFocusGain,
+          stressRelief: offlineStressRelief,
+          focusAfter: merged.focus,
+          maxFocus,
+          stressAfter: merged.stress,
+          maxStress,
+          savedNetWorth: getNetWorth(merged, mergedCoins),
+        }
+      : undefined;
+
+  return { state: merged, coins: mergedCoins, offlineReport };
 }
 
 /**
@@ -991,6 +1032,7 @@ export interface LoadedGame {
   coins: Coin[];
   status: LoadStatus;
   fromVersion: number;
+  offlineReport?: OfflineRecoveryReport;
 }
 
 /**

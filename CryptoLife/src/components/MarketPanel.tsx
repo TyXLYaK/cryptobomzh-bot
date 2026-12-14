@@ -23,7 +23,11 @@ import {
   ChevronRight,
   Compass,
   ShieldCheck,
+  Bell,
+  BellRing,
+  Trash2,
 } from 'lucide-react';
+import { MAX_PRICE_ALERTS, type PriceAlert } from '../utils/priceAlerts';
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CoinIcon } from './CoinIcon';
@@ -109,6 +113,9 @@ interface MarketPanelProps {
   requestedMarketGuide?: { open: boolean; seq: number } | null;
   tourSandboxActive?: boolean;
   onSpotOrderModeChange?: (mode: SpotOrderMode) => void;
+  priceAlerts?: PriceAlert[];
+  onAddPriceAlert?: (coinId: CoinId, targetPrice: number) => void;
+  onRemovePriceAlert?: (alertId: string) => void;
   playSfx?: (kind: SoundKind) => void;
 }
 
@@ -141,6 +148,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   requestedMarketGuide,
   tourSandboxActive = false,
   onSpotOrderModeChange,
+  priceAlerts = [],
+  onAddPriceAlert,
+  onRemovePriceAlert,
   playSfx,
 }) => {
   const t = I18N[state.lang];
@@ -155,6 +165,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const [showArchive, setShowArchive] = useState(false);
   const [isNewsExpanded, setIsNewsExpanded] = useState(false);
   const [marketGuideOpen, setMarketGuideOpen] = useState(false);
+  const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
+  const [alertTargetInput, setAlertTargetInput] = useState('');
   const [analyticsExpanded, setAnalyticsExpanded] = useState(false);
   const [chartCompact, setChartCompact] = useState(() => {
     try {
@@ -1135,7 +1147,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         {/* Compact 2-zone Header: Coin + Live Price on Left, Portfolio + Chart Toggle on Right */}
         <div className="flex items-center justify-between gap-1.5 sm:gap-2">
           <div className="min-w-0 flex flex-col gap-0.5">
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
               <button
                 type="button"
                 data-tour="market-coin-picker"
@@ -1161,8 +1173,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 )}
                 <ChevronDown className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-y-0.5 transition-transform shrink-0" />
               </button>
-              <div className="flex items-baseline gap-1 sm:gap-1.5 font-mono-num whitespace-nowrap shrink-0">
-                <span className="text-sm sm:text-2xl font-extrabold text-white tracking-tight whitespace-nowrap">
+              <div className="flex items-baseline gap-1 sm:gap-1.5 font-mono-num whitespace-nowrap min-w-0">
+                <span className="text-[13px] sm:text-2xl font-extrabold text-white tracking-tight whitespace-nowrap">
                   {formatUsdUnit(activeCoin.price)}
                 </span>
                 <span
@@ -1275,8 +1287,157 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </>
               )}
             </button>
+            {onAddPriceAlert && (
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setAlertPopoverOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      const suggested = Number((activeCoin.price * 1.05).toPrecision(5));
+                      setAlertTargetInput(String(suggested));
+                    }
+                    return next;
+                  });
+                }}
+                title={state.lang === 'en' ? 'Price Alerts' : 'Алерты по цене'}
+                aria-label={state.lang === 'en' ? 'Price Alerts' : 'Алерты по цене'}
+                className={`relative hidden sm:flex h-7 w-7 rounded-md items-center justify-center transition active:scale-95 ${
+                  alertPopoverOpen || priceAlerts.some((a) => a.coinId === activeCoin.id)
+                    ? 'bg-amber-500/20 border border-amber-400/50 text-amber-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {priceAlerts.some((a) => a.coinId === activeCoin.id) ? (
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                )}
+                {priceAlerts.length > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black font-mono-num flex items-center justify-center leading-none">
+                    {priceAlerts.length}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Collapsible Inline Price Alert Creator & Active List */}
+        {alertPopoverOpen && onAddPriceAlert && (
+          <div className="rounded-xl bg-[#070a12] border border-amber-400/35 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-200 min-w-0">
+                <BellRing className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="truncate">
+                  {state.lang === 'en'
+                    ? `Price Alert · ${activeCoin.name} (${priceAlerts.length}/${MAX_PRICE_ALERTS})`
+                    : `Алерт цены · ${activeCoin.name} (${priceAlerts.length}/${MAX_PRICE_ALERTS})`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAlertPopoverOpen(false)}
+                className="w-6 h-6 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([-10, -5, 5, 10] as const).map((pct) => {
+                const preset = Number((activeCoin.price * (1 + pct / 100)).toPrecision(5));
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => {
+                      playSfx?.('toggle');
+                      setAlertTargetInput(String(preset));
+                    }}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-extrabold font-mono-num transition ${
+                      pct > 0
+                        ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/20'
+                        : 'bg-rose-500/10 border-rose-400/30 text-rose-300 hover:bg-rose-500/20'
+                    }`}
+                  >
+                    {pct > 0 ? `+${pct}%` : `${pct}%`}
+                  </button>
+                );
+              })}
+              <div className="flex-1 min-w-[140px] flex items-center gap-1.5">
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={alertTargetInput}
+                  onChange={(e) => setAlertTargetInput(e.target.value)}
+                  placeholder={formatUsdUnit(activeCoin.price)}
+                  className="w-full min-h-[30px] px-2 rounded-lg bg-[#0c101b] border border-slate-700 text-xs font-mono-num text-white focus:outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  disabled={priceAlerts.length >= MAX_PRICE_ALERTS}
+                  onClick={() => {
+                    const num = Number(alertTargetInput.replace(',', '.'));
+                    if (!Number.isFinite(num) || num <= 0) return;
+                    onAddPriceAlert(activeCoin.id, num);
+                    playSfx?.('win');
+                  }}
+                  className="min-h-[30px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-extrabold text-[11px] whitespace-nowrap shrink-0 transition"
+                >
+                  {state.lang === 'en' ? 'Set' : 'Создать'}
+                </button>
+              </div>
+            </div>
+
+            {priceAlerts.length > 0 && (
+              <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                {priceAlerts.map((al) => {
+                  const coinMeta = coins.find((c) => c.id === al.coinId);
+                  return (
+                    <div
+                      key={al.id}
+                      className="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg bg-[#0c101b] border border-slate-800/80"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (al.coinId !== activeCoin.id) onSelectCoin(al.coinId);
+                        }}
+                        className="flex items-center gap-1.5 min-w-0 text-left"
+                      >
+                        <CoinIcon coinId={al.coinId} className="w-3.5 h-3.5 shrink-0" />
+                        <span className="font-bold text-white">{coinMeta?.name || al.coinId}</span>
+                        <span
+                          className={`font-mono-num font-bold ${
+                            al.direction === 'above' ? 'text-emerald-300' : 'text-rose-300'
+                          }`}
+                        >
+                          {al.direction === 'above' ? '≥' : '≤'} {formatUsdUnit(al.targetPrice)}
+                        </span>
+                      </button>
+                      {onRemovePriceAlert && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx?.('toggle');
+                            onRemovePriceAlert(al.id);
+                          }}
+                          aria-label={state.lang === 'en' ? 'Delete alert' : 'Удалить алерт'}
+                          className="w-6 h-6 rounded-md hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center shrink-0 transition"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Compact mobile toggle for Timeframes & Indicators (keeps Spot first-glance clean; always expanded on sm+) */}
         <div className="flex sm:hidden items-center justify-between gap-2">
@@ -1321,15 +1482,49 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               className={`w-3 h-3 transition-transform ${proChartToolsOpen ? 'rotate-180' : ''}`}
             />
           </button>
-          <span className="text-[10px] text-slate-500 font-medium truncate">
-            {proChartToolsOpen
-              ? state.lang === 'en'
-                ? 'Hide chart tools'
-                : 'Скрыть панель'
-              : state.lang === 'en'
-                ? 'Timeframe & indicators'
-                : 'Таймфрейм и индикаторы'}
-          </span>
+          {onAddPriceAlert ? (
+            <button
+              type="button"
+              onClick={() => {
+                playSfx?.('toggle');
+                setAlertPopoverOpen((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    const suggested = Number((activeCoin.price * 1.05).toPrecision(5));
+                    setAlertTargetInput(String(suggested));
+                  }
+                  return next;
+                });
+              }}
+              className={`h-6 px-2 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 transition active:scale-95 shrink-0 ${
+                alertPopoverOpen || priceAlerts.some((a) => a.coinId === activeCoin.id)
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
+              }`}
+            >
+              {priceAlerts.some((a) => a.coinId === activeCoin.id) ? (
+                <BellRing className="w-3 h-3 text-amber-300 shrink-0" />
+              ) : (
+                <Bell className="w-3 h-3 text-amber-300/80 shrink-0" />
+              )}
+              <span>{state.lang === 'en' ? 'Alert' : 'Алерт'}</span>
+              {priceAlerts.length > 0 && (
+                <span className="px-1 py-[0.5px] rounded bg-amber-400 text-slate-950 text-[9px] font-black font-mono-num leading-none">
+                  {priceAlerts.length}
+                </span>
+              )}
+            </button>
+          ) : (
+            <span className="text-[10px] text-slate-500 font-medium truncate">
+              {proChartToolsOpen
+                ? state.lang === 'en'
+                  ? 'Hide chart tools'
+                  : 'Скрыть панель'
+                : state.lang === 'en'
+                  ? 'Timeframe & indicators'
+                  : 'Таймфрейм и индикаторы'}
+            </span>
+          )}
         </div>
 
         {/* Timeframe Selector (2m / 15m / 1h / 4h) + Technical Indicator Toggles (EMA / RSI) */}

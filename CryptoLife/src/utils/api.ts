@@ -1139,6 +1139,7 @@ async function postSyncPayload(payload: SyncPayload, keepalive = false): Promise
   const activeToken = token;
   const activeRegion = activeServerRegion;
   if (!activeToken) return false;
+  let networkFailed = false;
   const run = (async () => {
     const body = JSON.stringify(payload);
     const useKeepalive = keepalive && body.length < 60_000;
@@ -1179,9 +1180,19 @@ async function postSyncPayload(payload: SyncPayload, keepalive = false): Promise
         }
         return true;
       }
+      if (res.status >= 500) {
+        networkFailed = true;
+        if (!pending && token === activeToken && activeServerRegion === activeRegion) {
+          pending = payload;
+        }
+      }
       return false;
     } catch {
-      return false; // ignore network failure in local-first background sync
+      networkFailed = true;
+      if (!pending && token === activeToken && activeServerRegion === activeRegion) {
+        pending = payload;
+      }
+      return false; // preserve latest snapshot for reconnect in local-first background sync
     }
   })();
 
@@ -1193,8 +1204,14 @@ async function postSyncPayload(payload: SyncPayload, keepalive = false): Promise
     if (inFlightSyncPromise === tracked) {
       inFlightSyncPromise = null;
     }
-    // Strictly drain any newer pending snapshot after this request settles (prevents out-of-order DB overwrites)
-    if (pending && token === activeToken && activeServerRegion === activeRegion && flushTimer == null) {
+    // Strictly drain any newer pending snapshot after a successful request settles (prevents out-of-order DB overwrites)
+    if (
+      !networkFailed &&
+      pending &&
+      token === activeToken &&
+      activeServerRegion === activeRegion &&
+      flushTimer == null
+    ) {
       flush();
     }
   });
@@ -1229,6 +1246,9 @@ export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<
     lastFlushAt = Date.now();
     return postSyncPayload(payload, true);
   }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
   let ok = true;
   let guard = 0;
   while (token && (inFlightSyncPromise || pending) && guard < 8) {
@@ -1242,6 +1262,7 @@ export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<
       pending = null;
       lastFlushAt = Date.now();
       ok = await postSyncPayload(payload, false);
+      if (!ok) break;
     }
   }
   return ok;
@@ -1249,6 +1270,7 @@ export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<
 
 function flush(): void {
   if (!pending || !token) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   // Never start a concurrent /sync POST while one is already in flight; the .finally() hook drains `pending` in order.
   if (inFlightSyncPromise) return;
   const payload = pending;

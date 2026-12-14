@@ -1,0 +1,179 @@
+import React from 'react';
+import { Brain, Clock, Gift, TrendingDown, TrendingUp, X, Zap } from 'lucide-react';
+import type { OfflineRecoveryReport } from '../core/save';
+import { formatCompactDurationRuEn, formatUsd } from '../utils/gameEngine';
+
+interface WelcomeBackModalProps {
+  open: boolean;
+  lang: 'ru' | 'en';
+  report: OfflineRecoveryReport | null;
+  currentNetWorth: number;
+  readyRewardsCount: number;
+  streakReady: boolean;
+  onClaimRewards: () => void;
+  onContinue: () => void;
+}
+
+export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
+  open,
+  lang,
+  report,
+  currentNetWorth,
+  readyRewardsCount,
+  streakReady,
+  onClaimRewards,
+  onContinue,
+}) => {
+  if (!open || !report) return null;
+  const en = lang === 'en';
+  const awayLabel = formatCompactDurationRuEn(report.offlineSec * 1000, en);
+  const netWorthDelta =
+    report.savedNetWorth > 0 ? currentNetWorth - report.savedNetWorth : 0;
+  const showDelta = Math.abs(netWorthDelta) >= 1;
+  const totalRewards = readyRewardsCount + (streakReady ? 1 : 0);
+
+  return (
+    <div
+      onClick={(e) => e.target === e.currentTarget && onContinue()}
+      className="fixed inset-0 z-[122] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
+    >
+      <div className="w-full max-w-sm rounded-3xl bg-[#0c101b] border border-emerald-400/35 shadow-2xl overflow-hidden">
+        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4 text-emerald-300" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-white truncate">
+                {en ? 'Welcome Back!' : 'Пока тебя не было'}
+              </h3>
+              <div className="text-[11px] text-slate-400 font-mono-num">
+                {en ? `Away for ${awayLabel}` : `Отсутствовал ${awayLabel}`}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onContinue}
+            aria-label={en ? 'Close' : 'Закрыть'}
+            className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <Zap className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{en ? 'Energy' : 'Энергия'}</span>
+              </div>
+              <div className="mt-1 text-base font-extrabold font-mono-num text-emerald-300">
+                {report.focusGain > 0 ? `+${report.focusGain}` : en ? 'Full' : 'Полная'}
+              </div>
+              <div className="text-[10px] text-slate-500 font-mono-num">
+                {report.focusAfter}/{report.maxFocus}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <Brain className="w-3.5 h-3.5 text-sky-400" />
+                <span>{en ? 'Stress relief' : 'Стресс'}</span>
+              </div>
+              <div className="mt-1 text-base font-extrabold font-mono-num text-sky-300">
+                {report.stressRelief > 0 ? `-${report.stressRelief}` : en ? 'Calm' : 'Спокоен'}
+              </div>
+              <div className="text-[10px] text-slate-500 font-mono-num">
+                {report.stressAfter}/{report.maxStress}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] text-slate-400">
+                {en ? 'Current net worth' : 'Текущий капитал'}
+              </div>
+              <div className="text-sm font-extrabold text-white font-mono-num">
+                {formatUsd(currentNetWorth)}
+              </div>
+            </div>
+            {showDelta && (
+              <div
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-extrabold font-mono-num shrink-0 ${
+                  netWorthDelta >= 0
+                    ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-300'
+                    : 'bg-rose-500/15 border border-rose-400/35 text-rose-300'
+                }`}
+              >
+                {netWorthDelta >= 0 ? (
+                  <TrendingUp className="w-3.5 h-3.5" />
+                ) : (
+                  <TrendingDown className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {netWorthDelta >= 0 ? '+' : ''}
+                  {formatUsd(netWorthDelta)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {totalRewards > 0 && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Gift className="w-4 h-4 text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-amber-100 truncate">
+                    {en ? 'Rewards ready to claim!' : 'Ждут готовые награды!'}
+                  </div>
+                  <div className="text-[11px] text-amber-200/80 truncate">
+                    {streakReady
+                      ? en
+                        ? 'Daily login bonus + quests'
+                        : 'Ежедневный бонус и задания'
+                      : en
+                        ? `${totalRewards} completed task${totalRewards > 1 ? 's' : ''}`
+                        : `Готово к сбору: ${totalRewards}`}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 pt-0.5">
+            {totalRewards > 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onClaimRewards}
+                  className="flex-1 min-h-[42px] rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Gift className="w-4 h-4" />
+                  <span>{en ? 'Claim Rewards' : 'Забрать награды'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onContinue}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 font-bold text-xs transition"
+                >
+                  {en ? 'Later' : 'Позже'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onContinue}
+                className="w-full min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm transition"
+              >
+                {en ? 'Back to Trading' : 'Вернуться в игру'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -131,6 +131,14 @@ export function subscribeNativeOAuthCallback(
 
 export async function checkForApkUpdate(): Promise<ApkUpdateInfo | null> {
   if (!isNativeApp()) return null;
+  const storeChannel = String(import.meta.env.VITE_STORE_CHANNEL || '')
+    .trim()
+    .toLowerCase();
+  const allowDirectApkUpdate =
+    String(import.meta.env.VITE_ALLOW_DIRECT_APK_UPDATE || '').trim() === '1';
+  if ((storeChannel === 'rustore' || storeChannel === 'google_play') && !allowDirectApkUpdate) {
+    return null;
+  }
   const webBase = (import.meta.env.VITE_WEB_APP_URL || '').trim().replace(/\/+$/, '');
   const versionManifestUrl =
     (import.meta.env.VITE_APK_VERSION_URL || '').trim() ||

@@ -59,7 +59,10 @@ import {
   AlertTriangle,
   FileText,
   Info,
+  ImageDown,
 } from 'lucide-react';
+import { shareOrDownloadProfileCard } from '../utils/shareCard';
+import { getStoreDisplayName, isStoreReviewConfigured } from '../utils/storeReview';
 import {
   ACHIEVEMENTS,
   AVATARS,
@@ -917,6 +920,7 @@ interface ProfileCardModalProps {
   onEquipMessageFrame?: (frameId: string) => void;
   onToggleProfileHidden: () => void;
   onShare: () => void;
+  onShareCardResult?: (status: 'shared' | 'downloaded' | 'error') => void;
   onOpenDonate?: () => void;
   onOpenChangeNickname?: () => void;
 }
@@ -936,6 +940,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   onEquipMessageFrame,
   onToggleProfileHidden,
   onShare,
+  onShareCardResult,
   onOpenDonate,
   onOpenChangeNickname,
 }) => {
@@ -945,6 +950,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   const [draftAvatar, setDraftAvatar] = useState(state.avatar);
   const [draftCosmeticId, setDraftCosmeticId] = useState(state.equippedCosmeticId);
   const [draftMessageFrameId, setDraftMessageFrameId] = useState(state.equippedMessageFrameId);
+  const [cardBusy, setCardBusy] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -1013,6 +1019,41 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={cardBusy}
+              onClick={async () => {
+                if (cardBusy) return;
+                setCardBusy(true);
+                try {
+                  const status = await shareOrDownloadProfileCard({
+                    lang: state.lang,
+                    playerName,
+                    clanTag: inClan ? syndicate.tag : null,
+                    avatar: state.avatar,
+                    careerTitle: isEn ? career.current.enTitle : career.current.ruTitle,
+                    leagueTitle: isEn ? league.current.enTitle : league.current.ruTitle,
+                    seasonNumber: seasonClock.seasonNumber,
+                    seasonRank,
+                    netWorth,
+                    seasonRoiPct: seasonRoi,
+                    bestTradeUsd: Math.max(0, Number(traderStats.bestTrade?.pnlUsd || 0)),
+                    day: state.day,
+                    streak: state.loginStreak,
+                    housingName: isEn ? activeHome.enName : activeHome.ruName,
+                    carName: isEn ? activeCar.enName : activeCar.ruName,
+                  });
+                  onShareCardResult?.(status);
+                } finally {
+                  setCardBusy(false);
+                }
+              }}
+              title={isEn ? 'Share PNG card' : 'Карточка PNG'}
+              className="h-8 px-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-60 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap"
+            >
+              <ImageDown className="w-3.5 h-3.5" />
+              <span>PNG</span>
+            </button>
             <button
               type="button"
               onClick={onShare}
@@ -1825,6 +1866,7 @@ interface SettingsModalProps {
   onDeleteAccount?: () => Promise<{ ok: boolean; error?: string }>;
   onOpenHelp: () => void;
   onReplayTutorial?: () => void;
+  onRateApp?: () => void;
   onOpenAdmin?: () => void;
   onResetLocalTest?: () => void;
 }
@@ -1858,6 +1900,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onDeleteAccount,
   onOpenHelp,
   onReplayTutorial,
+  onRateApp,
   onOpenAdmin,
 }) => {
   const [confirmTransfer, setConfirmTransfer] = useState(false);
@@ -2295,6 +2338,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span className="truncate">
                     {en ? 'Privacy Policy & Terms' : 'Политика конфиденциальности'}
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+              </button>
+            )}
+
+            {onRateApp && isStoreReviewConfigured() && (
+              <button
+                type="button"
+                onClick={onRateApp}
+                className="w-full h-9 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-amber-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="truncate">
+                    {en
+                      ? `Rate on ${getStoreDisplayName('en')}`
+                      : `Оценить в ${getStoreDisplayName('ru')}`}
                   </span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />

@@ -26,13 +26,16 @@ import {
   loadGame,
   parseSave,
   type LoadedGame,
+  type OfflineRecoveryReport,
 } from './core/save';
 import {
   CLOUD_KEY,
+  DAILY_TASKS,
   I18N,
   NEWS_ITEMS,
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
+  WEEKLY_TASKS,
   type TourContextId,
 } from './data/gameData';
 import type {
@@ -56,6 +59,7 @@ import type {
   TradeHistoryEntry,
 } from './types/game';
 import {
+  canClaimStreakToday,
   createInitialCoins,
   createInitialState,
   formatUsd,
@@ -66,6 +70,23 @@ import {
   getPlayerClanRoleId,
   hasClan,
 } from './utils/gameEngine';
+import {
+  createPriceAlert,
+  evaluateTriggeredPriceAlerts,
+  loadPriceAlerts,
+  MAX_PRICE_ALERTS,
+  savePriceAlerts,
+  type PriceAlert,
+} from './utils/priceAlerts';
+import {
+  ensureFirstSeenTimestamp,
+  getStoreReviewUrl,
+  markStoreReviewLater,
+  markStoreReviewNever,
+  markStoreReviewRated,
+  markStoreReviewShown,
+  shouldShowStoreReviewPrompt,
+} from './utils/storeReview';
 import { soundFx, type SoundKind } from './utils/soundFx';
 import { telegram } from './utils/telegram';
 import {
@@ -133,6 +154,8 @@ import {
 } from './utils/moderation';
 import { AD_REWARD_CONFIG } from './core/promosAndAds';
 import type { P2PTrustSummary } from './core/p2pTrust';
+import { RefreshCw, WifiOff } from 'lucide-react';
+import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
 import { HeaderBar } from './components/HeaderBar';
@@ -267,6 +290,12 @@ const StoryModal = lazyRetry(() =>
 const MinigamesHub = lazyRetry(() =>
   import('./components/MinigamesHub').then((m) => ({ default: m.MinigamesHub }))
 );
+const WelcomeBackModal = lazyRetry(() =>
+  import('./components/WelcomeBackModal').then((m) => ({ default: m.WelcomeBackModal }))
+);
+const StoreReviewModal = lazyRetry(() =>
+  import('./components/StoreReviewModal').then((m) => ({ default: m.StoreReviewModal }))
+);
 
 const TabSkeleton: React.FC = () => (
   <div className="min-h-[320px] rounded-2xl bg-[#0c101b] border border-slate-800/80 p-4 space-y-3 animate-pulse">
@@ -353,6 +382,12 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>(() => loadPriceAlerts());
+  const [welcomeBackReport, setWelcomeBackReport] = useState<OfflineRecoveryReport | null>(
+    () => initialData.current?.offlineReport ?? null
+  );
+  const [storeReviewOpen, setStoreReviewOpen] = useState(false);
+  const storeReviewCheckedRef = useRef(false);
   const [blockedPlayers, setBlockedPlayers] = useState<BlockedPlayerEntry[]>(() =>
     readBlockedPlayers()
   );
@@ -604,6 +639,15 @@ export default function App() {
   const maybeShowWelcomePlaque = useCallback(() => {
     const uid = getAuthUserId() ?? telegram.getUserInfo()?.id ?? null;
     const key = uid ? `cryptobomzh_welcomed_uid_${uid}` : 'cryptobomzh_welcomed_guest';
+    // Skip redundant Welcome modal for guests (they go straight to Story Intro with no modal pile-up)
+    if (!hasSession()) {
+      try {
+        localStorage.setItem(key, '1');
+      } catch {
+        // ignore storage issues
+      }
+      return;
+    }
     const cur = stateRef.current;
     const hasExistingProgress =
       cur.day > 1 ||
@@ -668,6 +712,85 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  const handleNetworkReconnected = useCallback(async () => {
+    if (!hasSession()) return true;
+    if (!hasPendingSync()) return true;
+    return flushPendingSync({ keepalive: false });
+  }, []);
+
+  const {
+    status: networkStatus,
+    checking: networkChecking,
+    checkNow: checkNetworkNow,
+  } = useNetworkStatus(handleNetworkReconnected);
+
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(min-width: 1024px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktopLg(e.matches);
+    setIsDesktopLg(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    ensureFirstSeenTimestamp();
+  }, []);
+
+  const handleAddPriceAlert = useCallback((coinId: CoinId, targetPrice: number) => {
+    const curCoin = coinsRef.current.find((c) => c.id === coinId);
+    if (!curCoin) return;
+    setPriceAlerts((prev) => {
+      if (prev.length >= MAX_PRICE_ALERTS) {
+        notify(
+          stateRef.current.lang === 'en'
+            ? `Maximum ${MAX_PRICE_ALERTS} active price alerts`
+            : `Максимум ${MAX_PRICE_ALERTS} активных алерта`
+        );
+        return prev;
+      }
+      const created = createPriceAlert(coinId, curCoin.price, targetPrice);
+      if (!created) return prev;
+      const next = [...prev, created];
+      savePriceAlerts(next);
+      notify(
+        stateRef.current.lang === 'en'
+          ? `Alert set: ${curCoin.name} ${created.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(created.targetPrice)}`
+          : `Алерт создан: ${curCoin.name} ${created.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(created.targetPrice)}`
+      );
+      return next;
+    });
+  }, [notify]);
+
+  const handleRemovePriceAlert = useCallback((alertId: string) => {
+    setPriceAlerts((prev) => {
+      const next = prev.filter((a) => a.id !== alertId);
+      savePriceAlerts(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (priceAlerts.length === 0) return;
+    const { triggered, remaining } = evaluateTriggeredPriceAlerts(priceAlerts, coins);
+    if (triggered.length === 0) return;
+    setPriceAlerts(remaining);
+    savePriceAlerts(remaining);
+    playSfx('win');
+    for (const { alert, coin } of triggered) {
+      notify(
+        stateRef.current.lang === 'en'
+          ? `🔔 ${coin.name} reached ${formatUsdUnit(coin.price)} (target ${alert.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(alert.targetPrice)})`
+          : `🔔 ${coin.name} достиг ${formatUsdUnit(coin.price)} (цель ${alert.direction === 'above' ? '≥' : '≤'} ${formatUsdUnit(alert.targetPrice)})`
+      );
+    }
+  }, [coins, priceAlerts, notify, playSfx]);
 
   useEffect(() => {
     void syncApkNotificationsLifecycle({
@@ -1464,6 +1587,60 @@ export default function App() {
   const tourChromeKey = `${hideMobileHeaderForTour ? '1' : '0'}:${hideMobileNavForTour ? '1' : '0'}`;
 
   const pendingStoryId = pendingStoryChapter?.id ?? null;
+
+  const canShowPassiveOverlay =
+    !tgServerGateActive &&
+    !showStartupAuthGate &&
+    !welcomePlaqueOpen &&
+    !nicknameModalOpen &&
+    !storyModalOpen &&
+    !pendingStoryId &&
+    !pendingUnlockId &&
+    !isTutorialOverlayOpen &&
+    !tourContext &&
+    !tourHubOpen &&
+    !state.gameOverReason &&
+    state.sleepSecLeft === 0 &&
+    !state.activeSideJob;
+
+  useEffect(() => {
+    if (storeReviewCheckedRef.current || storeReviewOpen) return;
+    if (!canShowPassiveOverlay || welcomeBackReport) return;
+    if (
+      dailyOpen ||
+      roadmapOpen ||
+      helpOpen ||
+      profileOpen ||
+      settingsOpen ||
+      privacyOpen ||
+      chatOpen ||
+      state.activeTab === 'minigames'
+    ) {
+      return;
+    }
+    const netWorth = getNetWorth(state, coins);
+    if (!shouldShowStoreReviewPrompt(state, netWorth)) return;
+    const timer = window.setTimeout(() => {
+      if (storeReviewCheckedRef.current) return;
+      storeReviewCheckedRef.current = true;
+      markStoreReviewShown();
+      setStoreReviewOpen(true);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [
+    canShowPassiveOverlay,
+    welcomeBackReport,
+    storeReviewOpen,
+    dailyOpen,
+    roadmapOpen,
+    helpOpen,
+    profileOpen,
+    settingsOpen,
+    privacyOpen,
+    chatOpen,
+    state,
+    coins,
+  ]);
 
   useEffect(() => {
     if (
@@ -2902,17 +3079,19 @@ export default function App() {
             ))}
           </div>
         )}
-        <Suspense fallback={null}>
-          <TelegramServerSelectScreen
-            lang={state.lang}
-            initData={telegram.getInitData()}
-            onToggleLang={() => {
-              playSfx('toggle');
-              updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
-            }}
-            onSelectRegion={handleSelectTelegramInitialServer}
-          />
-        </Suspense>
+        <LazyErrorBoundary lang={state.lang}>
+          <Suspense fallback={null}>
+            <TelegramServerSelectScreen
+              lang={state.lang}
+              initData={telegram.getInitData()}
+              onToggleLang={() => {
+                playSfx('toggle');
+                updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
+              }}
+              onSelectRegion={handleSelectTelegramInitialServer}
+            />
+          </Suspense>
+        </LazyErrorBoundary>
       </>
     );
   }
@@ -2943,8 +3122,9 @@ export default function App() {
             ))}
           </div>
         )}
-        <Suspense fallback={null}>
-          <WebAuthModal
+        <LazyErrorBoundary lang={state.lang}>
+          <Suspense fallback={null}>
+            <WebAuthModal
             open
             variant="screen"
             lang={state.lang}
@@ -3012,7 +3192,8 @@ export default function App() {
               onClose={() => setPrivacyOpen(false)}
             />
           )}
-        </Suspense>
+          </Suspense>
+        </LazyErrorBoundary>
       </>
     );
   }
@@ -3243,6 +3424,61 @@ export default function App() {
                     ✕
                   </button>
                 </div>
+              </div>
+            )}
+
+            {networkStatus !== 'online' && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={
+                  networkStatus === 'offline'
+                    ? 'rounded-2xl bg-amber-950/75 border border-amber-400/45 px-3 py-2 flex items-center justify-between gap-2 text-xs'
+                    : 'rounded-2xl bg-sky-950/75 border border-sky-400/45 px-3 py-2 flex items-center justify-between gap-2 text-xs'
+                }
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {networkStatus === 'offline' ? (
+                    <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4 text-sky-300 shrink-0 animate-spin" />
+                  )}
+                  <div className="min-w-0">
+                    <div
+                      className={
+                        networkStatus === 'offline'
+                          ? 'font-extrabold text-amber-100 truncate'
+                          : 'font-extrabold text-sky-100 truncate'
+                      }
+                    >
+                      {networkStatus === 'offline'
+                        ? state.lang === 'en'
+                          ? 'No internet connection'
+                          : 'Нет подключения к сети'
+                        : state.lang === 'en'
+                        ? 'Back online · syncing progress…'
+                        : 'Сеть восстановлена · синхронизация…'}
+                    </div>
+                    {networkStatus === 'offline' && (
+                      <div className="text-[11px] text-amber-200/80 truncate">
+                        {state.lang === 'en'
+                          ? 'Progress saves locally and will sync automatically.'
+                          : 'Прогресс сохраняется локально и синхронизируется сам.'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {networkStatus === 'offline' && (
+                  <button
+                    type="button"
+                    disabled={networkChecking}
+                    onClick={() => void checkNetworkNow()}
+                    className="min-h-[30px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-extrabold text-[11px] whitespace-nowrap inline-flex items-center gap-1 shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${networkChecking ? 'animate-spin' : ''}`} />
+                    {state.lang === 'en' ? 'Retry' : 'Проверить'}
+                  </button>
+                )}
               </div>
             )}
 
@@ -3570,6 +3806,9 @@ export default function App() {
                       requestedTpSl={requestedTpSl}
                       requestedMarketGuide={requestedMarketGuide}
                       tourSandboxActive={isTourSandbox}
+                      priceAlerts={priceAlerts}
+                      onAddPriceAlert={handleAddPriceAlert}
+                      onRemovePriceAlert={handleRemovePriceAlert}
                       playSfx={playSfx}
                       onSpotOrderModeChange={(mode) => {
                         if (
@@ -3888,21 +4127,25 @@ export default function App() {
             </LazyErrorBoundary>
           </main>
 
-          <div className="lg:col-span-4">
-            <Suspense fallback={null}>
-              <PortfolioSidebar
-                state={state}
-                coins={coins}
-                nowMs={nowMs}
-                unreadDmCount={social.dmUnreadCount}
-                tabRequest={sidebarPortfolioTabReq}
-                onOpenChat={() => openChatRouting()}
-                onUseVaultEnergy={handleUseVaultEnergy}
-                onUseVaultAntistress={handleUseVaultAntistress}
-                onUseVaultTicket={handleUseVaultTicket}
-              />
-            </Suspense>
-          </div>
+          {isDesktopLg && (
+            <div className="lg:col-span-4">
+              <LazyErrorBoundary lang={state.lang} compact>
+                <Suspense fallback={null}>
+                  <PortfolioSidebar
+                    state={state}
+                    coins={coins}
+                    nowMs={nowMs}
+                    unreadDmCount={social.dmUnreadCount}
+                    tabRequest={sidebarPortfolioTabReq}
+                    onOpenChat={() => openChatRouting()}
+                    onUseVaultEnergy={handleUseVaultEnergy}
+                    onUseVaultAntistress={handleUseVaultAntistress}
+                    onUseVaultTicket={handleUseVaultTicket}
+                  />
+                </Suspense>
+              </LazyErrorBoundary>
+            </div>
+          )}
         </div>
       </div>
 
@@ -4104,6 +4347,24 @@ export default function App() {
               );
             }}
             onShare={handleShareProfile}
+            onShareCardResult={(status) => {
+              if (status === 'downloaded') {
+                playSfx('win');
+                notify(
+                  state.lang === 'en'
+                    ? 'Profile PNG card saved!'
+                    : 'PNG-карточка профиля сохранена!'
+                );
+              } else if (status === 'shared') {
+                playSfx('win');
+              } else {
+                notify(
+                  state.lang === 'en'
+                    ? 'Could not generate PNG card'
+                    : 'Не удалось создать PNG-карточку'
+                );
+              }
+            }}
             onOpenDonate={() => {
               setProfileOpen(false);
               setChatOpen(false);
@@ -4261,6 +4522,14 @@ export default function App() {
                 marketTradeTab: 'spot',
               }));
             }}
+            onRateApp={() => {
+              const url = getStoreReviewUrl();
+              if (!url) return;
+              playSfx('win');
+              markStoreReviewRated();
+              setSettingsOpen(false);
+              void openExternalUrl(url);
+            }}
             onOpenAdmin={() => {
               playSfx('toggle');
               setSettingsOpen(false);
@@ -4359,6 +4628,61 @@ export default function App() {
               playSfx('toggle');
               dismissWelcomePlaque();
               setNicknameModalOpen(true);
+            }}
+          />
+        )}
+
+        {welcomeBackReport && canShowPassiveOverlay && (
+          <WelcomeBackModal
+            open
+            lang={state.lang}
+            report={welcomeBackReport}
+            currentNetWorth={getNetWorth(state, coins)}
+            streakReady={canClaimStreakToday(state)}
+            readyRewardsCount={
+              DAILY_TASKS.filter(
+                (task) =>
+                  !state.claimedDailyTaskIds.includes(task.id) &&
+                  (state.dailyStats[task.statKey] ?? 0) >= task.target
+              ).length +
+              WEEKLY_TASKS.filter(
+                (task) =>
+                  !(state.claimedWeeklyTaskIds ?? []).includes(task.id) &&
+                  (state.weeklyStats?.[task.statKey] ?? 0) >= task.target
+              ).length
+            }
+            onClaimRewards={() => {
+              playSfx('toggle');
+              setWelcomeBackReport(null);
+              setDailyOpen(true);
+            }}
+            onContinue={() => {
+              playSfx('toggle');
+              setWelcomeBackReport(null);
+            }}
+          />
+        )}
+
+        {storeReviewOpen && (
+          <StoreReviewModal
+            open={storeReviewOpen}
+            lang={state.lang}
+            onRate={() => {
+              playSfx('win');
+              markStoreReviewRated();
+              setStoreReviewOpen(false);
+              const url = getStoreReviewUrl();
+              if (url) void openExternalUrl(url);
+            }}
+            onLater={() => {
+              playSfx('toggle');
+              markStoreReviewLater();
+              setStoreReviewOpen(false);
+            }}
+            onNever={() => {
+              playSfx('toggle');
+              markStoreReviewNever();
+              setStoreReviewOpen(false);
             }}
           />
         )}

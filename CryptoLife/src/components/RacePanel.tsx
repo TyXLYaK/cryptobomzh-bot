@@ -3144,8 +3144,8 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               </p>
               <p>
                 {isEn
-                  ? `3. ERS Attack (-${RACE_ERS_BOOST_COST}%) boosts speed & uses slipstream, while Defense (-${RACE_ERS_DEFEND_COST}%) holds the inside line and blocks rival drafting based on your car's Defense stat.`
-                  : `3. ERS: «Ускорение» (-${RACE_ERS_BOOST_COST}%) и слипстрим дают обгон, а «Защита» (-${RACE_ERS_DEFEND_COST}%) перекрывает воздушный мешок сопернику с опорой на защиту авто.`}
+                  ? `3. ERS Attack (-${RACE_ERS_BOOST_COST}%) boosts speed & uses slipstream. Defense (-${RACE_ERS_DEFEND_COST}%) holds pace without penalty, fully cuts rival slipstream, suppresses 72–90% of ERS lunges within 40m (based on Defense stat), and refunds ERS on a successful block.`
+                  : `3. ERS: «Ускорение» (-${RACE_ERS_BOOST_COST}%) и слипстрим дают обгон. «Защита» (-${RACE_ERS_DEFEND_COST}%) держит темп без штрафа, полностью режет слипстрим, гасит 72–90% ERS-атаки в радиусе 40 м и возвращает часть ERS за успешный блок.`}
               </p>
               <p>
                 {isEn

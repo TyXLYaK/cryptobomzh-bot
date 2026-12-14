@@ -10,7 +10,7 @@ export function isChunkLoadError(err: unknown): boolean {
       : typeof err === 'string'
         ? err
         : String(err || '');
-  return /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|error loading dynamically imported module|Loading chunk \d+ failed/i.test(
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Failed to load module script|ChunkLoadError|error loading dynamically imported module|Loading chunk \d+ failed|Unable to preload CSS/i.test(
     msg
   );
 }
@@ -36,8 +36,8 @@ export function reloadOnceForChunkError(): boolean {
  */
 export function lazyRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
-  retries = 2,
-  delayMs = 350
+  retries = 3,
+  delayMs = 450
 ): LazyExoticComponent<T> {
   return lazy(async () => {
     let lastErr: unknown;
@@ -52,8 +52,9 @@ export function lazyRetry<T extends ComponentType<any>>(
         await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)));
       }
     }
-    if (isChunkLoadError(lastErr)) {
-      reloadOnceForChunkError();
+    if (isChunkLoadError(lastErr) && reloadOnceForChunkError()) {
+      // Reload is asynchronous; keep Suspense pending while the page unloads to avoid an uncaught crash.
+      return await new Promise<{ default: T }>(() => {});
     }
     throw lastErr;
   });

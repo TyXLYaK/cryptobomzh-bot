@@ -15280,7 +15280,6 @@ Deno.serve(async (request) => {
           else if (racer.pace === 'push') { paceMul = 1.042; wearPace = 1.42; tempDelta = 3.3; }
           else if (racer.pace === 'conserve') { paceMul = 0.96; wearPace = 0.62; tempDelta = -3.1; }
           else tempDelta = racer.tireTemp > 72 ? -0.9 : racer.tireTemp < 62 ? 0.9 : 0;
-          if (!scActive && racer.ersDefendTicks > 0) tempDelta += 0.45;
           if (next.rainLevel >= 0.32) tempDelta -= 1.2;
           const coolF = Math.max(0.55, 1 - upg.cooling * 0.045 - (racer.perk === 'cold_rubber' ? 0.2 : 0));
           if (tempDelta > 0) tempDelta *= coolF;
@@ -15294,7 +15293,6 @@ Deno.serve(async (request) => {
             let riskPct = 0;
             if (racer.tireWear < 6) riskPct = 28;
             else if (racer.pace === 'push' || racer.tireTemp > 92) riskPct = 18;
-            else if (racer.ersDefendTicks > 0) riskPct = 12;
             else if (racer.tireWear < 11) riskPct = 7;
             if (riskPct > 0) {
               const pHash = Math.imul((next.tick + 13) * 48271 ^ (racer.slot + 31) * 16807, 2654435761) >>> 0;
@@ -15315,18 +15313,19 @@ Deno.serve(async (request) => {
           const cliffMul = racer.tireWear <= 25 ? Math.max(0.76, 1 - ((25 - racer.tireWear) / 25) * 0.22) : 1.0;
           const puncMul = racer.punctured ? 0.66 : 1.0;
           const ersUpg = 1 + upg.ers * 0.06; const regenPerk = racer.perk === 'regen_pro' ? 1.3 : 1.0;
+          const wasBoosting = !scActive && racer.ersBoostTicks > 0;
           let ersMul = 1.0;
           if (scActive) {
             racer.ersBoostTicks = 0; racer.ersDefendTicks = 0;
             racer.ers = Math.min(100, Number((racer.ers + 2.2 * ersUpg * regenPerk * tickScale).toFixed(1)));
           } else if (racer.ersBoostTicks > 0) { ersMul = 1.085 + upg.ers * 0.007; racer.ersBoostTicks -= 1; racer.ersDefendTicks = 0; }
-          else if (racer.ersDefendTicks > 0) { ersMul = 0.992; racer.ersDefendTicks -= 1; }
+          else if (racer.ersDefendTicks > 0) { ersMul = 1.0; racer.ersDefendTicks -= 1; }
           else {
             const baseCh = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
             racer.ers = Math.min(100, Number((racer.ers + baseCh * ersUpg * regenPerk * tickScale).toFixed(1)));
           }
           const myIdx = sortedPrev.findIndex((x: any) => x.slot === racer.slot);
-          let slipMul = 1.0; let draftDampen = 1.0; racer.inSlipstream = false;
+          let slipMul = 1.0; racer.inSlipstream = false;
           if (!scActive && myIdx > 0 && !racer.punctured) {
             const ahead = sortedPrev[myIdx - 1];
             const gapM = ahead.totalDistanceM - racer.totalDistanceM;
@@ -15336,22 +15335,33 @@ Deno.serve(async (request) => {
               const prox = Math.max(0.15, 1 - Math.max(0, gapM - 10) / 76);
               const rawSlip = 0.036 * (0.65 + track.straightWeight * 0.55) * prox;
               const aheadDef = (ahead.ersDefendTicks || 0) > 0;
-              const blockF = aheadDef ? Math.min(0.88, 0.58 + defStr * 0.3) : defStr * 0.16;
+              const blockF = aheadDef ? 1.0 : defStr * 0.16;
               const effSlip = rawSlip * (1 - blockF);
               slipMul = 1 + effSlip;
               racer.inSlipstream = effSlip >= 0.006;
-              if (aheadDef && gapM <= 26 && racer.ersBoostTicks > 0) {
-                draftDampen = Math.max(0.945, 1 - (0.025 + defStr * 0.028));
+              if (aheadDef && gapM <= 40 && wasBoosting) {
+                const ersBlockF = Math.min(0.9, 0.72 + defStr * 0.18);
+                const rawErsB = Math.max(0, ersMul - 1);
+                ersMul = 1 + rawErsB * (1 - ersBlockF);
+                const liveAhead = next.racers.find((x: any) => x.slot === ahead.slot);
+                if (liveAhead && !liveAhead.finished) {
+                  liveAhead.ers = Math.min(100, Number((liveAhead.ers + 2.0 * tickScale).toFixed(1)));
+                  const curLap = Math.min(track.totalLaps, liveAhead.lap + 1);
+                  const recentBlk = Array.isArray(next.feed) && next.feed.slice(-2).some((f: any) => f.lap === curLap && String(f.ru || '').includes(`🛡️ ${liveAhead.nick}`));
+                  if (!recentBlk) {
+                    pushFeed(curLap, `🛡️ ${liveAhead.nick} перекрыл траекторию — ERS-атака ${racer.nick} отбита!`, `🛡️ ${liveAhead.nick} held the inside line — ${racer.nick}'s ERS attack blocked!`);
+                  }
+                }
               }
-              if (racer.ersBoostTicks === 0 && racer.ersDefendTicks === 0) {
-                racer.ers = Math.min(100, Number((racer.ers + (aheadDef ? 0.55 : 1.35) * regenPerk * tickScale).toFixed(1)));
+              if (!wasBoosting && racer.ersDefendTicks === 0 && !aheadDef) {
+                racer.ers = Math.min(100, Number((racer.ers + 1.35 * regenPerk * tickScale).toFixed(1)));
               }
             }
           }
           const launchMul = !scActive && racer.perk === 'launch_control' && racer.lap === 0 ? 1.1 : 1.0;
           const hNoise = (Math.imul(next.tick * 73856093 ^ (racer.slot + 17) * 19349663, 83492791) >>> 0);
           const noise = ((hNoise % 1000) / 1000 - 0.5) * 0.018;
-          let speedMs = 108 * carMul * aeroMul * compoundMul * paceMul * tempMul * cliffMul * puncMul * ersMul * slipMul * draftDampen * launchMul * (1 + noise);
+          let speedMs = 108 * carMul * aeroMul * compoundMul * paceMul * tempMul * cliffMul * puncMul * ersMul * slipMul * launchMul * (1 + noise);
           const prevTot = racer.totalDistanceM;
           let advM = speedMs * dtSec;
           if (scActive) {

@@ -1267,9 +1267,6 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     } else {
       tempDelta = racer.tireTemp > 72 ? -0.9 : racer.tireTemp < 62 ? 0.9 : 0;
     }
-    if (!scActiveThisTick && racer.ersDefendTicks > 0) {
-      tempDelta += 0.45;
-    }
 
     if (next.rainLevel >= 0.32) {
       tempDelta -= 1.2;
@@ -1301,7 +1298,6 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       let riskPct = 0;
       if (racer.tireWear < 6) riskPct = 28;
       else if (racer.pace === 'push' || racer.tireTemp > 92) riskPct = 18;
-      else if (racer.ersDefendTicks > 0) riskPct = 12;
       else if (racer.tireWear < 11) riskPct = 7;
 
       if (riskPct > 0) {
@@ -1350,6 +1346,7 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     // ERS Attack vs Defense & recharge (ERS actions locked under Safety Car)
     const ersUpgradeMul = 1 + upg.ers * 0.06;
     const regenPerkMul = racer.perk === 'regen_pro' ? 1.3 : 1.0;
+    const wasBoostingThisTick = !scActiveThisTick && racer.ersBoostTicks > 0;
     let ersMul = 1.0;
     if (scActiveThisTick) {
       racer.ersBoostTicks = 0;
@@ -1360,8 +1357,8 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       racer.ersBoostTicks -= 1;
       racer.ersDefendTicks = 0;
     } else if (racer.ersDefendTicks > 0) {
-      // Holding defensive inside line costs slight pace (-0.8%) to shut down slipstream & draft overtakes
-      ersMul = 0.992;
+      // Holding defensive inside line preserves clean pace (1.00) while shutting down slipstream & ERS lunges
+      ersMul = 1.0;
       racer.ersDefendTicks -= 1;
     } else {
       const baseCharge = racer.pace === 'conserve' ? 5.2 : racer.pace === 'balanced' ? 2.6 : 1.2;
@@ -1371,7 +1368,6 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     // Slipstream & Defender Blocking (disabled under Safety Car)
     const myRankIdx = sortedPrev.findIndex((x) => x.slot === racer.slot);
     let slipstreamMul = 1.0;
-    let draftAttackDampenMul = 1.0;
     racer.inSlipstream = false;
     if (!scActiveThisTick && myRankIdx > 0 && !racer.punctured) {
       const carAhead = sortedPrev[myRankIdx - 1];
@@ -1382,21 +1378,37 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
         const proximity = Math.max(0.15, 1 - Math.max(0, gapM - 10) / 76);
         const rawSlipBonus = 0.036 * (0.65 + track.straightWeight * 0.55) * proximity;
         const isAheadDefending = (carAhead.ersDefendTicks || 0) > 0;
-        const slipBlockFrac = isAheadDefending
-          ? Math.min(0.88, 0.58 + defStrength * 0.3)
-          : defStrength * 0.16;
+        // Active Defense completely shuts down rival slipstream & draft charge; passive defense scales by car stat
+        const slipBlockFrac = isAheadDefending ? 1.0 : defStrength * 0.16;
         const effectiveSlipBonus = rawSlipBonus * (1 - slipBlockFrac);
         slipstreamMul = 1 + effectiveSlipBonus;
         racer.inSlipstream = effectiveSlipBonus >= 0.006;
 
-        // Active defense close behind also blunts part of an ERS lunge
-        if (isAheadDefending && gapM <= 26 && racer.ersBoostTicks > 0) {
-          draftAttackDampenMul = Math.max(0.945, 1 - (0.025 + defStrength * 0.028));
+        // Active Defense within 40m directly suppresses 72%-90% of a rival's ERS Attack boost & refunds ERS on timed block
+        if (isAheadDefending && gapM <= 40 && wasBoostingThisTick) {
+          const ersBoostBlockFrac = Math.min(0.9, 0.72 + defStrength * 0.18);
+          const rawErsBonus = Math.max(0, ersMul - 1);
+          ersMul = 1 + rawErsBonus * (1 - ersBoostBlockFrac);
+          const liveAhead = next.racers.find((x) => x.slot === carAhead.slot);
+          if (liveAhead && !liveAhead.finished) {
+            liveAhead.ers = Math.min(100, Number((liveAhead.ers + 2.0 * tickScale).toFixed(1)));
+            const curLap = Math.min(track.totalLaps, liveAhead.lap + 1);
+            const recentBlock = next.feed
+              .slice(-2)
+              .some((f) => f.lap === curLap && f.ru.includes(`🛡️ ${liveAhead.nick}`));
+            if (!recentBlock) {
+              appendFeed(
+                next,
+                curLap,
+                `🛡️ ${liveAhead.nick} перекрыл траекторию — ERS-атака ${racer.nick} отбита!`,
+                `🛡️ ${liveAhead.nick} held the inside line — ${racer.nick}'s ERS attack blocked!`
+              );
+            }
+          }
         }
 
-        if (racer.ersBoostTicks === 0 && racer.ersDefendTicks === 0) {
-          const regenDraft = isAheadDefending ? 0.55 : 1.35;
-          racer.ers = Math.min(100, Number((racer.ers + regenDraft * regenPerkMul * tickScale).toFixed(1)));
+        if (!wasBoostingThisTick && racer.ersDefendTicks === 0 && !isAheadDefending) {
+          racer.ers = Math.min(100, Number((racer.ers + 1.35 * regenPerkMul * tickScale).toFixed(1)));
         }
       }
     }
@@ -1415,7 +1427,6 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
       punctureMul *
       ersMul *
       slipstreamMul *
-      draftAttackDampenMul *
       launchMul *
       (1 + tickNoise(racer.slot));
 
