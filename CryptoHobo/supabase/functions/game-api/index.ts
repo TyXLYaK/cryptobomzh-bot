@@ -1395,9 +1395,11 @@ const paddleCheckoutUrl = (Deno.env.get('PADDLE_CHECKOUT_URL') || '').trim().rep
 const paddlePriceMapRaw = (Deno.env.get('PADDLE_PRICE_MAP_JSON') || '').trim();
 const supportEmailBase = (Deno.env.get('SUPPORT_EMAIL_TO') || 'novellvisual@gmail.com').trim();
 const supportEmailFrom = (
-  Deno.env.get('SUPPORT_EMAIL_FROM') || 'CryptoHobo Support <onboarding@resend.dev>'
+  Deno.env.get('SUPPORT_EMAIL_FROM') || 'CryptoHobo Support <support@cryptohobo.ru>'
 ).trim();
-const authEmailFrom = (Deno.env.get('AUTH_EMAIL_FROM') || supportEmailFrom).trim();
+const authEmailFrom = (
+  Deno.env.get('AUTH_EMAIL_FROM') || 'CryptoHobo <noreply@cryptohobo.ru>'
+).trim();
 const resendApiKey = (Deno.env.get('RESEND_API_KEY') || '').trim();
 const fcmServiceAccountRaw = (Deno.env.get('FCM_SERVICE_ACCOUNT_JSON') || '').trim();
 const supportWebhookUrl = (Deno.env.get('SUPPORT_WEBHOOK_URL') || '').trim();
@@ -6068,9 +6070,12 @@ Deno.serve(async (request) => {
           }),
         });
         if (!mailRes.ok) {
+          const errBody = await mailRes.text().catch(() => '');
+          console.error(`[auth/send-code] Resend HTTP ${mailRes.status}: ${errBody.slice(0, 240)}`);
           return json({ ok: false, error: 'email_send_failed' }, 502, origin);
         }
-      } catch {
+      } catch (mailErr) {
+        console.error('[auth/send-code] Resend request failed:', mailErr);
         return json({ ok: false, error: 'email_send_failed' }, 502, origin);
       }
 

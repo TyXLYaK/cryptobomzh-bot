@@ -267,9 +267,11 @@ const PADDLE_CHECKOUT_URL = (process.env.PADDLE_CHECKOUT_URL || '').trim().repla
 const PADDLE_PRICE_MAP_RAW = (process.env.PADDLE_PRICE_MAP_JSON || '').trim();
 const SUPPORT_EMAIL_TO = (process.env.SUPPORT_EMAIL_TO || 'novellvisual@gmail.com').trim();
 const SUPPORT_EMAIL_FROM = (
-  process.env.SUPPORT_EMAIL_FROM || 'CryptoHobo Support <onboarding@resend.dev>'
+  process.env.SUPPORT_EMAIL_FROM || 'CryptoHobo Support <support@cryptohobo.ru>'
 ).trim();
-const AUTH_EMAIL_FROM = (process.env.AUTH_EMAIL_FROM || SUPPORT_EMAIL_FROM).trim();
+const AUTH_EMAIL_FROM = (
+  process.env.AUTH_EMAIL_FROM || 'CryptoHobo <noreply@cryptohobo.ru>'
+).trim();
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
 const SUPPORT_WEBHOOK_URL = (process.env.SUPPORT_WEBHOOK_URL || '').trim();
 const SUPPORT_WEBHOOK_SECRET = (process.env.SUPPORT_WEBHOOK_SECRET || '').trim();
@@ -1059,9 +1061,12 @@ const server = Bun.serve({
               }),
             });
             if (!mailRes.ok) {
+              const errBody = await mailRes.text().catch(() => '');
+              console.error(`[auth/send-code] Resend HTTP ${mailRes.status}: ${errBody.slice(0, 240)}`);
               return sendJson({ ok: false, error: 'email_send_failed' }, 502);
             }
-          } catch {
+          } catch (mailErr) {
+            console.error('[auth/send-code] Resend request failed:', mailErr);
             return sendJson({ ok: false, error: 'email_send_failed' }, 502);
           }
         }

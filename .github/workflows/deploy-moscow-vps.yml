@@ -89,6 +89,10 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.MOSCOW_VPS_SSH_KEY }}
           ASSET_URL: ${{ steps.stage.outputs.asset_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESEND_API_KEY_VAL: ${{ secrets.RESEND_API_KEY }}
+          AUTH_EMAIL_FROM_VAL: ${{ vars.AUTH_EMAIL_FROM || secrets.AUTH_EMAIL_FROM }}
+          SUPPORT_EMAIL_FROM_VAL: ${{ vars.SUPPORT_EMAIL_FROM || secrets.SUPPORT_EMAIL_FROM }}
+          SUPPORT_EMAIL_TO_VAL: ${{ vars.SUPPORT_EMAIL_TO || secrets.SUPPORT_EMAIL_TO }}
         run: |
           if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
             echo "::error::Missing MOSCOW_VPS_HOST or MOSCOW_VPS_SSH_KEY in GitHub Actions Variables/Secrets."
@@ -112,6 +116,10 @@ jobs:
           {
             printf '%s\n' "$ASSET_URL"
             printf '%s\n' "$GH_TOKEN"
+            printf '%s\n' "$(printf '%s' "$RESEND_API_KEY_VAL" | tr -d '\r\n')"
+            printf '%s\n' "$(printf '%s' "$AUTH_EMAIL_FROM_VAL" | tr -d '\r\n')"
+            printf '%s\n' "$(printf '%s' "$SUPPORT_EMAIL_FROM_VAL" | tr -d '\r\n')"
+            printf '%s\n' "$(printf '%s' "$SUPPORT_EMAIL_TO_VAL" | tr -d '\r\n')"
           } | ssh -i "$KEY_FILE" -p "${VPS_PORT}" \
             -o IPQoS=none \
             -o StrictHostKeyChecking=accept-new \
@@ -122,6 +130,10 @@ jobs:
             "${VPS_USER}@${VPS_HOST}" 'set -e
               IFS= read -r DL_URL
               IFS= read -r DL_TOK
+              IFS= read -r V_RESEND_API_KEY || V_RESEND_API_KEY=""
+              IFS= read -r V_AUTH_EMAIL_FROM || V_AUTH_EMAIL_FROM=""
+              IFS= read -r V_SUPPORT_EMAIL_FROM || V_SUPPORT_EMAIL_FROM=""
+              IFS= read -r V_SUPPORT_EMAIL_TO || V_SUPPORT_EMAIL_TO=""
               echo "==> Downloading deploy archive over HTTPS..."
               curl -fSL --retry 3 --max-time 90 \
                 -H "Authorization: Bearer $DL_TOK" \
@@ -134,6 +146,30 @@ jobs:
               rm -rf /opt/cryptohobo/dist /opt/cryptohobo/server
               tar -xzf /tmp/moscow-deploy.tar.gz -C /opt/cryptohobo
               chmod -R a+rX /opt/cryptohobo/dist
+              upsert_env() {
+                k="$1"
+                v="$2"
+                [ -z "$v" ] && return 0
+                touch /opt/cryptohobo/.env
+                if grep -q "^${k}=" /opt/cryptohobo/.env; then
+                  grep -v "^${k}=" /opt/cryptohobo/.env > /opt/cryptohobo/.env.tmp || true
+                  mv /opt/cryptohobo/.env.tmp /opt/cryptohobo/.env
+                fi
+                case "$v" in
+                  *" "*|*"<"*|*">"*)
+                    esc=$(printf "%s" "$v" | sed "s/\"/\\\\\"/g")
+                    printf "%s=\"%s\"\n" "$k" "$esc" >> /opt/cryptohobo/.env
+                    ;;
+                  *)
+                    printf "%s=%s\n" "$k" "$v" >> /opt/cryptohobo/.env
+                    ;;
+                esac
+                echo "==> Synced ${k} into /opt/cryptohobo/.env"
+              }
+              upsert_env "RESEND_API_KEY" "$V_RESEND_API_KEY"
+              upsert_env "AUTH_EMAIL_FROM" "$V_AUTH_EMAIL_FROM"
+              upsert_env "SUPPORT_EMAIL_FROM" "$V_SUPPORT_EMAIL_FROM"
+              upsert_env "SUPPORT_EMAIL_TO" "$V_SUPPORT_EMAIL_TO"
               [ -f /opt/cryptohobo/.env ] && chmod 600 /opt/cryptohobo/.env || true
               rm -f /tmp/moscow-deploy.tar.gz
               echo "==> Restarting cryptohobo-api..."
