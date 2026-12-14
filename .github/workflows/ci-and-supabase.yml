@@ -72,7 +72,7 @@ jobs:
           [ -n "$SUPPORT_EMAIL_FROM_VAL" ] && SECRET_ARGS+=("SUPPORT_EMAIL_FROM=$SUPPORT_EMAIL_FROM_VAL")
           [ -n "$SUPPORT_EMAIL_TO_VAL" ] && SECRET_ARGS+=("SUPPORT_EMAIL_TO=$SUPPORT_EMAIL_TO_VAL")
           if [ "${#SECRET_ARGS[@]}" -gt 0 ]; then
-            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" "${SECRET_ARGS[@]}"
+            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" --yes "${SECRET_ARGS[@]}"
           fi
           supabase functions deploy game-api --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
           supabase functions deploy telegram-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
