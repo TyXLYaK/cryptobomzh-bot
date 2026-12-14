@@ -7,6 +7,7 @@ import type { SoundKind } from '../utils/soundFx';
 import { getShopBonuses, getStatusModifiers, getStoryPurchaseGate } from '../utils/gameEngine';
 import { formatShopBonusChips, STAT_TEXT_CLASS, type StatChip } from '../utils/statChips';
 import { VehicleCardIcon } from './VehicleArt';
+import { ClothingItemArt, ConsumableItemArt, UpgradeItemArt } from './ShopItemArt';
 
 export type ShopCategory = 'consumables' | 'upgrades' | 'housing' | 'cars' | 'clothes';
 
@@ -219,8 +220,11 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   key={item.id}
                   className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2 flex flex-col gap-1.5"
                 >
-                  <div className="h-14 rounded-xl bg-gradient-to-br from-amber-500/18 via-orange-500/10 to-slate-900 border border-amber-400/25 flex items-center justify-center text-2xl">
-                    {item.icon}
+                  <div className="h-14 rounded-xl bg-gradient-to-br from-amber-500/18 via-orange-500/10 to-slate-900 border border-amber-400/25 flex items-center justify-center">
+                    <ConsumableItemArt
+                      itemId={item.id}
+                      className="w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
+                    />
                   </div>
                   <div className="space-y-0.5 text-center">
                     <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug">
@@ -336,13 +340,16 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     }`}
                   >
                     <div
-                      className={`relative h-14 rounded-xl border flex items-center justify-center text-2xl ${
+                      className={`relative h-14 rounded-xl border flex items-center justify-center ${
                         owned
                           ? 'bg-gradient-to-br from-emerald-500/18 to-slate-900 border-emerald-400/35'
                           : 'bg-gradient-to-br from-indigo-500/18 via-violet-500/10 to-slate-900 border-indigo-400/25'
                       }`}
                     >
-                      <span>{upg.icon}</span>
+                      <UpgradeItemArt
+                        itemId={upg.id}
+                        className="w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
+                      />
                       {owned && (
                         <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 flex items-center justify-center">
                           <Check className="w-2.5 h-2.5" />
@@ -479,6 +486,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       <img
                         src={getStageArt(home.id).src}
                         alt={en ? home.enName : home.ruName}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={() => setFailedHomeImgs((prev) => ({ ...prev, [home.id]: true }))}
                         className={`w-full h-full object-cover object-center ${isLockedFuture ? 'opacity-50 grayscale-[35%]' : ''}`}
@@ -815,7 +824,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   }`}
                 >
                   <div
-                    className={`relative h-16 rounded-xl border flex items-center justify-center text-2xl ${
+                    className={`relative h-16 rounded-xl border flex items-center justify-center ${
                       isEquipped
                         ? 'bg-gradient-to-br from-fuchsia-500/22 via-purple-500/12 to-slate-900 border-fuchsia-400/45'
                         : isLockedFuture
@@ -826,7 +835,12 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                     <span className="absolute top-1 left-2 text-[10px] font-mono-num font-bold text-slate-400">
                       #{idx + 1}
                     </span>
-                    <span>{cloth.icon}</span>
+                    <ClothingItemArt
+                      itemId={cloth.id}
+                      className={`w-12 h-12 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)] ${
+                        isLockedFuture ? 'saturate-50' : ''
+                      }`}
+                    />
                     {isOwned && (
                       <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-300 flex items-center justify-center">
                         <Check className="w-2.5 h-2.5" />

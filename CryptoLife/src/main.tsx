@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import './index.css';
-import { reloadOnceForChunkError } from './utils/lazyRetry';
+import { isChunkLoadError, reloadOnceForChunkError } from './utils/lazyRetry';
 
 // Recover cleanly when Vite serves new chunk hashes after an update or dev restart
 window.addEventListener('vite:preloadError', (event) => {
@@ -83,8 +83,50 @@ function ensureTelegramSdkIfMiniApp(): Promise<void> {
   });
 }
 
+async function loadAppWithRetry() {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { default: App } = await import('./App.tsx');
+      return App;
+    } catch (err) {
+      lastErr = err;
+      if (!isChunkLoadError(err) || attempt === 2) {
+        break;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 loadFontsAsync();
 void ensureTelegramSdkIfMiniApp().then(async () => {
-  const { default: App } = await import('./App.tsx');
-  createRoot(document.getElementById('root')!).render(<App />);
+  const rootEl = document.getElementById('root');
+  if (!rootEl) return;
+  try {
+    const App = await loadAppWithRetry();
+    createRoot(rootEl).render(<App />);
+  } catch (err) {
+    if (isChunkLoadError(err) && reloadOnceForChunkError()) {
+      return;
+    }
+    createRoot(rootEl).render(
+      <div className="min-h-screen bg-[#070a12] text-slate-100 flex items-center justify-center p-4">
+        <div className="max-w-xs w-full rounded-2xl bg-[#0c101b] border border-slate-800 p-5 text-center space-y-3">
+          <div className="text-sm font-extrabold text-white">CryptoHobo</div>
+          <p className="text-xs text-slate-400">
+            Не удалось загрузить приложение. Проверь соединение и нажми «Обновить».
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="w-full min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition"
+          >
+            Обновить
+          </button>
+        </div>
+      </div>
+    );
+  }
 });

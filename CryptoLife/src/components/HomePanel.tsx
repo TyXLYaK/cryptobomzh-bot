@@ -23,6 +23,7 @@ import {
 } from '../utils/gameEngine';
 import { HomeScene } from './HomeScene';
 import { QuickNextStepStrip, type RoadmapNavigateFn } from './NextStepCard';
+import { ClothingItemArt } from './ShopItemArt';
 import type { ShopCategory } from './ShopPanel';
 import { VehicleCardIcon } from './VehicleArt';
 
@@ -277,6 +278,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                   <img
                     src={getStageArt(activeGoal.item.id).src}
                     alt={en ? activeGoal.item.enName : activeGoal.item.ruName}
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => setGoalImgFailed(true)}
                     className="w-full h-full object-cover object-center"
@@ -294,8 +296,11 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                 <VehicleCardIcon carId={activeGoal.item.id} className="w-full h-full" />
               </div>
             ) : (
-              <div className="relative w-24 h-16 rounded-xl border border-fuchsia-400/40 bg-gradient-to-br from-fuchsia-500/20 via-purple-900/30 to-[#070a12] shrink-0 flex items-center justify-center text-3xl">
-                <span>{activeGoal.item.icon}</span>
+              <div className="relative w-24 h-16 rounded-xl border border-fuchsia-400/40 bg-gradient-to-br from-fuchsia-500/20 via-purple-900/30 to-[#070a12] shrink-0 flex items-center justify-center">
+                <ClothingItemArt
+                  itemId={activeGoal.item.id}
+                  className="w-12 h-12 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
+                />
               </div>
             )}
 

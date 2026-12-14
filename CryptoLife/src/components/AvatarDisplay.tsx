@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { getPremiumAvatar } from '../core/donate';
+import type { AvatarRarity } from '../types/game';
+import { PremiumAvatarArt } from './PremiumAvatarArt';
+import { STARTER_AVATAR_KEYS, StarterAvatarArt } from './StarterAvatarArt';
 
 interface AvatarDisplayProps {
   avatar: string;
@@ -9,9 +12,16 @@ interface AvatarDisplayProps {
   roundedClass?: string;
 }
 
+const PORTRAIT_RARITY_RIM: Record<AvatarRarity, string> = {
+  rare: 'ring-1 ring-inset ring-sky-300/60 shadow-[inset_0_0_12px_rgba(56,189,248,0.28)]',
+  epic: 'ring-1 ring-inset ring-fuchsia-300/65 shadow-[inset_0_0_14px_rgba(217,70,239,0.32)]',
+  legend: 'ring-[1.5px] ring-inset ring-amber-300/80 shadow-[inset_0_0_16px_rgba(251,191,36,0.38)]',
+  mythic: 'ring-[1.5px] ring-inset ring-rose-300/90 shadow-[inset_0_0_18px_rgba(251,113,133,0.45)]',
+};
+
 /**
- * Renders either a standard emoji avatar or a premium Telegram Stars avatar
- * (illustrated collector portrait with resilient fallback, or styled collector emblem).
+ * Renders either a clean vector starter portrait, a luxury vector Stars collector portrait,
+ * or a painterly WebP collector portrait with rarity rim sheen.
  */
 export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
   avatar,
@@ -28,6 +38,17 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
   }, [avatar]);
 
   if (!premium) {
+    if (STARTER_AVATAR_KEYS.has(avatar)) {
+      return (
+        <span
+          className={`${sizeClass} ${roundedClass} relative block overflow-hidden select-none`}
+          aria-hidden={!alt}
+          title={alt}
+        >
+          <StarterAvatarArt avatar={avatar} className="w-full h-full block" />
+        </span>
+      );
+    }
     return (
       <span
         className={`${sizeClass} inline-flex items-center justify-center leading-none select-none ${emojiClassName}`}
@@ -41,33 +62,42 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
   if (premium.imageUrl && !imgFailed) {
     return (
       <span
-        className={`${sizeClass} ${roundedClass} ${premium.bgClass} relative block overflow-hidden`}
+        className={`${sizeClass} ${roundedClass} ${premium.bgClass} relative block overflow-hidden select-none`}
+        title={alt || premium.ruTitle}
       >
         <img
           src={premium.imageUrl}
           alt={alt || premium.ruTitle}
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover object-center block"
+        />
+        {/* Subtle rarity prestige inner bevel + specular highlight so paid portraits pop */}
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 rounded-[inherit] ${PORTRAIT_RARITY_RIM[premium.rarity]}`}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.22)_0%,transparent_34%,transparent_72%,rgba(251,191,36,0.14)_100%)]"
         />
       </span>
     );
   }
 
-  // Stylized collector emblem (or automatic fallback if portrait fails to load)
+  // Luxury multi-layered vector portrait for collector donate avatars (and resilient fallback)
   return (
     <span
-      className={`${sizeClass} ${roundedClass} ${premium.bgClass} relative inline-flex items-center justify-center overflow-hidden select-none`}
+      className={`${sizeClass} ${roundedClass} ${premium.bgClass} relative block overflow-hidden select-none`}
       title={alt || premium.ruTitle}
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_28%_22%,rgba(255,255,255,0.22),transparent_58%)]"
+      <PremiumAvatarArt
+        avatarId={premium.id}
+        rarity={premium.rarity}
+        className="w-full h-full block"
       />
-      <span className={`relative z-10 leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] ${emojiClassName}`}>
-        {premium.emoji}
-      </span>
     </span>
   );
 };

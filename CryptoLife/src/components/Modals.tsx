@@ -1577,13 +1577,13 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                           key={av}
                           type="button"
                           onClick={() => setDraftAvatar(av)}
-                          className={`h-11 rounded-xl text-2xl flex items-center justify-center border transition ${
+                          className={`h-11 rounded-xl overflow-hidden flex items-center justify-center border transition ${
                             draftAvatar === av
-                              ? 'bg-emerald-500/20 border-emerald-400 scale-[1.04]'
+                              ? 'bg-emerald-500/20 border-emerald-400 scale-[1.04] ring-1 ring-emerald-400/50'
                               : 'bg-[#070a12] border-slate-800 hover:border-slate-600'
                           }`}
                         >
-                          {av}
+                          <AvatarDisplay avatar={av} sizeClass="w-full h-full" />
                         </button>
                       ))}
                     </div>

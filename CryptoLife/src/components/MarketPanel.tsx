@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CoinIcon } from './CoinIcon';
 import { SwipeSheet } from './SwipeSheet';
 import { BALANCE, getNewsAnalysisCost } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
@@ -1151,7 +1152,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 aria-label={t.selectCoinTitle}
                 className="group inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg bg-[#070a12] hover:bg-slate-800/90 border border-slate-700/80 hover:border-emerald-400/50 transition text-left h-7 sm:h-8 shrink-0"
               >
-                <span className="text-sm sm:text-base leading-none shrink-0">{activeCoin.icon}</span>
+                <CoinIcon coinId={activeCoin.id} className="w-4 h-4 sm:w-5 sm:h-5" />
                 <span className="font-extrabold text-xs sm:text-sm text-white">{activeCoin.name}</span>
                 {whale.isActive && whale.coinId === activeCoin.id && (
                   <span className="text-[11px] shrink-0" aria-hidden="true">
@@ -2279,7 +2280,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-sm leading-none">{optCoin.icon}</span>
+                        <CoinIcon coinId={optCoin.id} className="w-4 h-4" />
                         <span className="text-xs font-extrabold text-white">{optCoin.name}</span>
                         <span
                           className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
@@ -3276,8 +3277,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700/80 flex items-center justify-center text-lg shrink-0">
-                          {c.icon}
+                        <span className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700/80 flex items-center justify-center shrink-0">
+                          <CoinIcon coinId={c.id} className="w-6 h-6" />
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">

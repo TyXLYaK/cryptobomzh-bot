@@ -4,6 +4,7 @@ import { BALANCE, SIDE_JOB_IDS, SIDE_JOB_META } from '../core/balance';
 import { I18N, SIDE_JOB_MAX_GROSS_ASSETS } from '../data/gameData';
 import type { Coin, GameState, SideJobId } from '../types/game';
 import { canWorkSideJob, formatUsd, getGrossAssets } from '../utils/gameEngine';
+import { SideJobArt } from './ShopItemArt';
 
 interface JobsPanelProps {
   state: GameState;
@@ -145,11 +146,14 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
               >
                 {/* Illustrated Job Emblem Tile */}
                 <div
-                  className={`relative w-12 h-12 rounded-xl border bg-gradient-to-br flex items-center justify-center text-2xl shrink-0 ${
+                  className={`relative w-12 h-12 rounded-xl border bg-gradient-to-br flex items-center justify-center shrink-0 ${
                     JOB_ACCENTS[card.id]
                   }`}
                 >
-                  <span>{card.icon}</span>
+                  <SideJobArt
+                    jobId={card.id}
+                    className="w-9 h-9 drop-shadow-[0_2px_5px_rgba(0,0,0,0.5)]"
+                  />
                   <span className="absolute -top-1.5 -left-1.5 px-1 py-[1px] rounded bg-[#0c101b] border border-slate-700/80 text-[9px] font-mono-num font-bold text-slate-300 leading-none">
                     #{idx + 1}
                   </span>

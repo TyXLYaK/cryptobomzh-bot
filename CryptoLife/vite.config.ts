@@ -9,9 +9,8 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies only unbundled root-relative image URLs ("/src/assets/images/avatar_*.webp")
+      // referenced as string literals in src/core/donate.ts so Vite-bundled images are not duplicated in dist/APK.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -20,10 +19,15 @@ export default defineConfig(() => {
             return;
           }
           const distDir = path.resolve(import.meta.dirname, 'dist');
-          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          const srcImages = path.resolve(import.meta.dirname, 'src/assets/images');
+          const distImages = path.resolve(distDir, 'src/assets/images');
+          if (fs.existsSync(distDir) && fs.existsSync(srcImages)) {
+            fs.mkdirSync(distImages, {recursive: true});
+            for (const file of fs.readdirSync(srcImages)) {
+              if (file.startsWith('avatar_') && file.endsWith('.webp')) {
+                fs.copyFileSync(path.join(srcImages, file), path.join(distImages, file));
+              }
+            }
           }
           const publicDownloads = path.resolve(import.meta.dirname, 'public/downloads');
           const distDownloads = path.resolve(distDir, 'downloads');
@@ -89,6 +93,16 @@ export default defineConfig(() => {
                 name: 'motion-vendor',
                 test: /node_modules[\\/](motion|framer-motion)[\\/]/,
                 priority: 15,
+              },
+              {
+                name: 'story-data',
+                test: /src[\\/]data[\\/]story(Data|Portraits)\.ts$/,
+                priority: 12,
+              },
+              {
+                name: 'game-data',
+                test: /src[\\/]data[\\/]gameData\.ts$/,
+                priority: 11,
               },
             ],
           },

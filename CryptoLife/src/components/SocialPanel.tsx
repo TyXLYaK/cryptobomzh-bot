@@ -16,6 +16,7 @@ import {
   Clock,
   Sparkles,
   MessageSquare,
+  Shield,
   X,
 } from 'lucide-react';
 import {
@@ -778,7 +779,9 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             <>
               {seasonClanRows.length === 0 ? (
                 <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-4 py-6 text-center space-y-1.5">
-                  <div className="text-2xl">🛡️</div>
+                  <div className="w-11 h-11 mx-auto rounded-2xl bg-sky-500/12 border border-sky-400/30 flex items-center justify-center text-sky-300">
+                    <Shield className="w-5 h-5" />
+                  </div>
                   <div className="text-xs font-bold text-slate-200">
                     {isEn ? 'No clans in this season yet' : 'В этом сезоне кланов пока нет'}
                   </div>
@@ -1184,7 +1187,17 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                     key={medal.id}
                     className="rounded-xl bg-amber-950/20 border border-amber-500/35 p-3 flex items-center gap-3"
                   >
-                    <span className="text-2xl shrink-0">{medal.icon}</span>
+                    <div
+                      className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                        medal.rank === 1
+                          ? 'bg-gradient-to-br from-amber-400/25 to-yellow-700/20 border-amber-400/50 text-amber-300'
+                          : medal.rank <= 3
+                            ? 'bg-gradient-to-br from-slate-300/20 to-slate-700/20 border-slate-400/45 text-slate-200'
+                            : 'bg-gradient-to-br from-orange-500/20 to-amber-900/20 border-orange-400/40 text-orange-300'
+                      }`}
+                    >
+                      {medal.rank === 1 ? <Crown className="w-5 h-5" /> : <Medal className="w-5 h-5" />}
+                    </div>
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white truncate">
                         {isEn ? medal.enTitle : medal.ruTitle}
@@ -1342,7 +1355,15 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                           : 'bg-[#070a12] border-slate-800/80 opacity-65'
                       }`}
                     >
-                      <span className="text-2xl">{ach.icon}</span>
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                          done
+                            ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                            : 'bg-slate-900/80 border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {done ? <Trophy className="w-4 h-4" /> : <Award className="w-4 h-4" />}
+                      </div>
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">
                           {isEn ? ach.enTitle : ach.ruTitle}
@@ -1660,7 +1681,17 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                     </div>
 
                     <div className="rounded-xl bg-amber-950/20 border border-amber-500/35 p-2.5 flex items-center gap-3">
-                      <span className="text-2xl shrink-0">{tier.icon}</span>
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                          tier.minRank === 1
+                            ? 'bg-gradient-to-br from-amber-400/25 to-yellow-700/20 border-amber-400/50 text-amber-300'
+                            : tier.minRank <= 3
+                              ? 'bg-gradient-to-br from-slate-300/20 to-slate-700/20 border-slate-400/45 text-slate-200'
+                              : 'bg-gradient-to-br from-orange-500/20 to-amber-900/20 border-orange-400/40 text-orange-300'
+                        }`}
+                      >
+                        {tier.minRank === 1 ? <Crown className="w-5 h-5" /> : <Medal className="w-5 h-5" />}
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold text-white truncate">{medalTitle}</div>
                         <div className="text-[11px] text-amber-200/90 font-mono-num">

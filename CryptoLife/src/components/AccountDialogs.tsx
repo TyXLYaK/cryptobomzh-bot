@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, Pencil, Sparkles, X } from 'lucide-react';
 import { changeAccountNickname } from '../utils/api';
-import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.jpg';
+import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 
 const RESERVED_NICKNAMES = new Set([
   'admin',

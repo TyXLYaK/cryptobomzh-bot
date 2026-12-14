@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Globe2, Languages, RefreshCw, Server, Sparkles } from 'lucide-react';
-import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.jpg';
+import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 import {
   probeTelegramServerProgress,
   type ServerRegion,

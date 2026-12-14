@@ -59,6 +59,7 @@ export const LifeStageCard: React.FC<LifeStageCardProps> = ({
             key={art.src}
             src={art.src}
             alt={homeLabel}
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="absolute inset-0 w-full h-full object-cover object-right select-none"
@@ -146,6 +147,7 @@ export const LifeStageCard: React.FC<LifeStageCardProps> = ({
           key={art.src}
           src={art.src}
           alt={homeLabel}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className="absolute inset-0 w-full h-full object-cover object-center opacity-60 select-none"

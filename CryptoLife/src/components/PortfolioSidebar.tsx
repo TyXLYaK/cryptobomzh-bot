@@ -16,6 +16,7 @@ import {
   getShopBonuses,
 } from '../utils/gameEngine';
 import { BoostVaultPanel } from './BoostVaultPanel';
+import { CoinIcon } from './CoinIcon';
 
 interface PortfolioSidebarProps {
   state: GameState;
@@ -177,8 +178,9 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
                         key={c.id}
                         className="flex items-center justify-between text-xs py-1 border-b border-slate-800/50 last:border-b-0"
                       >
-                        <span className="text-slate-300 font-semibold">
-                          {c.icon} {c.name}
+                        <span className="text-slate-300 font-semibold inline-flex items-center gap-1.5">
+                          <CoinIcon coinId={c.id} className="w-4 h-4" />
+                          <span>{c.name}</span>
                         </span>
                         <span className="font-mono-num text-right">
                           <span className="text-sky-300 font-bold">{formatCoinQty(qty, c.id)}</span>

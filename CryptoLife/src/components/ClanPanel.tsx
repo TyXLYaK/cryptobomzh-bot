@@ -1341,7 +1341,9 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
           </div>
         ) : (
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-5 text-center space-y-3">
-            <div className="text-2xl">🚶</div>
+            <div className="w-11 h-11 mx-auto rounded-2xl bg-indigo-500/12 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+              <Users className="w-5 h-5" />
+            </div>
             <div className="space-y-1">
               <div className="text-sm font-bold text-white">
                 {isEn ? 'No clan yet' : 'Ты не в клане'}
@@ -2320,7 +2322,9 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
 
             {filteredClans.length === 0 ? (
               <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-4 py-6 text-center space-y-1.5">
-                <div className="text-2xl">🏴</div>
+                <div className="w-11 h-11 mx-auto rounded-2xl bg-slate-800/70 border border-slate-700/80 flex items-center justify-center text-slate-300">
+                  <Shield className="w-5 h-5" />
+                </div>
                 <div className="text-xs font-bold text-slate-200">
                   {directoryClans.length === 0
                     ? isEn

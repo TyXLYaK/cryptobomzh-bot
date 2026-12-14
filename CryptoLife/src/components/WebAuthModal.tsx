@@ -30,7 +30,7 @@ import {
 } from '../utils/api';
 import { APK_OAUTH_REDIRECT_URL, isNativeApp, openExternalUrl, openOAuthUrl } from '../utils/appUpdate';
 import { validateNicknameClient } from './AccountDialogs';
-import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.jpg';
+import heroPortraitImg from '../assets/images/alex_boss_portrait_1796470929186.webp';
 
 const LAST_IDENTIFIER_HINT_KEY = 'cryptobomzh_last_email_v1';
 

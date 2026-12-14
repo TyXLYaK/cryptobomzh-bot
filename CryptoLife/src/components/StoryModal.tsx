@@ -373,6 +373,8 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                       <img
                         src={chArt.src}
                         alt=""
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={(e) => {
                           e.currentTarget.style.display = 'none';
@@ -426,6 +428,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                   key={art.src}
                   src={art.src}
                   alt={en ? chapter.titleEn : chapter.titleRu}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() => setSceneImgFailed(true)}
                   className="w-full h-full object-cover object-center scale-[1.04] transition-transform duration-700"

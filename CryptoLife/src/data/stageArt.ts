@@ -4,12 +4,12 @@ import cartoonHomeStudio from '../assets/images/cartoon_home_studio_179631860256
 import cartoonHomeLoft from '../assets/images/cartoon_home_loft_1796318604209.webp';
 import cartoonHomeEstate from '../assets/images/cartoon_home_estate_1796318605063.webp';
 import cartoonHomePenthouse from '../assets/images/cartoon_home_penthouse_1796318604623.webp';
-import storyBasementHq from '../assets/images/story_basement_hq_1797090078892.jpg';
-import storyMicroPod from '../assets/images/story_micro_pod_1797090079320.jpg';
-import storyAlleyMoped from '../assets/images/story_alley_moped_1797090082259.jpg';
-import storyTradingDesk from '../assets/images/story_trading_desk_1797090079020.jpg';
-import storyCitySupercar from '../assets/images/story_city_supercar_1797090083322.jpg';
-import storyPenthouseGala from '../assets/images/story_penthouse_gala_1797090083902.jpg';
+import storyBasementHq from '../assets/images/story_basement_hq_1797090078892.webp';
+import storyMicroPod from '../assets/images/story_micro_pod_1797090079320.webp';
+import storyAlleyMoped from '../assets/images/story_alley_moped_1797090082259.webp';
+import storyTradingDesk from '../assets/images/story_trading_desk_1797090079020.webp';
+import storyCitySupercar from '../assets/images/story_city_supercar_1797090083322.webp';
+import storyPenthouseGala from '../assets/images/story_penthouse_gala_1797090083902.webp';
 
 export interface StageArtDef {
   src: string;
