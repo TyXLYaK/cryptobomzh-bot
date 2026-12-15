@@ -210,7 +210,7 @@ export function useSocialSync({
       mode: 'login' | 'register' | 'auto' = 'auto',
       cloudPromise: Promise<void> = Promise.resolve(),
       isCancelled: () => boolean = () => false
-    ): Promise<{ ok: boolean; loadedRemote: boolean; day?: number; balance?: number }> => {
+    ): Promise<{ ok: boolean; loadedRemote: boolean; authExpired?: boolean; day?: number; balance?: number }> => {
       if (isCancelled() || !hasSession()) return { ok: false, loadedRemote: false };
       setHydratingAuth(true);
       try {
@@ -246,7 +246,7 @@ export function useSocialSync({
         if (!hasSession() || remoteRes.authExpired) {
           setSessionReady(false);
           onSessionExpiredRef.current?.();
-          return { ok: false, loadedRemote: false };
+          return { ok: false, loadedRemote: false, authExpired: true };
         }
         // If fetching cloud state failed due to transient network/VPN issues, never push local Day-1 state over cloud.
         if (!remoteRes.ok) {
@@ -612,7 +612,8 @@ export function useSocialSync({
       try {
         const initData = telegram.getInitData();
         const retryDelays = initData ? [0, 1500, 3000, 5000] : [0];
-        let authenticated = hasSession();
+        const hadCachedSession = hasSession();
+        let authenticated = hadCachedSession;
         for (let i = 0; i < retryDelays.length && !authenticated; i++) {
           if (autoAuthSeqRef.current !== mySeq) return false;
           if (retryDelays[i] > 0) {
@@ -630,8 +631,28 @@ export function useSocialSync({
         }
         const cloudPromise = loadCloudForActiveRegion();
         cloudLoadPromiseRef.current = cloudPromise;
-        await hydrateAfterAuth(mode, cloudPromise, () => autoAuthSeqRef.current !== mySeq);
-        if (autoAuthSeqRef.current === mySeq && hasSession()) {
+        let hydRes = await hydrateAfterAuth(mode, cloudPromise, () => autoAuthSeqRef.current !== mySeq);
+        // If a cached token from an old server/secret was rejected with 401/403 inside Telegram,
+        // automatically obtain a fresh token via Telegram initData and re-hydrate seamlessly.
+        if (hydRes.authExpired && hadCachedSession && initData && autoAuthSeqRef.current === mySeq) {
+          let reauthed = false;
+          for (let i = 0; i < retryDelays.length && !reauthed; i++) {
+            if (autoAuthSeqRef.current !== mySeq) return false;
+            if (retryDelays[i] > 0) {
+              await new Promise((r) => window.setTimeout(r, retryDelays[i]));
+              if (autoAuthSeqRef.current !== mySeq) return false;
+            }
+            reauthed = await auth(
+              initData,
+              telegram.getUserInfo()?.displayName,
+              extractIncomingTrafficSource(telegram.getStartParam())
+            );
+          }
+          if (reauthed && autoAuthSeqRef.current === mySeq && hasSession()) {
+            hydRes = await hydrateAfterAuth(mode, Promise.resolve(), () => autoAuthSeqRef.current !== mySeq);
+          }
+        }
+        if (autoAuthSeqRef.current === mySeq && hasSession() && !hydRes.authExpired) {
           onAutoAuthenticatedRef.current?.();
           return true;
         }

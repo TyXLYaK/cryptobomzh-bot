@@ -91,7 +91,7 @@ import { SwipeSheet } from './SwipeSheet';
 import { computeTraderStats } from '../utils/traderStats';
 import { getVaultBadgeCount } from '../core/boostVault';
 import { DONATE_CATALOG, PREMIUM_AVATARS, type DonateSkuDef } from '../core/donate';
-import { AD_REWARD_CONFIG, getSkuRubPrice } from '../core/promosAndAds';
+import { AD_REWARD_CONFIG, getSkuRubPrice, getSkuTgStarsPrice } from '../core/promosAndAds';
 import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
@@ -4949,8 +4949,8 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
                       : 'Оформляем...'
                     : isTelegram
                       ? isEn
-                        ? `Pay directly · ${shortageForSku.stars} ⭐ TG`
-                        : `Оплатить напрямую · ${shortageForSku.stars} ⭐ TG`
+                        ? `Pay directly · ${getSkuTgStarsPrice(shortageForSku.stars)} ⭐ TG`
+                        : `Оплатить напрямую · ${getSkuTgStarsPrice(shortageForSku.stars)} ⭐ TG`
                       : isEn
                         ? `Buy item directly · ${getSkuRubPrice(shortageForSku.stars)} ₽`
                         : `Купить товар напрямую · ${getSkuRubPrice(shortageForSku.stars)} ₽`}
@@ -5030,7 +5030,7 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
                       ? '...'
                       : '...'
                     : isTelegram
-                      ? `${pack.stars} ⭐ TG`
+                      ? `${getSkuTgStarsPrice(pack.stars)} ⭐ TG`
                       : rubPaymentsEnabled
                         ? `${rubPrice} ₽`
                         : isEn

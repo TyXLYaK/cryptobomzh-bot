@@ -737,10 +737,11 @@ Deno.serve(async (request) => {
       const payerId = Number((preCheckout.from as Record<string, unknown> | undefined)?.id);
       const sku = typeof meta.skuId === 'string' ? getServerStarSku(meta.skuId) : null;
       const userId = Number(meta.userId);
+      const expectedXtr = sku ? Math.max(1, Math.round(Math.max(1, Math.floor(Number(sku.stars) || 0)) * 2)) : -1;
       const baseValid =
         Boolean(sku) &&
         preCheckout.currency === 'XTR' &&
-        Number(preCheckout.total_amount) === sku?.stars &&
+        Number(preCheckout.total_amount) === expectedXtr &&
         Number.isSafeInteger(userId) &&
         userId > 0 &&
         payerId === userId;
@@ -795,13 +796,14 @@ Deno.serve(async (request) => {
     const sku = typeof meta.skuId === 'string' ? getServerStarSku(meta.skuId) : null;
     const userId = Number(meta.userId);
 
+    const expectedPayXtr = sku ? Math.max(1, Math.round(Math.max(1, Math.floor(Number(sku.stars) || 0)) * 2)) : -1;
     if (
       chargeId &&
       sku &&
       Number.isSafeInteger(userId) &&
       userId > 0 &&
       payerId === userId &&
-      Number(payment.total_amount) === sku.stars
+      Number(payment.total_amount) === expectedPayXtr
     ) {
       await db.from('players').upsert(
         {

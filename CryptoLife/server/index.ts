@@ -10,6 +10,7 @@ import {
 } from './extraRoutes';
 import { handleRaceRoutes } from './raceRoutes';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
+import { getSkuTgStarsPrice } from '../src/core/promosAndAds';
 import {
   EMAIL_OTP_COOLDOWN_MS,
   EMAIL_OTP_MAX_ATTEMPTS,
@@ -503,8 +504,11 @@ const DEFAULT_TRUSTED_ORIGINS = new Set([
 ]);
 function isProdOriginAllowed(origin: string | null): boolean {
   if (!origin) return true;
-  if (ALLOWED_ORIGINS.includes(origin) || CAPACITOR_APP_ORIGINS.has(origin)) return true;
-  return ALLOWED_ORIGINS.length === 0 && DEFAULT_TRUSTED_ORIGINS.has(origin);
+  return (
+    ALLOWED_ORIGINS.includes(origin) ||
+    CAPACITOR_APP_ORIGINS.has(origin) ||
+    DEFAULT_TRUSTED_ORIGINS.has(origin)
+  );
 }
 
 const DEV_SUPPORT_COOLDOWN_MS = 180_000;
@@ -2186,7 +2190,7 @@ const server = Bun.serve({
             description: sku.ruDesc,
             payload,
             currency: 'XTR',
-            prices: [{ label: sku.ruTitle, amount: sku.stars }],
+            prices: [{ label: sku.ruTitle, amount: getSkuTgStarsPrice(sku.stars) }],
           }),
         });
         const tgData = (await tgRes.json().catch(() => null)) as { ok?: boolean; result?: string } | null;
@@ -2222,7 +2226,7 @@ const server = Bun.serve({
             const baseValid =
               Boolean(sku) &&
               preCheckout.currency === 'XTR' &&
-              Number(preCheckout.total_amount) === sku?.stars &&
+              Number(preCheckout.total_amount) === (sku ? getSkuTgStarsPrice(sku.stars) : -1) &&
               Number.isSafeInteger(userId) &&
               userId > 0 &&
               payerId === userId;
@@ -2323,7 +2327,7 @@ const server = Bun.serve({
             Number.isSafeInteger(userId) &&
             userId > 0 &&
             payerId === userId &&
-            Number(payment.total_amount) === sku.stars
+            Number(payment.total_amount) === getSkuTgStarsPrice(sku.stars)
           ) {
             await db.query(
               `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
@@ -2334,7 +2338,7 @@ const server = Bun.serve({
                values ($1, $2, $3, $4)
                on conflict (charge_id) do nothing
                returning charge_id`,
-              [chargeId, userId, sku.id, sku.stars]
+              [chargeId, userId, sku.id, getSkuTgStarsPrice(sku.stars)]
             );
             if (inserted.rows.length > 0) {
               const saveRes = await db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(

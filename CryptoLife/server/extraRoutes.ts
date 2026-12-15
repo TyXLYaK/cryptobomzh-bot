@@ -1608,12 +1608,122 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     });
   }
 
-  // --- Authenticated referral, P2P, and server transfer routes below -------
+  // --- YooKassa server-to-server webhook (no player Bearer JWT; independently verified via YooKassa API) ---
+  const yookassaShopId = (process.env.YOOKASSA_SHOP_ID || '').trim();
+  const yookassaSecretKey = (process.env.YOOKASSA_SECRET_KEY || '').trim();
+  const yookassaEnabled = Boolean(yookassaShopId && yookassaSecretKey);
+
+  if (path === '/api/yookassa/webhook' && req.method === 'POST') {
+    if (!yookassaEnabled) return sendJson({ ok: false, error: 'yookassa_not_configured' }, 503);
+    const body = await readJson(req, 32_000);
+    const obj = body?.object && typeof body.object === 'object' ? (body.object as Record<string, unknown>) : null;
+    const paymentId = typeof obj?.id === 'string' ? obj.id.trim() : '';
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(paymentId)) {
+      return sendJson({ ok: false, error: 'invalid_payment_id' }, 400);
+    }
+
+    // Independently verify payment directly with YooKassa API (never trust unverified webhook body)
+    const authHeader = `Basic ${Buffer.from(`${yookassaShopId}:${yookassaSecretKey}`).toString('base64')}`;
+    const verifyRes = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8_000),
+      headers: { Authorization: authHeader },
+    });
+    const verifiedPay = (await verifyRes.json().catch(() => null)) as {
+      id?: string;
+      status?: string;
+      paid?: boolean;
+      amount?: { value?: string; currency?: string };
+      metadata?: { userId?: string; skuId?: string };
+    } | null;
+
+    if (!verifyRes.ok || !verifiedPay || verifiedPay.id !== paymentId) {
+      return sendJson({ ok: false, error: 'payment_verification_failed' }, 403);
+    }
+    if (verifiedPay.status !== 'succeeded' || !verifiedPay.paid) {
+      return sendJson({ ok: true, ignored: true });
+    }
+
+    const targetUid = Number(verifiedPay.metadata?.userId);
+    const skuId = String(verifiedPay.metadata?.skuId || '').trim();
+    const sku = getDonateSku(skuId);
+    if (!Number.isSafeInteger(targetUid) || targetUid <= 0 || !sku) {
+      return sendJson({ ok: true, ignored: true });
+    }
+
+    const expectedRub = getSkuRubPrice(sku.stars);
+    const paidValue = Number(verifiedPay.amount?.value || 0);
+    if (verifiedPay.amount?.currency !== 'RUB' || !Number.isFinite(paidValue) || paidValue + 0.01 < expectedRub) {
+      return sendJson({ ok: false, error: 'amount_mismatch' }, 400);
+    }
+
+    const chargeId = `yk_${paymentId}`;
+    await withTransaction(async (tx) => {
+      const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+        `select state, coins from saves where user_id = $1 for update`,
+        [targetUid]
+      );
+      const existing = saveRes.rows[0];
+      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
+      const applied = applyCommand(
+        hydrated.state,
+        { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId, nowMs: Date.now() },
+        { coins: hydrated.coins }
+      );
+      if (!applied.ok) return;
+      let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
+      if (sku.starsCredit && sku.starsCredit > 0) {
+        await tx.query(
+          `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
+          [targetUid]
+        );
+        const pUpd = await tx.query<{ stars_balance: number }>(
+          `update players
+           set stars_balance = coalesce(stars_balance, 0) + $2,
+               updated_at = now()
+           where user_id = $1
+           returning stars_balance`,
+          [targetUid, sku.starsCredit]
+        );
+        if (pUpd.rows[0]) {
+          syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+        }
+      }
+      const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+      const nextWebhookState: GameState = {
+        ...applied.state,
+        adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
+        donate: {
+          ...applied.state.donate,
+          starsBalance: syncedStarsBalance,
+        },
+      };
+      await tx.query(
+        `insert into saves (user_id, state, coins, updated_at)
+         values ($1, $2::jsonb, $3::jsonb, now())
+         on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
+        [targetUid, JSON.stringify(nextWebhookState), JSON.stringify(hydrated.coins)]
+      );
+    });
+
+    return sendJson({ ok: true });
+  }
+
+  // --- Authenticated referral, P2P, server transfer, and Stars/Monetization routes below -------
   const isAuthenticatedExtraRoute =
     path === '/api/referral/bind' ||
     path === '/api/referral/status' ||
     path === '/api/transfer/import-from-peer' ||
-    path.startsWith('/api/p2p/');
+    path.startsWith('/api/p2p/') ||
+    path === '/api/stars/wallet' ||
+    path === '/api/stars/spend' ||
+    path === '/api/ads/reward' ||
+    path === '/api/promo/redeem' ||
+    path === '/api/admin/promos' ||
+    path === '/api/admin/promos/toggle' ||
+    path === '/api/yookassa/create-payment';
   if (!isAuthenticatedExtraRoute) return null;
 
   const userId = authUserId(req);
@@ -3215,9 +3325,6 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
   }
 
   // --- Premium Stars Wallet, Rewarded Ads, Promo Codes & YooKassa RUB -----
-  const yookassaShopId = (process.env.YOOKASSA_SHOP_ID || '').trim();
-  const yookassaSecretKey = (process.env.YOOKASSA_SECRET_KEY || '').trim();
-  const yookassaEnabled = Boolean(yookassaShopId && yookassaSecretKey);
 
   if (path === '/api/stars/wallet' && req.method === 'GET') {
     const uid = authUserId(req);
@@ -3328,8 +3435,12 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       };
 
       await tx.query(
-        `update players set stars_balance = $2, updated_at = now() where user_id = $1`,
-        [uid, nextStars]
+        `update players
+         set stars_balance = $2,
+             balance = greatest(balance, $3),
+             updated_at = now()
+         where user_id = $1`,
+        [uid, nextStars, Number(nextState.balance) || 0]
       );
       await tx.query(
         `insert into saves (user_id, state, coins, updated_at)
@@ -3749,104 +3860,6 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       confirmationUrl,
       rubAmount,
     });
-  }
-
-  if (path === '/api/yookassa/webhook' && req.method === 'POST') {
-    if (!yookassaEnabled) return sendJson({ ok: false, error: 'yookassa_not_configured' }, 503);
-    const body = await readJson(req, 32_000);
-    const obj = body?.object && typeof body.object === 'object' ? (body.object as Record<string, unknown>) : null;
-    const paymentId = typeof obj?.id === 'string' ? obj.id.trim() : '';
-    if (!/^[A-Za-z0-9_-]{8,80}$/.test(paymentId)) {
-      return sendJson({ ok: false, error: 'invalid_payment_id' }, 400);
-    }
-
-    // Independently verify payment directly with YooKassa API (never trust unverified webhook body)
-    const authHeader = `Basic ${Buffer.from(`${yookassaShopId}:${yookassaSecretKey}`).toString('base64')}`;
-    const verifyRes = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
-      method: 'GET',
-      signal: AbortSignal.timeout(8_000),
-      headers: { Authorization: authHeader },
-    });
-    const verifiedPay = (await verifyRes.json().catch(() => null)) as {
-      id?: string;
-      status?: string;
-      paid?: boolean;
-      amount?: { value?: string; currency?: string };
-      metadata?: { userId?: string; skuId?: string };
-    } | null;
-
-    if (!verifyRes.ok || !verifiedPay || verifiedPay.id !== paymentId) {
-      return sendJson({ ok: false, error: 'payment_verification_failed' }, 403);
-    }
-    if (verifiedPay.status !== 'succeeded' || !verifiedPay.paid) {
-      return sendJson({ ok: true, ignored: true });
-    }
-
-    const targetUid = Number(verifiedPay.metadata?.userId);
-    const skuId = String(verifiedPay.metadata?.skuId || '').trim();
-    const sku = getDonateSku(skuId);
-    if (!Number.isSafeInteger(targetUid) || targetUid <= 0 || !sku) {
-      return sendJson({ ok: true, ignored: true });
-    }
-
-    const expectedRub = getSkuRubPrice(sku.stars);
-    const paidValue = Number(verifiedPay.amount?.value || 0);
-    if (verifiedPay.amount?.currency !== 'RUB' || !Number.isFinite(paidValue) || paidValue + 0.01 < expectedRub) {
-      return sendJson({ ok: false, error: 'amount_mismatch' }, 400);
-    }
-
-    const chargeId = `yk_${paymentId}`;
-    await withTransaction(async (tx) => {
-      const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
-        `select state, coins from saves where user_id = $1 for update`,
-        [targetUid]
-      );
-      const existing = saveRes.rows[0];
-      const hydrated = hydrateState(existing ? { state: existing.state, coins: existing.coins } : null);
-      const applied = applyCommand(
-        hydrated.state,
-        { type: 'applyVerifiedStarPurchase', skuId: sku.id, chargeId, nowMs: Date.now() },
-        { coins: hydrated.coins }
-      );
-      if (!applied.ok) return;
-      let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
-      if (sku.starsCredit && sku.starsCredit > 0) {
-        await tx.query(
-          `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
-          [targetUid]
-        );
-        const pUpd = await tx.query<{ stars_balance: number }>(
-          `update players
-           set stars_balance = coalesce(stars_balance, 0) + $2,
-               updated_at = now()
-           where user_id = $1
-           returning stars_balance`,
-          [targetUid, sku.starsCredit]
-        );
-        if (pUpd.rows[0]) {
-          syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
-        }
-      }
-      const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
-      const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
-      const nextWebhookState: GameState = {
-        ...applied.state,
-        adminRevision: nextAdminRev,
-        saveSeq: nextSaveSeq,
-        donate: {
-          ...applied.state.donate,
-          starsBalance: syncedStarsBalance,
-        },
-      };
-      await tx.query(
-        `insert into saves (user_id, state, coins, updated_at)
-         values ($1, $2::jsonb, $3::jsonb, now())
-         on conflict (user_id) do update set state = excluded.state, coins = excluded.coins, updated_at = now()`,
-        [targetUid, JSON.stringify(nextWebhookState), JSON.stringify(hydrated.coins)]
-      );
-    });
-
-    return sendJson({ ok: true });
   }
 
   return null;

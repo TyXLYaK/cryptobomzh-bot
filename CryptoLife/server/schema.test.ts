@@ -5,6 +5,7 @@ import { DONATE_CATALOG, DONATE_CONFIG } from '../src/core/donate';
 import {
   AD_REWARD_CONFIG,
   getSkuRubPrice,
+  getSkuTgStarsPrice,
   isValidPromoCode,
   normalizePromoCode,
 } from '../src/core/promosAndAds';
@@ -938,6 +939,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(getSkuRubPrice(50)).toBe(199);
     expect(getSkuRubPrice(100)).toBe(399);
     expect(getSkuRubPrice(2500)).toBe(9999);
+    expect(getSkuTgStarsPrice(50)).toBe(100);
+    expect(getSkuTgStarsPrice(100)).toBe(200);
+    expect(getSkuTgStarsPrice(2500)).toBe(5000);
 
     const [mig0022, extraSrc, edgeSrc, donatePanelSrc, appSrc, workflowSrc] = await Promise.all([
       readFile(new URL('../supabase/migrations/202612100022_stars_promos_and_ads.sql', import.meta.url), 'utf8'),

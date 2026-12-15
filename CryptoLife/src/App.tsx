@@ -154,7 +154,7 @@ import {
   writeBlockedPlayers,
   type BlockedPlayerEntry,
 } from './utils/moderation';
-import { AD_REWARD_CONFIG } from './core/promosAndAds';
+import { AD_REWARD_CONFIG, getSkuTgStarsPrice } from './core/promosAndAds';
 import type { P2PTrustSummary } from './core/p2pTrust';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
@@ -2712,8 +2712,8 @@ export default function App() {
         }
         notify(
           state.lang === 'en'
-            ? `Telegram Stars payments (${sku.stars} ⭐) will go live once the bot is connected.`
-            : `Оплата за ${sku.stars} ⭐ заработает сразу после подключения Telegram-бота.`
+            ? `Telegram Stars payments (${getSkuTgStarsPrice(sku.stars)} ⭐ TG) will go live once the bot is connected.`
+            : `Оплата за ${getSkuTgStarsPrice(sku.stars)} ⭐ TG заработает сразу после подключения Telegram-бота.`
         );
       } finally {
         setBusyDonateSkuId(null);
@@ -2832,6 +2832,26 @@ export default function App() {
         if (typeof res.starsBalance === 'number') {
           setStarsWalletBalance(res.starsBalance);
         }
+        if (res.error === 'insufficient_stars') {
+          const serverBal = typeof res.starsBalance === 'number' ? res.starsBalance : starsWalletBalance;
+          const missing = Math.max(1, sku.stars - serverBal);
+          if (storeChannel === 'google_play') {
+            notify(
+              state.lang === 'en'
+                ? `Need ${missing} more ⭐! Earn free ⭐ from daily ads and promo codes.`
+                : `Не хватает ${missing} ⭐! Получай ⭐ бесплатно за рекламу и промокоды.`
+            );
+          } else {
+            setStarsTopUpState({ open: true, forSku: sku });
+          }
+          return;
+        }
+        playSfx('loss');
+        notify(
+          state.lang === 'en'
+            ? 'Could not complete purchase right now. Check connection and try again.'
+            : 'Не удалось завершить покупку. Проверь соединение и попробуй ещё раз.'
+        );
       } finally {
         setBusyDonateSkuId(null);
       }

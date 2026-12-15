@@ -7995,13 +7995,14 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: dryRun.error || 'sku_not_eligible' }, 400, origin);
       }
 
+      const tgStarsAmount = Math.max(1, Math.round(Math.max(1, Math.floor(Number(sku.stars) || 0)) * 2));
       const payload = JSON.stringify({ skuId: sku.id, userId });
       const tgData = await callTelegramApi('createInvoiceLink', {
         title: sku.ruTitle,
         description: sku.ruDesc,
         payload,
         currency: 'XTR',
-        prices: [{ label: sku.ruTitle, amount: sku.stars }],
+        prices: [{ label: sku.ruTitle, amount: tgStarsAmount }],
       });
       if (!tgData || typeof tgData.result !== 'string') {
         return json({ ok: false, error: 'telegram_invoice_failed' }, 502, origin);

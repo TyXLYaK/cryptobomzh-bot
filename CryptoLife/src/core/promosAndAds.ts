@@ -27,6 +27,16 @@ export function getSkuRubPrice(stars: number): number {
   return Math.max(99, Math.round(raw / 10) * 10 - 1);
 }
 
+/**
+ * Compute official Telegram Stars (XTR) invoice price from in-game ⭐ price.
+ * 1 Telegram Star ≈ 2 ₽, so charging 2x in XTR keeps Telegram Stars 1:1 with YooKassa RUB (~4 ₽ / in-game ⭐).
+ * E.g. +50 ⭐ = 199 ₽ = 100 ⭐ TG; +2500 ⭐ = 9999 ₽ = 5000 ⭐ TG.
+ */
+export function getSkuTgStarsPrice(stars: number): number {
+  const safeStars = Math.max(1, Math.floor(Number(stars) || 0));
+  return Math.max(1, Math.round(safeStars * 2));
+}
+
 export function getUtcDateKey(nowMs = Date.now()): string {
   return new Date(nowMs).toISOString().slice(0, 10);
 }

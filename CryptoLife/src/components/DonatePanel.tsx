@@ -27,7 +27,7 @@ import {
   PREMIUM_AVATARS,
   type DonateSkuDef,
 } from '../core/donate';
-import { AD_REWARD_CONFIG, getSkuRubPrice } from '../core/promosAndAds';
+import { AD_REWARD_CONFIG, getSkuRubPrice, getSkuTgStarsPrice } from '../core/promosAndAds';
 import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import {
   formatDurationHhMmSs,
@@ -128,7 +128,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
       return `${prefix}${sku.stars} ⭐`;
     }
     if (isTelegram) {
-      return `${prefix}${sku.stars} ⭐ TG`;
+      return `${prefix}${getSkuTgStarsPrice(sku.stars)} ⭐ TG`;
     }
     if (canUseRubCheckout) {
       return `${prefix}${getSkuRubPrice(sku.stars)} ₽`;
