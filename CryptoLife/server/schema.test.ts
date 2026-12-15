@@ -936,12 +936,15 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(isValidPromoCode('BOMZH_2026')).toBe(true);
     expect(isValidPromoCode('AB')).toBe(false);
     expect(isValidPromoCode('BAD CODE!')).toBe(false);
-    expect(getSkuRubPrice(50)).toBe(199);
-    expect(getSkuRubPrice(100)).toBe(399);
-    expect(getSkuRubPrice(2500)).toBe(9999);
-    expect(getSkuTgStarsPrice(50)).toBe(100);
-    expect(getSkuTgStarsPrice(100)).toBe(200);
-    expect(getSkuTgStarsPrice(2500)).toBe(5000);
+    expect(getSkuRubPrice(50)).toBe(99);
+    expect(getSkuRubPrice(100)).toBe(199);
+    expect(getSkuRubPrice(300)).toBe(599);
+    expect(getSkuRubPrice(2500)).toBe(4999);
+    expect(getSkuRubPrice(5000)).toBe(9999);
+    expect(getSkuTgStarsPrice(50)).toBe(50);
+    expect(getSkuTgStarsPrice(300)).toBe(300);
+    expect(getSkuTgStarsPrice(2500)).toBe(2500);
+    expect(getSkuTgStarsPrice(5000)).toBe(5000);
 
     const [mig0022, extraSrc, edgeSrc, donatePanelSrc, appSrc, workflowSrc] = await Promise.all([
       readFile(new URL('../supabase/migrations/202612100022_stars_promos_and_ads.sql', import.meta.url), 'utf8'),

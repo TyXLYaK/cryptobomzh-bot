@@ -52,19 +52,19 @@ export interface DonateSkuDef {
 
 export function starsToUsdCents(stars: number): number {
   const s = Math.max(1, Math.round(Number(stars) || 0));
-  if (s <= 45) return 199;
-  if (s <= 65) return 299;
-  if (s <= 95) return 399;
-  if (s <= 125) return 499;
-  if (s <= 160) return 599;
-  if (s <= 195) return 799;
-  if (s <= 240) return 999;
-  if (s <= 295) return 1199;
-  if (s <= 390) return 1599;
-  if (s <= 500) return 1999;
-  if (s <= 800) return 2999;
-  if (s <= 1200) return 4599;
-  if (s <= 1900) return 7199;
+  if (s <= 55) return 99;
+  if (s <= 85) return 149;
+  if (s <= 115) return 199;
+  if (s <= 155) return 299;
+  if (s <= 205) return 399;
+  if (s <= 265) return 499;
+  if (s <= 330) return 599;
+  if (s <= 430) return 799;
+  if (s <= 550) return 999;
+  if (s <= 800) return 1499;
+  if (s <= 1200) return 1999;
+  if (s <= 1900) return 3499;
+  if (s <= 2700) return 4999;
   return 9999;
 }
 
@@ -808,19 +808,33 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     icon: '🚀',
     ruTitle: 'Казна биржи',
     enTitle: 'Exchange Treasury',
-    ruDesc: 'Бонус +40% максимальной выгоды.',
-    enDesc: '+40% maximum value.',
+    ruDesc: 'Бонус +40% к базовому курсу.',
+    enDesc: '+40% bonus value.',
     ruTag: '+40%',
     enTag: '+40%',
     cashAmount: 18750,
     bonusPct: 40,
+  },
+  {
+    id: 'sku_cash_titan',
+    category: 'cash',
+    stars: 5000,
+    icon: '🪐',
+    ruTitle: 'Фонд миллиардера',
+    enTitle: 'Billionaire Reserve',
+    ruDesc: 'Бонус +45% максимальной выгоды для крипто-китов.',
+    enDesc: '+45% maximum value for crypto whales.',
+    ruTag: '+45%',
+    enTag: '+45%',
+    cashAmount: 40000,
+    bonusPct: 45,
   },
 
   // --- SEASON PASS PRO (1 per 21-day season) ---
   {
     id: 'sku_season_pass',
     category: 'pass',
-    stars: 500,
+    stars: 300,
     icon: '🎖️',
     ruTitle: 'Сезонный пропуск PRO',
     enTitle: 'Season Pass PRO',
@@ -877,8 +891,8 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     enTitle: 'Whale Stars Pack',
     ruDesc: '+500 ⭐ на баланс Премиум магазина.',
     enDesc: '+500 ⭐ to your Premium Shop balance.',
-    ruTag: 'Пропуск',
-    enTag: 'Pass',
+    ruTag: 'Выгода',
+    enTag: 'Value',
   },
   {
     id: 'sku_stars_1000',
@@ -901,6 +915,19 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     enTitle: 'Exchange Stars Treasury',
     ruDesc: '+2500 ⭐ на баланс Премиум магазина одним платежом.',
     enDesc: '+2500 ⭐ to your Premium Shop balance in one payment.',
+    ruTag: 'Кит',
+    enTag: 'Whale',
+  },
+  {
+    id: 'sku_stars_5000',
+    category: 'stars',
+    stars: 5000,
+    starsCredit: 5000,
+    icon: '🪐',
+    ruTitle: 'Императорский сейф звёзд',
+    enTitle: 'Imperial Stars Vault',
+    ruDesc: '+5000 ⭐ на баланс Премиум магазина одним платежом.',
+    enDesc: '+5000 ⭐ to your Premium Shop balance in one payment.',
     ruTag: 'Макс',
     enTag: 'Max',
   },

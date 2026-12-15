@@ -1276,9 +1276,9 @@ describe('3-tier focus & stress mechanics across all markets', () => {
     const dupWeekly = applyCommand(ws, { type: 'claimWeeklyTask', taskId: WEEKLY_TASKS[0].id, nowMs }, { coins });
     expect(dupWeekly.ok).toBe(false);
 
-    // 2. Season Pass: 30 tiers, 500 Stars PRO, claimAllSeasonPass & save hydration for tiers 21-30
+    // 2. Season Pass: 30 tiers, 300 Stars PRO (599 RUB), claimAllSeasonPass & save hydration for tiers 21-30
     expect(SEASON_PASS_TIERS.length).toBe(30);
-    expect(getDonateSku('sku_season_pass')?.stars).toBe(500);
+    expect(getDonateSku('sku_season_pass')?.stars).toBe(300);
     const t1 = SEASON_PASS_TIERS[0];
     // nowMs = 2026-12-14 -> 28 days after SEASON_EPOCH_MS (2026-11-16) => Season #2
     const ps = {

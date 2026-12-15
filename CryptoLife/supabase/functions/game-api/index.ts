@@ -831,19 +831,19 @@ const MAX_CASH_PACKS_PER_UTC_DAY = 3;
 
 function starsToUsdCents(stars: number): number {
   const s = Math.max(1, Math.round(Number(stars) || 0));
-  if (s <= 45) return 199;
-  if (s <= 65) return 299;
-  if (s <= 95) return 399;
-  if (s <= 125) return 499;
-  if (s <= 160) return 599;
-  if (s <= 195) return 799;
-  if (s <= 240) return 999;
-  if (s <= 295) return 1199;
-  if (s <= 390) return 1599;
-  if (s <= 500) return 1999;
-  if (s <= 800) return 2999;
-  if (s <= 1200) return 4599;
-  if (s <= 1900) return 7199;
+  if (s <= 55) return 99;
+  if (s <= 85) return 149;
+  if (s <= 115) return 199;
+  if (s <= 155) return 299;
+  if (s <= 205) return 399;
+  if (s <= 265) return 499;
+  if (s <= 330) return 599;
+  if (s <= 430) return 799;
+  if (s <= 550) return 999;
+  if (s <= 800) return 1499;
+  if (s <= 1200) return 1999;
+  if (s <= 1900) return 3499;
+  if (s <= 2700) return 4999;
   return 9999;
 }
 
@@ -1227,14 +1227,22 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     category: 'cash',
     stars: 2500,
     ruTitle: 'Казна биржи',
-    ruDesc: 'Бонус +40% максимальной выгоды.',
+    ruDesc: 'Бонус +40% к базовому курсу.',
     cashAmount: 18750,
+  },
+  {
+    id: 'sku_cash_titan',
+    category: 'cash',
+    stars: 5000,
+    ruTitle: 'Фонд миллиардера',
+    ruDesc: 'Бонус +45% максимальной выгоды для крипто-китов.',
+    cashAmount: 40000,
   },
   // Season Pass PRO
   {
     id: 'sku_season_pass',
     category: 'pass',
-    stars: 500,
+    stars: 300,
     ruTitle: 'Сезонный пропуск PRO',
     ruDesc: 'Открывает PRO-ветку всех 30 уровней текущего сезона.',
     seasonPass: true,
@@ -1287,6 +1295,14 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     starsCredit: 2500,
     ruTitle: 'Казна звёзд биржи',
     ruDesc: '+2500 ⭐ на баланс Премиум магазина одним платежом.',
+  },
+  {
+    id: 'sku_stars_5000',
+    category: 'stars',
+    stars: 5000,
+    starsCredit: 5000,
+    ruTitle: 'Императорский сейф звёзд',
+    ruDesc: '+5000 ⭐ на баланс Премиум магазина одним платежом.',
   },
 ];
 
@@ -7995,7 +8011,7 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: dryRun.error || 'sku_not_eligible' }, 400, origin);
       }
 
-      const tgStarsAmount = Math.max(1, Math.round(Math.max(1, Math.floor(Number(sku.stars) || 0)) * 2));
+      const tgStarsAmount = Math.max(1, Math.floor(Number(sku.stars) || 0));
       const payload = JSON.stringify({ skuId: sku.id, userId });
       const tgData = await callTelegramApi('createInvoiceLink', {
         title: sku.ruTitle,

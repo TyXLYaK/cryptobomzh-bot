@@ -414,15 +414,23 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     category: 'cash',
     stars: 2500,
     ruTitle: 'Казна биржи',
-    ruDesc: 'Бонус +40% максимальной выгоды.',
+    ruDesc: 'Бонус +40% к базовому курсу.',
     cashAmount: 18750,
+  },
+  {
+    id: 'sku_cash_titan',
+    category: 'cash',
+    stars: 5000,
+    ruTitle: 'Фонд миллиардера',
+    ruDesc: 'Бонус +45% максимальной выгоды для крипто-китов.',
+    cashAmount: 40000,
   },
 
   // Season Pass PRO
   {
     id: 'sku_season_pass',
     category: 'pass',
-    stars: 500,
+    stars: 300,
     ruTitle: 'Сезонный пропуск PRO',
     ruDesc: 'Премиум-трек 30 уровней на текущий 21-дневный сезон: бонус кэша, энергия, антистресс и VIP-бусты.',
     seasonPass: true,
@@ -476,6 +484,14 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     starsCredit: 2500,
     ruTitle: 'Казна звёзд биржи',
     ruDesc: '+2500 ⭐ на баланс Премиум магазина одним платежом.',
+  },
+  {
+    id: 'sku_stars_5000',
+    category: 'stars',
+    stars: 5000,
+    starsCredit: 5000,
+    ruTitle: 'Императорский сейф звёзд',
+    ruDesc: '+5000 ⭐ на баланс Премиум магазина одним платежом.',
   },
 ];
 
@@ -737,7 +753,7 @@ Deno.serve(async (request) => {
       const payerId = Number((preCheckout.from as Record<string, unknown> | undefined)?.id);
       const sku = typeof meta.skuId === 'string' ? getServerStarSku(meta.skuId) : null;
       const userId = Number(meta.userId);
-      const expectedXtr = sku ? Math.max(1, Math.round(Math.max(1, Math.floor(Number(sku.stars) || 0)) * 2)) : -1;
+      const expectedXtr = sku ? Math.max(1, Math.floor(Number(sku.stars) || 0)) : -1;
       const baseValid =
         Boolean(sku) &&
         preCheckout.currency === 'XTR' &&
@@ -796,7 +812,7 @@ Deno.serve(async (request) => {
     const sku = typeof meta.skuId === 'string' ? getServerStarSku(meta.skuId) : null;
     const userId = Number(meta.userId);
 
-    const expectedPayXtr = sku ? Math.max(1, Math.round(Math.max(1, Math.floor(Number(sku.stars) || 0)) * 2)) : -1;
+    const expectedPayXtr = sku ? Math.max(1, Math.floor(Number(sku.stars) || 0)) : -1;
     if (
       chargeId &&
       sku &&

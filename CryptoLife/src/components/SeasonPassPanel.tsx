@@ -544,8 +544,8 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
                   {busy
                     ? '...'
                     : isEn
-                      ? 'Unlock PRO · 500 ⭐'
-                      : 'Открыть PRO · 500 ⭐'}
+                      ? 'Unlock PRO · 300 ⭐'
+                      : 'Открыть PRO · 300 ⭐'}
                 </span>
               </button>
             )}
