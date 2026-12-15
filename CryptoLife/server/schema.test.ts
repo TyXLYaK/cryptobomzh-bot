@@ -935,8 +935,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(isValidPromoCode('BOMZH_2026')).toBe(true);
     expect(isValidPromoCode('AB')).toBe(false);
     expect(isValidPromoCode('BAD CODE!')).toBe(false);
-    expect(getSkuRubPrice(50)).toBe(99);
-    expect(getSkuRubPrice(100)).toBe(199);
+    expect(getSkuRubPrice(50)).toBe(199);
+    expect(getSkuRubPrice(100)).toBe(399);
+    expect(getSkuRubPrice(2500)).toBe(9999);
 
     const [mig0022, extraSrc, edgeSrc, donatePanelSrc, appSrc, workflowSrc] = await Promise.all([
       readFile(new URL('../supabase/migrations/202612100022_stars_promos_and_ads.sql', import.meta.url), 'utf8'),
@@ -1357,8 +1358,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(headerSrc.includes('displayFuturesDrainSec')).toBe(true);
     expect(headerSrc.includes('displayFocusRegenSec')).toBe(true);
     expect(headerSrc.includes('displayStressReliefSec')).toBe(true);
-    expect(headerSrc.includes('pinnedFullOnScroll')).toBe(true);
-    expect(headerSrc.includes('scrollTransitionLockUntilRef')).toBe(true);
+    expect(headerSrc.includes('lg:hidden fixed top-0 inset-x-0')).toBe(true);
+    expect(headerSrc.includes('will-change-transform')).toBe(true);
+    expect(swipeSheetSrc.includes('translate3d(0,')).toBe(true);
     expect(cssSrc.includes('overflow-anchor: none')).toBe(true);
 
     expect(donatePanelSrc.includes('!isGooglePlay && onOpenTopUp')).toBe(true);

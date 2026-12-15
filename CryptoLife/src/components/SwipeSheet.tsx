@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 
 interface SwipeSheetProps {
   onClose: () => void;
@@ -22,13 +22,32 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = ({
   const startYRef = useRef<number | null>(null);
   const startXRef = useRef<number | null>(null);
   const activeDragRef = useRef<boolean>(false);
-  const [dragY, setDragY] = useState(0);
+  const dragYRef = useRef<number>(0);
+
+  const resetSheetTransform = (animate: boolean) => {
+    const el = sheetRef.current;
+    if (!el) return;
+    if (animate) {
+      el.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transform = 'translate3d(0, 0, 0)';
+      window.setTimeout(() => {
+        if (sheetRef.current && !activeDragRef.current) {
+          sheetRef.current.style.transition = '';
+          sheetRef.current.style.transform = '';
+        }
+      }, 190);
+    } else {
+      el.style.transition = '';
+      el.style.transform = '';
+    }
+  };
 
   useEffect(() => {
     return () => {
       startYRef.current = null;
       startXRef.current = null;
       activeDragRef.current = false;
+      dragYRef.current = 0;
     };
   }, []);
 
@@ -58,6 +77,7 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = ({
     startYRef.current = e.touches[0].clientY;
     startXRef.current = e.touches[0].clientX;
     activeDragRef.current = false;
+    dragYRef.current = 0;
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -65,28 +85,34 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = ({
     const dy = e.touches[0].clientY - startYRef.current;
     const dx = Math.abs(e.touches[0].clientX - startXRef.current);
     if (!activeDragRef.current) {
-      if (dy < 10) return;
-      if (dx > dy * 0.9) {
+      if (dy < 12) return;
+      if (dx > dy * 0.85) {
         startYRef.current = null;
         return;
       }
       activeDragRef.current = true;
     }
-    if (dy > 0) {
-      setDragY(Math.min(260, dy));
-    } else {
-      setDragY(0);
+    const clamped = dy > 0 ? Math.min(260, dy) : 0;
+    dragYRef.current = clamped;
+    const el = sheetRef.current;
+    if (el) {
+      el.style.transition = 'none';
+      el.style.transform = clamped > 0 ? `translate3d(0, ${clamped}px, 0)` : '';
     }
   };
 
   const handleTouchEnd = () => {
-    const shouldClose = activeDragRef.current && dragY >= 72;
+    const shouldClose = activeDragRef.current && dragYRef.current >= 72;
+    const hadDrag = dragYRef.current > 0;
     startYRef.current = null;
     startXRef.current = null;
     activeDragRef.current = false;
-    setDragY(0);
+    dragYRef.current = 0;
     if (shouldClose) {
+      resetSheetTransform(false);
       onClose();
+    } else if (hadDrag) {
+      resetSheetTransform(true);
     }
   };
 
@@ -97,15 +123,7 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = ({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
-      style={
-        dragY > 0
-          ? {
-              transform: `translateY(${dragY}px)`,
-              transition: 'none',
-            }
-          : undefined
-      }
-      className={`sheet-enter ${className}`}
+      className={`sheet-enter overscroll-contain will-change-transform ${className}`}
     >
       {showHandle && (
         <div

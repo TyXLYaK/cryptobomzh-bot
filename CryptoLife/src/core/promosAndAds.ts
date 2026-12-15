@@ -18,13 +18,13 @@ export function isValidPromoCode(code: string): boolean {
 
 /**
  * Compute official RUB price for RuStore / Web checkout from server star price.
- * ~1.95 ₽ per ⭐ rounded to clean ruble amounts (e.g. 50 ⭐ -> 99 ₽, 100 ⭐ -> 199 ₽).
+ * ~4 ₽ per ⭐ rounded to clean ruble amounts (e.g. 50 ⭐ -> 199 ₽, 100 ⭐ -> 399 ₽, 2500 ⭐ -> 9999 ₽).
  */
 export function getSkuRubPrice(stars: number): number {
   const safeStars = Math.max(1, Math.floor(Number(stars) || 0));
-  const raw = safeStars * 2;
-  if (raw <= 80) return Math.max(49, raw - 1);
-  return Math.max(49, Math.round(raw / 10) * 10 - 1);
+  const raw = safeStars * 4;
+  if (raw <= 160) return Math.max(99, raw - 1);
+  return Math.max(99, Math.round(raw / 10) * 10 - 1);
 }
 
 export function getUtcDateKey(nowMs = Date.now()): string {

@@ -92,75 +92,45 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [quickVaultOpen, setQuickVaultOpen] = useState(false);
   const [scrolledCompact, setScrolledCompact] = useState(false);
-  const [pinnedFullOnScroll, setPinnedFullOnScroll] = useState(false);
   const [stageImgFailed, setStageImgFailed] = useState(false);
   const [balFlash, setBalFlash] = useState<'up' | 'down' | null>(null);
   const prevBalanceRef = useRef(state.balance);
+  const headerRef = useRef<HTMLElement | null>(null);
   const scrolledCompactRef = useRef(false);
-  const pinnedFullRef = useRef(false);
-  const pinnedScrollYRef = useRef(0);
-  const scrollTransitionLockUntilRef = useRef(0);
   const isExpanded = expanded || forceExpanded;
-  const isCompactHud =
-    scrolledCompact && !pinnedFullOnScroll && !isExpanded && !quickVaultOpen;
+  const isCompactHud = scrolledCompact && !hiddenOnMobile;
 
   scrolledCompactRef.current = scrolledCompact;
-  pinnedFullRef.current = pinnedFullOnScroll;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let rafId: number | null = null;
     const syncCompactFromScroll = () => {
       if (window.innerWidth >= 1024) {
-        if (scrolledCompactRef.current) setScrolledCompact(false);
-        if (pinnedFullRef.current) setPinnedFullOnScroll(false);
+        if (scrolledCompactRef.current) {
+          scrolledCompactRef.current = false;
+          setScrolledCompact(false);
+        }
         return;
       }
-      const now = performance.now();
-      if (now < scrollTransitionLockUntilRef.current) return;
 
       const y = Math.max(
         0,
         window.scrollY || document.documentElement.scrollTop || 0
       );
-      const maxScroll = Math.max(
-        0,
-        document.documentElement.scrollHeight - window.innerHeight
-      );
+      const headerHeight = headerRef.current?.offsetHeight || 104;
+      const showAt = Math.max(96, headerHeight - 8);
+      const hideAt = Math.max(48, Math.round(showAt * 0.62));
 
-      // If user manually tapped "Show full header" while scrolled, keep it open
-      // until they return near the top or scroll noticeably away from that spot.
-      if (pinnedFullRef.current) {
-        if (y <= 16) {
-          pinnedFullRef.current = false;
-          setPinnedFullOnScroll(false);
-          scrolledCompactRef.current = false;
-          setScrolledCompact(false);
-          return;
-        }
-        if (Math.abs(y - pinnedScrollYRef.current) >= 140 && maxScroll >= 160 && y > 120) {
-          pinnedFullRef.current = false;
-          setPinnedFullOnScroll(false);
+      // Because the compact bar is a fixed GPU overlay and the main header stays
+      // static in document flow on mobile, document height NEVER changes on scroll.
+      if (!scrolledCompactRef.current) {
+        if (y > showAt) {
           scrolledCompactRef.current = true;
-          scrollTransitionLockUntilRef.current = now + 280;
           setScrolledCompact(true);
         }
-        return;
-      }
-
-      const prev = scrolledCompactRef.current;
-      // Wide hysteresis (120px vs 16px = 104px > ~70px header height delta) +
-      // headroom guard (>= 160px scrollable room) guarantees collapsing never
-      // shrinks maxScroll into the expand threshold or triggers bounce loops.
-      if (!prev) {
-        if (y > 120 && maxScroll >= 160) {
-          scrolledCompactRef.current = true;
-          scrollTransitionLockUntilRef.current = now + 280;
-          setScrolledCompact(true);
-        }
-      } else if (y <= 16) {
+      } else if (y < hideAt) {
         scrolledCompactRef.current = false;
-        scrollTransitionLockUntilRef.current = now + 280;
         setScrolledCompact(false);
       }
     };
@@ -171,6 +141,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         syncCompactFromScroll();
       });
     };
+    syncCompactFromScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll, { passive: true });
     return () => {
@@ -187,11 +158,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         0,
         window.scrollY || document.documentElement.scrollTop || 0
       );
-      if (y <= 16 && (scrolledCompactRef.current || pinnedFullRef.current)) {
+      if (y < 48 && scrolledCompactRef.current) {
         scrolledCompactRef.current = false;
-        pinnedFullRef.current = false;
         setScrolledCompact(false);
-        setPinnedFullOnScroll(false);
       }
     });
     return () => window.cancelAnimationFrame(id);
@@ -317,138 +286,190 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       ? 'Expand header stats'
       : 'Развернуть верхнюю панель';
 
-  return (
-    <header
-      className={`${
-        hiddenOnMobile ? 'hidden lg:block ' : ''
-      }sticky top-0 inset-x-0 z-30 w-full bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
-    >
-      <div
-        className={`max-w-6xl mx-auto px-2 sm:px-4 ${
-          isCompactHud ? 'py-1 lg:pt-1.5 lg:pb-2 lg:space-y-1.5' : 'pt-1.5 pb-2 space-y-1.5'
-        }`}
+  const renderQuickVaultStrip = () => (
+    <div className="rounded-xl bg-[#070b16] border border-amber-400/35 px-2 py-1.5 flex items-center justify-between gap-1.5 text-[11px]">
+      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+        <button
+          type="button"
+          onClick={() => onUseVaultEnergy?.()}
+          disabled={quickEnergyStep <= 0}
+          className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num transition active:scale-95 shrink-0 whitespace-nowrap"
+        >
+          {quickEnergyStep > 0
+            ? `+${quickEnergyStep}⚡ (${vault.energyPool})`
+            : `⚡ ${vault.energyPool}/${BOOST_VAULT_CAPS.energyPool}`}
+        </button>
+        <button
+          type="button"
+          onClick={() => onUseVaultAntistress?.()}
+          disabled={quickStressStep <= 0}
+          className="min-h-[32px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num transition active:scale-95 shrink-0 whitespace-nowrap"
+        >
+          {quickStressStep > 0
+            ? `+${quickStressStep}🧠 (${vault.antistressPool})`
+            : `🧠 ${vault.antistressPool}/${BOOST_VAULT_CAPS.antistressPool}`}
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setQuickVaultOpen(false);
+          onOpenBoostVault?.();
+        }}
+        className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
       >
-        {/* Slim 1-row mobile HUD when scrolled down with live recovery/drain timers */}
-        {isCompactHud && (
-          <div className="lg:hidden flex items-center justify-between gap-2 min-h-[30px]">
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              aria-label={en ? 'Player profile' : 'Профиль игрока'}
-              className={`relative w-7 h-7 rounded-lg bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 active:scale-95 transition ${cosmetic.ringClass}`}
-            >
-              <AvatarDisplay avatar={state.avatar} emojiClassName="text-sm" alt={playerName} />
-            </button>
-
-            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-              <span
-                className={`text-xs font-extrabold font-mono-num truncate tabular-nums transition-colors ${
-                  balFlash === 'up'
-                    ? 'text-emerald-300 stat-pop'
-                    : balFlash === 'down'
-                      ? 'text-rose-300 stat-pop'
-                      : 'text-emerald-400'
-                }`}
-              >
-                {formatUsd(state.balance)}
-              </span>
-
-              <button
-                type="button"
-                onClick={() => setQuickVaultOpen(true)}
-                className="inline-flex items-baseline gap-0.5 text-[10.5px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap"
-                title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
-              >
-                <span aria-hidden="true">⚡</span>
-                <span>{focusVal}</span>
-                {displayFuturesDrainSec > 0 ? (
-                  <span className="text-[9px] text-rose-300 font-semibold leading-none">
-                    -{BALANCE.passive.futuresDrainFocus}·{displayFuturesDrainSec}{secSuffix}
-                  </span>
-                ) : (
-                  displayFocusRegenSec > 0 && (
-                    <span className="text-[9px] text-emerald-400/80 font-semibold leading-none">
-                      +{passiveRates.focusRegenAmount}·{formatCompactClock(displayFocusRegenSec)}
-                    </span>
-                  )
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setQuickVaultOpen(true)}
-                className={`inline-flex items-baseline gap-0.5 text-[10.5px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap ${
-                  m.stressTier === 'tilt'
-                    ? 'text-rose-400'
-                    : m.stressTier === 'panicked'
-                      ? 'text-orange-300'
-                      : m.stressTier === 'tense'
-                        ? 'text-amber-300'
-                        : 'text-sky-300'
-                }`}
-                title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
-              >
-                <span aria-hidden="true">🧠</span>
-                <span>{stressVal}</span>
-                {displayFuturesDrainSec > 0 ? (
-                  <span className="text-[9px] text-rose-300 font-semibold leading-none">
-                    -{BALANCE.passive.futuresDrainStress}·{displayFuturesDrainSec}{secSuffix}
-                  </span>
-                ) : (
-                  displayStressReliefSec > 0 && (
-                    <span className="text-[9px] text-sky-400/80 font-semibold leading-none">
-                      +{passiveRates.stressReliefAmount}·{formatCompactClock(displayStressReliefSec)}
-                    </span>
-                  )
-                )}
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={onOpenChat}
-                aria-label={t.chatTitle}
-                className={`relative h-7 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
-                  unreadDmCount > 0
-                    ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 border-amber-400/80 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.4)]'
-                    : 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200'
-                }`}
-              >
-                <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
-                {unreadDmCount > 0 && (
-                  <span className="font-mono-num text-[10px] font-extrabold text-amber-200">
-                    {unreadDmCount > 9 ? '9+' : unreadDmCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const y =
-                    typeof window !== 'undefined'
-                      ? Math.max(0, window.scrollY || document.documentElement.scrollTop || 0)
-                      : 0;
-                  pinnedScrollYRef.current = y;
-                  pinnedFullRef.current = true;
-                  scrolledCompactRef.current = false;
-                  scrollTransitionLockUntilRef.current = performance.now() + 320;
-                  setPinnedFullOnScroll(true);
-                  setScrolledCompact(false);
-                }}
-                title={en ? 'Show full header' : 'Показать полную шапку'}
-                aria-label={en ? 'Show full header' : 'Показать полную шапку'}
-                className="h-7 w-7 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center active:scale-95 transition"
-              >
-                <ChevronDown className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
+        <Package className="w-3.5 h-3.5 shrink-0" />
+        <span>{en ? 'Vault' : 'Склад'}</span>
+        {(vaultTicketsCount > 0 || !vaultHasItems) && vaultTicketsCount > 0 && (
+          <span className="px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold font-mono-num leading-tight">
+            {vaultTicketsCount}
+          </span>
         )}
+      </button>
+    </div>
+  );
 
-        {/* Row 1: Character + day/time + quick actions + expand toggle */}
-        <div className={`${isCompactHud ? 'hidden lg:flex ' : 'flex '}items-center gap-1.5 sm:gap-2 min-w-0`}>
+  return (
+    <>
+      {/* Zero-layout-shift fixed compact mobile HUD overlay (GPU transform slide-in) */}
+      {!hiddenOnMobile && (
+        <div
+          aria-hidden={!isCompactHud}
+          className={`lg:hidden fixed top-0 inset-x-0 z-30 bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/50 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_12px_rgba(56,189,248,0.2)] safe-pt transition-[transform,opacity] duration-200 ease-out will-change-transform ${
+            isCompactHud
+              ? 'translate-y-0 opacity-100 pointer-events-auto'
+              : '-translate-y-full opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="max-w-6xl mx-auto px-2 py-1 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 min-h-[30px]">
+              <button
+                type="button"
+                tabIndex={isCompactHud ? 0 : -1}
+                onClick={onOpenProfile}
+                aria-label={en ? 'Player profile' : 'Профиль игрока'}
+                className={`relative w-7 h-7 rounded-lg bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 active:scale-95 transition ${cosmetic.ringClass}`}
+              >
+                <AvatarDisplay avatar={state.avatar} emojiClassName="text-sm" alt={playerName} />
+              </button>
+
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <span
+                  className={`text-xs font-extrabold font-mono-num truncate tabular-nums transition-colors ${
+                    balFlash === 'up'
+                      ? 'text-emerald-300 stat-pop'
+                      : balFlash === 'down'
+                        ? 'text-rose-300 stat-pop'
+                        : 'text-emerald-400'
+                  }`}
+                >
+                  {formatUsd(state.balance)}
+                </span>
+
+                <button
+                  type="button"
+                  tabIndex={isCompactHud ? 0 : -1}
+                  onClick={() => setQuickVaultOpen((v) => !v)}
+                  className="inline-flex items-baseline gap-0.5 text-[10.5px] font-mono-num font-bold text-emerald-300 active:scale-95 shrink-0 whitespace-nowrap"
+                  title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
+                >
+                  <span aria-hidden="true">⚡</span>
+                  <span>{focusVal}</span>
+                  {displayFuturesDrainSec > 0 ? (
+                    <span className="text-[9px] text-rose-300 font-semibold leading-none">
+                      -{BALANCE.passive.futuresDrainFocus}·{displayFuturesDrainSec}{secSuffix}
+                    </span>
+                  ) : (
+                    displayFocusRegenSec > 0 && (
+                      <span className="text-[9px] text-emerald-400/80 font-semibold leading-none">
+                        +{passiveRates.focusRegenAmount}·{formatCompactClock(displayFocusRegenSec)}
+                      </span>
+                    )
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  tabIndex={isCompactHud ? 0 : -1}
+                  onClick={() => setQuickVaultOpen((v) => !v)}
+                  className={`inline-flex items-baseline gap-0.5 text-[10.5px] font-mono-num font-bold active:scale-95 shrink-0 whitespace-nowrap ${
+                    m.stressTier === 'tilt'
+                      ? 'text-rose-400'
+                      : m.stressTier === 'panicked'
+                        ? 'text-orange-300'
+                        : m.stressTier === 'tense'
+                          ? 'text-amber-300'
+                          : 'text-sky-300'
+                  }`}
+                  title={en ? 'Tap for Quick Boost Vault' : 'Нажми для быстрого склада бустов'}
+                >
+                  <span aria-hidden="true">🧠</span>
+                  <span>{stressVal}</span>
+                  {displayFuturesDrainSec > 0 ? (
+                    <span className="text-[9px] text-rose-300 font-semibold leading-none">
+                      -{BALANCE.passive.futuresDrainStress}·{displayFuturesDrainSec}{secSuffix}
+                    </span>
+                  ) : (
+                    displayStressReliefSec > 0 && (
+                      <span className="text-[9px] text-sky-400/80 font-semibold leading-none">
+                        +{passiveRates.stressReliefAmount}·{formatCompactClock(displayStressReliefSec)}
+                      </span>
+                    )
+                  )}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  tabIndex={isCompactHud ? 0 : -1}
+                  onClick={onOpenChat}
+                  aria-label={t.chatTitle}
+                  className={`relative h-7 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+                    unreadDmCount > 0
+                      ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 border-amber-400/80 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.4)]'
+                      : 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200'
+                  }`}
+                >
+                  <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
+                  {unreadDmCount > 0 && (
+                    <span className="font-mono-num text-[10px] font-extrabold text-amber-200">
+                      {unreadDmCount > 9 ? '9+' : unreadDmCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  tabIndex={isCompactHud ? 0 : -1}
+                  onClick={() => {
+                    setQuickVaultOpen(false);
+                    if (typeof window !== 'undefined') {
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  title={en ? 'Scroll to full header' : 'К полной шапке'}
+                  aria-label={en ? 'Scroll to full header' : 'К полной шапке'}
+                  className="h-7 w-7 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center active:scale-95 transition"
+                >
+                  <ChevronDown className="w-3.5 h-3.5 rotate-180" />
+                </button>
+              </div>
+            </div>
+            {quickVaultOpen && isCompactHud && renderQuickVaultStrip()}
+          </div>
+        </div>
+      )}
+
+      <header
+        ref={headerRef}
+        className={`${
+          hiddenOnMobile ? 'hidden lg:block ' : ''
+        }relative lg:sticky lg:top-0 inset-x-0 z-20 lg:z-30 w-full bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
+      >
+        <div className="max-w-6xl mx-auto px-2 sm:px-4 pt-1.5 pb-2 space-y-1.5">
+          {/* Row 1: Character + day/time + quick actions + expand toggle */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={onOpenProfile}
@@ -620,7 +641,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {/* Row 2: Crisp 3-column Balance, Focus & Stress HUD strip */}
         <div
           data-tour="header-stats"
-          className={`${isCompactHud ? 'hidden lg:grid ' : 'grid '}grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden`}
+          className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden"
         >
           {/* Column 1: Balance, Stars & Rent */}
           <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">
@@ -815,48 +836,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
 
         {/* Compact Quick Boost Vault Strip (opens on ⚡ or 🧠 tap without leaving chart) */}
-        {quickVaultOpen && (
-          <div className="rounded-xl bg-[#070b16] border border-amber-400/35 px-2 py-1.5 flex items-center justify-between gap-1.5 text-[11px]">
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => onUseVaultEnergy?.()}
-                disabled={quickEnergyStep <= 0}
-                className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num transition active:scale-95 shrink-0 whitespace-nowrap"
-              >
-                {quickEnergyStep > 0
-                  ? `+${quickEnergyStep}⚡ (${vault.energyPool})`
-                  : `⚡ ${vault.energyPool}/${BOOST_VAULT_CAPS.energyPool}`}
-              </button>
-              <button
-                type="button"
-                onClick={() => onUseVaultAntistress?.()}
-                disabled={quickStressStep <= 0}
-                className="min-h-[32px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num transition active:scale-95 shrink-0 whitespace-nowrap"
-              >
-                {quickStressStep > 0
-                  ? `+${quickStressStep}🧠 (${vault.antistressPool})`
-                  : `🧠 ${vault.antistressPool}/${BOOST_VAULT_CAPS.antistressPool}`}
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setQuickVaultOpen(false);
-                onOpenBoostVault?.();
-              }}
-              className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
-            >
-              <Package className="w-3.5 h-3.5 shrink-0" />
-              <span>{en ? 'Vault' : 'Склад'}</span>
-              {(vaultTicketsCount > 0 || !vaultHasItems) && vaultTicketsCount > 0 && (
-                <span className="px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold font-mono-num leading-tight">
-                  {vaultTicketsCount}
-                </span>
-              )}
-            </button>
-          </div>
-        )}
+        {quickVaultOpen && !isCompactHud && renderQuickVaultStrip()}
 
         {/* Expanded drawer: Active alerts + Life Stage Progress Card (moved from Market) */}
         {isExpanded && (
@@ -973,7 +953,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           </div>
         )}
-      </div>
-    </header>
+        </div>
+      </header>
+    </>
   );
 };

@@ -469,6 +469,14 @@ export const SERVER_STAR_CATALOG: ServerStarSku[] = [
     ruTitle: 'Сейф звёзд олигарха',
     ruDesc: '+1000 ⭐ на баланс Премиум магазина.',
   },
+  {
+    id: 'sku_stars_2500',
+    category: 'stars',
+    stars: 2500,
+    starsCredit: 2500,
+    ruTitle: 'Казна звёзд биржи',
+    ruDesc: '+2500 ⭐ на баланс Премиум магазина одним платежом.',
+  },
 ];
 
 export const SERVER_STAR_MAP: Record<string, ServerStarSku> = Object.fromEntries(

@@ -1893,8 +1893,9 @@ describe('Stars top-up SKUs & wallet credit', () => {
       'sku_stars_250',
       'sku_stars_500',
       'sku_stars_1000',
+      'sku_stars_2500',
     ]);
-    expect(starPacks.map((s) => getSkuRubPrice(s.stars))).toEqual([99, 199, 499, 999, 1999]);
+    expect(starPacks.map((s) => getSkuRubPrice(s.stars))).toEqual([199, 399, 999, 1999, 3999, 9999]);
 
     const res = applyCommand(
       base,

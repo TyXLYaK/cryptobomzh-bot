@@ -831,20 +831,20 @@ const MAX_CASH_PACKS_PER_UTC_DAY = 3;
 
 function starsToUsdCents(stars: number): number {
   const s = Math.max(1, Math.round(Number(stars) || 0));
-  if (s <= 45) return 99;
-  if (s <= 65) return 149;
-  if (s <= 95) return 199;
-  if (s <= 125) return 249;
-  if (s <= 160) return 299;
-  if (s <= 195) return 399;
-  if (s <= 240) return 499;
-  if (s <= 295) return 599;
-  if (s <= 390) return 799;
-  if (s <= 500) return 999;
-  if (s <= 800) return 1499;
-  if (s <= 1200) return 2299;
-  if (s <= 1900) return 3599;
-  return 4999;
+  if (s <= 45) return 199;
+  if (s <= 65) return 299;
+  if (s <= 95) return 399;
+  if (s <= 125) return 499;
+  if (s <= 160) return 599;
+  if (s <= 195) return 799;
+  if (s <= 240) return 999;
+  if (s <= 295) return 1199;
+  if (s <= 390) return 1599;
+  if (s <= 500) return 1999;
+  if (s <= 800) return 2999;
+  if (s <= 1200) return 4599;
+  if (s <= 1900) return 7199;
+  return 9999;
 }
 
 const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
@@ -1279,6 +1279,14 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     starsCredit: 1000,
     ruTitle: 'Сейф звёзд олигарха',
     ruDesc: '+1000 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_2500',
+    category: 'stars',
+    stars: 2500,
+    starsCredit: 2500,
+    ruTitle: 'Казна звёзд биржи',
+    ruDesc: '+2500 ⭐ на баланс Премиум магазина одним платежом.',
   },
 ];
 
