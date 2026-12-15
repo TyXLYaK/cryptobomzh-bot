@@ -1659,6 +1659,19 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
 
     const chargeId = `yk_${paymentId}`;
     await withTransaction(async (tx) => {
+      await tx.query(
+        `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
+        [targetUid]
+      );
+      const inserted = await tx.query<{ charge_id: string }>(
+        `insert into star_purchases (charge_id, user_id, sku_id, stars_amount, provider, currency, amount_cents)
+         values ($1, $2, $3, $4, 'yookassa', 'RUB', $5)
+         on conflict (charge_id) do nothing
+         returning charge_id`,
+        [chargeId, targetUid, sku.id, sku.stars, Math.round(paidValue * 100)]
+      );
+      if (inserted.rows.length === 0) return;
+
       const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
         `select state, coins from saves where user_id = $1 for update`,
         [targetUid]
@@ -1673,10 +1686,6 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
       if (!applied.ok) return;
       let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
       if (sku.starsCredit && sku.starsCredit > 0) {
-        await tx.query(
-          `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
-          [targetUid]
-        );
         const pUpd = await tx.query<{ stars_balance: number }>(
           `update players
            set stars_balance = coalesce(stars_balance, 0) + $2,

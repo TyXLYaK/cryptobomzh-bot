@@ -2356,7 +2356,65 @@ function acHistHeadId(arr: unknown): string {
   return typeof head?.id === 'string' ? head.id : '';
 }
 
-function acActivityDelta(prev: Record<string, unknown>, next: Record<string, unknown>): number {
+function acParseCalendarDateMs(raw: unknown): number | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const ms = Date.UTC(y, mo - 1, d);
+  const dt = new Date(ms);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return ms;
+}
+
+function acParseWeekKeyMs(raw: unknown): number | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (s.startsWith('W-')) {
+    return acParseCalendarDateMs(s.slice(2));
+  }
+  const isoM = /^(\d{4})-W(\d{2})$/.exec(s);
+  if (isoM) {
+    const y = Number(isoM[1]);
+    const w = Number(isoM[2]);
+    if (w < 1 || w > 53) return null;
+    const jan4 = Date.UTC(y, 0, 4);
+    const jan4Day = (new Date(jan4).getUTCDay() + 6) % 7;
+    const week1Mon = jan4 - jan4Day * 86_400_000;
+    return week1Mon + (w - 1) * 7 * 86_400_000;
+  }
+  return null;
+}
+
+function acIsValidForwardDateAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
+  const nextMs = acParseCalendarDateMs(nextRaw);
+  if (nextMs === null) return false;
+  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  if (nextMs > maxAllowedMs) return false;
+  const prevMs = acParseCalendarDateMs(prevRaw);
+  if (prevMs === null) return true;
+  return nextMs > prevMs;
+}
+
+function acIsValidForwardWeekAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
+  const nextMs = acParseWeekKeyMs(nextRaw);
+  if (nextMs === null) return false;
+  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  if (nextMs > maxAllowedMs) return false;
+  const prevMs = acParseWeekKeyMs(prevRaw);
+  if (prevMs === null) return true;
+  return nextMs >= prevMs + 6 * 86_400_000;
+}
+
+function acActivityDelta(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+  nowMs: number
+): number {
   const prevStats = acObj(prev.stats) || {};
   const nextStats = acObj(next.stats) || {};
   const prevDaily = acObj(prev.dailyStats) || {};
@@ -2368,13 +2426,9 @@ function acActivityDelta(prev: Record<string, unknown>, next: Record<string, unk
     Math.max(0, Math.floor(Number(b) || 0) - Math.floor(Number(a) || 0));
 
   const dailyDateChanged =
-    Boolean(prev.dailyQuestDate) &&
-    typeof next.dailyQuestDate === 'string' &&
-    next.dailyQuestDate !== prev.dailyQuestDate;
+    Boolean(prev.dailyQuestDate) && acIsValidForwardDateAdvance(prev.dailyQuestDate, next.dailyQuestDate, nowMs);
   const weeklyKeyChanged =
-    Boolean(prev.weeklyQuestKey) &&
-    typeof next.weeklyQuestKey === 'string' &&
-    next.weeklyQuestKey !== prev.weeklyQuestKey;
+    Boolean(prev.weeklyQuestKey) && acIsValidForwardWeekAdvance(prev.weeklyQuestKey, next.weeklyQuestKey, nowMs);
 
   const dailyDelta = dailyDateChanged
     ? Math.max(0, Math.floor(Number(nextDaily.jobsToday) || 0)) +
@@ -2719,10 +2773,19 @@ function sanitizeAndVerifySync(input: {
   const acInDaily = (
     Array.isArray(nextState.claimedDailyTaskIds) ? nextState.claimedDailyTaskIds : []
   ).filter((x): x is string => typeof x === 'string');
+  const acMaxAllowedCalMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  const acPrevDailyMs = acParseCalendarDateMs(existing?.dailyQuestDate);
+  const acNextDailyMs = acParseCalendarDateMs(nextState.dailyQuestDate);
+  if (!isAdmin && existing && acPrevDailyMs !== null) {
+    if (acNextDailyMs === null || acNextDailyMs < acPrevDailyMs || acNextDailyMs > acMaxAllowedCalMs) {
+      nextState.dailyQuestDate = existing.dailyQuestDate;
+    }
+  } else if (!isAdmin && acNextDailyMs !== null && acNextDailyMs > acMaxAllowedCalMs) {
+    nextState.dailyQuestDate = new Date(nowMs).toISOString().slice(0, 10);
+  }
   const acDailyDateChanged =
     Boolean(existing?.dailyQuestDate) &&
-    typeof nextState.dailyQuestDate === 'string' &&
-    nextState.dailyQuestDate !== existing?.dailyQuestDate;
+    acIsValidForwardDateAdvance(existing?.dailyQuestDate, nextState.dailyQuestDate, nowMs);
   const acDailyIds = Object.keys(AC_DAILY_TASKS_CASH);
   for (const tid of acDailyIds) {
     if (acInDaily.includes(tid) && (acDailyDateChanged || !acExDaily.has(tid))) {
@@ -2742,10 +2805,18 @@ function sanitizeAndVerifySync(input: {
   const acInWeekly = (
     Array.isArray(nextState.claimedWeeklyTaskIds) ? nextState.claimedWeeklyTaskIds : []
   ).filter((x): x is string => typeof x === 'string');
+  const acPrevWeeklyMs = acParseWeekKeyMs(existing?.weeklyQuestKey);
+  const acNextWeeklyMs = acParseWeekKeyMs(nextState.weeklyQuestKey);
+  if (!isAdmin && existing && acPrevWeeklyMs !== null) {
+    if (acNextWeeklyMs === null || acNextWeeklyMs < acPrevWeeklyMs || acNextWeeklyMs > acMaxAllowedCalMs) {
+      nextState.weeklyQuestKey = existing.weeklyQuestKey;
+    }
+  } else if (!isAdmin && acNextWeeklyMs !== null && acNextWeeklyMs > acMaxAllowedCalMs) {
+    nextState.weeklyQuestKey = `W-${new Date(nowMs).toISOString().slice(0, 10)}`;
+  }
   const acWeeklyKeyChanged =
     Boolean(existing?.weeklyQuestKey) &&
-    typeof nextState.weeklyQuestKey === 'string' &&
-    nextState.weeklyQuestKey !== existing?.weeklyQuestKey;
+    acIsValidForwardWeekAdvance(existing?.weeklyQuestKey, nextState.weeklyQuestKey, nowMs);
   const acWeeklyIds = Object.keys(AC_WEEKLY_TASKS);
   for (const wid of acWeeklyIds) {
     if (acInWeekly.includes(wid) && (acWeeklyKeyChanged || !acExWeekly.has(wid))) {
@@ -3167,6 +3238,7 @@ function sanitizeAndVerifySync(input: {
       const oQty = numOrNaN(ord.qty);
       const oTarget = numOrNaN(ord.targetPrice);
       const oLocked = ord.lockedUsd === undefined ? 0 : numOrNaN(ord.lockedUsd);
+      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : numOrNaN(ord.lockedCoinQty);
       const bounds = AC_VALID_COIN_SET.has(oCoin) ? acCoinBounds(oCoin) : null;
       if (
         !bounds ||
@@ -3180,7 +3252,10 @@ function sanitizeAndVerifySync(input: {
         oTarget > bounds.ceiling * 10 ||
         !Number.isFinite(oLocked) ||
         oLocked < 0 ||
-        oLocked > 1_000_000_000
+        oLocked > 1_000_000_000 ||
+        !Number.isFinite(oLockedCoin) ||
+        oLockedCoin < 0 ||
+        oLockedCoin > 1_000_000_000
       ) {
         flag('invalid_payload_values');
         continue;
@@ -3202,6 +3277,7 @@ function sanitizeAndVerifySync(input: {
       const oQty = ord.qty === undefined ? 0 : numOrNaN(ord.qty);
       const oUsd = ord.usdAmount === undefined ? 0 : numOrNaN(ord.usdAmount);
       const oLocked = ord.lockedUsd === undefined ? 0 : numOrNaN(ord.lockedUsd);
+      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : numOrNaN(ord.lockedCoinQty);
       if (
         !Number.isFinite(oQty) ||
         oQty < 0 ||
@@ -3211,7 +3287,10 @@ function sanitizeAndVerifySync(input: {
         oUsd > 1_000_000_000 ||
         !Number.isFinite(oLocked) ||
         oLocked < 0 ||
-        oLocked > 1_000_000_000
+        oLocked > 1_000_000_000 ||
+        !Number.isFinite(oLockedCoin) ||
+        oLockedCoin < 0 ||
+        oLockedCoin > 1_000_000_000
       ) {
         flag('invalid_payload_values');
         continue;
@@ -3303,10 +3382,21 @@ function sanitizeAndVerifySync(input: {
 
   const acPrevStreakDate =
     typeof existing?.lastStreakClaimDate === 'string' ? existing.lastStreakClaimDate.trim() : '';
-  const acNextStreakDate =
+  const acPrevStreakMs = acParseCalendarDateMs(acPrevStreakDate);
+  let acNextStreakDate =
     typeof nextState.lastStreakClaimDate === 'string' ? nextState.lastStreakClaimDate.trim() : '';
+  const acNextStreakMs = acParseCalendarDateMs(acNextStreakDate);
+  if (!isAdmin && existing && acPrevStreakMs !== null) {
+    if (acNextStreakMs === null || acNextStreakMs < acPrevStreakMs || acNextStreakMs > acMaxAllowedCalMs) {
+      nextState.lastStreakClaimDate = acPrevStreakDate;
+      acNextStreakDate = acPrevStreakDate;
+    }
+  } else if (!isAdmin && acNextStreakMs !== null && acNextStreakMs > acMaxAllowedCalMs) {
+    nextState.lastStreakClaimDate = null;
+    acNextStreakDate = '';
+  }
   let acAllowedStreakCash = 0;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(acNextStreakDate) && acNextStreakDate !== acPrevStreakDate) {
+  if (acIsValidForwardDateAdvance(acPrevStreakDate || null, acNextStreakDate, nowMs)) {
     const prevSt = Math.max(0, Math.floor(Number(existing?.loginStreak) || 0));
     const nextSt = Math.max(1, Math.floor(Number(nextState.loginStreak) || 1));
     const boundedSt = existing && !isAdmin && nextSt > prevSt + 1 ? 1 : nextSt;
@@ -3318,8 +3408,18 @@ function sanitizeAndVerifySync(input: {
   if (existing) {
     if (acExistingPassSeasonNum < authoritativeSeason) acAllowedRolloverCash = 5_500;
     const prevTDate = typeof existing.dailyTournamentDate === 'string' ? existing.dailyTournamentDate : '';
-    const nextTDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
-    if (input.isInClan && prevTDate && nextTDate && nextTDate !== prevTDate) acAllowedDailyTournamentCash = 120;
+    const prevTMs = acParseCalendarDateMs(prevTDate);
+    let nextTDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
+    const nextTMs = acParseCalendarDateMs(nextTDate);
+    if (!isAdmin && prevTMs !== null) {
+      if (nextTMs === null || nextTMs < prevTMs || nextTMs > acMaxAllowedCalMs) {
+        nextState.dailyTournamentDate = prevTDate;
+        nextTDate = prevTDate;
+      }
+    }
+    if (input.isInClan && prevTDate && acIsValidForwardDateAdvance(prevTDate, nextTDate, nowMs)) {
+      acAllowedDailyTournamentCash = 120;
+    }
   }
 
   const acRequestedPassCash = AC_SEASON_PASS_BOOST_TIERS.reduce((sum, tr) => {
@@ -3336,7 +3436,7 @@ function sanitizeAndVerifySync(input: {
     if (safeDay > prevDay && safeDay - prevDay > Math.max(4, Math.ceil(dtSec / 60) + 3)) {
       flag('time_warp_detected');
     }
-    const actDelta = acActivityDelta(existing, nextState);
+    const actDelta = acActivityDelta(existing, nextState, nowMs);
     const nwDelta = nextMetrics.netWorth - prevMetrics.netWorth;
     const prevExposed =
       prevMetrics.holdingsSum > 0 ||
@@ -3495,6 +3595,17 @@ function sanitizeAndVerifySync(input: {
     }
   } else if (!existing && !isAdmin) {
     const startAct = acActivity(nextState);
+    const rawStartBonus = Math.max(0, Math.round(Number(nextState.seasonBonusPoints) || 0));
+    const maxAllowedStartBonus =
+      acAllowedWeeklySeasonPts +
+      acAllowedStreakBonusPts +
+      (startAct > 0 ? Math.min(2_500, Math.round(startAct * 60) + 60) : 0);
+    if (rawStartBonus > maxAllowedStartBonus) {
+      if (rawStartBonus > maxAllowedStartBonus + 20) {
+        flag('invalid_payload_values');
+      }
+      nextState.seasonBonusPoints = maxAllowedStartBonus;
+    }
     const startBonus = acClamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
     const prePassBaseNW = Math.max(0, nextMetrics.netWorth - acRequestedPassCash);
     let unlockedPassCashSoFar = 0;
@@ -4722,8 +4833,8 @@ async function runEfOfflineRetentionSweep(nowMs = Date.now()): Promise<{
     const st = saveByUid.get(uid);
     if (!st) continue;
 
-    // 1) Streak at risk (16..28h offline, dailyStreak >= 1)
-    const streakDays = Math.trunc(Number(st.dailyStreak) || 0);
+    // 1) Streak at risk (16..28h offline, loginStreak >= 1)
+    const streakDays = Math.trunc(Number(st.loginStreak ?? st.dailyStreak) || 0);
     if (
       streakSent < 60 &&
       idleMs >= 16 * 3_600_000 &&
@@ -4742,8 +4853,8 @@ async function runEfOfflineRetentionSweep(nowMs = Date.now()): Promise<{
       continue;
     }
 
-    // 2) Full energy recovered (6..20h offline, saved energy < 70)
-    const savedEnergy = Number(st.energy);
+    // 2) Full energy recovered (6..20h offline, saved focus < 70)
+    const savedEnergy = Number(st.focus ?? st.energy);
     if (
       energySent < 60 &&
       idleMs >= 6 * 3_600_000 &&

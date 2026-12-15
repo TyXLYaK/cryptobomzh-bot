@@ -382,17 +382,17 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
   let energySent = 0;
   let seasonSent = 0;
 
-  // 1) Daily streak at risk (offline 16..28h, dailyStreak >= 1, not notified in last 22h)
+  // 1) Daily streak at risk (offline 16..28h, loginStreak >= 1, not notified in last 22h)
   const streakCandidates = await db.query<{ user_id: string | number; streak: number }>(
     `select p.user_id,
-            coalesce((s.state->>'dailyStreak')::int, 0) as streak
+            coalesce((s.state->>'loginStreak')::int, (s.state->>'dailyStreak')::int, 0) as streak
      from players p
      join saves s on s.user_id = p.user_id
      where p.is_banned = false
        and coalesce(p.tg_notifications_enabled, true) = true
        and p.updated_at <= now() - interval '16 hours'
        and p.updated_at >= now() - interval '28 hours'
-       and coalesce((s.state->>'dailyStreak')::int, 0) >= 1
+       and coalesce((s.state->>'loginStreak')::int, (s.state->>'dailyStreak')::int, 0) >= 1
        and not exists (
          select 1 from player_notifications n
          where n.user_id = p.user_id
@@ -415,7 +415,7 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
     streakSent += 1;
   }
 
-  // 2) Full energy/focus recovered while offline (offline 6..20h, saved energy < 70, not notified in last 24h)
+  // 2) Full energy/focus recovered while offline (offline 6..20h, saved focus < 70, not notified in last 24h)
   const energyCandidates = await db.query<{ user_id: string | number }>(
     `select p.user_id
      from players p
@@ -424,7 +424,7 @@ async function runOfflineRetentionSweep(nowMs = Date.now()): Promise<{
        and coalesce(p.tg_notifications_enabled, true) = true
        and p.updated_at <= now() - interval '6 hours'
        and p.updated_at >= now() - interval '20 hours'
-       and coalesce((s.state->>'energy')::double precision, 100) < 70
+       and coalesce((s.state->>'focus')::double precision, (s.state->>'energy')::double precision, 100) < 70
        and not exists (
          select 1 from player_notifications n
          where n.user_id = p.user_id
@@ -2329,20 +2329,21 @@ const server = Bun.serve({
             payerId === userId &&
             Number(payment.total_amount) === getSkuTgStarsPrice(sku.stars)
           ) {
-            await db.query(
-              `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
-              [userId]
-            );
-            const inserted = await db.query<{ charge_id: string }>(
-              `insert into star_purchases (charge_id, user_id, sku_id, stars_amount)
-               values ($1, $2, $3, $4)
-               on conflict (charge_id) do nothing
-               returning charge_id`,
-              [chargeId, userId, sku.id, getSkuTgStarsPrice(sku.stars)]
-            );
-            if (inserted.rows.length > 0) {
-              const saveRes = await db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
-                `select state, coins from saves where user_id = $1`,
+            await withTransaction(async (tx) => {
+              await tx.query(
+                `insert into players (user_id) values ($1) on conflict (user_id) do nothing`,
+                [userId]
+              );
+              const inserted = await tx.query<{ charge_id: string }>(
+                `insert into star_purchases (charge_id, user_id, sku_id, stars_amount)
+                 values ($1, $2, $3, $4)
+                 on conflict (charge_id) do nothing
+                 returning charge_id`,
+                [chargeId, userId, sku.id, getSkuTgStarsPrice(sku.stars)]
+              );
+              if (inserted.rows.length === 0) return;
+              const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+                `select state, coins from saves where user_id = $1 for update`,
                 [userId]
               );
               const existing = saveRes.rows[0];
@@ -2359,47 +2360,46 @@ const server = Bun.serve({
                 },
                 { coins: hydrated.coins }
               );
-              if (applied.ok) {
-                let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
-                if (sku.starsCredit && sku.starsCredit > 0) {
-                  const pUpd = await db.query<{ stars_balance: number }>(
-                    `update players
-                     set stars_balance = coalesce(stars_balance, 0) + $2,
-                         updated_at = now()
-                     where user_id = $1
-                     returning stars_balance`,
-                    [userId, sku.starsCredit]
-                  );
-                  if (pUpd.rows[0]) {
-                    syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
-                  }
-                }
-                const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
-                const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
-                const nextWebhookState = {
-                  ...applied.state,
-                  adminRevision: nextAdminRev,
-                  saveSeq: nextSaveSeq,
-                  donate: {
-                    ...applied.state.donate,
-                    starsBalance: syncedStarsBalance,
-                  },
-                };
-                const coinsSnapshot = hydrated.coins.map((c) => ({
-                  id: c.id,
-                  price: c.price,
-                  prevPrice: c.prevPrice,
-                  history: c.history,
-                }));
-                await db.query(
-                  `insert into saves (user_id, state, coins, updated_at)
-                   values ($1, $2::jsonb, $3::jsonb, now())
-                   on conflict (user_id) do update set
-                     state = excluded.state, coins = excluded.coins, updated_at = now()`,
-                  [userId, JSON.stringify(nextWebhookState), JSON.stringify(coinsSnapshot)]
+              if (!applied.ok) return;
+              let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
+              if (sku.starsCredit && sku.starsCredit > 0) {
+                const pUpd = await tx.query<{ stars_balance: number }>(
+                  `update players
+                   set stars_balance = coalesce(stars_balance, 0) + $2,
+                       updated_at = now()
+                   where user_id = $1
+                   returning stars_balance`,
+                  [userId, sku.starsCredit]
                 );
+                if (pUpd.rows[0]) {
+                  syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+                }
               }
-            }
+              const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+              const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+              const nextWebhookState = {
+                ...applied.state,
+                adminRevision: nextAdminRev,
+                saveSeq: nextSaveSeq,
+                donate: {
+                  ...applied.state.donate,
+                  starsBalance: syncedStarsBalance,
+                },
+              };
+              const coinsSnapshot = hydrated.coins.map((c) => ({
+                id: c.id,
+                price: c.price,
+                prevPrice: c.prevPrice,
+                history: c.history,
+              }));
+              await tx.query(
+                `insert into saves (user_id, state, coins, updated_at)
+                 values ($1, $2::jsonb, $3::jsonb, now())
+                 on conflict (user_id) do update set
+                   state = excluded.state, coins = excluded.coins, updated_at = now()`,
+                [userId, JSON.stringify(nextWebhookState), JSON.stringify(coinsSnapshot)]
+              );
+            });
           }
         }
 
@@ -2552,19 +2552,20 @@ const server = Bun.serve({
         }
 
         const chargeId = `paddle_${extracted.transactionId}`;
-        await db.query(`insert into players (user_id) values ($1) on conflict (user_id) do nothing`, [
-          extracted.userId,
-        ]);
-        const inserted = await db.query<{ charge_id: string }>(
-          `insert into star_purchases (charge_id, user_id, sku_id, stars_amount, provider, currency, amount_cents)
-           values ($1, $2, $3, $4, 'paddle', $5, $6)
-           on conflict (charge_id) do nothing
-           returning charge_id`,
-          [chargeId, extracted.userId, sku.id, sku.stars, extracted.currency.slice(0, 8), sku.usdCents]
-        );
-        if (inserted.rows.length > 0) {
-          const saveRes = await db.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
-            `select state, coins from saves where user_id = $1`,
+        await withTransaction(async (tx) => {
+          await tx.query(`insert into players (user_id) values ($1) on conflict (user_id) do nothing`, [
+            extracted.userId,
+          ]);
+          const inserted = await tx.query<{ charge_id: string }>(
+            `insert into star_purchases (charge_id, user_id, sku_id, stars_amount, provider, currency, amount_cents)
+             values ($1, $2, $3, $4, 'paddle', $5, $6)
+             on conflict (charge_id) do nothing
+             returning charge_id`,
+            [chargeId, extracted.userId, sku.id, sku.stars, extracted.currency.slice(0, 8), sku.usdCents]
+          );
+          if (inserted.rows.length === 0) return;
+          const saveRes = await tx.query<{ state: Partial<GameState>; coins: SavedCoin[] }>(
+            `select state, coins from saves where user_id = $1 for update`,
             [extracted.userId]
           );
           const existing = saveRes.rows[0];
@@ -2579,47 +2580,46 @@ const server = Bun.serve({
             },
             { coins: hydrated.coins }
           );
-          if (applied.ok) {
-            let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
-            if (sku.starsCredit && sku.starsCredit > 0) {
-              const pUpd = await db.query<{ stars_balance: number }>(
-                `update players
-                 set stars_balance = coalesce(stars_balance, 0) + $2,
-                     updated_at = now()
-                 where user_id = $1
-                 returning stars_balance`,
-                [extracted.userId, sku.starsCredit]
-              );
-              if (pUpd.rows[0]) {
-                syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
-              }
-            }
-            const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
-            const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
-            const nextWebhookState = {
-              ...applied.state,
-              adminRevision: nextAdminRev,
-              saveSeq: nextSaveSeq,
-              donate: {
-                ...applied.state.donate,
-                starsBalance: syncedStarsBalance,
-              },
-            };
-            const coinsSnapshot = hydrated.coins.map((c) => ({
-              id: c.id,
-              price: c.price,
-              prevPrice: c.prevPrice,
-              history: c.history,
-            }));
-            await db.query(
-              `insert into saves (user_id, state, coins, updated_at)
-               values ($1, $2::jsonb, $3::jsonb, now())
-               on conflict (user_id) do update set
-                 state = excluded.state, coins = excluded.coins, updated_at = now()`,
-              [extracted.userId, JSON.stringify(nextWebhookState), JSON.stringify(coinsSnapshot)]
+          if (!applied.ok) return;
+          let syncedStarsBalance = Number(applied.state.donate?.starsBalance) || 0;
+          if (sku.starsCredit && sku.starsCredit > 0) {
+            const pUpd = await tx.query<{ stars_balance: number }>(
+              `update players
+               set stars_balance = coalesce(stars_balance, 0) + $2,
+                   updated_at = now()
+               where user_id = $1
+               returning stars_balance`,
+              [extracted.userId, sku.starsCredit]
             );
+            if (pUpd.rows[0]) {
+              syncedStarsBalance = Math.max(0, Math.floor(Number(pUpd.rows[0].stars_balance) || 0));
+            }
           }
-        }
+          const nextAdminRev = Math.max(0, Math.floor(Number(applied.state.adminRevision) || 0)) + 1;
+          const nextSaveSeq = Math.max(0, Math.floor(Number(applied.state.saveSeq) || 0)) + 1;
+          const nextWebhookState = {
+            ...applied.state,
+            adminRevision: nextAdminRev,
+            saveSeq: nextSaveSeq,
+            donate: {
+              ...applied.state.donate,
+              starsBalance: syncedStarsBalance,
+            },
+          };
+          const coinsSnapshot = hydrated.coins.map((c) => ({
+            id: c.id,
+            price: c.price,
+            prevPrice: c.prevPrice,
+            history: c.history,
+          }));
+          await tx.query(
+            `insert into saves (user_id, state, coins, updated_at)
+             values ($1, $2::jsonb, $3::jsonb, now())
+             on conflict (user_id) do update set
+               state = excluded.state, coins = excluded.coins, updated_at = now()`,
+            [extracted.userId, JSON.stringify(nextWebhookState), JSON.stringify(coinsSnapshot)]
+          );
+        });
         return sendJson({ ok: true });
       }
 

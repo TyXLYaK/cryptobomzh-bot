@@ -342,7 +342,65 @@ function getHistoryHeadId(arr: unknown): string {
   return typeof head?.id === 'string' ? head.id : '';
 }
 
-function computeActivityDelta(prev: Record<string, unknown>, next: Record<string, unknown>): number {
+function parseCalendarDateMs(raw: unknown): number | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const ms = Date.UTC(y, mo - 1, d);
+  const dt = new Date(ms);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return ms;
+}
+
+function parseWeekKeyMs(raw: unknown): number | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (s.startsWith('W-')) {
+    return parseCalendarDateMs(s.slice(2));
+  }
+  const isoM = /^(\d{4})-W(\d{2})$/.exec(s);
+  if (isoM) {
+    const y = Number(isoM[1]);
+    const w = Number(isoM[2]);
+    if (w < 1 || w > 53) return null;
+    const jan4 = Date.UTC(y, 0, 4);
+    const jan4Day = (new Date(jan4).getUTCDay() + 6) % 7;
+    const week1Mon = jan4 - jan4Day * 86_400_000;
+    return week1Mon + (w - 1) * 7 * 86_400_000;
+  }
+  return null;
+}
+
+function isValidForwardDateAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
+  const nextMs = parseCalendarDateMs(nextRaw);
+  if (nextMs === null) return false;
+  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  if (nextMs > maxAllowedMs) return false;
+  const prevMs = parseCalendarDateMs(prevRaw);
+  if (prevMs === null) return true;
+  return nextMs > prevMs;
+}
+
+function isValidForwardWeekAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
+  const nextMs = parseWeekKeyMs(nextRaw);
+  if (nextMs === null) return false;
+  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  if (nextMs > maxAllowedMs) return false;
+  const prevMs = parseWeekKeyMs(prevRaw);
+  if (prevMs === null) return true;
+  return nextMs >= prevMs + 6 * 86_400_000;
+}
+
+function computeActivityDelta(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+  nowMs: number
+): number {
   const prevStats = asObj(prev.stats) || {};
   const nextStats = asObj(next.stats) || {};
   const prevDaily = asObj(prev.dailyStats) || {};
@@ -354,13 +412,9 @@ function computeActivityDelta(prev: Record<string, unknown>, next: Record<string
     Math.max(0, Math.floor(Number(b) || 0) - Math.floor(Number(a) || 0));
 
   const dailyDateChanged =
-    Boolean(prev.dailyQuestDate) &&
-    typeof next.dailyQuestDate === 'string' &&
-    next.dailyQuestDate !== prev.dailyQuestDate;
+    Boolean(prev.dailyQuestDate) && isValidForwardDateAdvance(prev.dailyQuestDate, next.dailyQuestDate, nowMs);
   const weeklyKeyChanged =
-    Boolean(prev.weeklyQuestKey) &&
-    typeof next.weeklyQuestKey === 'string' &&
-    next.weeklyQuestKey !== prev.weeklyQuestKey;
+    Boolean(prev.weeklyQuestKey) && isValidForwardWeekAdvance(prev.weeklyQuestKey, next.weeklyQuestKey, nowMs);
 
   const dailyDelta = dailyDateChanged
     ? Math.max(0, Math.floor(Number(nextDaily.jobsToday) || 0)) +
@@ -669,10 +723,19 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const incomingDailyClaimed = (
     Array.isArray(nextState.claimedDailyTaskIds) ? nextState.claimedDailyTaskIds : []
   ).filter((x): x is string => typeof x === 'string');
+  const maxAllowedCalMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  const prevDailyDateMs = parseCalendarDateMs(existing?.dailyQuestDate);
+  const nextDailyDateMs = parseCalendarDateMs(nextState.dailyQuestDate);
+  if (!isAdmin && existing && prevDailyDateMs !== null) {
+    if (nextDailyDateMs === null || nextDailyDateMs < prevDailyDateMs || nextDailyDateMs > maxAllowedCalMs) {
+      nextState.dailyQuestDate = existing.dailyQuestDate;
+    }
+  } else if (!isAdmin && nextDailyDateMs !== null && nextDailyDateMs > maxAllowedCalMs) {
+    nextState.dailyQuestDate = new Date(nowMs).toISOString().slice(0, 10);
+  }
   const dailyDateChanged =
     Boolean(existing?.dailyQuestDate) &&
-    typeof nextState.dailyQuestDate === 'string' &&
-    nextState.dailyQuestDate !== existing?.dailyQuestDate;
+    isValidForwardDateAdvance(existing?.dailyQuestDate, nextState.dailyQuestDate, nowMs);
   for (const task of DAILY_TASKS) {
     if (incomingDailyClaimed.includes(task.id) && (dailyDateChanged || !existingDailyClaimed.has(task.id))) {
       allowedVaultEnergyGain += task.rewardFocus;
@@ -697,10 +760,18 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const incomingWeeklyClaimed = (
     Array.isArray(nextState.claimedWeeklyTaskIds) ? nextState.claimedWeeklyTaskIds : []
   ).filter((x): x is string => typeof x === 'string');
+  const prevWeeklyKeyMs = parseWeekKeyMs(existing?.weeklyQuestKey);
+  const nextWeeklyKeyMs = parseWeekKeyMs(nextState.weeklyQuestKey);
+  if (!isAdmin && existing && prevWeeklyKeyMs !== null) {
+    if (nextWeeklyKeyMs === null || nextWeeklyKeyMs < prevWeeklyKeyMs || nextWeeklyKeyMs > maxAllowedCalMs) {
+      nextState.weeklyQuestKey = existing.weeklyQuestKey;
+    }
+  } else if (!isAdmin && nextWeeklyKeyMs !== null && nextWeeklyKeyMs > maxAllowedCalMs) {
+    nextState.weeklyQuestKey = `W-${new Date(nowMs).toISOString().slice(0, 10)}`;
+  }
   const weeklyKeyChanged =
     Boolean(existing?.weeklyQuestKey) &&
-    typeof nextState.weeklyQuestKey === 'string' &&
-    nextState.weeklyQuestKey !== existing?.weeklyQuestKey;
+    isValidForwardWeekAdvance(existing?.weeklyQuestKey, nextState.weeklyQuestKey, nowMs);
   for (const task of WEEKLY_TASKS) {
     if (incomingWeeklyClaimed.includes(task.id) && (weeklyKeyChanged || !existingWeeklyClaimed.has(task.id))) {
       allowedVaultEnergyGain += task.rewardFocus;
@@ -1171,6 +1242,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       const oQty = finiteOrNaN(ord.qty);
       const oTarget = finiteOrNaN(ord.targetPrice);
       const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
+      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : finiteOrNaN(ord.lockedCoinQty);
       const bounds = VALID_COIN_SET.has(oCoin) ? coinBoundsById.get(oCoin as CoinId) : undefined;
       if (
         !bounds ||
@@ -1184,7 +1256,10 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
         oTarget > bounds.ceiling * 10 ||
         !Number.isFinite(oLocked) ||
         oLocked < 0 ||
-        oLocked > 1_000_000_000
+        oLocked > 1_000_000_000 ||
+        !Number.isFinite(oLockedCoin) ||
+        oLockedCoin < 0 ||
+        oLockedCoin > 1_000_000_000
       ) {
         flag('invalid_payload_values');
         continue;
@@ -1206,6 +1281,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       const oQty = ord.qty === undefined ? 0 : finiteOrNaN(ord.qty);
       const oUsd = ord.usdAmount === undefined ? 0 : finiteOrNaN(ord.usdAmount);
       const oLocked = ord.lockedUsd === undefined ? 0 : finiteOrNaN(ord.lockedUsd);
+      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : finiteOrNaN(ord.lockedCoinQty);
       if (
         !Number.isFinite(oQty) ||
         oQty < 0 ||
@@ -1215,7 +1291,10 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
         oUsd > 1_000_000_000 ||
         !Number.isFinite(oLocked) ||
         oLocked < 0 ||
-        oLocked > 1_000_000_000
+        oLocked > 1_000_000_000 ||
+        !Number.isFinite(oLockedCoin) ||
+        oLockedCoin < 0 ||
+        oLockedCoin > 1_000_000_000
       ) {
         flag('invalid_payload_values');
         continue;
@@ -1309,12 +1388,23 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   nextState.activeSeasonNumber = authoritativeSeason;
   nextState.seasonP2pProfit = seasonP2pProfit;
 
-  // Login streak & season/daily rollover cash allowances
+  // Login streak & season/daily rollover cash allowances (monotonic real-calendar verified)
   const prevStreakDate = typeof existing?.lastStreakClaimDate === 'string' ? existing.lastStreakClaimDate.trim() : '';
-  const nextStreakDate =
+  const prevStreakDateMs = parseCalendarDateMs(prevStreakDate);
+  let nextStreakDate =
     typeof nextState.lastStreakClaimDate === 'string' ? nextState.lastStreakClaimDate.trim() : '';
+  const nextStreakDateMs = parseCalendarDateMs(nextStreakDate);
+  if (!isAdmin && existing && prevStreakDateMs !== null) {
+    if (nextStreakDateMs === null || nextStreakDateMs < prevStreakDateMs || nextStreakDateMs > maxAllowedCalMs) {
+      nextState.lastStreakClaimDate = prevStreakDate;
+      nextStreakDate = prevStreakDate;
+    }
+  } else if (!isAdmin && nextStreakDateMs !== null && nextStreakDateMs > maxAllowedCalMs) {
+    nextState.lastStreakClaimDate = null;
+    nextStreakDate = '';
+  }
   let allowedStreakCash = 0;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(nextStreakDate) && nextStreakDate !== prevStreakDate) {
+  if (isValidForwardDateAdvance(prevStreakDate || null, nextStreakDate, nowMs)) {
     const prevStreakCount = Math.max(0, Math.floor(Number(existing?.loginStreak) || 0));
     const nextStreakCount = Math.max(1, Math.floor(Number(nextState.loginStreak) || 1));
     const boundedStreak = existing && !isAdmin && nextStreakCount > prevStreakCount + 1 ? 1 : nextStreakCount;
@@ -1328,8 +1418,16 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       allowedRolloverCash = 5_500;
     }
     const prevTourDate = typeof existing.dailyTournamentDate === 'string' ? existing.dailyTournamentDate : '';
-    const nextTourDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
-    if (input.isInClan && prevTourDate && nextTourDate && nextTourDate !== prevTourDate) {
+    const prevTourDateMs = parseCalendarDateMs(prevTourDate);
+    let nextTourDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
+    const nextTourDateMs = parseCalendarDateMs(nextTourDate);
+    if (!isAdmin && prevTourDateMs !== null) {
+      if (nextTourDateMs === null || nextTourDateMs < prevTourDateMs || nextTourDateMs > maxAllowedCalMs) {
+        nextState.dailyTournamentDate = prevTourDate;
+        nextTourDate = prevTourDate;
+      }
+    }
+    if (input.isInClan && prevTourDate && isValidForwardDateAdvance(prevTourDate, nextTourDate, nowMs)) {
       allowedDailyTournamentCash = 120;
     }
   }
@@ -1358,7 +1456,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       }
     }
 
-    const activityDelta = computeActivityDelta(existing, nextState);
+    const activityDelta = computeActivityDelta(existing, nextState, nowMs);
     const nwDelta = nextMetrics.netWorth - prevMetrics.netWorth;
     const prevExposed = hasAnyOpenExposure(existing, prevMetrics.holdingsSum);
 
@@ -1530,8 +1628,19 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
       }
     }
   } else if (!existing && !isAdmin) {
-    // First ever server sync for a player: allow verified starter/pass/quest payouts while blocking forged wealth
+    // First ever server sync for a player: allow verified starter/pass/quest payouts while blocking forged wealth & bonus points
     const startActivity = getActivityScore(nextState);
+    const rawStartBonus = Math.max(0, Math.round(Number(nextState.seasonBonusPoints) || 0));
+    const maxAllowedStartBonus =
+      allowedWeeklySeasonPts +
+      allowedStreakBonusPts +
+      (startActivity > 0 ? Math.min(2_500, Math.round(startActivity * 60) + 60) : 0);
+    if (rawStartBonus > maxAllowedStartBonus) {
+      if (rawStartBonus > maxAllowedStartBonus + 20) {
+        flag('invalid_payload_values');
+      }
+      nextState.seasonBonusPoints = maxAllowedStartBonus;
+    }
     const startBonus = clamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
     const prePassBaseNW = Math.max(0, nextMetrics.netWorth - requestedNewPassCash);
     let unlockedPassCashSoFar = 0;

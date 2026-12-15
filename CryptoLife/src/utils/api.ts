@@ -491,7 +491,7 @@ async function fetchWithFailoverTimeout(
   useTimeout: boolean
 ): Promise<Response> {
   if (!useTimeout || typeof AbortController === 'undefined' || init?.signal) {
-    return fetch(url, init);
+    return fetch(url, withDefaultSignal(init));
   }
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), FAILOVER_TIMEOUT_MS);

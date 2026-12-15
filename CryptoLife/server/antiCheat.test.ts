@@ -1030,6 +1030,144 @@ describe('server authoritative sync verification', () => {
     expect(staleMetrics.seasonPoints).toBe(0);
     expect(staleMetrics.netWorth).toBe(904.58);
   });
+
+  test('blocks date/week-flip farming of daily/weekly quests, login streaks, and Boost Vault energy', () => {
+    const nowMs = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const coins = createInitialCoins();
+    const existing = {
+      ...createInitialState(),
+      balance: 500,
+      seasonStartNetWorth: 100,
+      seasonBonusPoints: 200,
+      dailyQuestDate: '2026-12-15',
+      claimedDailyTaskIds: ['dt_trades', 'dt_job', 'dt_p2p', 'dt_minigame'],
+      weeklyQuestKey: 'W-2026-12-14',
+      claimedWeeklyTaskIds: ['wt_trades', 'wt_minigames', 'wt_p2p'],
+      lastStreakClaimDate: '2026-12-15',
+      loginStreak: 5,
+      boostVault: {
+        energyPool: 0,
+        antistressPool: 0,
+        tickets: {},
+        dailyUsedDate: '2026-12-15',
+        dailyEnergyUsed: 0,
+        dailyStressUsed: 0,
+      },
+    };
+
+    // Attacker attempts backward date/week flip to re-claim weekly cash, season points, and vault energy
+    const backwardFlip = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...existing,
+        dailyQuestDate: '2026-12-14',
+        weeklyQuestKey: 'W-2026-12-07',
+        lastStreakClaimDate: '2026-12-14',
+        balance: 500 + 2_000,
+        seasonBonusPoints: 200 + 500,
+        boostVault: {
+          ...existing.boostVault,
+          energyPool: 80,
+        },
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(backwardFlip.ok).toBe(false);
+    expect(backwardFlip.verifiedState.dailyQuestDate).toBe('2026-12-15');
+    expect(backwardFlip.verifiedState.weeklyQuestKey).toBe('W-2026-12-14');
+    expect(backwardFlip.verifiedState.lastStreakClaimDate).toBe('2026-12-15');
+    expect((backwardFlip.verifiedState.boostVault as { energyPool: number }).energyPool).toBeLessThanOrEqual(25);
+    expect(Number(backwardFlip.verifiedState.seasonBonusPoints)).toBe(200);
+
+    // Attacker attempts future-date jump (+10 days) to bypass monotonic check
+    const futureFlip = sanitizeAndVerifySync({
+      existingState: existing,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: {
+        ...existing,
+        dailyQuestDate: '2026-12-25',
+        weeklyQuestKey: 'W-2026-12-28',
+        lastStreakClaimDate: '2026-12-25',
+        seasonBonusPoints: 200 + 400,
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(futureFlip.ok).toBe(false);
+    expect(futureFlip.verifiedState.dailyQuestDate).toBe('2026-12-15');
+    expect(futureFlip.verifiedState.weeklyQuestKey).toBe('W-2026-12-14');
+    expect(futureFlip.verifiedState.lastStreakClaimDate).toBe('2026-12-15');
+  });
+
+  test('blocks uncapped seasonBonusPoints forgery on first-ever sync', () => {
+    const nowMs = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const coins = createInitialCoins();
+    const forgedFirstSync = sanitizeAndVerifySync({
+      existingState: null,
+      existingCoins: null,
+      existingUpdatedAtMs: null,
+      incomingState: {
+        ...createInitialState(),
+        balance: 200,
+        seasonStartNetWorth: 100,
+        seasonBonusPoints: 100_000,
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(forgedFirstSync.ok).toBe(false);
+    expect(forgedFirstSync.reason).toBe('invalid_payload_values');
+    expect(Number(forgedFirstSync.verifiedState.seasonBonusPoints)).toBe(0);
+  });
+
+  test('strips and flags spot/P2P orders with invalid lockedCoinQty', () => {
+    const nowMs = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const coins = createInitialCoins();
+    const btcPrice = coins.find((c) => c.id === 'BTC')?.price || 50_000;
+    const badOrders = sanitizeAndVerifySync({
+      existingState: null,
+      existingCoins: null,
+      existingUpdatedAtMs: null,
+      incomingState: {
+        ...createInitialState(),
+        spotLimitOrders: [
+          {
+            id: 'ord_bad_1',
+            coinId: 'BTC',
+            side: 'sell',
+            qty: 0.01,
+            targetPrice: btcPrice * 1.1,
+            lockedUsd: 0,
+            lockedCoinQty: -5,
+          },
+        ],
+        userP2pOrders: [
+          {
+            id: 'p2p_bad_1',
+            qty: 1,
+            usdAmount: 100,
+            lockedUsd: 0,
+            lockedCoinQty: Number.POSITIVE_INFINITY,
+          },
+        ],
+      },
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(badOrders.ok).toBe(false);
+    expect(badOrders.reason).toBe('invalid_payload_values');
+    expect(badOrders.verifiedState.spotLimitOrders).toEqual([]);
+    expect(badOrders.verifiedState.userP2pOrders).toEqual([]);
+  });
 });
+
 
 
