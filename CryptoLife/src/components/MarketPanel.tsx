@@ -31,6 +31,7 @@ import { MAX_PRICE_ALERTS, type PriceAlert } from '../utils/priceAlerts';
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CoinIcon } from './CoinIcon';
+import { InfoNotePopover } from './InfoNotePopover';
 import { SwipeSheet } from './SwipeSheet';
 import { BALANCE, getNewsAnalysisCost } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
@@ -2253,6 +2254,22 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <span>TP/SL</span>
                 <span>{showTpSl ? '▾' : '▸'}</span>
               </button>
+              <InfoNotePopover
+                title={state.lang === 'en' ? '⚡ Futures & Liquidation' : '⚡ Фьючерсы и ликвидация'}
+                body={
+                  state.lang === 'en'
+                    ? 'Leverage multiplies both profits and losses. Liquidation triggers at -95% margin (after fees). Keep TP/SL set and watch your ⚡ energy drain while a position is open.'
+                    : 'Плечо умножает и прибыль, и убыток. Ликвидация срабатывает при -95% маржи (с учётом комиссии). Открытая позиция постепенно тратит ⚡ энергию — ставь TP/SL для автозакрытия.'
+                }
+                tip={
+                  state.lang === 'en'
+                    ? `Max leverage now: x${m.maxLeverage} (high stress lowers the cap).`
+                    : `Доступное плечо сейчас: до x${m.maxLeverage} (стресс снижает лимит).`
+                }
+                ariaLabel={state.lang === 'en' ? 'Futures info' : 'Подробнее о фьючерсах'}
+                tone="amber"
+                buttonClassName="w-8 h-8 rounded-lg border border-slate-800/90 bg-[#070a12] text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
+              />
             </div>
 
             {(showTpSl || Boolean(tpInput) || Boolean(slInput)) && (
@@ -2593,32 +2610,50 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   </div>
                 ) : (
                   <>
-                    {/* Duration selector */}
-                    <div className="grid grid-cols-2 gap-1" data-tour="market-options-dur">
-                      <button
-                        type="button"
-                        onClick={() => onSetOptionDuration(30)}
-                        className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
-                          dur === 30
-                            ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
-                            : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        <span>⚡ 30s</span>
-                        <span className="text-amber-300">x{p30.mult.toFixed(2)}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSetOptionDuration(60)}
-                        className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
-                          dur === 60
-                            ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
-                            : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        <span>⏱️ 60s</span>
-                        <span className="text-amber-300">x{p60.mult.toFixed(2)}</span>
-                      </button>
+                    {/* Duration selector + floating info */}
+                    <div className="flex items-center gap-1" data-tour="market-options-dur">
+                      <div className="grid grid-cols-2 gap-1 flex-1 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => onSetOptionDuration(30)}
+                          className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
+                            dur === 30
+                              ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
+                              : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <span>⚡ 30s</span>
+                          <span className="text-amber-300">x{p30.mult.toFixed(2)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSetOptionDuration(60)}
+                          className={`h-8 rounded-lg border text-xs font-bold font-mono-num flex items-center justify-center gap-1.5 transition ${
+                            dur === 60
+                              ? 'bg-amber-500/25 border-amber-400/55 text-amber-100'
+                              : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <span>⏱️ 60s</span>
+                          <span className="text-amber-300">x{p60.mult.toFixed(2)}</span>
+                        </button>
+                      </div>
+                      <InfoNotePopover
+                        title={state.lang === 'en' ? '⏱️ Binary Options' : '⏱️ Бинарные опционы'}
+                        body={
+                          state.lang === 'en'
+                            ? 'Predict whether the price will finish strictly Higher or Lower than your entry strike after 30s or 60s. Exact tie refunds your stake.'
+                            : 'Угадай, будет ли цена строго Выше или Ниже страйка (цены входа) через 30 или 60 сек. При ровной цене ставка возвращается.'
+                        }
+                        tip={
+                          state.lang === 'en'
+                            ? `Stake cap $${optHardCap} scales with Net Worth. Whale waves widen spread.`
+                            : `Лимит ставки $${optHardCap} растёт с капиталом. «Волна китов» снижает выплату.`
+                        }
+                        ariaLabel={state.lang === 'en' ? 'Options info' : 'Подробнее об опционах'}
+                        tone="amber"
+                        buttonClassName="w-8 h-8 rounded-lg border border-slate-800/90 bg-[#070a12] text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
+                      />
                     </div>
 
                     {activePayout.whaleSpread && (
@@ -2841,6 +2876,35 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   </button>
                 </div>
               )}
+
+              <InfoNotePopover
+                title={
+                  effectiveSpotMode === 'limit'
+                    ? state.lang === 'en'
+                      ? '📋 Limit Orders'
+                      : '📋 Лимитные ордера'
+                    : state.lang === 'en'
+                      ? '💱 Spot & Orderbook Depth'
+                      : '💱 Спот и глубина стакана'
+                }
+                body={
+                  effectiveSpotMode === 'limit'
+                    ? state.lang === 'en'
+                      ? 'Auto-executes at your target price with zero slippage. Upgrade housing to hold more simultaneous limit orders.'
+                      : 'Срабатывает автоматически, когда курс доходит до вашей цели — без проскальзывания. Новое жильё увеличивает лимит ордеров.'
+                    : state.lang === 'en'
+                      ? `Direct coin buy/sell with no liquidation. Current liquid depth is ${formatUsd(spotLiquidDepthUsd, 0)} — bigger orders add slippage.`
+                      : `Покупка и продажа монет без риска ликвидации. Глубина стакана сейчас ${formatUsd(spotLiquidDepthUsd, 0)} — ордера крупнее дают проскальзывание.`
+                }
+                tip={
+                  state.lang === 'en'
+                    ? `Current spot fee: ${(spotFeeRate * 100).toFixed(2)}% (lowered by upgrades, P2P trust, and clan buffs).`
+                    : `Комиссия спота сейчас: ${(spotFeeRate * 100).toFixed(2)}% (снижается апгрейдами, доверием P2P и бафами клана).`
+                }
+                ariaLabel={state.lang === 'en' ? 'Spot trading details' : 'Подробнее о споте и лимитах'}
+                tone="emerald"
+                buttonClassName="w-8 h-8 rounded-xl border border-slate-800/80 bg-[#070a12] text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition"
+              />
             </div>
 
             {/* Compact Quantity Input with Coin Ticker & Inline Estimated USD */}

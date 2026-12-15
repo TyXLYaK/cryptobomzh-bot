@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coffee, Wrench, Home, Car, Shirt, Check, Lock, Info } from 'lucide-react';
+import { Coffee, Wrench, Home, Car, Shirt, Check, Lock } from 'lucide-react';
 import { CARS, CLOTHES, CONSUMABLES, HOUSING, I18N, UPGRADES } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import type { GameState } from '../types/game';
@@ -8,6 +8,7 @@ import { getShopBonuses, getStatusModifiers, getStoryPurchaseGate } from '../uti
 import { formatShopBonusChips, STAT_TEXT_CLASS, type StatChip } from '../utils/statChips';
 import { VehicleCardIcon } from './VehicleArt';
 import { ClothingItemArt, ConsumableItemArt, UpgradeItemArt } from './ShopItemArt';
+import { InfoNotePopover } from './InfoNotePopover';
 
 export type ShopCategory = 'consumables' | 'upgrades' | 'housing' | 'cars' | 'clothes';
 
@@ -40,7 +41,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const [upgradeFilter, setUpgradeFilter] = useState<'avail' | 'all'>('avail');
   const [failedHomeImgs, setFailedHomeImgs] = useState<Record<string, boolean>>({});
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
-  const [showDesc, setShowDesc] = useState(false);
 
   const redirectToStoryItem = (targetCat: 'housing' | 'cars' | 'clothing', targetId?: string) => {
     setCategory(targetCat === 'clothing' ? 'clothes' : targetCat);
@@ -186,22 +186,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   🧠 {Math.max(0, Math.min(m.maxStress, Math.round(state.stress)))}/{m.maxStress}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx?.('toggle');
-                  setShowDesc((v) => !v);
-                }}
-                aria-pressed={showDesc}
-                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
-                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
-                  showDesc
-                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Info className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
 
@@ -220,21 +204,23 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   key={item.id}
                   className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2 flex flex-col gap-1.5"
                 >
-                  <div className="h-14 rounded-xl bg-gradient-to-br from-amber-500/18 via-orange-500/10 to-slate-900 border border-amber-400/25 flex items-center justify-center">
+                  <div className="relative h-14 rounded-xl bg-gradient-to-br from-amber-500/18 via-orange-500/10 to-slate-900 border border-amber-400/25 flex items-center justify-center">
                     <ConsumableItemArt
                       itemId={item.id}
                       className="w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
                     />
-                  </div>
-                  <div className="space-y-0.5 text-center">
-                    <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug">
-                      {en ? item.enName : item.ruName}
+                    <div className="absolute top-1.5 right-1.5 z-10">
+                      <InfoNotePopover
+                        title={`${item.icon} ${en ? item.enName : item.ruName}`}
+                        body={en ? item.enDesc : item.ruDesc}
+                        tip={`⚡ +${effFocus} · 🧠 ${displayCalm > 0 ? `+${displayCalm}` : displayCalm}`}
+                        ariaLabel={en ? item.enName : item.ruName}
+                        tone="amber"
+                      />
                     </div>
-                    {showDesc && (
-                      <p className="text-[11px] text-slate-400 leading-snug">
-                        {en ? item.enDesc : item.ruDesc}
-                      </p>
-                    )}
+                  </div>
+                  <div className="min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-snug">
+                    {en ? item.enName : item.ruName}
                   </div>
                   <div className="mt-auto pt-1 border-t border-slate-800/70 flex items-center justify-center gap-x-4 text-[11px] font-mono-num font-bold">
                     <span className="text-emerald-300">⚡ +{effFocus}</span>
@@ -302,22 +288,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   {t.shopFilterAll}
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx?.('toggle');
-                  setShowDesc((v) => !v);
-                }}
-                aria-pressed={showDesc}
-                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
-                className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
-                  showDesc
-                    ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Info className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
 
@@ -350,21 +320,23 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         itemId={upg.id}
                         className="w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
                       />
+                      <div className="absolute top-1.5 left-1.5 z-10">
+                        <InfoNotePopover
+                          title={`${upg.icon} ${en ? upg.enName : upg.ruName}`}
+                          body={en ? upg.enDesc : upg.ruDesc}
+                          tip={bonusChips.map((c) => c.text).join(' · ')}
+                          ariaLabel={en ? upg.enName : upg.ruName}
+                          tone={owned ? 'emerald' : 'amber'}
+                        />
+                      </div>
                       {owned && (
-                        <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 flex items-center justify-center">
+                        <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 flex items-center justify-center">
                           <Check className="w-2.5 h-2.5" />
                         </span>
                       )}
                     </div>
-                    <div className="space-y-0.5 text-center">
-                      <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug">
-                        {en ? upg.enName : upg.ruName}
-                      </div>
-                      {showDesc && (
-                        <p className="text-[11px] text-slate-400 leading-snug">
-                          {en ? upg.enDesc : upg.ruDesc}
-                        </p>
-                      )}
+                    <div className="min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-snug">
+                      {en ? upg.enName : upg.ruName}
                     </div>
                     <div className="mt-auto pt-1 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
                       {bonusChips.map((chip) => (
@@ -405,27 +377,9 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         <div className="rounded-2xl bg-[#0c101b] border border-sky-500/25 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs min-w-0">
             <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.housingTitle}</span>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-sky-300 font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
-                {activeHome.icon} {en ? activeHome.enName : activeHome.ruName}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx?.('toggle');
-                  setShowDesc((v) => !v);
-                }}
-                aria-pressed={showDesc}
-                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
-                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
-                  showDesc
-                    ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Info className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <span className="text-sky-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
+              {activeHome.icon} {en ? activeHome.enName : activeHome.ruName}
+            </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -513,16 +467,18 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         <Lock className="w-3 h-3" />
                       </span>
                     )}
-                  </div>
-                  <div className="space-y-0.5 text-center">
-                    <div className="min-h-[28px] flex items-center justify-center font-extrabold text-xs text-white leading-tight px-0.5">
-                      {en ? home.enName : home.ruName}
+                    <div className="absolute bottom-1.5 right-1.5 z-10">
+                      <InfoNotePopover
+                        title={`${home.icon} ${en ? home.enName : home.ruName}`}
+                        body={en ? home.enDesc : home.ruDesc}
+                        tip={bonusChips.map((c) => c.text).join(' · ')}
+                        ariaLabel={en ? home.enName : home.ruName}
+                        tone={isCurrent ? 'emerald' : 'amber'}
+                      />
                     </div>
-                    {showDesc && (
-                      <p className="text-[10.5px] text-slate-400 leading-snug">
-                        {en ? home.enDesc : home.ruDesc}
-                      </p>
-                    )}
+                  </div>
+                  <div className="min-h-[28px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-tight px-0.5">
+                    {en ? home.enName : home.ruName}
                   </div>
                   <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1 text-[10px] font-mono-num font-bold text-center">
                     {bonusChips.map((chip) => (
@@ -597,27 +553,9 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/25 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs min-w-0">
             <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.carsTitle}</span>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-emerald-300 font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
-                {activeCar.icon} {en ? activeCar.enName : activeCar.ruName}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx?.('toggle');
-                  setShowDesc((v) => !v);
-                }}
-                aria-pressed={showDesc}
-                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
-                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
-                  showDesc
-                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Info className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <span className="text-emerald-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
+              {activeCar.icon} {en ? activeCar.enName : activeCar.ruName}
+            </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -688,16 +626,18 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         <Lock className="w-2.5 h-2.5" />
                       </span>
                     )}
-                  </div>
-                  <div className="space-y-0.5 text-center">
-                    <div className="min-h-[30px] flex items-center justify-center font-extrabold text-xs text-white leading-snug">
-                      {en ? car.enName : car.ruName}
+                    <div className="absolute bottom-1.5 right-1.5 z-10">
+                      <InfoNotePopover
+                        title={`${car.icon} ${en ? car.enName : car.ruName}`}
+                        body={en ? car.enDesc : car.ruDesc}
+                        tip={bonusChips.map((c) => c.text).join(' · ')}
+                        ariaLabel={en ? car.enName : car.ruName}
+                        tone={isCurrent ? 'emerald' : 'amber'}
+                      />
                     </div>
-                    {showDesc && (
-                      <p className="text-[11px] text-slate-400 leading-snug">
-                        {en ? car.enDesc : car.ruDesc}
-                      </p>
-                    )}
+                  </div>
+                  <div className="min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-snug">
+                    {en ? car.enName : car.ruName}
                   </div>
                   <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
                     {bonusChips.map((chip) => (
@@ -772,27 +712,9 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         <div className="rounded-2xl bg-[#0c101b] border border-fuchsia-500/25 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs min-w-0">
             <span className="font-extrabold text-sm text-white truncate min-w-0 shrink-0">{t.clothesTitle}</span>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-fuchsia-300 font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
-                {activeCloth.icon} {en ? activeCloth.enName : activeCloth.ruName}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx?.('toggle');
-                  setShowDesc((v) => !v);
-                }}
-                aria-pressed={showDesc}
-                aria-label={en ? 'Toggle descriptions' : 'Показать описания'}
-                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition ${
-                  showDesc
-                    ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Info className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <span className="text-fuchsia-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
+              {activeCloth.icon} {en ? activeCloth.enName : activeCloth.ruName}
+            </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -851,17 +773,19 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                         <Lock className="w-2.5 h-2.5" />
                       </span>
                     )}
+                    <div className="absolute bottom-1 right-1.5 z-10">
+                      <InfoNotePopover
+                        title={`${cloth.icon} ${en ? cloth.enName : cloth.ruName}`}
+                        body={en ? cloth.enDesc : cloth.ruDesc}
+                        tip={bonusChips.length > 0 ? bonusChips.map((c) => c.text).join(' · ') : undefined}
+                        ariaLabel={en ? cloth.enName : cloth.ruName}
+                        tone={isEquipped ? 'emerald' : 'amber'}
+                      />
+                    </div>
                   </div>
 
-                  <div className="space-y-0.5 text-center">
-                    <div className="min-h-[28px] flex items-center justify-center font-extrabold text-xs text-white leading-tight px-0.5">
-                      {en ? cloth.enName : cloth.ruName}
-                    </div>
-                    {showDesc && (
-                      <p className="text-[10.5px] text-slate-400 leading-snug">
-                        {en ? cloth.enDesc : cloth.ruDesc}
-                      </p>
-                    )}
+                  <div className="min-h-[28px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-tight px-0.5">
+                    {en ? cloth.enName : cloth.ruName}
                   </div>
 
                   <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1 text-[10px] font-mono-num font-bold text-center">

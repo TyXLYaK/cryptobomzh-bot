@@ -84,7 +84,6 @@ import {
   getSeasonClockState,
   hasClan,
 } from '../utils/gameEngine';
-import { preloadAdsgramSdk } from '../utils/ads';
 import { soundFx, type SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 
@@ -744,9 +743,6 @@ export function useSocialSync({
     telegram.init(() => {
       onTelegramBackRef.current();
     });
-    if (telegram.isActive()) {
-      preloadAdsgramSdk();
-    }
 
     if (!deferAutoAuthRef.current) {
       if (telegram.isActive() || hasSession()) {

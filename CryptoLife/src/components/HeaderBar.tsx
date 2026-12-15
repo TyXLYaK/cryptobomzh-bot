@@ -640,7 +640,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <button
                 type="button"
                 onClick={onOpenDonate}
-                title={en ? 'Stars balance — open Shop & Ads' : 'Баланс звёзд — в Донат-магазин и рекламу'}
+                title={en ? 'Stars balance — open Premium Shop' : 'Баланс звёзд — в Премиум-магазин'}
                 aria-label={en ? `Stars balance ${starsBalance}, open Donate Shop` : `Баланс звёзд ${starsBalance}, открыть Донат-магазин`}
                 className="inline-flex items-center gap-0.5 px-1.5 py-[2px] rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] font-extrabold leading-none font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
               >

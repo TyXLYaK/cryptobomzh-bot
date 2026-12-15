@@ -146,6 +146,7 @@ import {
 import {
   getSafeTelegramCommunityUrl,
   getStoreChannel,
+  isRewardedAdsEnabled,
   runRewardedAd,
 } from './utils/ads';
 import {
@@ -164,6 +165,7 @@ import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBann
 import { SmartMilestoneBanner } from './components/NextStepCard';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import { HomePanel } from './components/HomePanel';
+import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
 import { LoadingScreen } from './components/LoadingScreen';
 import { getNextUnseenStoryChapter, STORY_CHAPTERS, type StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
@@ -2505,6 +2507,7 @@ export default function App() {
   );
 
   const handleWatchRewardedAd = useCallback(async () => {
+    if (!isRewardedAdsEnabled(storeChannel)) return;
     if (adBusy || adCooldownSec > 0) return;
     playSfx('toggle');
     if (!social.sessionReady) {
@@ -2528,7 +2531,7 @@ export default function App() {
 
     setAdBusy(true);
     try {
-      // Flush only if already pending so Adsgram opens immediately inside the user tap gesture when synced
+      // Flush pending state so native/web rewarded ad opens cleanly inside the user tap gesture
       if (hasPendingSync()) {
         await flushPendingSync({ keepalive: false });
       }
@@ -2598,7 +2601,7 @@ export default function App() {
       setAdCountdownSec(0);
       setAdBusy(false);
     }
-  }, [adBusy, adCooldownSec, applyServerMutatedState, dailyAdsLimit, dailyAdsUsed, notify, playSfx, social.sessionReady]);
+  }, [adBusy, adCooldownSec, applyServerMutatedState, dailyAdsLimit, dailyAdsUsed, notify, playSfx, social.sessionReady, storeChannel]);
 
   const handleRedeemPromoCode = useCallback(
     async (rawCode: string): Promise<boolean> => {
@@ -3485,13 +3488,39 @@ export default function App() {
       <div
         className={`max-w-6xl mx-auto px-2.5 sm:px-4 pt-2 sm:pt-3 space-y-2 sm:space-y-3 ${
           hideMobileHeaderForTour ? 'safe-pt lg:pt-3 ' : ''
-        }${hideMobileNavForTour ? 'pb-3 lg:pb-6' : 'safe-pb'}`}
+        }${
+          hideMobileNavForTour
+            ? 'pb-3 lg:pb-6'
+            : state.futuresPos && !(state.activeTab === 'market' && state.marketTradeTab === 'futures')
+              ? 'pb-[120px] lg:pb-6'
+              : 'safe-pb'
+        }`}
       >
 
         {/* Desktop 2-column cockpit / Mobile single column */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-3 items-start">
           <main className="lg:col-span-8 space-y-1.5 sm:space-y-3">
             <DesktopNavStrip {...navSharedProps} />
+
+            {state.futuresPos && !(state.activeTab === 'market' && state.marketTradeTab === 'futures') && (
+              <ActiveFuturesStrip
+                pos={state.futuresPos}
+                coins={coins}
+                lang={state.lang}
+                onOpenFutures={() => {
+                  playSfx('nav');
+                  setMoreMenuOpen(false);
+                  setOpenNavMenu(null);
+                  updateAndSave((s) => ({
+                    ...s,
+                    activeTab: 'market',
+                    marketTradeTab: 'futures',
+                    selectedCoin: s.futuresPos?.coinId ?? s.selectedCoin,
+                  }));
+                }}
+                onCloseFutures={handleCloseFutures}
+              />
+            )}
 
             {social.dmUnreadCount > 0 && !chatOpen && social.dmUnreadCount > dmBannerDismissedCount && (
               <div className="rounded-2xl bg-gradient-to-r from-amber-950/75 via-rose-950/65 to-fuchsia-950/65 border border-amber-400/60 shadow-[0_0_20px_rgba(251,191,36,0.2)] px-3 py-2 flex items-center justify-between gap-2 text-xs">

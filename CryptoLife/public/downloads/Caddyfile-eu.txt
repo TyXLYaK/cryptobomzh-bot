@@ -1,0 +1,39 @@
+# ============================================================
+# CryptoHobo — Caddy config for EU Amsterdam Standalone VPS (45.87.249.223)
+# ============================================================
+# 1. Добавь DNS A-запись:
+#      eu -> 45.87.249.223
+#    (Если используешь Cloudflare — сначала включи DNS only / серое облако,
+#     чтобы Caddy без ошибок выпустил SSL-сертификат Let's Encrypt)
+# 2. Этот файл сохраняется в /etc/caddy/Caddyfile
+# 3. Проверка и перезапуск: sudo systemctl reload caddy
+
+eu.cryptohobo.ru {
+    encode gzip zstd
+
+    handle /health {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    handle /functions/v1/* {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    handle /privacy* {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    handle /delete-account* {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    handle {
+        root * /opt/cryptohobo/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

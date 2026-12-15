@@ -734,6 +734,8 @@ export interface AchievementDef {
   icon: string;
   ruTitle: string;
   enTitle: string;
+  ruDesc: string;
+  enDesc: string;
   check: (s: GameState, coins: Coin[]) => boolean;
 }
 

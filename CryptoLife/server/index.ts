@@ -495,6 +495,8 @@ const DEFAULT_TRUSTED_ORIGINS = new Set([
   'https://cryptohobo.ru',
   'https://www.cryptohobo.ru',
   'https://ru.cryptohobo.ru',
+  'https://eu.cryptohobo.ru',
+  'https://cryptobomzh-bot.vercel.app',
 ]);
 function isProdOriginAllowed(origin: string | null): boolean {
   if (!origin) return true;

@@ -1,0 +1,508 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect project root
+        id: root
+        run: |
+          if [ -f "CryptoLife/package.json" ]; then
+            echo "dir=CryptoLife" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          fi
+
+      - name: Resolve version metadata
+        id: meta
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: |
+          PKG_VER=$(node -e "console.log(require('./package.json').version || '1.0.0')")
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="${PKG_VER}.${GITHUB_RUN_NUMBER}"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          APK_URL="https://github.com/${{ github.repository }}/releases/latest/download/CryptoHobo.apk"
+          echo "apk_url=$APK_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun install
+
+      - name: Build web bundle for RuStore / Direct APK
+        working-directory: ${{ steps.root.outputs.dir }}
+        env:
+          VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL || 'https://ru.cryptohobo.ru' }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
+          VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
+          VITE_ADSGRAM_BLOCK_ID: ${{ vars.VITE_ADSGRAM_BLOCK_ID || secrets.VITE_ADSGRAM_BLOCK_ID }}
+          VITE_STORE_CHANNEL: rustore
+          VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL }}
+          VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
+          VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
+          VITE_FCM_PUSH_ENABLED: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' && '1' || '0' }}
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in GitHub Actions Variables/Secrets! Add them under Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          node -e '
+            const fs = require("fs");
+            const p = "./public/version.json";
+            let data = {};
+            try { data = JSON.parse(fs.readFileSync(p, "utf8")); } catch {}
+            data.version = process.env.VITE_APP_VERSION;
+            data.apkUrl = process.env.VITE_APK_DOWNLOAD_URL;
+            fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
+          '
+          bun run build
+          rm -rf dist/downloads dist/assets/aistudio
+
+      - name: Prepare Capacitor Android project
+        working-directory: ${{ steps.root.outputs.dir }}
+        env:
+          YANDEX_REWARDED_AD_UNIT_ID: ${{ vars.YANDEX_REWARDED_AD_UNIT_ID || secrets.YANDEX_REWARDED_AD_UNIT_ID || 'R-M-20643736-1' }}
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+          GRADLE_FILE="android/app/build.gradle"
+          if [ -f "$GRADLE_FILE" ]; then
+            sed -i -E "s/versionCode [0-9]+/versionCode ${{ steps.meta.outputs.version_code }}/" "$GRADLE_FILE"
+            sed -i -E "s/versionName \"[^\"]+\"/versionName \"${{ steps.meta.outputs.version_name }}\"/" "$GRADLE_FILE"
+          fi
+          node -e '
+            const fs = require("fs");
+            const rootGradlePath = "android/build.gradle";
+            if (fs.existsSync(rootGradlePath)) {
+              let rootGradle = fs.readFileSync(rootGradlePath, "utf8");
+              if (!rootGradle.includes("ads.maven.yandex.net")) {
+                const yandexRepo =
+                  "        maven {\n" +
+                  "            url '\''https://ads.maven.yandex.net/'\''\n" +
+                  "            content {\n" +
+                  "                includeGroup '\''com.yandex.android'\''\n" +
+                  "                includeGroupAndSubgroups '\''com.yandex.ads'\''\n" +
+                  "            }\n" +
+                  "        }\n";
+                const idx = rootGradle.lastIndexOf("mavenCentral()");
+                if (idx !== -1) {
+                  const lineEnd = rootGradle.indexOf("\n", idx);
+                  rootGradle = rootGradle.slice(0, lineEnd + 1) + yandexRepo + rootGradle.slice(lineEnd + 1);
+                  fs.writeFileSync(rootGradlePath, rootGradle);
+                }
+              }
+            }
+            const appGradlePath = "android/app/build.gradle";
+            if (fs.existsSync(appGradlePath)) {
+              let appGradle = fs.readFileSync(appGradlePath, "utf8");
+              if (!appGradle.includes("com.yandex.android:mobileads")) {
+                appGradle = appGradle.replace(
+                  "dependencies {",
+                  "dependencies {\n    implementation '\''com.yandex.android:mobileads:7.18.7'\''"
+                );
+                fs.writeFileSync(appGradlePath, appGradle);
+              }
+            }
+            const proguardPath = "android/app/proguard-rules.pro";
+            const keepRules =
+              "\n# Keep WebView JS bridge methods for Yandex Mobile Ads\n" +
+              "-keepattributes JavascriptInterface\n" +
+              "-keepclassmembers class * {\n" +
+              "    @android.webkit.JavascriptInterface <methods>;\n" +
+              "}\n";
+            const currentProguard = fs.existsSync(proguardPath) ? fs.readFileSync(proguardPath, "utf8") : "";
+            if (!currentProguard.includes("@android.webkit.JavascriptInterface")) {
+              fs.writeFileSync(proguardPath, currentProguard + keepRules);
+            }
+          '
+          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
+            echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > android/app/google-services.json
+          fi
+          MANIFEST_FILE="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST_FILE" ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "android/app/src/main/AndroidManifest.xml";
+              let xml = fs.readFileSync(p, "utf8");
+              const requiredPerms = [
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+                "android.permission.VIBRATE"
+              ];
+              for (const perm of requiredPerms) {
+                if (!xml.includes(perm)) {
+                  xml = xml.replace(
+                    "<application",
+                    `    <uses-permission android:name="${perm}" />\n    <application`
+                  );
+                }
+              }
+              if (!xml.includes("auth-callback")) {
+                const filter =
+                  "            <intent-filter>\n" +
+                  "                <action android:name=\"android.intent.action.VIEW\" />\n" +
+                  "                <category android:name=\"android.intent.category.DEFAULT\" />\n" +
+                  "                <category android:name=\"android.intent.category.BROWSABLE\" />\n" +
+                  "                <data android:scheme=\"com.cryptobomzh.game\" android:host=\"auth-callback\" />\n" +
+                  "            </intent-filter>\n        </activity>";
+                xml = xml.replace("</activity>", filter);
+              }
+              fs.writeFileSync(p, xml);
+            '
+          fi
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -n 1 || true)
+          if [ -n "$MAIN_ACT" ]; then
+            PKG_LINE=$(grep -E "^package " "$MAIN_ACT" | head -n 1)
+            SAFE_AD_UNIT_ID=$(printf '%s' "$YANDEX_REWARDED_AD_UNIT_ID" | tr -cd 'A-Za-z0-9_-')
+            if [ -z "$SAFE_AD_UNIT_ID" ]; then
+              SAFE_AD_UNIT_ID="R-M-20643736-1"
+            fi
+            cat > "$MAIN_ACT" <<EOF
+          ${PKG_LINE}
+
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.Window;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import androidx.annotation.NonNull;
+          import androidx.annotation.Nullable;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.yandex.mobile.ads.common.AdError;
+          import com.yandex.mobile.ads.common.AdRequestConfiguration;
+          import com.yandex.mobile.ads.common.AdRequestError;
+          import com.yandex.mobile.ads.common.ImpressionData;
+          import com.yandex.mobile.ads.common.MobileAds;
+          import com.yandex.mobile.ads.rewarded.Reward;
+          import com.yandex.mobile.ads.rewarded.RewardedAd;
+          import com.yandex.mobile.ads.rewarded.RewardedAdEventListener;
+          import com.yandex.mobile.ads.rewarded.RewardedAdLoadListener;
+          import com.yandex.mobile.ads.rewarded.RewardedAdLoader;
+
+          public class MainActivity extends BridgeActivity {
+              private static final String YANDEX_REWARDED_AD_UNIT_ID = "${SAFE_AD_UNIT_ID}";
+
+              @Nullable private RewardedAdLoader mRewardedAdLoader;
+              @Nullable private RewardedAd mRewardedAd;
+              private boolean mIsLoadingAd = false;
+              @Nullable private String mPendingCallbackId = null;
+              private boolean mCurrentAdRewarded = false;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  Window window = getWindow();
+                  int darkBg = Color.parseColor("#070910");
+                  window.getDecorView().setBackgroundColor(darkBg);
+                  window.setStatusBarColor(darkBg);
+                  window.setNavigationBarColor(darkBg);
+                  WindowInsetsControllerCompat controller =
+                      WindowCompat.getInsetsController(window, window.getDecorView());
+                  if (controller != null) {
+                      controller.setAppearanceLightStatusBars(false);
+                      controller.setAppearanceLightNavigationBars(false);
+                  }
+                  View content = findViewById(android.R.id.content);
+                  if (content != null) {
+                      content.setBackgroundColor(darkBg);
+                      ViewCompat.setOnApplyWindowInsetsListener(content, (v, windowInsets) -> {
+                          Insets bars = windowInsets.getInsets(
+                              WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                          );
+                          v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                          return WindowInsetsCompat.CONSUMED;
+                      });
+                      ViewCompat.requestApplyInsets(content);
+                  }
+
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().addJavascriptInterface(new YandexAdsBridge(), "CryptoBomzhAndroidAds");
+                  }
+
+                  mRewardedAdLoader = new RewardedAdLoader(this);
+                  mRewardedAdLoader.setAdLoadListener(new RewardedAdLoadListener() {
+                      @Override
+                      public void onAdLoaded(@NonNull final RewardedAd rewardedAd) {
+                          mIsLoadingAd = false;
+                          mRewardedAd = rewardedAd;
+                          if (mPendingCallbackId != null) {
+                              final String cbId = mPendingCallbackId;
+                              mPendingCallbackId = null;
+                              showLoadedRewardedAd(cbId);
+                          }
+                      }
+
+                      @Override
+                      public void onAdFailedToLoad(@NonNull final AdRequestError adRequestError) {
+                          mIsLoadingAd = false;
+                          if (mPendingCallbackId != null) {
+                              final String cbId = mPendingCallbackId;
+                              mPendingCallbackId = null;
+                              deliverAdResult(cbId, "no_fill");
+                          }
+                      }
+                  });
+
+                  MobileAds.initialize(getApplicationContext(), () -> runOnUiThread(this::preloadRewardedAd));
+              }
+
+              private void preloadRewardedAd() {
+                  if (mRewardedAdLoader == null || mRewardedAd != null || mIsLoadingAd) {
+                      return;
+                  }
+                  mIsLoadingAd = true;
+                  final AdRequestConfiguration config =
+                      new AdRequestConfiguration.Builder(YANDEX_REWARDED_AD_UNIT_ID).build();
+                  mRewardedAdLoader.loadAd(config);
+              }
+
+              private void showLoadedRewardedAd(@NonNull final String callbackId) {
+                  if (mRewardedAd == null) {
+                      deliverAdResult(callbackId, "no_fill");
+                      return;
+                  }
+                  mCurrentAdRewarded = false;
+                  final RewardedAd ad = mRewardedAd;
+                  ad.setAdEventListener(new RewardedAdEventListener() {
+                      @Override
+                      public void onAdShown() {
+                      }
+
+                      @Override
+                      public void onAdFailedToShow(@NonNull final AdError adError) {
+                          cleanUpRewardedAd();
+                          deliverAdResult(callbackId, "no_fill");
+                      }
+
+                      @Override
+                      public void onAdDismissed() {
+                          final boolean earned = mCurrentAdRewarded;
+                          cleanUpRewardedAd();
+                          deliverAdResult(callbackId, earned ? "rewarded" : "cancelled");
+                          preloadRewardedAd();
+                      }
+
+                      @Override
+                      public void onAdClicked() {
+                      }
+
+                      @Override
+                      public void onAdImpression(@Nullable final ImpressionData impressionData) {
+                      }
+
+                      @Override
+                      public void onRewarded(@NonNull final Reward reward) {
+                          mCurrentAdRewarded = true;
+                      }
+                  });
+                  ad.show(MainActivity.this);
+              }
+
+              private void cleanUpRewardedAd() {
+                  if (mRewardedAd != null) {
+                      mRewardedAd.setAdEventListener(null);
+                      mRewardedAd = null;
+                  }
+              }
+
+              private void deliverAdResult(@NonNull final String callbackId, @NonNull final String status) {
+                  runOnUiThread(() -> {
+                      if (this.bridge == null) return;
+                      WebView webView = this.bridge.getWebView();
+                      if (webView == null) return;
+                      String safeId = callbackId.replaceAll("[^A-Za-z0-9_-]", "");
+                      String safeStatus = status.replaceAll("[^A-Za-z0-9_-]", "");
+                      String js = "window.__onCryptoBomzhAdResult && window.__onCryptoBomzhAdResult('"
+                          + safeId + "','" + safeStatus + "');";
+                      webView.evaluateJavascript(js, null);
+                  });
+              }
+
+              private final class YandexAdsBridge {
+                  @JavascriptInterface
+                  public void requestRewardedAd(final String requestId) {
+                      final String safeId = requestId == null ? "" : requestId.replaceAll("[^A-Za-z0-9_-]", "");
+                      runOnUiThread(() -> {
+                          if (mPendingCallbackId != null) {
+                              deliverAdResult(mPendingCallbackId, "cancelled");
+                              mPendingCallbackId = null;
+                          }
+                          if (mRewardedAd != null) {
+                              showLoadedRewardedAd(safeId);
+                          } else {
+                              mPendingCallbackId = safeId;
+                              if (!mIsLoadingAd) {
+                                  preloadRewardedAd();
+                              }
+                          }
+                      });
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  if (mRewardedAdLoader != null) {
+                      mRewardedAdLoader.setAdLoadListener(null);
+                      mRewardedAdLoader = null;
+                  }
+                  cleanUpRewardedAd();
+                  mPendingCallbackId = null;
+                  super.onDestroy();
+              }
+          }
+          EOF
+          fi
+          ICON_SRC="public/downloads/cryptobum_square_icon.png"
+          if [ -f "$ICON_SRC" ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for d in android/app/src/main/res/mipmap-*; do
+              if [ -d "$d" ]; then
+                cp "$ICON_SRC" "$d/ic_launcher.png"
+                cp "$ICON_SRC" "$d/ic_launcher_foreground.png"
+                cp "$ICON_SRC" "$d/ic_launcher_round.png"
+              fi
+            done
+          fi
+
+      - name: Build RuStore / Direct Android APK
+        id: build_apk
+        working-directory: ${{ steps.root.outputs.dir }}/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release-keystore.jks
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release-keystore.jks" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+            cp app/build/outputs/apk/release/app-release.apk ../CryptoHobo.apk
+            rm -f app/release-keystore.jks
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../CryptoHobo.apk
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$BUILD_TOOLS_DIR" ]; then
+            if [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+              "$BUILD_TOOLS_DIR/apksigner" verify --verbose ../CryptoHobo.apk
+            fi
+            if [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+              "$BUILD_TOOLS_DIR/aapt2" dump badging ../CryptoHobo.apk | head -n 5
+            fi
+          fi
+
+      - name: Build Google Play policy-clean web bundle & signed AAB
+        id: build_aab
+        working-directory: ${{ steps.root.outputs.dir }}
+        env:
+          VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL || 'https://ru.cryptohobo.ru' }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
+          VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
+          VITE_STORE_CHANNEL: google_play
+          VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL }}
+          VITE_APP_VERSION: ${{ steps.meta.outputs.version_name }}
+          VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
+          VITE_FCM_PUSH_ENABLED: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' && '1' || '0' }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          bun run build
+          rm -rf dist/downloads dist/assets/aistudio
+          npx cap copy android
+          cd android
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release-keystore.jks
+            ./gradlew bundleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release-keystore.jks" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+            cp app/build/outputs/bundle/release/app-release.aab ../CryptoHobo-GooglePlay.aab
+            rm -f app/release-keystore.jks
+            echo "has_aab=true" >> "$GITHUB_OUTPUT"
+          else
+            ./gradlew bundleDebug
+            cp app/build/outputs/bundle/debug/app-debug.aab ../CryptoHobo-GooglePlay.aab
+            echo "has_aab=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload APK & Google Play AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CryptoHobo-Android-${{ steps.meta.outputs.version_name }}
+          path: |
+            ${{ steps.root.outputs.dir }}/CryptoHobo.apk
+            ${{ steps.root.outputs.dir }}/CryptoHobo-GooglePlay.aab
+          retention-days: 30
+
+      - name: Publish GitHub Release with APK & AAB
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version_name }}
+          name: CryptoHobo v${{ steps.meta.outputs.version_name }}
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            ${{ steps.root.outputs.dir }}/CryptoHobo.apk
+            ${{ steps.root.outputs.dir }}/CryptoHobo-GooglePlay.aab
+            ${{ steps.root.outputs.dir }}/public/version.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

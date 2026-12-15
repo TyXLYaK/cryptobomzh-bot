@@ -125,7 +125,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [loadingSources, setLoadingSources] = useState(false);
   const [sourcesError, setSourcesError] = useState(false);
   const [retentionBusy, setRetentionBusy] = useState(false);
-  const [campaignSlugInput, setCampaignSlugInput] = useState('adsgram_1');
+  const [campaignSlugInput, setCampaignSlugInput] = useState('vk_clip_1');
   const [copiedCampaignLink, setCopiedCampaignLink] = useState(false);
 
   const loadPlayers = useCallback(async (q: string) => {
@@ -833,7 +833,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         type="text"
                         value={campaignSlugInput}
                         onChange={(e) => setCampaignSlugInput(e.target.value)}
-                        placeholder={isEn ? 'Source slug (e.g. channel_1)' : 'Метка (напр. cryptomem, adsgram)'}
+                        placeholder={isEn ? 'Source slug (e.g. channel_1)' : 'Метка (напр. vk_clip_1, rustore)'}
                         className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400/70"
                       />
                       <button

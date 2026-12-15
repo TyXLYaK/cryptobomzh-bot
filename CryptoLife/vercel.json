@@ -37,15 +37,15 @@
   ],
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://eu.cryptohobo.ru/api/:path*"
+    },
+    {
       "source": "/functions/v1/:path*",
-      "destination": "https://ibmgtjvitdmvgmouuldg.supabase.co/functions/v1/:path*"
+      "destination": "https://eu.cryptohobo.ru/functions/v1/:path*"
     },
     {
-      "source": "/auth/v1/:path*",
-      "destination": "https://ibmgtjvitdmvgmouuldg.supabase.co/auth/v1/:path*"
-    },
-    {
-      "source": "/((?!assets/|src/assets/|downloads/|functions/v1/|auth/v1/).*)",
+      "source": "/((?!assets/|src/assets/|downloads/|api/|functions/v1/).*)",
       "destination": "/index.html"
     }
   ]

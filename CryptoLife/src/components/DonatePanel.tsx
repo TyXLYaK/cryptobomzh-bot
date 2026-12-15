@@ -28,7 +28,7 @@ import {
   type DonateSkuDef,
 } from '../core/donate';
 import { AD_REWARD_CONFIG, getSkuRubPrice } from '../core/promosAndAds';
-import type { StoreChannel } from '../utils/ads';
+import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import {
   formatDurationHhMmSs,
   formatUsd,
@@ -135,6 +135,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
     }
     return `${prefix}${sku.stars} ⭐`;
   };
+  const showRewardedAds = isRewardedAdsEnabled(storeChannel);
   const adsRemaining = Math.max(0, dailyAdsLimit - dailyAdsUsed);
   const adButtonDisabled = adBusy || adsRemaining <= 0 || adCooldownSec > 0;
   const syndicate = getPlayerSyndicateInfo(state);
@@ -349,57 +350,63 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
           </div>
         )}
 
-        {/* Slim Rewarded Video + Buy Stars Row */}
-        <div className="rounded-xl bg-[#070a12] border border-amber-400/25 px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 text-xs font-mono-num font-extrabold min-w-0">
-            <span className="text-slate-400 font-bold">
-              🎬 {dailyAdsUsed}/{dailyAdsLimit}
-            </span>
-            <span className="text-amber-300 whitespace-nowrap">
-              +{AD_REWARD_CONFIG.rewardStars}⭐
-            </span>
-            <span className="text-emerald-300 whitespace-nowrap">
-              +{AD_REWARD_CONFIG.rewardFocus}⚡
-            </span>
-          </div>
-
-          <div className="w-full sm:w-auto flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              disabled={adButtonDisabled}
-              onClick={onWatchRewardedAd}
-              className="flex-1 sm:flex-none min-h-[36px] px-2.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 transition disabled:opacity-45 whitespace-nowrap active:scale-95"
-            >
-              {adCountdownSec > 0 ? (
-                <span className="font-mono-num">{adCountdownSec}s...</span>
-              ) : adBusy ? (
-                <span>...</span>
-              ) : adsRemaining <= 0 ? (
-                <span className="font-mono-num">
-                  {dailyAdsLimit}/{dailyAdsLimit}
+        {/* Slim Rewarded Video (APK/Web) + Buy Stars Row */}
+        {(showRewardedAds || (!isGooglePlay && onOpenTopUp)) && (
+          <div className="rounded-xl bg-[#070a12] border border-amber-400/25 px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap">
+            {showRewardedAds && (
+              <div className="flex items-center gap-2 text-xs font-mono-num font-extrabold min-w-0">
+                <span className="text-slate-400 font-bold">
+                  🎬 {dailyAdsUsed}/{dailyAdsLimit}
                 </span>
-              ) : adCooldownSec > 0 ? (
-                <span className="font-mono-num">{adCooldownSec}s</span>
-              ) : (
-                <>
-                  <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{isEn ? 'Video' : 'Видео'}</span>
-                </>
-              )}
-            </button>
-
-            {!isGooglePlay && onOpenTopUp && (
-              <button
-                type="button"
-                onClick={() => onOpenTopUp(null)}
-                className="flex-1 sm:flex-none min-h-[36px] px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 transition whitespace-nowrap active:scale-95"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                <span>{isEn ? 'Buy Stars' : 'Купить звёзды'}</span>
-              </button>
+                <span className="text-amber-300 whitespace-nowrap">
+                  +{AD_REWARD_CONFIG.rewardStars}⭐
+                </span>
+                <span className="text-emerald-300 whitespace-nowrap">
+                  +{AD_REWARD_CONFIG.rewardFocus}⚡
+                </span>
+              </div>
             )}
+
+            <div className={`${showRewardedAds ? 'w-full sm:w-auto' : 'w-full'} flex items-center gap-1.5 shrink-0`}>
+              {showRewardedAds && (
+                <button
+                  type="button"
+                  disabled={adButtonDisabled}
+                  onClick={onWatchRewardedAd}
+                  className="flex-1 sm:flex-none min-h-[36px] px-2.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 transition disabled:opacity-45 whitespace-nowrap active:scale-95"
+                >
+                  {adCountdownSec > 0 ? (
+                    <span className="font-mono-num">{adCountdownSec}s...</span>
+                  ) : adBusy ? (
+                    <span>...</span>
+                  ) : adsRemaining <= 0 ? (
+                    <span className="font-mono-num">
+                      {dailyAdsLimit}/{dailyAdsLimit}
+                    </span>
+                  ) : adCooldownSec > 0 ? (
+                    <span className="font-mono-num">{adCooldownSec}s</span>
+                  ) : (
+                    <>
+                      <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>{isEn ? 'Video' : 'Видео'}</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {!isGooglePlay && onOpenTopUp && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTopUp(null)}
+                  className="flex-1 sm:flex-none min-h-[36px] px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 transition whitespace-nowrap active:scale-95"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>{isEn ? 'Buy Stars' : 'Купить звёзды'}</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Collapsible Promo Code Input */}
         {promoOpen && (

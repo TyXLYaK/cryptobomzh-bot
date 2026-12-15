@@ -25,6 +25,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { InfoNotePopover } from './InfoNotePopover';
 import { CARS, CLOTHES, HOUSING, SEASON_PASS_TIERS, UPGRADES } from '../data/gameData';
 import { hasSeasonPassPro } from '../core/donate';
 import type {
@@ -118,7 +119,7 @@ const CHAPTER_META: Array<{
     ruLabel: 'Акт 3 · Инструменты профи',
     enLabel: 'Act 3 · Pro Trading Tools',
     ruShort: 'Биржа',
-    enShort: 'Market',
+    enShort: 'Exchange',
     accent: 'text-emerald-300',
   },
   {
@@ -293,8 +294,8 @@ export function buildRoadmapProgress(state: GameState, coins: Coin[]): {
       icon: <SlidersHorizontal className="w-4 h-4 text-sky-300" />,
       ruTitle: 'Поставить лимитный ордер на Споте',
       enTitle: 'Place a Spot Limit Order',
-      ruDesc: 'Задай цену ниже рынка для покупки на откате или выше для авто-продажи в плюс.',
-      enDesc: 'Set a target price below market to catch dips or above to auto-take profit.',
+      ruDesc: 'Задай цену ниже текущей для покупки на откате или выше для авто-продажи в плюс.',
+      enDesc: 'Set a target price below current price to catch dips or above to auto-take profit.',
       progressText: hasLimitActivity ? '1/1' : '0/1',
       ruCta: 'На Спот',
       enCta: 'Spot',
@@ -395,8 +396,8 @@ export function buildRoadmapProgress(state: GameState, coins: Coin[]): {
       icon: <TrendingUp className="w-4 h-4 text-emerald-300" />,
       ruTitle: 'Первая $1,000 капитала',
       enTitle: 'Hit $1,000 Net Worth',
-      ruDesc: 'Комбинируй спот, новости ($15), лимитки и ежедневные задания — так капитал растёт стабильно.',
-      enDesc: 'Combine Spot swings, news intel ($15), limits, and daily quests for steady compounding.',
+      ruDesc: 'Комбинируй спот, новости ($3–$15), лимитки и ежедневные задания — так капитал растёт стабильно.',
+      enDesc: 'Combine Spot swings, news intel ($3–$15), limits, and daily quests for steady compounding.',
       progressText: `${formatUsd(peakOrNow, 0)}/$1,000`,
       ruCta: 'Торговать',
       enCta: 'Trade',
@@ -939,12 +940,21 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                     : 'Следующий шаг'}
               </span>
             </span>
-            <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-700/70 text-[10.5px] font-mono-num font-bold text-slate-200">
-              {nextStep.progressText}
+            <span className="flex items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-700/70 text-[10.5px] font-mono-num font-bold text-slate-200">
+                {nextStep.progressText}
+              </span>
+              <InfoNotePopover
+                title={en ? nextStep.enTitle : nextStep.ruTitle}
+                body={en ? nextStep.enDesc : nextStep.ruDesc}
+                tip={nextStep.ruTip || nextStep.enTip ? `💡 ${en ? nextStep.enTip : nextStep.ruTip}` : undefined}
+                ariaLabel={en ? 'Step details' : 'Подробнее о шаге'}
+                tone="emerald"
+              />
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-start gap-2.5">
             <div
               className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
                 nextStep.urgent
@@ -1117,16 +1127,32 @@ export const RoadmapPanel: React.FC<RoadmapPanelProps> = ({ state, coins, onNavi
                               </span>
                             </div>
                             {showDetails && (
-                              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                                {en ? step.enDesc : step.ruDesc}
-                              </p>
+                              <div className="mt-1 space-y-0.5">
+                                <p className="text-[11px] text-slate-400 leading-snug">
+                                  {en ? step.enDesc : step.ruDesc}
+                                </p>
+                                {(step.ruTip || step.enTip) && (
+                                  <p className="text-[10px] text-amber-300/85 leading-snug">
+                                    💡 {en ? step.enTip : step.ruTip}
+                                  </p>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>
 
-                        <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-800 text-[10.5px] font-mono-num font-bold text-slate-300 shrink-0 whitespace-nowrap">
-                          {step.progressText}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-800 text-[10.5px] font-mono-num font-bold text-slate-300 whitespace-nowrap">
+                            {step.progressText}
+                          </span>
+                          <InfoNotePopover
+                            title={`#${globalIdx} ${en ? step.enTitle : step.ruTitle}`}
+                            body={en ? step.enDesc : step.ruDesc}
+                            tip={step.ruTip || step.enTip ? `💡 ${en ? step.enTip : step.ruTip}` : undefined}
+                            ariaLabel={en ? 'Step details' : 'Подробнее о шаге'}
+                            tone="emerald"
+                          />
+                        </div>
                       </div>
 
                       {!step.done && (

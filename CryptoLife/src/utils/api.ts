@@ -96,6 +96,16 @@ function isMoscowHost(url: string, ruServerUrl: string): boolean {
   }
 }
 
+function isSupabaseManagedHost(url: string): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host.endsWith('.supabase.co') || host.endsWith('.supabase.in');
+  } catch {
+    return false;
+  }
+}
+
 const PRIMARY_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_URL);
 const RAW_FALLBACK_SUPABASE_URL = sanitizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_FALLBACK_URL);
 
@@ -446,6 +456,9 @@ function getActiveSupabaseBaseUrl(): string {
 
 function buildEndpointForBase(baseUrl: string, path: string): string {
   if (!baseUrl) return `${LOCAL_API_ROOT}${path}`;
+  if (!isSupabaseManagedHost(baseUrl)) {
+    return buildStandaloneEndpoint(baseUrl, path);
+  }
   const [pathname, queryString = ''] = path.split('?');
   const query = new URLSearchParams(queryString);
   query.set('action', pathname.replace(/^\/+/, ''));
@@ -462,6 +475,10 @@ function stripApikeyHeader(init: RequestInit | undefined): RequestInit | undefin
   const nextHeaders = new Headers(init.headers);
   nextHeaders.delete('apikey');
   return { ...init, headers: nextHeaders };
+}
+
+function buildInitForBase(baseUrl: string, init: RequestInit | undefined): RequestInit | undefined {
+  return isSupabaseManagedHost(baseUrl) ? init : stripApikeyHeader(init);
 }
 
 function isGatewayFailoverStatus(status: number): boolean {
@@ -500,7 +517,7 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   try {
     const res = await fetchWithFailoverTimeout(
       buildEndpointForBase(SUPABASE_URLS[primaryIdx], path),
-      init,
+      buildInitForBase(SUPABASE_URLS[primaryIdx], init),
       hasFallback
     );
     if (!hasFallback || !isGatewayFailoverStatus(res.status)) {
@@ -510,7 +527,7 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
     try {
       const altRes = await fetchWithFailoverTimeout(
         buildEndpointForBase(SUPABASE_URLS[altIdx], path),
-        init,
+        buildInitForBase(SUPABASE_URLS[altIdx], init),
         true
       );
       if (!isGatewayFailoverStatus(altRes.status)) {
@@ -525,7 +542,7 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
     const altIdx = (primaryIdx + 1) % SUPABASE_URLS.length;
     const altRes = await fetchWithFailoverTimeout(
       buildEndpointForBase(SUPABASE_URLS[altIdx], path),
-      init,
+      buildInitForBase(SUPABASE_URLS[altIdx], init),
       true
     );
     if (!isGatewayFailoverStatus(altRes.status)) {
@@ -1003,9 +1020,22 @@ export async function checkGoogleOAuthStatus(): Promise<GoogleOAuthStatus> {
       ? [activeSupabaseUrlIndex, (activeSupabaseUrlIndex + 1) % SUPABASE_URLS.length]
       : [activeSupabaseUrlIndex];
   for (const idx of order) {
+    const candidateBase = SUPABASE_URLS[idx];
     try {
+      if (!isSupabaseManagedHost(candidateBase)) {
+        const res = await fetchWithFailoverTimeout(
+          buildStandaloneEndpoint(candidateBase, '/auth/providers'),
+          undefined,
+          SUPABASE_URLS.length > 1
+        );
+        if (!res.ok) continue;
+        const data = (await res.json().catch(() => null)) as { google?: unknown } | null;
+        if (!data || typeof data.google !== 'boolean') continue;
+        setActiveSupabaseUrlIndex(idx);
+        return data.google === true ? 'enabled' : 'disabled';
+      }
       const res = await fetchWithFailoverTimeout(
-        `${SUPABASE_URLS[idx]}/auth/v1/settings`,
+        `${candidateBase}/auth/v1/settings`,
         {
           headers: {
             ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
@@ -1038,6 +1068,9 @@ export function buildGoogleOAuthUrl(redirectTo: string): string {
   }
   const baseUrl = getActiveSupabaseBaseUrl();
   if (!baseUrl) return '';
+  if (!isSupabaseManagedHost(baseUrl)) {
+    return `${baseUrl}/api/auth/google/start?redirect_to=${encodeURIComponent(redirectTo)}`;
+  }
   return `${baseUrl}/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=${encodeURIComponent(redirectTo)}`;
 }
 
@@ -1428,13 +1461,14 @@ export async function probeTelegramServerProgress(
   initData: string
 ): Promise<TelegramServerProbeResult> {
   if (!initData) return { reachable: false, exists: false, hasSave: false };
+  const euBase = SUPABASE_URLS[0] || '';
   const targetUrl =
     region === 'ru'
       ? RU_SERVER_URL
         ? buildStandaloneEndpoint(RU_SERVER_URL, '/auth/telegram-probe')
         : ''
-      : SUPABASE_URLS[0]
-        ? buildEndpointForBase(SUPABASE_URLS[0], '/auth/telegram-probe')
+      : euBase
+        ? buildEndpointForBase(euBase, '/auth/telegram-probe')
         : '';
   if (!targetUrl) return { reachable: false, exists: false, hasSave: false };
 
@@ -1445,7 +1479,9 @@ export async function probeTelegramServerProgress(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(region === 'eu' && SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+        ...(region === 'eu' && isSupabaseManagedHost(euBase) && SUPABASE_ANON_KEY
+          ? { apikey: SUPABASE_ANON_KEY }
+          : {}),
       },
       body: JSON.stringify({ initData }),
       ...(controller ? { signal: controller.signal } : {}),
@@ -1488,13 +1524,14 @@ export async function transferProgressFromPeerServer(
 
   let sourceToken = readPersistedSession(sourceRegion)?.token || '';
   if (!sourceToken && tgInitData) {
+    const euBase = SUPABASE_URLS[0] || '';
     const sourceUrl =
       sourceRegion === 'ru'
         ? RU_SERVER_URL
           ? buildStandaloneEndpoint(RU_SERVER_URL, '/auth')
           : ''
-        : SUPABASE_URLS[0]
-          ? buildEndpointForBase(SUPABASE_URLS[0], '/auth')
+        : euBase
+          ? buildEndpointForBase(euBase, '/auth')
           : '';
     if (sourceUrl) {
       try {
@@ -1505,7 +1542,9 @@ export async function transferProgressFromPeerServer(
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                ...(sourceRegion === 'eu' && SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {}),
+                ...(sourceRegion === 'eu' && isSupabaseManagedHost(euBase) && SUPABASE_ANON_KEY
+                  ? { apikey: SUPABASE_ANON_KEY }
+                  : {}),
               },
               body: JSON.stringify({ initData: tgInitData }),
             },
@@ -3563,6 +3602,10 @@ export function getMarketStreamUrl(): string | null {
   }
   if (SUPABASE_URLS.length === 0) {
     return `${LOCAL_API_ROOT}/market/stream`;
+  }
+  const euBase = getActiveSupabaseBaseUrl();
+  if (euBase && !isSupabaseManagedHost(euBase)) {
+    return buildStandaloneEndpoint(euBase, '/market/stream');
   }
   return null;
 }

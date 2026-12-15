@@ -46,6 +46,7 @@ import {
 } from '../utils/gameEngine';
 import type { LeaderboardSnapshot, LeaderRow, RemoteClan } from '../utils/api';
 import { AvatarDisplay } from './AvatarDisplay';
+import { InfoNotePopover } from './InfoNotePopover';
 
 interface SocialPanelProps {
   state: GameState;
@@ -1329,35 +1330,50 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                   return (
                     <div
                       key={ach.id}
-                      className={`rounded-xl p-3 border flex items-center gap-3 ${
+                      className={`rounded-xl p-3 border flex items-center justify-between gap-2.5 ${
                         done
                           ? 'bg-emerald-950/20 border-emerald-500/35'
-                          : 'bg-[#070a12] border-slate-800/80 opacity-65'
+                          : 'bg-[#070a12] border-slate-800/80'
                       }`}
                     >
-                      <div
-                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                          done
-                            ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
-                            : 'bg-slate-900/80 border-slate-800 text-slate-500'
-                        }`}
-                      >
-                        {done ? <Trophy className="w-4 h-4" /> : <Award className="w-4 h-4" />}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {isEn ? ach.enTitle : ach.ruTitle}
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div
+                          className={`w-10 h-10 rounded-xl border flex items-center justify-center text-lg shrink-0 ${
+                            done
+                              ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                              : 'bg-slate-900/80 border-slate-800 text-slate-400 grayscale'
+                          }`}
+                        >
+                          {ach.icon || (done ? <Trophy className="w-4 h-4" /> : <Award className="w-4 h-4" />)}
                         </div>
-                        <div className={`text-[11px] ${done ? 'text-emerald-300' : 'text-slate-400'}`}>
-                          {done
-                            ? isEn
-                              ? 'Unlocked'
-                              : 'Открыто'
-                            : isEn
-                              ? 'In progress'
-                              : 'В процессе'}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            {isEn ? ach.enTitle : ach.ruTitle}
+                          </div>
+                          <div className={`text-[11px] ${done ? 'text-emerald-300' : 'text-slate-400'}`}>
+                            {done
+                              ? isEn
+                                ? 'Unlocked ✓'
+                                : 'Открыто ✓'
+                              : isEn
+                                ? 'In progress'
+                                : 'В процессе'}
+                          </div>
                         </div>
                       </div>
+                      <InfoNotePopover
+                        title={`${ach.icon || '🏆'} ${isEn ? ach.enTitle : ach.ruTitle}`}
+                        badge={
+                          done ? (
+                            <span className="text-[10px] font-bold text-emerald-300">
+                              {isEn ? 'Unlocked ✓' : 'Открыто ✓'}
+                            </span>
+                          ) : undefined
+                        }
+                        body={isEn ? ach.enDesc : ach.ruDesc}
+                        ariaLabel={isEn ? 'Achievement details' : 'Подробнее о достижении'}
+                        tone={done ? 'emerald' : 'amber'}
+                      />
                     </div>
                   );
                 })}

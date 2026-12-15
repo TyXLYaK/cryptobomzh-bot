@@ -59,6 +59,7 @@ import {
 } from '../utils/api';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
+import { InfoNotePopover } from './InfoNotePopover';
 
 export type P2PSubtab = 'deals' | 'active' | 'trust';
 
@@ -773,6 +774,22 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 {myBadge.text}
               </span>
             )}
+            <InfoNotePopover
+              title={en ? '🤝 How P2P Escrow Works' : '🤝 Как работает P2P-эскроу'}
+              body={
+                en
+                  ? 'Crypto is locked in escrow when a deal starts. The buyer marks payment sent, and the seller verifies and releases coins. If anything goes wrong, open a dispute.'
+                  : 'При старте сделки монеты блокируются в эскроу. Покупатель отмечает перевод, а продавец проверяет и отпускает крипту. При проблеме можно открыть спор.'
+              }
+              tip={
+                en
+                  ? 'Expand this header to adjust Auto-Sleep or pause your active orders.'
+                  : 'Разверни шапку, чтобы настроить Авто-сон или поставить ордера на паузу.'
+              }
+              ariaLabel={en ? 'P2P details' : 'Подробнее о P2P'}
+              tone="emerald"
+              buttonClassName="w-7 h-7 rounded-lg bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition"
+            />
             <button
               type="button"
               onClick={() => void refreshBoard(false)}
@@ -1845,15 +1862,32 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>{en ? 'Trust Formula' : 'Формула рейтинга'}</span>
               </div>
-              {board?.me?.userId && (
-                <button
-                  type="button"
-                  onClick={() => void openReviewsForUser(board.me.userId)}
-                  className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-200 hover:border-sky-400/50"
-                >
-                  👍 {currentTrust.likesCount ?? 0} / 👎 {currentTrust.dislikesCount ?? 0}
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {board?.me?.userId && (
+                  <button
+                    type="button"
+                    onClick={() => void openReviewsForUser(board.me.userId)}
+                    className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-200 hover:border-sky-400/50"
+                  >
+                    👍 {currentTrust.likesCount ?? 0} / 👎 {currentTrust.dislikesCount ?? 0}
+                  </button>
+                )}
+                <InfoNotePopover
+                  title={en ? '🛡️ How Trust Is Calculated' : '🛡️ Как считается рейтинг доверия'}
+                  body={
+                    en
+                      ? '65% comes from completed deal share, 35% from fast response speed (≤5m gives 100%), and each scam/lost dispute deducts 15%. Calibration takes 5 rated deals.'
+                      : '65% — доля успешно закрытых сделок, 35% — скорость отклика (≤5 мин даёт максимум 100%), -15% за каждый скам или проигранный спор. Калибровка — 5 оценённых сделок.'
+                  }
+                  tip={
+                    en
+                      ? 'Resets every 21 days with the season; ≥75% unlocks a $1,200 carryover limit next season.'
+                      : 'Сбрасывается каждые 21 день с сезоном; рейтинг ≥75% повышает стартовый лимит до $1,200 в следующем сезоне.'
+                  }
+                  ariaLabel={en ? 'Trust formula info' : 'Подробнее о формуле рейтинга'}
+                  tone="emerald"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 text-center font-mono-num">
@@ -1880,8 +1914,20 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
 
           {/* Trust Tiers & Visual Buffs/Debuffs Chips */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
-            <div className="text-xs font-black text-white">
-              {en ? 'Trust Tiers' : 'Уровни доверия'}
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-black text-white">
+                {en ? 'Trust Tiers' : 'Уровни доверия'}
+              </div>
+              <InfoNotePopover
+                title={en ? '🏆 Global P2P Buffs & Penalties' : '🏆 Бафы и штрафы уровней'}
+                body={
+                  en
+                    ? 'Higher trust lowers Spot & P2P fees, reduces stress gain, and increases bank loan limits. Scammer status severely cuts deal limits, raises fees/slippage, and caps futures leverage.'
+                    : 'Высокий уровень снижает комиссии Спота и P2P, уменьшает стресс и расширяет лимит кредита. Низкий уровень (Скам) режет лимиты, повышает комиссии и ограничивает плечо фьючерсов.'
+                }
+                ariaLabel={en ? 'Trust tiers info' : 'Подробнее об уровнях доверия'}
+                tone="amber"
+              />
             </div>
             <div className="space-y-1.5">
               {(['elite', 'trusted', 'standard', 'newbie', 'shaky', 'scammer'] as const).map((tid) => {

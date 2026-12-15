@@ -1,0 +1,195 @@
+name: Deploy EU VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy-eu:
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_EU_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect project root
+        id: root
+        run: |
+          if [ -f "CryptoLife/package.json" ]; then
+            echo "dir=CryptoLife" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun install
+
+      - name: Build web bundle for EU VPS
+        working-directory: ${{ steps.root.outputs.dir }}
+        env:
+          VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL || 'https://ru.cryptohobo.ru' }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_EU_SERVER_URL || vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL || 'https://eu.cryptohobo.ru' }}
+          VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
+          VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
+          VITE_PADDLE_CLIENT_TOKEN: ${{ vars.VITE_PADDLE_CLIENT_TOKEN || secrets.VITE_PADDLE_CLIENT_TOKEN }}
+          VITE_PADDLE_ENV: ${{ vars.VITE_PADDLE_ENV || secrets.VITE_PADDLE_ENV || 'sandbox' }}
+          VITE_WEB_APP_URL: ${{ vars.VITE_WEB_APP_URL || secrets.VITE_WEB_APP_URL || 'https://eu.cryptohobo.ru' }}
+          VITE_APK_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/CryptoHobo.apk
+        run: |
+          PKG_VER=$(node -e "console.log(require('./package.json').version || '1.0.0')")
+          export VITE_APP_VERSION="${PKG_VER}.${GITHUB_RUN_NUMBER}"
+          bun run build
+          rm -rf dist/downloads dist/assets/aistudio
+
+      - name: Package deployment bundle
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: |
+          rm -rf /tmp/eu-stage
+          mkdir -p /tmp/eu-stage/server
+          cp -r dist /tmp/eu-stage/dist
+          bun build server/index.ts --target=bun --external @electric-sql/pglite --outfile=/tmp/eu-stage/server/index.js
+          printf "import './index.js';\n" > /tmp/eu-stage/server/index.ts
+          cp package.json /tmp/eu-stage/package.json
+          tar -czf /tmp/eu-deploy.tar.gz -C /tmp/eu-stage dist server package.json
+          ls -lh /tmp/eu-deploy.tar.gz
+
+      - name: Stage deployment bundle via GitHub HTTPS
+        id: stage
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete eu-deploy-tmp --cleanup-tag -y >/dev/null 2>&1 || true
+          gh release create eu-deploy-tmp /tmp/eu-deploy.tar.gz \
+            --prerelease \
+            --title "EU Deploy Temp" \
+            --notes "Temporary deploy artifact"
+          ASSET_URL=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/eu-deploy-tmp" --jq '.assets[0].url')
+          if [ -z "$ASSET_URL" ]; then
+            echo "::error::Failed to resolve staged release asset URL"
+            exit 1
+          fi
+          echo "asset_url=$ASSET_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Pull bundle on EU VPS and restart service
+        env:
+          VPS_HOST: ${{ vars.EU_VPS_HOST || secrets.EU_VPS_HOST || '45.87.249.223' }}
+          VPS_USER: ${{ vars.EU_VPS_USER || 'root' }}
+          VPS_PORT: ${{ vars.EU_VPS_PORT || '22' }}
+          VPS_SSH_KEY: ${{ secrets.EU_VPS_SSH_KEY }}
+          ASSET_URL: ${{ steps.stage.outputs.asset_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESEND_API_KEY_VAL: ${{ secrets.RESEND_API_KEY }}
+          AUTH_EMAIL_FROM_VAL: ${{ vars.AUTH_EMAIL_FROM || secrets.AUTH_EMAIL_FROM }}
+          SUPPORT_EMAIL_FROM_VAL: ${{ vars.SUPPORT_EMAIL_FROM || secrets.SUPPORT_EMAIL_FROM }}
+          SUPPORT_EMAIL_TO_VAL: ${{ vars.SUPPORT_EMAIL_TO || secrets.SUPPORT_EMAIL_TO }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Missing EU_VPS_HOST or EU_VPS_SSH_KEY in GitHub Actions Variables/Secrets."
+            exit 1
+          fi
+          mkdir -p "$HOME/.ssh"
+          KEY_FILE="$HOME/.ssh/eu_vps"
+          if printf '%s' "$VPS_SSH_KEY" | grep -q "BEGIN"; then
+            printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+          else
+            printf '%s' "$VPS_SSH_KEY" | tr -d '[:space:]' | base64 -d > "$KEY_FILE"
+          fi
+          chmod 600 "$KEY_FILE"
+
+          if ! ssh-keygen -y -f "$KEY_FILE" >/dev/null 2>&1; then
+            echo "::error::EU_VPS_SSH_KEY is malformed. Run 'base64 -w 0 /root/.ssh/github_deploy_ed25519; echo' on EU VPS and paste that single line."
+            exit 1
+          fi
+
+          echo "==> Connecting to EU VPS (${VPS_HOST}) to fetch bundle over HTTPS..."
+          {
+            printf '%s\n' "$ASSET_URL"
+            printf '%s\n' "$GH_TOKEN"
+            printf '%s\n' "$(printf '%s' "$RESEND_API_KEY_VAL" | tr -d '\r\n')"
+            printf '%s\n' "$(printf '%s' "$AUTH_EMAIL_FROM_VAL" | tr -d '\r\n')"
+            printf '%s\n' "$(printf '%s' "$SUPPORT_EMAIL_FROM_VAL" | tr -d '\r\n')"
+            printf '%s\n' "$(printf '%s' "$SUPPORT_EMAIL_TO_VAL" | tr -d '\r\n')"
+          } | ssh -i "$KEY_FILE" -p "${VPS_PORT}" \
+            -o IPQoS=none \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=4 \
+            -o BatchMode=yes \
+            "${VPS_USER}@${VPS_HOST}" 'set -e
+              IFS= read -r DL_URL
+              IFS= read -r DL_TOK
+              IFS= read -r V_RESEND_API_KEY || V_RESEND_API_KEY=""
+              IFS= read -r V_AUTH_EMAIL_FROM || V_AUTH_EMAIL_FROM=""
+              IFS= read -r V_SUPPORT_EMAIL_FROM || V_SUPPORT_EMAIL_FROM=""
+              IFS= read -r V_SUPPORT_EMAIL_TO || V_SUPPORT_EMAIL_TO=""
+              echo "==> Downloading deploy archive over HTTPS..."
+              curl -fSL --retry 3 --max-time 90 \
+                -H "Authorization: Bearer $DL_TOK" \
+                -H "Accept: application/octet-stream" \
+                -o /tmp/eu-deploy.tar.gz \
+                "$DL_URL"
+              echo "==> Extracting /tmp/eu-deploy.tar.gz..."
+              mkdir -p /opt/cryptohobo
+              chmod 755 /opt/cryptohobo
+              rm -rf /opt/cryptohobo/dist /opt/cryptohobo/server
+              tar -xzf /tmp/eu-deploy.tar.gz -C /opt/cryptohobo
+              chmod -R a+rX /opt/cryptohobo/dist
+              upsert_env() {
+                k="$1"
+                v="$2"
+                [ -z "$v" ] && return 0
+                touch /opt/cryptohobo/.env
+                if grep -q "^${k}=" /opt/cryptohobo/.env; then
+                  grep -v "^${k}=" /opt/cryptohobo/.env > /opt/cryptohobo/.env.tmp || true
+                  mv /opt/cryptohobo/.env.tmp /opt/cryptohobo/.env
+                fi
+                case "$v" in
+                  *" "*|*"<"*|*">"*)
+                    esc=$(printf "%s" "$v" | sed "s/\"/\\\\\"/g")
+                    printf "%s=\"%s\"\n" "$k" "$esc" >> /opt/cryptohobo/.env
+                    ;;
+                  *)
+                    printf "%s=%s\n" "$k" "$v" >> /opt/cryptohobo/.env
+                    ;;
+                esac
+                echo "==> Synced ${k} into /opt/cryptohobo/.env"
+              }
+              upsert_env "RESEND_API_KEY" "$V_RESEND_API_KEY"
+              upsert_env "AUTH_EMAIL_FROM" "$V_AUTH_EMAIL_FROM"
+              upsert_env "SUPPORT_EMAIL_FROM" "$V_SUPPORT_EMAIL_FROM"
+              upsert_env "SUPPORT_EMAIL_TO" "$V_SUPPORT_EMAIL_TO"
+              [ -f /opt/cryptohobo/.env ] && chmod 600 /opt/cryptohobo/.env || true
+              rm -f /tmp/eu-deploy.tar.gz
+              echo "==> Restarting cryptohobo-api..."
+              systemctl restart cryptohobo-api
+              systemctl reload caddy || true
+              echo "==> Checking /api/health..."
+              sleep 2
+              if ! curl -fsS http://127.0.0.1:8787/api/health; then
+                echo "--- cryptohobo-api logs ---"
+                journalctl -u cryptohobo-api -n 40 --no-pager || true
+                exit 1
+              fi
+              echo ""
+              echo "==> EU VPS deployed successfully!"
+            '
+
+          rm -f "$KEY_FILE"
+
+      - name: Cleanup temporary deploy release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete eu-deploy-tmp --cleanup-tag -y >/dev/null 2>&1 || true

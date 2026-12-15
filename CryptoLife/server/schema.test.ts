@@ -858,8 +858,10 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(apiSrc.includes('apiFetch(')).toBe(true);
     expect(apiSrc.includes('fetch(endpoint(')).toBe(false);
     expect(apkWorkflowSrc.includes('VITE_SUPABASE_FALLBACK_URL')).toBe(true);
+    expect(apiSrc.includes('isSupabaseManagedHost')).toBe(true);
     expect(vercelCfg.includes('/functions/v1/:path*')).toBe(true);
-    expect(vercelCfg.includes('/auth/v1/:path*')).toBe(true);
+    expect(vercelCfg.includes('/api/:path*')).toBe(true);
+    expect(vercelCfg.includes('https://eu.cryptohobo.ru')).toBe(true);
   });
 
   test('Email OTP hashing/verification and email-or-nickname login identifier parsing', async () => {
@@ -1055,7 +1057,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(tgSrc.includes('Math.min(12, Math.max(0, Number(meta.n || 0)))')).toBe(true);
   });
 
-  test('Telegram dynamic App boot, Adsgram preload/retry, saveSeq monotonic sync, and Edge acActivityDelta stay intact', async () => {
+  test('Telegram dynamic App boot, Adsgram removal, Telegram ad disablement, saveSeq monotonic sync, and Edge acActivityDelta stay intact', async () => {
     const [mainSrc, adsSrc, socialSyncSrc, appSrc, edgeSrc, serverSrc] = await Promise.all([
       readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/utils/ads.ts', import.meta.url), 'utf8'),
@@ -1069,12 +1071,15 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(mainSrc.includes("await import('./App.tsx')")).toBe(true);
     expect(/^import\s+App\s+from\s+['"]\.\/App/m.test(mainSrc)).toBe(false);
 
-    // ads.ts exports preloadAdsgramSdk and clears failed script promise so retries recover
-    expect(adsSrc.includes('export function preloadAdsgramSdk')).toBe(true);
-    expect(adsSrc.includes('adsgramScriptPromise = null;')).toBe(true);
+    // ads.ts removes Adsgram SDK, disables rewarded ads in Telegram, and preserves Yandex Android bridge
+    expect(adsSrc.includes('adsgram')).toBe(false);
+    expect(adsSrc.includes('Adsgram')).toBe(false);
+    expect(adsSrc.includes('export function isRewardedAdsEnabled')).toBe(true);
+    expect(adsSrc.includes("return channel !== 'telegram';")).toBe(true);
+    expect(adsSrc.includes('CryptoBomzhAndroidAds')).toBe(true);
 
-    // useSocialSync preloads Adsgram in Telegram and compares monotonic saveSeq with clock-skew grace
-    expect(socialSyncSrc.includes('preloadAdsgramSdk()')).toBe(true);
+    // useSocialSync no longer preloads Adsgram and compares monotonic saveSeq with clock-skew grace
+    expect(socialSyncSrc.includes('preloadAdsgramSdk')).toBe(false);
     expect(socialSyncSrc.includes('remoteSaveSeq')).toBe(true);
     expect(socialSyncSrc.includes('localSaveSeq')).toBe(true);
 

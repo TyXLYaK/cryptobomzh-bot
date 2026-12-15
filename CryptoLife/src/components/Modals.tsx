@@ -86,12 +86,13 @@ import {
 import { RoadmapPanel } from './NextStepCard';
 import { AvatarDisplay } from './AvatarDisplay';
 import { BoostVaultPanel } from './BoostVaultPanel';
+import { InfoNotePopover } from './InfoNotePopover';
 import { SwipeSheet } from './SwipeSheet';
 import { computeTraderStats } from '../utils/traderStats';
 import { getVaultBadgeCount } from '../core/boostVault';
 import { DONATE_CATALOG, PREMIUM_AVATARS, type DonateSkuDef } from '../core/donate';
 import { AD_REWARD_CONFIG, getSkuRubPrice } from '../core/promosAndAds';
-import type { StoreChannel } from '../utils/ads';
+import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
 import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
 import { parseMafiaInviteChatText } from '../core/mafia';
@@ -522,7 +523,7 @@ export const TourHubModal: React.FC<TourHubModalProps> = ({
     items: Array<{ ctx: TourContextId; badge?: string }>;
   }> = [
     {
-      title: en ? 'Exchange & Market' : 'Биржа и рынок',
+      title: en ? 'Exchange' : 'Биржа',
       items: [
         { ctx: 'market:spot' },
         { ctx: 'market:whales', badge: ':50–:59' },
@@ -1495,22 +1496,53 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                   {ACHIEVEMENTS.map((a) => {
                     const unlocked = Boolean(state.upgrades[`ach_${a.id}`]);
                     return (
-                      <div
+                      <InfoNotePopover
                         key={a.id}
-                        className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 transition ${
-                          unlocked
-                            ? 'bg-emerald-500/10 border-emerald-500/35 text-white'
-                            : 'bg-[#070a12] border-slate-800/80 text-slate-500 opacity-65'
-                        }`}
-                      >
-                        <span className={`text-base leading-none shrink-0 ${unlocked ? '' : 'grayscale'}`}>
-                          {a.icon}
-                        </span>
-                        <span className="text-[11px] font-bold leading-tight truncate flex-1">
-                          {isEn ? a.enTitle : a.ruTitle}
-                        </span>
-                        {unlocked && <span className="text-[10px] font-bold text-emerald-300 shrink-0">✓</span>}
-                      </div>
+                        title={`${a.icon} ${isEn ? a.enTitle : a.ruTitle}`}
+                        badge={
+                          unlocked ? (
+                            <span className="text-[10px] font-bold text-emerald-300">
+                              {isEn ? 'Unlocked ✓' : 'Открыто ✓'}
+                            </span>
+                          ) : undefined
+                        }
+                        body={isEn ? a.enDesc : a.ruDesc}
+                        ariaLabel={isEn ? a.enTitle : a.ruTitle}
+                        tone={unlocked ? 'emerald' : 'amber'}
+                        renderTrigger={({ open: noteOpen, toggle, ref }) => (
+                          <button
+                            ref={ref}
+                            type="button"
+                            onClick={toggle}
+                            aria-expanded={noteOpen}
+                            className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 text-left transition ${
+                              noteOpen
+                                ? 'bg-amber-500/15 border-amber-400/60 text-white'
+                                : unlocked
+                                  ? 'bg-emerald-500/10 border-emerald-500/35 text-white hover:border-emerald-400/55'
+                                  : 'bg-[#070a12] border-slate-800/80 text-slate-400 hover:border-slate-700'
+                            }`}
+                          >
+                            <span className={`text-base leading-none shrink-0 ${unlocked ? '' : 'grayscale opacity-70'}`}>
+                              {a.icon}
+                            </span>
+                            <span className="text-[11px] font-bold leading-tight truncate flex-1">
+                              {isEn ? a.enTitle : a.ruTitle}
+                            </span>
+                            {unlocked ? (
+                              <span className="text-[10px] font-bold text-emerald-300 shrink-0">✓</span>
+                            ) : (
+                              <span className={`text-[10px] font-black leading-none w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                noteOpen
+                                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                                  : 'border-slate-700/80 bg-slate-900 text-slate-400'
+                              }`}>
+                                !
+                              </span>
+                            )}
+                          </button>
+                        )}
+                      />
                     );
                   })}
                 </div>
@@ -2794,7 +2826,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                             : 'bg-[#070a12] border-slate-800/85'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-start gap-2.5">
                         <div
                           className={`w-9 h-9 rounded-xl border flex items-center justify-center text-base shrink-0 ${cat.boxCls}`}
                         >
@@ -2805,9 +2837,17 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                             <span className="text-xs font-extrabold text-white truncate">
                               {en ? task.enTitle : task.ruTitle}
                             </span>
-                            <span className="text-[11px] font-mono-num font-bold text-slate-300 shrink-0">
-                              {prog}/{task.target}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[11px] font-mono-num font-bold text-slate-300">
+                                {prog}/{task.target}
+                              </span>
+                              <InfoNotePopover
+                                title={`${cat.icon} ${en ? task.enTitle : task.ruTitle}`}
+                                body={en ? task.enDesc : task.ruDesc}
+                                ariaLabel={en ? 'Task details' : 'Подробнее о задании'}
+                                tone="amber"
+                              />
+                            </div>
                           </div>
                           {showDetails && (
                             <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
@@ -2865,38 +2905,59 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
 
               {/* All-Complete Daily Contract Bonus */}
               <div
-                className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] ${
+                className={`rounded-xl border px-3 py-2.5 space-y-1.5 text-[11px] ${
                   allClaimed
                     ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
                     : 'bg-[#070a12] border-slate-800/90 text-slate-200'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-base shrink-0">🏆</span>
-                  <div className="min-w-0">
-                    <div className="font-bold truncate">
-                      {en
-                        ? `Daily Contract (${claimedCount}/${DAILY_TASKS.length})`
-                        : `Бонус за все (${claimedCount}/${DAILY_TASKS.length})`}
-                    </div>
-                    <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
-                      <span className="text-emerald-300 whitespace-nowrap">+${DAILY_ALL_COMPLETE_BONUS.cash}</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-amber-300 whitespace-nowrap">+{DAILY_ALL_COMPLETE_BONUS.focus}⚡</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-sky-300 whitespace-nowrap">+{Math.abs(DAILY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-base shrink-0">🏆</span>
+                    <div className="min-w-0">
+                      <div className="font-bold truncate">
+                        {en
+                          ? `Daily Contract (${claimedCount}/${DAILY_TASKS.length})`
+                          : `Бонус за все (${claimedCount}/${DAILY_TASKS.length})`}
+                      </div>
+                      <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
+                        <span className="text-emerald-300 whitespace-nowrap">+${DAILY_ALL_COMPLETE_BONUS.cash}</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-amber-300 whitespace-nowrap">+{DAILY_ALL_COMPLETE_BONUS.focus}⚡</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-sky-300 whitespace-nowrap">+{Math.abs(DAILY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                      </div>
                     </div>
                   </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[11px] font-extrabold whitespace-nowrap">
+                      {allClaimed
+                        ? en
+                          ? 'Claimed ✓'
+                          : 'Получено ✓'
+                        : en
+                          ? `Auto ${DAILY_TASKS.length}/${DAILY_TASKS.length}`
+                          : `Авто ${DAILY_TASKS.length}/${DAILY_TASKS.length}`}
+                    </span>
+                    <InfoNotePopover
+                      title={en ? '🏆 Daily Contract Bonus' : '🏆 Бонус за все задания'}
+                      body={
+                        en
+                          ? 'Complete and claim all 4 daily quests before the UTC midnight reset to receive this bonus automatically.'
+                          : 'Выполни и забери все 4 ежедневных задания до сброса дня, чтобы получить этот бонус автоматически.'
+                      }
+                      ariaLabel={en ? 'Bonus details' : 'Подробнее о бонусе'}
+                      tone="amber"
+                    />
+                  </div>
                 </div>
-                <span className="text-[11px] font-extrabold shrink-0 whitespace-nowrap">
-                  {allClaimed
-                    ? en
-                      ? 'Claimed ✓'
-                      : 'Получено ✓'
-                    : en
-                      ? `Auto ${DAILY_TASKS.length}/${DAILY_TASKS.length}`
-                      : `Авто ${DAILY_TASKS.length}/${DAILY_TASKS.length}`}
-                </span>
+                {showDetails && (
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {en
+                      ? 'Complete and claim all 4 daily quests before the UTC midnight reset to receive this bonus automatically.'
+                      : 'Выполни и забери все 4 ежедневных задания до сброса дня, чтобы получить этот бонус автоматически.'}
+                  </p>
+                )}
               </div>
 
               {/* Active Events & Special Boosts Section (Weekend Sprint + Day Event + Vault Hint) */}
@@ -3031,7 +3092,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                           : 'bg-[#070a12] border-slate-800/85'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-start gap-2.5">
                       <div
                         className={`w-9 h-9 rounded-xl border flex items-center justify-center text-base shrink-0 ${cat.boxCls}`}
                       >
@@ -3042,9 +3103,17 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                           <span className="text-xs font-extrabold text-white truncate">
                             {en ? wt.enTitle : wt.ruTitle}
                           </span>
-                          <span className="text-[11px] font-mono-num font-bold text-slate-300 shrink-0">
-                            {prog}/{wt.target}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] font-mono-num font-bold text-slate-300">
+                              {prog}/{wt.target}
+                            </span>
+                            <InfoNotePopover
+                              title={`${cat.icon} ${en ? wt.enTitle : wt.ruTitle}`}
+                              body={en ? wt.enDesc : wt.ruDesc}
+                              ariaLabel={en ? 'Task details' : 'Подробнее о задании'}
+                              tone="amber"
+                            />
+                          </div>
                         </div>
                         {showDetails && (
                           <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
@@ -3098,40 +3167,61 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
               })}
 
               <div
-                className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] ${
+                className={`rounded-xl border px-3 py-2.5 space-y-1.5 text-[11px] ${
                   allWeeklyClaimed
                     ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
                     : 'bg-[#070a12] border-amber-500/30 text-slate-200'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-base shrink-0">🏆</span>
-                  <div className="min-w-0">
-                    <div className="font-bold truncate">
-                      {en
-                        ? `Weekly Mega Bonus (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`
-                        : `Бонус недели (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`}
-                    </div>
-                    <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
-                      <span className="text-emerald-300 whitespace-nowrap">+${WEEKLY_ALL_COMPLETE_BONUS.cash}</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-amber-200 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.seasonPts} pts</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-amber-300 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.focus}⚡</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-sky-300 whitespace-nowrap">+{Math.abs(WEEKLY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-base shrink-0">🏆</span>
+                    <div className="min-w-0">
+                      <div className="font-bold truncate">
+                        {en
+                          ? `Weekly Mega Bonus (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`
+                          : `Бонус недели (${weeklyClaimedCount}/${WEEKLY_TASKS.length})`}
+                      </div>
+                      <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
+                        <span className="text-emerald-300 whitespace-nowrap">+${WEEKLY_ALL_COMPLETE_BONUS.cash}</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-amber-200 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.seasonPts} pts</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-amber-300 whitespace-nowrap">+{WEEKLY_ALL_COMPLETE_BONUS.focus}⚡</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-sky-300 whitespace-nowrap">+{Math.abs(WEEKLY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                      </div>
                     </div>
                   </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[11px] font-extrabold whitespace-nowrap">
+                      {allWeeklyClaimed
+                        ? en
+                          ? 'Claimed ✓'
+                          : 'Получено ✓'
+                        : en
+                          ? `Auto ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`
+                          : `Авто ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`}
+                    </span>
+                    <InfoNotePopover
+                      title={en ? '🏆 Weekly Mega Bonus' : '🏆 Бонус недели'}
+                      body={
+                        en
+                          ? 'Complete and claim all 3 weekly quests before Monday 00:00 UTC to get this bonus automatically.'
+                          : 'Выполни и забери все 3 недельных задания до понедельника 00:00, чтобы получить этот бонус автоматически.'
+                      }
+                      ariaLabel={en ? 'Weekly bonus details' : 'Подробнее о бонусе недели'}
+                      tone="amber"
+                    />
+                  </div>
                 </div>
-                <span className="text-[11px] font-extrabold shrink-0 whitespace-nowrap">
-                  {allWeeklyClaimed
-                    ? en
-                      ? 'Claimed ✓'
-                      : 'Получено ✓'
-                    : en
-                      ? `Auto ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`
-                      : `Авто ${WEEKLY_TASKS.length}/${WEEKLY_TASKS.length}`}
-                </span>
+                {showDetails && (
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {en
+                      ? 'Complete and claim all 3 weekly quests before Monday 00:00 UTC to get this bonus automatically.'
+                      : 'Выполни и забери все 3 недельных задания до понедельника 00:00, чтобы получить этот бонус автоматически.'}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -4952,40 +5042,42 @@ export const StarsTopUpModal: React.FC<StarsTopUpModalProps> = ({
           })}
         </div>
 
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-white truncate">
-              {isEn ? 'Free Stars for video' : 'Бесплатные ⭐ за видео'}
+        {isRewardedAdsEnabled(storeChannel) && (
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-white truncate">
+                {isEn ? 'Free Stars for video' : 'Бесплатные ⭐ за видео'}
+              </div>
+              <div className="text-[10px] font-mono-num text-slate-400">
+                +{AD_REWARD_CONFIG.rewardStars} ⭐ · +{AD_REWARD_CONFIG.rewardFocus} ⚡ ({dailyAdsUsed}/{dailyAdsLimit})
+              </div>
             </div>
-            <div className="text-[10px] font-mono-num text-slate-400">
-              +{AD_REWARD_CONFIG.rewardStars} ⭐ · +{AD_REWARD_CONFIG.rewardFocus} ⚡ ({dailyAdsUsed}/{dailyAdsLimit})
-            </div>
-          </div>
 
-          <button
-            type="button"
-            disabled={adButtonDisabled}
-            onClick={onWatchRewardedAd}
-            className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
-          >
-            <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>
-              {adCountdownSec > 0
-                ? `${adCountdownSec}s...`
-                : adBusy
-                  ? isEn
-                    ? 'Loading...'
-                    : 'Загрузка...'
-                  : adsRemaining <= 0
-                    ? `${dailyAdsLimit}/${dailyAdsLimit}`
-                    : adCooldownSec > 0
-                      ? `${adCooldownSec}s`
-                      : isEn
-                        ? 'Watch Ad'
-                        : 'Смотреть'}
-            </span>
-          </button>
-        </div>
+            <button
+              type="button"
+              disabled={adButtonDisabled}
+              onClick={onWatchRewardedAd}
+              className="min-h-[36px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition disabled:opacity-45 whitespace-nowrap"
+            >
+              <PlayCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>
+                {adCountdownSec > 0
+                  ? `${adCountdownSec}s...`
+                  : adBusy
+                    ? isEn
+                      ? 'Loading...'
+                      : 'Загрузка...'
+                    : adsRemaining <= 0
+                      ? `${dailyAdsLimit}/${dailyAdsLimit}`
+                      : adCooldownSec > 0
+                        ? `${adCooldownSec}s`
+                        : isEn
+                          ? 'Watch Ad'
+                          : 'Смотреть'}
+              </span>
+            </button>
+          </div>
+        )}
       </SwipeSheet>
     </div>
   );
@@ -5006,7 +5098,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
 }) => {
   if (!open) return null;
   const isEn = lang === 'en';
-  const showAdSdkNote = storeChannel !== 'google_play';
+  const showAdSdkNote = storeChannel !== 'google_play' && storeChannel !== 'telegram';
 
   return (
     <div
@@ -5066,8 +5158,8 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
               {showAdSdkNote && (
                 <li>
                   {isEn
-                    ? 'Rewarded ads SDK (RuStore/Web builds) may process advertising identifiers for ad rewards.'
-                    : 'В сборках с вознаграждаемой рекламой (RuStore/Web) рекламный SDK может использовать рекламный ID.'}
+                    ? 'Rewarded ads SDK (Android builds) may process advertising identifiers for ad rewards.'
+                    : 'В Android-сборках с вознаграждаемой рекламой рекламный SDK может использовать рекламный ID.'}
                 </li>
               )}
             </ul>

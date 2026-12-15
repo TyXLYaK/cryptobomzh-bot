@@ -56,7 +56,7 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     ruBadge: 'Этап 1 · Город · Банк',
     enBadge: 'Stage 1 · City · Bank',
     ruSummary:
-      'Теперь можно брать кредиты под оборот и гасить долги, чтобы не сгореть на аренде или поймать крупный откат на рынке.',
+      'Теперь можно брать кредиты под оборот и гасить долги, чтобы не сгореть на аренде или поймать крупный откат на бирже.',
     enSummary:
       'You can now borrow extra liquidity from the bank to catch market dips and repay debt once you take profit.',
     ruSteps: [
@@ -139,12 +139,12 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     enSummary:
       'Quick 30s or 60s predictions on whether price ends Higher or Lower than entry for a fixed payout.',
     ruSteps: [
-      'На «Рынке» перейди во вкладку «Опционы», выбери время (30с или 60с) и сумму (до 25% капитала).',
+      'На «Бирже» перейди во вкладку «Опционы», выбери время (30с или 60с) и сумму (до 25% капитала).',
       'Нажми «ВЫШЕ» или «НИЖЕ» — текущая цена зафиксируется как линия старта (Страйк).',
       'Если к концу таймера цена сдвинулась в твою сторону хотя бы на цент — сразу получаешь профит!',
     ],
     enSteps: [
-      'On Market, open Options, choose 30s or 60s duration, and pick your stake (up to 25% of net worth).',
+      'On Exchange, open Options, choose 30s or 60s duration, and pick your stake (up to 25% of net worth).',
       'Tap HIGHER or LOWER — your strike price locks immediately.',
       'Finish on the right side of the strike when the timer hits zero to claim the fixed payout!',
     ],
@@ -182,17 +182,17 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     enSummary:
       'Trade directly with real players via safe escrow: take live offers or post your own custom exchange rate.',
     ruSteps: [
-      'Открой «Рынок» → «Обмен»: во вкладке «Биржа» видны активные заявки других игроков.',
+      'Открой «Биржа» → «Обмен»: во вкладке «Биржа» видны активные заявки других игроков.',
       'Хочешь свой курс? Перейди в «Мои ордера» и создай заявку на покупку или продажу — монеты резервируются безопасно.',
       'За успешные обмены игроки ставят оценки: высокий рейтинг доверия повышает твои лимиты!',
     ],
     enSteps: [
-      'Open Market → P2P Desk: browse live offers posted by other real players.',
+      'Open Exchange → P2P Desk: browse live offers posted by other real players.',
       'Want your own rate? Post a buy or sell order in My Orders — funds lock safely in escrow.',
       'Earn positive deal ratings to expand your maximum P2P trade limit!',
     ],
     ruTip:
-      'Проведи 1 сделку/ордер в P2P или сделай 8 сделок на рынке, чтобы открыть Рейтинг, Сезон и Медали!',
+      'Проведи 1 сделку/ордер в P2P или сделай 8 сделок на бирже, чтобы открыть Рейтинг, Сезон и Медали!',
     enTip:
       'Complete 1 P2P order/swap or reach 8 trades to unlock Leaderboard, Season & Medals!',
     ruCta: 'Открыть P2P',
@@ -261,12 +261,12 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     enSummary:
       'Subscribe to brand-new token launches before public trading starts, then sell into the opening surge.',
     ruSteps: [
-      'Во вкладке «Рынок» → «Листинг» дождись фазы «Подписка» и внеси сумму (до 35% капитала).',
+      'Во вкладке «Биржа» → «Листинг» дождись фазы «Подписка» и внеси сумму (до 35% капитала).',
       'Когда таймер запустит «Торги», цена начнёт бурно расти или откатываться каждую секунду.',
       'Жми «Продать» в любой момент на пике волны, чтобы не остаться в откате к концу раунда.',
     ],
     enSteps: [
-      'In Market → Listing, enter during Subscription (up to 35% of net worth).',
+      'In Exchange → Listing, enter during Subscription (up to 35% of net worth).',
       'Once Trading opens, watch the live launch curve swing rapidly.',
       'Hit Sell on green hype before the launch wave cools off.',
     ],
@@ -347,12 +347,12 @@ export const FEATURE_UNLOCKS: Record<FeatureUnlockId, FeatureUnlockDef> = {
     enSummary:
       'Allocate capital to mirror real Top leaderboard traders across 6 automated trades with Stop-Loss protection.',
     ruSteps: [
-      'Во вкладке «Рынок» → «Копитрейд» выбери игрока из Топа по винрейту (WR) и стилю риска.',
+      'Во вкладке «Биржа» → «Копитрейд» выбери игрока из Топа по винрейту (WR) и стилю риска.',
       'Укажи Стоп-Лосс (-15%..-50%) и бюджет (от $25): сделка сама остановится, если просадка достигнет лимита.',
       'Копи-бот делает серию до 6 сделок по 30 секунд. Комиссия лидеру платится только с чистой прибыли!',
     ],
     enSteps: [
-      'In Market → Copy Trade, pick a top leaderboard trader by Win Rate and risk style.',
+      'In Exchange → CopyTrade, pick a top leaderboard trader by Win Rate and risk style.',
       'Set your Stop-Loss cap (-15%..-50%) and budget ($25+): auto-stops if drawdown hits your cap.',
       'The bot runs up to 6 trades (30s each) — profit share only applies if you finish in profit!',
     ],
