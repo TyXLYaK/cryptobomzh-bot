@@ -26,6 +26,7 @@ import {
   RACE_PRIZES_USD,
   RACE_SETUP_SEC,
   RACE_TICK_MS,
+  RACE_TRACKS,
   RACE_UPGRADES,
   sanitizeRaceChatText,
   sanitizeRaceRoomCode,

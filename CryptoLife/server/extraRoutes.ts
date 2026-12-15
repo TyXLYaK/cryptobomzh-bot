@@ -34,7 +34,7 @@ import { sanitizeWebDisplayName, normalizeWebEmail, isValidWebEmail } from './we
 
 const VALID_COIN_SET = new Set<string>(VALID_COIN_IDS);
 const COIN_BASES: Record<string, number> = Object.fromEntries(
-  INITIAL_COINS.map((c) => [c.id, c.basePrice])
+  INITIAL_COINS.map((c) => [c.id, c.price])
 );
 
 const REF_CODE_PATTERN = /^CB[A-Z0-9]{6,10}$/;

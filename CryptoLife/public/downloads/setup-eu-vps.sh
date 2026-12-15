@@ -154,9 +154,16 @@ if [ ! -s "$DUMP_FILE" ] || ! grep -q "CREATE TABLE public.players" "$DUMP_FILE"
   exit 1
 fi
 
-# Strip PostgreSQL 17-only SET lines if restoring into PostgreSQL 16
-sed -i '/^SET transaction_timeout/d' "$DUMP_FILE"
-sed -i '/^CREATE POLICY /d' "$DUMP_FILE"
+# Strip PostgreSQL 17-only SET lines, duplicate CREATE SCHEMA public, and Supabase RLS statements
+sed -i \
+  -e '/^SET transaction_timeout/d' \
+  -e '/^CREATE SCHEMA public;/d' \
+  -e '/^COMMENT ON SCHEMA public/d' \
+  -e '/^ALTER SCHEMA public/d' \
+  -e '/^CREATE POLICY /d' \
+  -e '/^ALTER POLICY /d' \
+  -e '/ENABLE ROW LEVEL SECURITY;/d' \
+  "$DUMP_FILE"
 
 echo "==> Stopping cryptohobo-api during restore..."
 systemctl stop cryptohobo-api || true

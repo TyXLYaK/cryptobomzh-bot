@@ -48,7 +48,7 @@ import {
 } from '../src/core/antiCheat';
 import { sharedServerMarket } from '../src/core/marketFeed';
 import { PRICE_TICK_MS } from '../src/core/world';
-import { SEASON_DAYS, SEASON_EPOCH_MS } from '../src/data/gameData';
+import { INITIAL_COINS, SEASON_DAYS, SEASON_EPOCH_MS } from '../src/data/gameData';
 import { depositRewardToBoostVault } from '../src/core/boostVault';
 import {
   areAllNightActionsSubmitted,
@@ -343,8 +343,11 @@ async function notifyAdminsServerError(routeLabel: string, err: unknown): Promis
     }
   }
   errorAlertCooldowns.set(sig, nowMs);
+  const regionTag =
+    (process.env.SERVER_REGION || '').trim().toUpperCase() ||
+    (/(?:^|\/\/|\.)eu\./i.test(PUBLIC_API_URL) ? 'EU' : 'RU');
   const alertText =
-    `🚨 [RU 500 ALERT]\n` +
+    `🚨 [${regionTag} 500 ALERT]\n` +
     `Route: ${routeLabel.slice(0, 100)}\n` +
     `Error: ${safeMsg}\n` +
     `UTC: ${new Date(nowMs).toISOString().slice(0, 19)}Z`;

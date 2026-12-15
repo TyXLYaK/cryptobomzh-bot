@@ -1226,8 +1226,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
     ]);
 
-    // 1. 500-error Telegram alerts wired on both RU and EU
-    expect(serverSrc.includes('[RU 500 ALERT]')).toBe(true);
+    // 1. 500-error Telegram alerts wired on both RU and EU + INITIAL_COINS imported for /api/market/candles
+    expect(serverSrc.includes('[${regionTag} 500 ALERT]')).toBe(true);
+    expect(serverSrc.includes('import { INITIAL_COINS,')).toBe(true);
     expect(serverSrc.includes('void notifyAdminsServerError(`${req.method} ${path}`, err);')).toBe(true);
     expect(edgeSrc.includes('[EU 500 ALERT]')).toBe(true);
     expect(edgeSrc.includes('void notifyAdminsServerError(`${request.method} ${action}`, error);')).toBe(true);
