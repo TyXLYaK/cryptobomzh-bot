@@ -831,20 +831,20 @@ const MAX_CASH_PACKS_PER_UTC_DAY = 3;
 
 function starsToUsdCents(stars: number): number {
   const s = Math.max(1, Math.round(Number(stars) || 0));
-  if (s <= 45) return 99;
-  if (s <= 65) return 149;
-  if (s <= 95) return 199;
-  if (s <= 125) return 249;
-  if (s <= 160) return 299;
-  if (s <= 195) return 399;
-  if (s <= 240) return 499;
-  if (s <= 295) return 599;
-  if (s <= 390) return 799;
-  if (s <= 500) return 999;
+  if (s <= 55) return 99;
+  if (s <= 85) return 149;
+  if (s <= 115) return 199;
+  if (s <= 155) return 299;
+  if (s <= 205) return 399;
+  if (s <= 265) return 499;
+  if (s <= 330) return 599;
+  if (s <= 430) return 799;
+  if (s <= 550) return 999;
   if (s <= 800) return 1499;
-  if (s <= 1200) return 2299;
-  if (s <= 1900) return 3599;
-  return 4999;
+  if (s <= 1200) return 1999;
+  if (s <= 1900) return 3499;
+  if (s <= 2700) return 4999;
+  return 9999;
 }
 
 const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
@@ -1227,14 +1227,22 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     category: 'cash',
     stars: 2500,
     ruTitle: 'Казна биржи',
-    ruDesc: 'Бонус +40% максимальной выгоды.',
+    ruDesc: 'Бонус +40% к базовому курсу.',
     cashAmount: 18750,
+  },
+  {
+    id: 'sku_cash_titan',
+    category: 'cash',
+    stars: 5000,
+    ruTitle: 'Фонд миллиардера',
+    ruDesc: 'Бонус +45% максимальной выгоды для крипто-китов.',
+    cashAmount: 40000,
   },
   // Season Pass PRO
   {
     id: 'sku_season_pass',
     category: 'pass',
-    stars: 500,
+    stars: 300,
     ruTitle: 'Сезонный пропуск PRO',
     ruDesc: 'Открывает PRO-ветку всех 30 уровней текущего сезона.',
     seasonPass: true,
@@ -1279,6 +1287,22 @@ const RAW_SERVER_STAR_CATALOG: Omit<ServerStarSku, 'usdCents'>[] = [
     starsCredit: 1000,
     ruTitle: 'Сейф звёзд олигарха',
     ruDesc: '+1000 ⭐ на баланс Премиум магазина.',
+  },
+  {
+    id: 'sku_stars_2500',
+    category: 'stars',
+    stars: 2500,
+    starsCredit: 2500,
+    ruTitle: 'Казна звёзд биржи',
+    ruDesc: '+2500 ⭐ на баланс Премиум магазина одним платежом.',
+  },
+  {
+    id: 'sku_stars_5000',
+    category: 'stars',
+    stars: 5000,
+    starsCredit: 5000,
+    ruTitle: 'Императорский сейф звёзд',
+    ruDesc: '+5000 ⭐ на баланс Премиум магазина одним платежом.',
   },
 ];
 
@@ -2332,7 +2356,65 @@ function acHistHeadId(arr: unknown): string {
   return typeof head?.id === 'string' ? head.id : '';
 }
 
-function acActivityDelta(prev: Record<string, unknown>, next: Record<string, unknown>): number {
+function acParseCalendarDateMs(raw: unknown): number | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const ms = Date.UTC(y, mo - 1, d);
+  const dt = new Date(ms);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return ms;
+}
+
+function acParseWeekKeyMs(raw: unknown): number | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (s.startsWith('W-')) {
+    return acParseCalendarDateMs(s.slice(2));
+  }
+  const isoM = /^(\d{4})-W(\d{2})$/.exec(s);
+  if (isoM) {
+    const y = Number(isoM[1]);
+    const w = Number(isoM[2]);
+    if (w < 1 || w > 53) return null;
+    const jan4 = Date.UTC(y, 0, 4);
+    const jan4Day = (new Date(jan4).getUTCDay() + 6) % 7;
+    const week1Mon = jan4 - jan4Day * 86_400_000;
+    return week1Mon + (w - 1) * 7 * 86_400_000;
+  }
+  return null;
+}
+
+function acIsValidForwardDateAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
+  const nextMs = acParseCalendarDateMs(nextRaw);
+  if (nextMs === null) return false;
+  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  if (nextMs > maxAllowedMs) return false;
+  const prevMs = acParseCalendarDateMs(prevRaw);
+  if (prevMs === null) return true;
+  return nextMs > prevMs;
+}
+
+function acIsValidForwardWeekAdvance(prevRaw: unknown, nextRaw: unknown, nowMs: number): boolean {
+  const nextMs = acParseWeekKeyMs(nextRaw);
+  if (nextMs === null) return false;
+  const maxAllowedMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  if (nextMs > maxAllowedMs) return false;
+  const prevMs = acParseWeekKeyMs(prevRaw);
+  if (prevMs === null) return true;
+  return nextMs >= prevMs + 6 * 86_400_000;
+}
+
+function acActivityDelta(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+  nowMs: number
+): number {
   const prevStats = acObj(prev.stats) || {};
   const nextStats = acObj(next.stats) || {};
   const prevDaily = acObj(prev.dailyStats) || {};
@@ -2344,13 +2426,9 @@ function acActivityDelta(prev: Record<string, unknown>, next: Record<string, unk
     Math.max(0, Math.floor(Number(b) || 0) - Math.floor(Number(a) || 0));
 
   const dailyDateChanged =
-    Boolean(prev.dailyQuestDate) &&
-    typeof next.dailyQuestDate === 'string' &&
-    next.dailyQuestDate !== prev.dailyQuestDate;
+    Boolean(prev.dailyQuestDate) && acIsValidForwardDateAdvance(prev.dailyQuestDate, next.dailyQuestDate, nowMs);
   const weeklyKeyChanged =
-    Boolean(prev.weeklyQuestKey) &&
-    typeof next.weeklyQuestKey === 'string' &&
-    next.weeklyQuestKey !== prev.weeklyQuestKey;
+    Boolean(prev.weeklyQuestKey) && acIsValidForwardWeekAdvance(prev.weeklyQuestKey, next.weeklyQuestKey, nowMs);
 
   const dailyDelta = dailyDateChanged
     ? Math.max(0, Math.floor(Number(nextDaily.jobsToday) || 0)) +
@@ -2695,10 +2773,19 @@ function sanitizeAndVerifySync(input: {
   const acInDaily = (
     Array.isArray(nextState.claimedDailyTaskIds) ? nextState.claimedDailyTaskIds : []
   ).filter((x): x is string => typeof x === 'string');
+  const acMaxAllowedCalMs = Math.floor(nowMs / 86_400_000) * 86_400_000 + 86_400_000;
+  const acPrevDailyMs = acParseCalendarDateMs(existing?.dailyQuestDate);
+  const acNextDailyMs = acParseCalendarDateMs(nextState.dailyQuestDate);
+  if (!isAdmin && existing && acPrevDailyMs !== null) {
+    if (acNextDailyMs === null || acNextDailyMs < acPrevDailyMs || acNextDailyMs > acMaxAllowedCalMs) {
+      nextState.dailyQuestDate = existing.dailyQuestDate;
+    }
+  } else if (!isAdmin && acNextDailyMs !== null && acNextDailyMs > acMaxAllowedCalMs) {
+    nextState.dailyQuestDate = new Date(nowMs).toISOString().slice(0, 10);
+  }
   const acDailyDateChanged =
     Boolean(existing?.dailyQuestDate) &&
-    typeof nextState.dailyQuestDate === 'string' &&
-    nextState.dailyQuestDate !== existing?.dailyQuestDate;
+    acIsValidForwardDateAdvance(existing?.dailyQuestDate, nextState.dailyQuestDate, nowMs);
   const acDailyIds = Object.keys(AC_DAILY_TASKS_CASH);
   for (const tid of acDailyIds) {
     if (acInDaily.includes(tid) && (acDailyDateChanged || !acExDaily.has(tid))) {
@@ -2718,10 +2805,18 @@ function sanitizeAndVerifySync(input: {
   const acInWeekly = (
     Array.isArray(nextState.claimedWeeklyTaskIds) ? nextState.claimedWeeklyTaskIds : []
   ).filter((x): x is string => typeof x === 'string');
+  const acPrevWeeklyMs = acParseWeekKeyMs(existing?.weeklyQuestKey);
+  const acNextWeeklyMs = acParseWeekKeyMs(nextState.weeklyQuestKey);
+  if (!isAdmin && existing && acPrevWeeklyMs !== null) {
+    if (acNextWeeklyMs === null || acNextWeeklyMs < acPrevWeeklyMs || acNextWeeklyMs > acMaxAllowedCalMs) {
+      nextState.weeklyQuestKey = existing.weeklyQuestKey;
+    }
+  } else if (!isAdmin && acNextWeeklyMs !== null && acNextWeeklyMs > acMaxAllowedCalMs) {
+    nextState.weeklyQuestKey = `W-${new Date(nowMs).toISOString().slice(0, 10)}`;
+  }
   const acWeeklyKeyChanged =
     Boolean(existing?.weeklyQuestKey) &&
-    typeof nextState.weeklyQuestKey === 'string' &&
-    nextState.weeklyQuestKey !== existing?.weeklyQuestKey;
+    acIsValidForwardWeekAdvance(existing?.weeklyQuestKey, nextState.weeklyQuestKey, nowMs);
   const acWeeklyIds = Object.keys(AC_WEEKLY_TASKS);
   for (const wid of acWeeklyIds) {
     if (acInWeekly.includes(wid) && (acWeeklyKeyChanged || !acExWeekly.has(wid))) {
@@ -3143,6 +3238,7 @@ function sanitizeAndVerifySync(input: {
       const oQty = numOrNaN(ord.qty);
       const oTarget = numOrNaN(ord.targetPrice);
       const oLocked = ord.lockedUsd === undefined ? 0 : numOrNaN(ord.lockedUsd);
+      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : numOrNaN(ord.lockedCoinQty);
       const bounds = AC_VALID_COIN_SET.has(oCoin) ? acCoinBounds(oCoin) : null;
       if (
         !bounds ||
@@ -3156,7 +3252,10 @@ function sanitizeAndVerifySync(input: {
         oTarget > bounds.ceiling * 10 ||
         !Number.isFinite(oLocked) ||
         oLocked < 0 ||
-        oLocked > 1_000_000_000
+        oLocked > 1_000_000_000 ||
+        !Number.isFinite(oLockedCoin) ||
+        oLockedCoin < 0 ||
+        oLockedCoin > 1_000_000_000
       ) {
         flag('invalid_payload_values');
         continue;
@@ -3178,6 +3277,7 @@ function sanitizeAndVerifySync(input: {
       const oQty = ord.qty === undefined ? 0 : numOrNaN(ord.qty);
       const oUsd = ord.usdAmount === undefined ? 0 : numOrNaN(ord.usdAmount);
       const oLocked = ord.lockedUsd === undefined ? 0 : numOrNaN(ord.lockedUsd);
+      const oLockedCoin = ord.lockedCoinQty === undefined ? 0 : numOrNaN(ord.lockedCoinQty);
       if (
         !Number.isFinite(oQty) ||
         oQty < 0 ||
@@ -3187,7 +3287,10 @@ function sanitizeAndVerifySync(input: {
         oUsd > 1_000_000_000 ||
         !Number.isFinite(oLocked) ||
         oLocked < 0 ||
-        oLocked > 1_000_000_000
+        oLocked > 1_000_000_000 ||
+        !Number.isFinite(oLockedCoin) ||
+        oLockedCoin < 0 ||
+        oLockedCoin > 1_000_000_000
       ) {
         flag('invalid_payload_values');
         continue;
@@ -3279,10 +3382,21 @@ function sanitizeAndVerifySync(input: {
 
   const acPrevStreakDate =
     typeof existing?.lastStreakClaimDate === 'string' ? existing.lastStreakClaimDate.trim() : '';
-  const acNextStreakDate =
+  const acPrevStreakMs = acParseCalendarDateMs(acPrevStreakDate);
+  let acNextStreakDate =
     typeof nextState.lastStreakClaimDate === 'string' ? nextState.lastStreakClaimDate.trim() : '';
+  const acNextStreakMs = acParseCalendarDateMs(acNextStreakDate);
+  if (!isAdmin && existing && acPrevStreakMs !== null) {
+    if (acNextStreakMs === null || acNextStreakMs < acPrevStreakMs || acNextStreakMs > acMaxAllowedCalMs) {
+      nextState.lastStreakClaimDate = acPrevStreakDate;
+      acNextStreakDate = acPrevStreakDate;
+    }
+  } else if (!isAdmin && acNextStreakMs !== null && acNextStreakMs > acMaxAllowedCalMs) {
+    nextState.lastStreakClaimDate = null;
+    acNextStreakDate = '';
+  }
   let acAllowedStreakCash = 0;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(acNextStreakDate) && acNextStreakDate !== acPrevStreakDate) {
+  if (acIsValidForwardDateAdvance(acPrevStreakDate || null, acNextStreakDate, nowMs)) {
     const prevSt = Math.max(0, Math.floor(Number(existing?.loginStreak) || 0));
     const nextSt = Math.max(1, Math.floor(Number(nextState.loginStreak) || 1));
     const boundedSt = existing && !isAdmin && nextSt > prevSt + 1 ? 1 : nextSt;
@@ -3294,8 +3408,18 @@ function sanitizeAndVerifySync(input: {
   if (existing) {
     if (acExistingPassSeasonNum < authoritativeSeason) acAllowedRolloverCash = 5_500;
     const prevTDate = typeof existing.dailyTournamentDate === 'string' ? existing.dailyTournamentDate : '';
-    const nextTDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
-    if (input.isInClan && prevTDate && nextTDate && nextTDate !== prevTDate) acAllowedDailyTournamentCash = 120;
+    const prevTMs = acParseCalendarDateMs(prevTDate);
+    let nextTDate = typeof nextState.dailyTournamentDate === 'string' ? nextState.dailyTournamentDate : '';
+    const nextTMs = acParseCalendarDateMs(nextTDate);
+    if (!isAdmin && prevTMs !== null) {
+      if (nextTMs === null || nextTMs < prevTMs || nextTMs > acMaxAllowedCalMs) {
+        nextState.dailyTournamentDate = prevTDate;
+        nextTDate = prevTDate;
+      }
+    }
+    if (input.isInClan && prevTDate && acIsValidForwardDateAdvance(prevTDate, nextTDate, nowMs)) {
+      acAllowedDailyTournamentCash = 120;
+    }
   }
 
   const acRequestedPassCash = AC_SEASON_PASS_BOOST_TIERS.reduce((sum, tr) => {
@@ -3312,7 +3436,7 @@ function sanitizeAndVerifySync(input: {
     if (safeDay > prevDay && safeDay - prevDay > Math.max(4, Math.ceil(dtSec / 60) + 3)) {
       flag('time_warp_detected');
     }
-    const actDelta = acActivityDelta(existing, nextState);
+    const actDelta = acActivityDelta(existing, nextState, nowMs);
     const nwDelta = nextMetrics.netWorth - prevMetrics.netWorth;
     const prevExposed =
       prevMetrics.holdingsSum > 0 ||
@@ -3471,6 +3595,17 @@ function sanitizeAndVerifySync(input: {
     }
   } else if (!existing && !isAdmin) {
     const startAct = acActivity(nextState);
+    const rawStartBonus = Math.max(0, Math.round(Number(nextState.seasonBonusPoints) || 0));
+    const maxAllowedStartBonus =
+      acAllowedWeeklySeasonPts +
+      acAllowedStreakBonusPts +
+      (startAct > 0 ? Math.min(2_500, Math.round(startAct * 60) + 60) : 0);
+    if (rawStartBonus > maxAllowedStartBonus) {
+      if (rawStartBonus > maxAllowedStartBonus + 20) {
+        flag('invalid_payload_values');
+      }
+      nextState.seasonBonusPoints = maxAllowedStartBonus;
+    }
     const startBonus = acClamp(Math.round(Number(nextState.seasonBonusPoints) || 0), 0, 100_000);
     const prePassBaseNW = Math.max(0, nextMetrics.netWorth - acRequestedPassCash);
     let unlockedPassCashSoFar = 0;
@@ -3739,7 +3874,13 @@ async function readSession(request: Request): Promise<number | null> {
 async function readBody(request: Request, limit = maxBodyBytes): Promise<Record<string, unknown> | null> {
   const declaredSize = Number(request.headers.get('content-length') || 0);
   if (declaredSize > limit) return null;
+  if (request.signal?.aborted) {
+    throw new DOMException('The connection was closed.', 'AbortError');
+  }
   const text = await request.text();
+  if (request.signal?.aborted) {
+    throw new DOMException('The connection was closed.', 'AbortError');
+  }
   if (encoder.encode(text).byteLength > limit) return null;
   try {
     const body = JSON.parse(text);
@@ -4590,7 +4731,24 @@ async function notifyPlayerViaTelegramBot(
 
 const efErrorAlertCooldowns = new Map<string, number>();
 
+function isClientAbortError(err: unknown, request?: Request): boolean {
+  if (request?.signal?.aborted) return true;
+  if (!err || typeof err !== 'object') {
+    const msg = String(err || '');
+    return /connection was closed|client closed|aborted|broken pipe|ECONNRESET|ECONNABORTED|socket hang up/i.test(msg);
+  }
+  const e = err as { name?: unknown; message?: unknown; code?: unknown };
+  const name = typeof e.name === 'string' ? e.name : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  const code = typeof e.code === 'string' ? e.code : '';
+  if (name === 'AbortError' || code === 'ECONNRESET' || code === 'ECONNABORTED' || code === 'EPIPE') {
+    return true;
+  }
+  return /connection was closed|client closed|aborted|broken pipe|ECONNRESET|ECONNABORTED|socket hang up/i.test(msg);
+}
+
 async function notifyAdminsServerError(routeLabel: string, err: unknown): Promise<void> {
+  if (isClientAbortError(err)) return;
   if (!botToken || adminUserIds.size === 0) return;
   const rawMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err || 'unknown_error');
   const safeMsg = rawMsg.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240);
@@ -4698,8 +4856,8 @@ async function runEfOfflineRetentionSweep(nowMs = Date.now()): Promise<{
     const st = saveByUid.get(uid);
     if (!st) continue;
 
-    // 1) Streak at risk (16..28h offline, dailyStreak >= 1)
-    const streakDays = Math.trunc(Number(st.dailyStreak) || 0);
+    // 1) Streak at risk (16..28h offline, loginStreak >= 1)
+    const streakDays = Math.trunc(Number(st.loginStreak ?? st.dailyStreak) || 0);
     if (
       streakSent < 60 &&
       idleMs >= 16 * 3_600_000 &&
@@ -4718,8 +4876,8 @@ async function runEfOfflineRetentionSweep(nowMs = Date.now()): Promise<{
       continue;
     }
 
-    // 2) Full energy recovered (6..20h offline, saved energy < 70)
-    const savedEnergy = Number(st.energy);
+    // 2) Full energy recovered (6..20h offline, saved focus < 70)
+    const savedEnergy = Number(st.focus ?? st.energy);
     if (
       energySent < 60 &&
       idleMs >= 6 * 3_600_000 &&
@@ -7987,13 +8145,14 @@ Deno.serve(async (request) => {
         return json({ ok: false, error: dryRun.error || 'sku_not_eligible' }, 400, origin);
       }
 
+      const tgStarsAmount = Math.max(1, Math.floor(Number(sku.stars) || 0));
       const payload = JSON.stringify({ skuId: sku.id, userId });
       const tgData = await callTelegramApi('createInvoiceLink', {
         title: sku.ruTitle,
         description: sku.ruDesc,
         payload,
         currency: 'XTR',
-        prices: [{ label: sku.ruTitle, amount: sku.stars }],
+        prices: [{ label: sku.ruTitle, amount: tgStarsAmount }],
       });
       if (!tgData || typeof tgData.result !== 'string') {
         return json({ ok: false, error: 'telegram_invoice_failed' }, 502, origin);
@@ -13256,6 +13415,69 @@ Deno.serve(async (request) => {
       );
     }
 
+    // ─── Shared Minigame Cash Helpers (Mafia & Battleship $0/$5/$25 stakes) ───
+    const efMinigameCashSnap = async (targetUserId: number): Promise<{ balance: number; adminRevision: number }> => {
+      const [{ data: saveRow }, { data: playerRow }] = await Promise.all([
+        db.from('saves').select('state').eq('user_id', targetUserId).maybeSingle(),
+        db.from('players').select('balance').eq('user_id', targetUserId).maybeSingle(),
+      ]);
+      const st =
+        saveRow?.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+          ? (saveRow.state as Record<string, unknown>)
+          : null;
+      if (st && Number.isFinite(Number(st.balance))) {
+        return {
+          balance: Math.max(0, Number(st.balance) || 0),
+          adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)),
+        };
+      }
+      return { balance: Math.max(0, Number(playerRow?.balance ?? 100) || 0), adminRevision: 0 };
+    };
+
+    const efApplyMinigameCashMutation = async (
+      targetUserId: number,
+      balanceDelta: number,
+      requireSufficient = false
+    ): Promise<{ ok: true; balance: number; adminRevision: number } | { ok: false; error: string }> => {
+      const [{ data: saveRow }, { data: playerRow }] = await Promise.all([
+        db.from('saves').select('state, coins').eq('user_id', targetUserId).maybeSingle(),
+        db.from('players').select('balance').eq('user_id', targetUserId).maybeSingle(),
+      ]);
+      const stateObj: Record<string, unknown> =
+        saveRow?.state && typeof saveRow.state === 'object' && !Array.isArray(saveRow.state)
+          ? { ...(saveRow.state as Record<string, unknown>) }
+          : { balance: Number(playerRow?.balance ?? 100), holdings: {} };
+      const fallbackBal = Number.isFinite(Number(stateObj.balance))
+        ? Number(stateObj.balance)
+        : Number(playerRow?.balance ?? 100);
+      const prevBal = Math.max(0, fallbackBal);
+      if (requireSufficient && balanceDelta < 0 && prevBal + balanceDelta < -0.005) {
+        return { ok: false, error: 'insufficient_balance' };
+      }
+      const nextBal = Math.max(0, Number((prevBal + balanceDelta).toFixed(2)));
+      const nextAdminRev = Math.max(0, Math.floor(Number(stateObj.adminRevision) || 0)) + 1;
+      const nextSaveSeq = Math.max(0, Math.floor(Number(stateObj.saveSeq) || 0)) + 1;
+      const nextState: Record<string, unknown> = {
+        ...stateObj,
+        balance: nextBal,
+        adminRevision: nextAdminRev,
+        saveSeq: nextSaveSeq,
+      };
+      const nowIso = new Date().toISOString();
+      const { error: upsertErr } = await db.from('saves').upsert(
+        {
+          user_id: targetUserId,
+          state: nextState,
+          coins: Array.isArray(saveRow?.coins) ? saveRow.coins : [],
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      );
+      if (upsertErr) return { ok: false, error: 'save_update_failed' };
+      await db.from('players').update({ balance: nextBal, updated_at: nowIso }).eq('user_id', targetUserId);
+      return { ok: true, balance: nextBal, adminRevision: nextAdminRev };
+    };
+
     // ─── Crypto Mafia Multiplayer Rooms (self-contained Edge Function routes) ───
     if (action.startsWith('mafia/')) {
       type EfMafiaRole = 'citizen' | 'scammer' | 'don' | 'sheriff' | 'doctor' | 'blocker';
@@ -13294,10 +13516,12 @@ Deno.serve(async (request) => {
         const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
         const dRaw = Number(rec.discussSec);
         const nRaw = Number(rec.nightSec);
+        const feeRaw = Number(rec.entryFeeUsd);
         return {
           discussSec: [45, 60, 90].includes(dRaw) ? dRaw : 60,
           nightSec: [25, 30, 35].includes(nRaw) ? nRaw : 30,
           revealRoleOnDeath: rec.revealRoleOnDeath === false ? false : true,
+          entryFeeUsd: [0, 5, 25].includes(feeRaw) ? feeRaw : 0,
         };
       };
 
@@ -13311,6 +13535,8 @@ Deno.serve(async (request) => {
         lastSummaryEn: '',
         eliminatedLastRoundId: null as number | null,
         history: [] as Array<{ round: number; phase: 'night' | 'day_vote'; ru: string; en: string }>,
+        potUsd: 0,
+        payoutSettled: false,
       });
 
       const efNormalizeGameState = (raw: unknown) => {
@@ -13344,6 +13570,8 @@ Deno.serve(async (request) => {
               ? Number(rec.eliminatedLastRoundId)
               : null,
           history: Array.isArray(rec.history) ? (rec.history as typeof base.history).slice(-24) : [],
+          potUsd: Math.max(0, Math.floor(Number(rec.potUsd) || 0)),
+          payoutSettled: Boolean(rec.payoutSettled),
         };
       };
 
@@ -13486,7 +13714,7 @@ Deno.serve(async (request) => {
           if (exceptRoomId && rid === exceptRoomId) continue;
           const { data: rm } = await db
             .from('mafia_rooms')
-            .select('id, host_user_id, status')
+            .select('id, host_user_id, status, game_state')
             .eq('id', rid)
             .maybeSingle();
           await db.from('mafia_room_players').delete().eq('room_id', rid).eq('user_id', uid);
@@ -13501,13 +13729,41 @@ Deno.serve(async (request) => {
             if (rm.status !== 'lobby' && rm.status !== 'finished') {
               const winner = efEvaluateWinner(rem);
               if (winner) {
-                await db.from('mafia_rooms').update({ status: 'finished', winner, phase_ends_at: null, updated_at: new Date().toISOString() }).eq('id', rid);
-                await efPushSystemMsg(
-                  rid,
-                  winner === 'town'
-                    ? '🏆 Победа Мирных! Последний скамер покинул партию.'
-                    : '🎭 Победа Скамеров! Мафия получила численное преимущество.'
-                );
+                const gs = efNormalizeGameState(rm.game_state);
+                const potUsd = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+                const shouldSettle = potUsd > 0 && !gs.payoutSettled;
+                const nextGs = shouldSettle ? { ...gs, payoutSettled: true } : gs;
+                const { data: claimed } = await db
+                  .from('mafia_rooms')
+                  .update({ status: 'finished', winner, phase_ends_at: null, game_state: nextGs, updated_at: new Date().toISOString() })
+                  .eq('id', rid)
+                  .neq('status', 'finished')
+                  .select('id')
+                  .maybeSingle();
+                if (claimed) {
+                  await efPushSystemMsg(
+                    rid,
+                    winner === 'town'
+                      ? '🏆 Победа Мирных! Последний скамер покинул партию.'
+                      : '🎭 Победа Скамеров! Мафия получила численное преимущество.'
+                  );
+                  if (shouldSettle) {
+                    const winners = rem.filter((p) => {
+                      const isMaf = efIsMafiaRole(p.role);
+                      return (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                    });
+                    const share = winners.length > 0 ? Math.floor(potUsd / winners.length) : 0;
+                    if (share > 0) {
+                      for (const w of winners) {
+                        await efApplyMinigameCashMutation(w.userId, share, false);
+                      }
+                      await efPushSystemMsg(
+                        rid,
+                        `💰 Призовой банк $${potUsd} разделён между победителями (+$${share} каждому)!`
+                      );
+                    }
+                  }
+                }
               }
             }
           }
@@ -13621,6 +13877,10 @@ Deno.serve(async (request) => {
           const winner = efEvaluateWinner(nextPlayers);
           const nextStatus: EfMafiaPhase = winner ? 'finished' : 'day_discuss';
           const nextEnds = winner ? null : new Date(nowMs + config.discussSec * 1000).toISOString();
+          const potBeforeNight = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettleNight = Boolean(
+            (winner === 'town' || winner === 'mafia') && potBeforeNight > 0 && !gs.payoutSettled
+          );
           const nextGs = {
             nightActions: { mafiaVotes: {} },
             lastDoctorTarget: healedId,
@@ -13631,6 +13891,8 @@ Deno.serve(async (request) => {
             lastSummaryEn: summaryEn,
             eliminatedLastRoundId: killedId,
             history: [...gs.history, { round: Number(room.round_num) || 1, phase: 'night' as const, ru: summaryRu, en: summaryEn }].slice(-24),
+            potUsd: potBeforeNight,
+            payoutSettled: shouldSettleNight ? true : Boolean(gs.payoutSettled),
           };
 
           const { data: upd } = await db
@@ -13657,6 +13919,22 @@ Deno.serve(async (request) => {
                   return efIncrementPlayerMinigameStat(p.userId, 'mafia', won);
                 })
               );
+              if (shouldSettleNight) {
+                const winners = nextPlayers.filter((p) => {
+                  const isMaf = efIsMafiaRole(p.role);
+                  return (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                });
+                const share = winners.length > 0 ? Math.floor(potBeforeNight / winners.length) : 0;
+                if (share > 0) {
+                  for (const w of winners) {
+                    await efApplyMinigameCashMutation(w.userId, share, false);
+                  }
+                  await efPushSystemMsg(
+                    roomId,
+                    `💰 Призовой банк $${potBeforeNight} разделён между победителями (+$${share} каждому)!`
+                  );
+                }
+              }
             }
             room = upd;
           }
@@ -13732,6 +14010,10 @@ Deno.serve(async (request) => {
           const nextStatus: EfMafiaPhase = winner ? 'finished' : 'night';
           const nextRound = winner ? Number(room.round_num) : Number(room.round_num) + 1;
           const nextEnds = winner ? null : new Date(nowMs + config.nightSec * 1000).toISOString();
+          const potBeforeVote = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettleVote = Boolean(
+            (winner === 'town' || winner === 'mafia') && potBeforeVote > 0 && !gs.payoutSettled
+          );
           const nextGs = {
             ...gs,
             nightActions: { mafiaVotes: {} },
@@ -13740,6 +14022,8 @@ Deno.serve(async (request) => {
             lastSummaryEn: summaryEn,
             eliminatedLastRoundId: elimId,
             history: [...gs.history, { round: Number(room.round_num) || 1, phase: 'day_vote' as const, ru: summaryRu, en: summaryEn }].slice(-24),
+            potUsd: potBeforeVote,
+            payoutSettled: shouldSettleVote ? true : Boolean(gs.payoutSettled),
           };
 
           const { data: upd } = await db
@@ -13766,6 +14050,22 @@ Deno.serve(async (request) => {
                   return efIncrementPlayerMinigameStat(p.userId, 'mafia', won);
                 })
               );
+              if (shouldSettleVote) {
+                const winners = nextPlayers.filter((p) => {
+                  const isMaf = efIsMafiaRole(p.role);
+                  return (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                });
+                const share = winners.length > 0 ? Math.floor(potBeforeVote / winners.length) : 0;
+                if (share > 0) {
+                  for (const w of winners) {
+                    await efApplyMinigameCashMutation(w.userId, share, false);
+                  }
+                  await efPushSystemMsg(
+                    roomId,
+                    `💰 Призовой банк $${potBeforeVote} разделён между победителями (+$${share} каждому)!`
+                  );
+                }
+              }
             }
             room = upd;
           }
@@ -13877,6 +14177,7 @@ Deno.serve(async (request) => {
           },
           readyToVoteCount: gs.readyToVoteIds.filter((uid2) => players.some((p) => p.userId === uid2 && p.alive)).length,
           aliveCount: players.filter((p) => p.alive).length,
+          potUsd: Math.max(0, Math.floor(Number(gs.potUsd) || 0)),
           lastSummaryRu: gs.lastSummaryRu,
           lastSummaryEn: gs.lastSummaryEn,
           history: gs.history,
@@ -13948,6 +14249,7 @@ Deno.serve(async (request) => {
               discussSec: cfg.discussSec,
               nightSec: cfg.nightSec,
               revealRoleOnDeath: cfg.revealRoleOnDeath,
+              entryFeeUsd: cfg.entryFeeUsd,
               isJoined,
             };
           })
@@ -13984,7 +14286,8 @@ Deno.serve(async (request) => {
         await db.from('mafia_room_players').update({ last_seen_at: new Date().toISOString() }).eq('room_id', roomId).eq('user_id', userId);
         const view = await efBuildRoomView(roomId, userId);
         if (!view) return json({ ok: false, error: 'room_not_found' }, 404, origin);
-        return json({ ok: true, room: view }, 200, origin);
+        const myEconomy = await efMinigameCashSnap(userId);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
       }
 
       if (action === 'mafia/rooms/create' && request.method === 'POST') {
@@ -13997,7 +14300,14 @@ Deno.serve(async (request) => {
           discussSec: body?.discussSec,
           nightSec: body?.nightSec,
           revealRoleOnDeath: body?.revealRoleOnDeath,
+          entryFeeUsd: body?.entryFeeUsd,
         });
+        if (config.entryFeeUsd > 0) {
+          const snap = await efMinigameCashSnap(userId);
+          if (snap.balance < config.entryFeeUsd) {
+            return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+          }
+        }
         const passwordRaw = typeof body?.password === 'string' ? body.password.trim() : '';
         if (passwordRaw.length > 24) return json({ ok: false, error: 'invalid_password' }, 400, origin);
         const passwordHash = passwordRaw ? await efHashRoomPassword(passwordRaw) : '';
@@ -14037,7 +14347,10 @@ Deno.serve(async (request) => {
           is_ready: true,
           alive: true,
         });
-        await efPushSystemMsg(createdRoomId, `🎭 ${ident.nick} создал(а) комнату «${title}». Ждём от 5 игроков!`);
+        await efPushSystemMsg(
+          createdRoomId,
+          `🎭 ${ident.nick} создал(а) комнату «${title}»${config.entryFeeUsd > 0 ? ` · ставка $${config.entryFeeUsd}` : ''}. Ждём от 5 игроков!`
+        );
         const view = await efBuildRoomView(createdRoomId, userId);
         return json({ ok: true, room: view }, 200, origin);
       }
@@ -14062,6 +14375,13 @@ Deno.serve(async (request) => {
         if (room.password_hash) {
           const okPw = await efVerifyRoomPassword(password, String(room.password_hash));
           if (!okPw) return json({ ok: false, error: 'wrong_password' }, 403, origin);
+        }
+        const roomCfg = efNormalizeConfig(room.config);
+        if (roomCfg.entryFeeUsd > 0) {
+          const snap = await efMinigameCashSnap(userId);
+          if (snap.balance < roomCfg.entryFeeUsd) {
+            return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+          }
         }
 
         await efLeaveAllRooms(userId, roomId);
@@ -14150,6 +14470,22 @@ Deno.serve(async (request) => {
         const players = await efLoadPlayers(roomId);
         if (players.length < EF_MAFIA_MIN) return json({ ok: false, error: 'need_more_players' }, 400, origin);
 
+        const cfg = efNormalizeConfig(room.config);
+        const startGs = efEmptyGameState();
+        if (cfg.entryFeeUsd > 0) {
+          const charged: number[] = [];
+          for (const p of players) {
+            const d = await efApplyMinigameCashMutation(p.userId, -cfg.entryFeeUsd, true);
+            if (!d.ok) {
+              for (const ru of charged) await efApplyMinigameCashMutation(ru, cfg.entryFeeUsd, false);
+              return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+            }
+            charged.push(p.userId);
+          }
+          startGs.potUsd = cfg.entryFeeUsd * players.length;
+          startGs.payoutSettled = false;
+        }
+
         const roles = efBuildAndShuffleRoles(players.length);
         for (let i = 0; i < players.length; i++) {
           await db
@@ -14166,16 +14502,17 @@ Deno.serve(async (request) => {
             round_num: 1,
             phase_ends_at: revealEnds,
             winner: '',
-            game_state: efEmptyGameState(),
+            game_state: startGs,
             updated_at: new Date().toISOString(),
           })
           .eq('id', roomId);
         await efPushSystemMsg(
           roomId,
-          `🎬 Партия началась (${players.length} игроков)! Изучите свою секретную роль — через ${EF_MAFIA_REVEAL_SEC}с наступит Ночь 1.`
+          `🎬 Партия началась (${players.length} игроков${startGs.potUsd ? ` · банк $${startGs.potUsd}` : ''})! Изучите свою секретную роль — через ${EF_MAFIA_REVEAL_SEC}с наступит Ночь 1.`
         );
         const view = await efBuildRoomView(roomId, userId);
-        return json({ ok: true, room: view }, 200, origin);
+        const myEconomy = await efMinigameCashSnap(userId);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
       }
 
       if (action === 'mafia/rooms/restart' && request.method === 'POST') {
@@ -14338,6 +14675,9 @@ Deno.serve(async (request) => {
         rematchVotes: number[];
         lastEventRu: string;
         lastEventEn: string;
+        entryFeeUsd?: number;
+        potUsd?: number;
+        payoutSettled?: boolean;
       };
 
       const efBsSanitizeCode = (raw: unknown): string =>
@@ -14451,12 +14791,17 @@ Deno.serve(async (request) => {
           { x: 8, y: 4, len: 1, dir: 'H' }, { x: 0, y: 6, len: 1, dir: 'H' },
         ];
       };
+      const efBsNormEntryFee = (raw: unknown): number => {
+        const n = Number(raw);
+        return [0, 5, 25].includes(n) ? n : 0;
+      };
       const efBsDefSkills = (): EfBsSkills => ({ sonar: 1, torpedo: 1, cross: 1 });
       const efBsEmptyState = (): EfBsState => ({
         hostShips: [], guestShips: [], hostShots: [], guestShots: [],
         hostSkills: efBsDefSkills(), guestSkills: efBsDefSkills(),
         hostSonarScans: [], guestSonarScans: [],
         rematchVotes: [], lastEventRu: '', lastEventEn: '',
+        entryFeeUsd: 0, potUsd: 0, payoutSettled: false,
       });
       const efBsNormState = (raw: unknown): EfBsState => {
         const base = efBsEmptyState();
@@ -14509,6 +14854,9 @@ Deno.serve(async (request) => {
           rematchVotes: Array.isArray(r.rematchVotes) ? r.rematchVotes.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [],
           lastEventRu: typeof r.lastEventRu === 'string' ? r.lastEventRu.slice(0, 220) : '',
           lastEventEn: typeof r.lastEventEn === 'string' ? r.lastEventEn.slice(0, 220) : '',
+          entryFeeUsd: efBsNormEntryFee(r.entryFeeUsd),
+          potUsd: Math.max(0, Math.floor(Number(r.potUsd) || 0)),
+          payoutSettled: Boolean(r.payoutSettled),
         };
       };
       const efBsIsSunk = (ship: EfBsShip, shots: EfBsShot[]): boolean => {
@@ -14714,6 +15062,9 @@ Deno.serve(async (request) => {
           const nextTurn = shotRes.allSunk ? null : shotRes.outcome === 'miss' ? oppUid : turnUid;
           const nextWinner = shotRes.allSunk ? turnUid : null;
           const nextEnds = shotRes.allSunk ? null : new Date(nowMs + turnSec * 1000).toISOString();
+          const autoPot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettleAuto = Boolean(shotRes.allSunk && autoPot > 0 && !gs.payoutSettled);
+          if (shouldSettleAuto) nextGs.payoutSettled = true;
           const { data: upd } = await db
             .from('battleship_rooms')
             .update({
@@ -14728,6 +15079,10 @@ Deno.serve(async (request) => {
           if (upd) {
             if (shotRes.allSunk) {
               await efBsAddSysMsg(roomId, `🏆 Победа ${shooterNick}! Все корабли соперника потоплены.`);
+              if (shouldSettleAuto) {
+                await efApplyMinigameCashMutation(turnUid, autoPot, false);
+                await efBsAddSysMsg(roomId, `💰 Банк $${autoPot} зачислен победителю!`);
+              }
             }
             return upd as Record<string, unknown>;
           }
@@ -14774,6 +15129,8 @@ Deno.serve(async (request) => {
           hasPassword: Boolean(room.password_hash),
           status: String(room.status),
           turnSec: Number(room.turn_sec) || 40,
+          entryFeeUsd: efBsNormEntryFee(gs.entryFeeUsd),
+          potUsd: Math.max(0, Math.floor(Number(gs.potUsd) || 0)),
           turnUserId: room.turn_user_id ? Number(room.turn_user_id) : null,
           winnerUserId: room.winner_user_id ? Number(room.winner_user_id) : null,
           phaseEndsAt: room.phase_ends_at ? String(room.phase_ends_at) : null,
@@ -14871,6 +15228,7 @@ Deno.serve(async (request) => {
             hasPassword: Boolean(r.password_hash),
             status: String(r.status),
             turnSec: Number(r.turn_sec) || 40,
+            entryFeeUsd: efBsNormEntryFee(efBsNormState(r.game_state).entryFeeUsd),
             isJoined: Number(r.host_user_id) === userId || Number(r.guest_user_id) === userId,
           }))
           .sort((a, b) => (a.status === 'waiting' ? 0 : 1) - (b.status === 'waiting' ? 0 : 1));
@@ -14894,22 +15252,34 @@ Deno.serve(async (request) => {
         } else {
           await db.from('battleship_rooms').update({ guest_last_seen: nowIso }).eq('id', Number(room.id));
         }
-        const view = await efBsBuildView(Number(room.id), userId);
-        return json({ ok: true, room: view }, 200, origin);
+        const [view, myEconomy] = await Promise.all([
+          efBsBuildView(Number(room.id), userId),
+          efMinigameCashSnap(userId),
+        ]);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
       }
 
       if (action === 'battleship/rooms/create' && request.method === 'POST') {
         const body = await readBody(request, 4_000);
         const me = await efBsLoadIdentity(userId);
 
-        await db.from('battleship_rooms').delete().eq('host_user_id', userId).eq('status', 'waiting');
         const title = efBsSanitizeTitle(body?.title) || 'Морской бой';
         const isPublic = body?.isPublic === false ? false : true;
         const tRaw = Number(body?.turnSec);
         const turnSec = [25, 40, 60].includes(tRaw) ? tRaw : 40;
+        const entryFeeUsd = efBsNormEntryFee(body?.entryFeeUsd);
+        if (entryFeeUsd > 0) {
+          const snap = await efMinigameCashSnap(userId);
+          if (snap.balance < entryFeeUsd) {
+            return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+          }
+        }
+        await db.from('battleship_rooms').delete().eq('host_user_id', userId).eq('status', 'waiting');
         const pwHash = typeof body?.password === 'string' && body.password.trim()
           ? await efBsHashPw(body.password)
           : '';
+        const initGs = efBsEmptyState();
+        initGs.entryFeeUsd = entryFeeUsd;
 
         let roomId: number | null = null;
         let lastErr: unknown = null;
@@ -14927,7 +15297,7 @@ Deno.serve(async (request) => {
               password_hash: pwHash,
               status: 'waiting',
               turn_sec: turnSec,
-              game_state: efBsEmptyState(),
+              game_state: initGs,
             })
             .select('id')
             .single();
@@ -14941,7 +15311,10 @@ Deno.serve(async (request) => {
           console.error('[battleship/rooms/create]', lastErr);
           return json({ ok: false, error: 'create_failed' }, 500, origin);
         }
-        await efBsAddSysMsg(roomId, `⚓ ${me.nick} создал стол «${title}». Ждём соперника!`);
+        await efBsAddSysMsg(
+          roomId,
+          `⚓ ${me.nick} создал стол «${title}»${entryFeeUsd > 0 ? ` · ставка $${entryFeeUsd}` : ''}. Ждём соперника!`
+        );
         const view = await efBsBuildView(roomId, userId);
         return json({ ok: true, room: view }, 200, origin);
       }
@@ -14970,8 +15343,20 @@ Deno.serve(async (request) => {
         const nowIso = new Date().toISOString();
         const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
         const gs = efBsNormState(room.game_state);
-        gs.lastEventRu = `🚢 ${me.nick} присоединился! Расставьте свои 10 кораблей (${BS_PLACE_SEC}с).`;
-        gs.lastEventEn = `🚢 ${me.nick} joined! Place your 10 ships (${BS_PLACE_SEC}s).`;
+        const fee = efBsNormEntryFee(gs.entryFeeUsd);
+        if (fee > 0) {
+          const dGuest = await efApplyMinigameCashMutation(userId, -fee, true);
+          if (!dGuest.ok) return json({ ok: false, error: 'insufficient_balance' }, 400, origin);
+          const dHost = await efApplyMinigameCashMutation(Number(room.host_user_id), -fee, true);
+          if (!dHost.ok) {
+            await efApplyMinigameCashMutation(userId, fee, false);
+            return json({ ok: false, error: 'host_insufficient_balance' }, 400, origin);
+          }
+          gs.potUsd = fee * 2;
+          gs.payoutSettled = false;
+        }
+        gs.lastEventRu = `🚢 ${me.nick} присоединился${fee > 0 ? ` (банк $${fee * 2})` : ''}! Расставьте свои 10 кораблей (${BS_PLACE_SEC}с).`;
+        gs.lastEventEn = `🚢 ${me.nick} joined${fee > 0 ? ` (pot $${fee * 2})` : ''}! Place your 10 ships (${BS_PLACE_SEC}s).`;
 
         const { data: upd } = await db
           .from('battleship_rooms')
@@ -14992,7 +15377,13 @@ Deno.serve(async (request) => {
           .is('guest_user_id', null)
           .select('id')
           .maybeSingle();
-        if (!upd) return json({ ok: false, error: 'room_full' }, 400, origin);
+        if (!upd) {
+          if (fee > 0) {
+            await efApplyMinigameCashMutation(userId, fee, false);
+            await efApplyMinigameCashMutation(Number(room.host_user_id), fee, false);
+          }
+          return json({ ok: false, error: 'room_full' }, 400, origin);
+        }
 
         await efBsAddSysMsg(Number(room.id), gs.lastEventRu);
         void notifyPlayerViaTelegramBot(
@@ -15000,8 +15391,11 @@ Deno.serve(async (request) => {
           `⚓ ${me.nick} принял вызов в Морской бой («${String(room.title || '')}»)! Пора расставить флот.`,
           '⚓ Открыть Морской бой'
         );
-        const view = await efBsBuildView(Number(room.id), userId);
-        return json({ ok: true, room: view }, 200, origin);
+        const [view, myEconomy] = await Promise.all([
+          efBsBuildView(Number(room.id), userId),
+          efMinigameCashSnap(userId),
+        ]);
+        return json({ ok: true, room: view, myEconomy }, 200, origin);
       }
 
       if (action === 'battleship/rooms/leave' && request.method === 'POST') {
@@ -15026,31 +15420,46 @@ Deno.serve(async (request) => {
           const leaverNick = isHost ? String(room.host_nick) : String(room.guest_nick);
           const oppNick = isHost ? String(room.guest_nick) : String(room.host_nick);
           const gs = efBsNormState(room.game_state);
+          const forfeitPot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettle = forfeitPot > 0 && !gs.payoutSettled;
+          if (shouldSettle) gs.payoutSettled = true;
           gs.lastEventRu = `🏳️ ${leaverNick} покинул бой — победа присуждена ${oppNick}!`;
           gs.lastEventEn = `🏳️ ${leaverNick} left the battle — ${oppNick} wins!`;
-          await db
+          const { data: claimed } = await db
             .from('battleship_rooms')
             .update({
               status: 'finished', winner_user_id: oppUid, turn_user_id: null,
               phase_ends_at: null, game_state: gs, updated_at: new Date().toISOString(),
             })
-            .eq('id', roomId);
-          await efBsAddSysMsg(roomId, gs.lastEventRu);
-          if (String(room.status) === 'playing') {
-            await Promise.all([
-              efIncrementPlayerMinigameStat(oppUid, 'battleship', true),
-              efIncrementPlayerMinigameStat(userId, 'battleship', false),
-            ]);
+            .eq('id', roomId)
+            .in('status', ['playing', 'placing'])
+            .select('id')
+            .maybeSingle();
+          if (claimed) {
+            await efBsAddSysMsg(roomId, gs.lastEventRu);
+            if (shouldSettle) {
+              await efApplyMinigameCashMutation(oppUid, forfeitPot, false);
+              await efBsAddSysMsg(roomId, `💰 Банк $${forfeitPot} зачислен победителю!`);
+            }
+            if (String(room.status) === 'playing') {
+              await Promise.all([
+                efIncrementPlayerMinigameStat(oppUid, 'battleship', true),
+                efIncrementPlayerMinigameStat(userId, 'battleship', false),
+              ]);
+            }
           }
         } else if (isHost) {
           await db.from('battleship_rooms').delete().eq('id', roomId);
         } else {
+          const prevGs = efBsNormState(room.game_state);
+          const resetGs = efBsEmptyState();
+          resetGs.entryFeeUsd = efBsNormEntryFee(prevGs.entryFeeUsd);
           await db
             .from('battleship_rooms')
             .update({
               guest_user_id: null, guest_nick: '', guest_avatar: '', guest_ready: false,
               host_ready: false, status: 'waiting', winner_user_id: null, turn_user_id: null,
-              phase_ends_at: null, game_state: efBsEmptyState(), updated_at: new Date().toISOString(),
+              phase_ends_at: null, game_state: resetGs, updated_at: new Date().toISOString(),
             })
             .eq('id', roomId);
         }
@@ -15165,7 +15574,11 @@ Deno.serve(async (request) => {
           ? null
           : new Date(Date.now() + (Number(room.turn_sec) || 40) * 1000).toISOString();
 
-        await db
+        const firePot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+        const shouldSettleFire = Boolean(shotRes.allSunk && firePot > 0 && !gs.payoutSettled);
+        if (shouldSettleFire) nextGs.payoutSettled = true;
+
+        const { data: fireUpd } = await db
           .from('battleship_rooms')
           .update({
             status: nextStatus, turn_user_id: nextTurn, winner_user_id: nextWinner,
@@ -15173,19 +15586,26 @@ Deno.serve(async (request) => {
           })
           .eq('id', roomId)
           .eq('status', 'playing')
-          .eq('turn_user_id', userId);
-        if (shotRes.allSunk) {
+          .eq('turn_user_id', userId)
+          .select('id')
+          .maybeSingle();
+        if (fireUpd && shotRes.allSunk) {
           await efBsAddSysMsg(roomId, `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          if (shouldSettleFire) {
+            await efApplyMinigameCashMutation(userId, firePot, false);
+            await efBsAddSysMsg(roomId, `💰 Банк $${firePot} зачислен победителю!`);
+          }
           await Promise.all([
             efIncrementPlayerMinigameStat(userId, 'battleship', true),
             efIncrementPlayerMinigameStat(oppUid, 'battleship', false),
           ]);
-        } else if (shotRes.outcome === 'sunk') {
+        } else if (fireUpd && shotRes.outcome === 'sunk') {
           await efBsAddSysMsg(roomId, nextGs.lastEventRu);
         }
 
         const view = await efBsBuildView(roomId, userId);
-        return json({ ok: true, outcome: shotRes.outcome, room: view }, 200, origin);
+        const myEconomy = shotRes.allSunk ? await efMinigameCashSnap(userId) : undefined;
+        return json({ ok: true, outcome: shotRes.outcome, room: view, ...(myEconomy ? { myEconomy } : {}) }, 200, origin);
       }
 
       if (action === 'battleship/rooms/skill' && request.method === 'POST') {
@@ -15279,7 +15699,11 @@ Deno.serve(async (request) => {
         const nextWinner = salvoRes.allSunk ? userId : null;
         const nextEnds = salvoRes.allSunk ? null : new Date(Date.now() + (Number(room.turn_sec) || 40) * 1000).toISOString();
 
-        await db
+        const skillPot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+        const shouldSettleSkill = Boolean(salvoRes.allSunk && skillPot > 0 && !gs.payoutSettled);
+        if (shouldSettleSkill) nextGs.payoutSettled = true;
+
+        const { data: skillUpd } = await db
           .from('battleship_rooms')
           .update({
             status: nextStatus, turn_user_id: nextTurn, winner_user_id: nextWinner,
@@ -15287,18 +15711,25 @@ Deno.serve(async (request) => {
           })
           .eq('id', roomId)
           .eq('status', 'playing')
-          .eq('turn_user_id', userId);
-        if (salvoRes.allSunk) {
+          .eq('turn_user_id', userId)
+          .select('id')
+          .maybeSingle();
+        if (skillUpd && salvoRes.allSunk) {
           await efBsAddSysMsg(roomId, `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          if (shouldSettleSkill) {
+            await efApplyMinigameCashMutation(userId, skillPot, false);
+            await efBsAddSysMsg(roomId, `💰 Банк $${skillPot} зачислен победителю!`);
+          }
           await Promise.all([
             efIncrementPlayerMinigameStat(userId, 'battleship', true),
             efIncrementPlayerMinigameStat(oppUid, 'battleship', false),
           ]);
-        } else if (salvoRes.sunkShips.length > 0) {
+        } else if (skillUpd && salvoRes.sunkShips.length > 0) {
           await efBsAddSysMsg(roomId, nextGs.lastEventRu);
         }
         const view = await efBsBuildView(roomId, userId);
-        return json({ ok: true, outcome: salvoRes.outcome, room: view }, 200, origin);
+        const myEconomy = salvoRes.allSunk ? await efMinigameCashSnap(userId) : undefined;
+        return json({ ok: true, outcome: salvoRes.outcome, room: view, ...(myEconomy ? { myEconomy } : {}) }, 200, origin);
       }
 
       if (action === 'battleship/rooms/rematch' && request.method === 'POST') {
@@ -15317,16 +15748,29 @@ Deno.serve(async (request) => {
 
         const roomId = Number(room.id);
         const gs = efBsNormState(room.game_state);
+        const entryFee = efBsNormEntryFee(gs.entryFeeUsd);
         const votes = new Set(gs.rematchVotes);
         votes.add(userId);
         const bothVoted = votes.has(Number(room.host_user_id)) && votes.has(Number(room.guest_user_id));
 
         if (bothVoted) {
           const fresh = efBsEmptyState();
-          fresh.lastEventRu = `🔄 Реванш принят! Расставьте корабли заново (${BS_PLACE_SEC}с).`;
-          fresh.lastEventEn = `🔄 Rematch accepted! Place your fleets again (${BS_PLACE_SEC}s).`;
+          fresh.entryFeeUsd = entryFee;
+          if (entryFee > 0) {
+            const d1 = await efApplyMinigameCashMutation(Number(room.host_user_id), -entryFee, true);
+            if (!d1.ok) return json({ ok: false, error: 'insufficient_balance_for_rematch' }, 400, origin);
+            const d2 = await efApplyMinigameCashMutation(Number(room.guest_user_id), -entryFee, true);
+            if (!d2.ok) {
+              await efApplyMinigameCashMutation(Number(room.host_user_id), entryFee, false);
+              return json({ ok: false, error: 'insufficient_balance_for_rematch' }, 400, origin);
+            }
+            fresh.potUsd = entryFee * 2;
+            fresh.payoutSettled = false;
+          }
+          fresh.lastEventRu = `🔄 Реванш принят${entryFee > 0 ? ` (банк $${entryFee * 2})` : ''}! Расставьте корабли заново (${BS_PLACE_SEC}с).`;
+          fresh.lastEventEn = `🔄 Rematch accepted${entryFee > 0 ? ` (pot $${entryFee * 2})` : ''}! Place your fleets again (${BS_PLACE_SEC}s).`;
           const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
-          await db
+          const { data: claimed } = await db
             .from('battleship_rooms')
             .update({
               status: 'placing', host_ready: false, guest_ready: false,
@@ -15334,7 +15778,16 @@ Deno.serve(async (request) => {
               game_state: fresh, updated_at: new Date().toISOString(),
             })
             .eq('id', roomId)
-            .eq('status', 'finished');
+            .eq('status', 'finished')
+            .select('id')
+            .maybeSingle();
+          if (!claimed) {
+            if (entryFee > 0) {
+              await efApplyMinigameCashMutation(Number(room.host_user_id), entryFee, false);
+              await efApplyMinigameCashMutation(Number(room.guest_user_id), entryFee, false);
+            }
+            return json({ ok: false, error: 'wrong_phase' }, 400, origin);
+          }
           await efBsAddSysMsg(roomId, fresh.lastEventRu);
         } else {
           gs.rematchVotes = Array.from(votes);
@@ -15351,7 +15804,8 @@ Deno.serve(async (request) => {
           );
         }
         const view = await efBsBuildView(roomId, userId);
-        return json({ ok: true, room: view }, 200, origin);
+        const myEconomy = bothVoted && entryFee > 0 ? await efMinigameCashSnap(userId) : undefined;
+        return json({ ok: true, room: view, ...(myEconomy ? { myEconomy } : {}) }, 200, origin);
       }
 
       if (action === 'battleship/rooms/chat' && request.method === 'POST') {
@@ -15409,13 +15863,17 @@ Deno.serve(async (request) => {
         car_coupe: { carClass: 'S', ruName: 'Заряженное купе', topSpeed: 98, cornering: 93, tireSave: 82, wetGrip: 84, defense: 83 },
         car_hyper: { carClass: 'S', ruName: 'Суперкар «Apex»', topSpeed: 102, cornering: 96, tireSave: 79, wetGrip: 82, defense: 80 },
       };
-      const RACE_TRACKS: Record<string, { totalLaps: number; lapLengthM: number; straightWeight: number; cornerWeight: number; wearMul: number; baseRainChance: number }> = {
-        industrial: { totalLaps: 15, lapLengthM: 1000, straightWeight: 0.65, cornerWeight: 0.35, wearMul: 0.85, baseRainChance: 20 },
-        avenue: { totalLaps: 16, lapLengthM: 1000, straightWeight: 0.5, cornerWeight: 0.5, wearMul: 1.0, baseRainChance: 35 },
-        mountain: { totalLaps: 17, lapLengthM: 1000, straightWeight: 0.32, cornerWeight: 0.68, wearMul: 1.25, baseRainChance: 60 },
-        port: { totalLaps: 14, lapLengthM: 1050, straightWeight: 0.42, cornerWeight: 0.58, wearMul: 0.9, baseRainChance: 80 },
-        highway: { totalLaps: 18, lapLengthM: 1100, straightWeight: 0.8, cornerWeight: 0.2, wearMul: 1.12, baseRainChance: 10 },
-        canyon: { totalLaps: 20, lapLengthM: 1050, straightWeight: 0.44, cornerWeight: 0.56, wearMul: 1.32, baseRainChance: 15 },
+      const RACE_TRACKS: Record<string, { ruName: string; totalLaps: number; lapLengthM: number; straightWeight: number; cornerWeight: number; wearMul: number; baseRainChance: number }> = {
+        industrial: { ruName: 'Кольцо Промзоны', totalLaps: 15, lapLengthM: 1000, straightWeight: 0.65, cornerWeight: 0.35, wearMul: 0.85, baseRainChance: 20 },
+        avenue: { ruName: 'Ночной Проспект', totalLaps: 16, lapLengthM: 1000, straightWeight: 0.5, cornerWeight: 0.5, wearMul: 1.0, baseRainChance: 35 },
+        mountain: { ruName: 'Горный Серпантин', totalLaps: 17, lapLengthM: 1000, straightWeight: 0.32, cornerWeight: 0.68, wearMul: 1.25, baseRainChance: 60 },
+        port: { ruName: 'Дождевой Порт', totalLaps: 14, lapLengthM: 1050, straightWeight: 0.42, cornerWeight: 0.58, wearMul: 0.9, baseRainChance: 80 },
+        highway: { ruName: 'Неоновый Автобан', totalLaps: 18, lapLengthM: 1100, straightWeight: 0.8, cornerWeight: 0.2, wearMul: 1.12, baseRainChance: 10 },
+        canyon: { ruName: 'Каньон Эндуранс', totalLaps: 20, lapLengthM: 1050, straightWeight: 0.44, cornerWeight: 0.56, wearMul: 1.32, baseRainChance: 15 },
+        monaco: { ruName: 'Лазурный Квартал', totalLaps: 16, lapLengthM: 950, straightWeight: 0.24, cornerWeight: 0.76, wearMul: 0.95, baseRainChance: 30 },
+        desert: { ruName: 'Дюны Заката', totalLaps: 17, lapLengthM: 1080, straightWeight: 0.62, cornerWeight: 0.38, wearMul: 1.28, baseRainChance: 5 },
+        tokyo: { ruName: 'Токио Экспресс', totalLaps: 16, lapLengthM: 1020, straightWeight: 0.58, cornerWeight: 0.42, wearMul: 1.02, baseRainChance: 50 },
+        nordic: { ruName: 'Северный Лес', totalLaps: 19, lapLengthM: 1060, straightWeight: 0.48, cornerWeight: 0.52, wearMul: 1.18, baseRainChance: 70 },
       };
       const RACE_UPGRADES_CATALOG: Array<{ id: 'aero' | 'cooling' | 'ers' | 'pitcrew'; maxLevel: number; prices: number[] }> = [
         { id: 'aero', maxLevel: 5, prices: [120, 280, 580, 1100, 2000] },
@@ -15475,9 +15933,20 @@ Deno.serve(async (request) => {
         return out;
       };
       const efNormTrack = (raw: unknown) =>
-        raw === 'industrial' || raw === 'avenue' || raw === 'mountain' || raw === 'port' || raw === 'highway' || raw === 'canyon'
+        raw === 'industrial' ||
+        raw === 'avenue' ||
+        raw === 'mountain' ||
+        raw === 'port' ||
+        raw === 'highway' ||
+        raw === 'canyon' ||
+        raw === 'monaco' ||
+        raw === 'desert' ||
+        raw === 'tokyo' ||
+        raw === 'nordic'
           ? raw
           : 'avenue';
+      const efNormWeatherPreset = (raw: unknown) =>
+        raw === 'dry' || raw === 'mixed' || raw === 'wet' || raw === 'auto' ? raw : 'auto';
       const efNormClass = (raw: unknown) => (raw === 'D' || raw === 'B' || raw === 'S' || raw === 'all' ? raw : 'all');
       const efNormMode = (raw: unknown) => (raw === 'practice' ? 'practice' : 'ranked');
       const efNormTire = (raw: unknown) => (raw === 'soft' || raw === 'medium' || raw === 'hard' || raw === 'wet' ? raw : 'medium');
@@ -15502,10 +15971,38 @@ Deno.serve(async (request) => {
         if (carClass === 'S') return 'car_coupe';
         return unlocked[unlocked.length - 1] || 'car_none';
       };
-      const efBuildForecast = (trackId: string, seed: number) => {
+      const efBuildForecast = (trackId: string, seed: number, weatherPreset: string = 'auto') => {
         const track = RACE_TRACKS[trackId] || RACE_TRACKS.avenue;
+        const preset = efNormWeatherPreset(weatherPreset);
+        const w1End = Math.max(4, Math.floor(track.totalLaps / 3));
+        const w2End = Math.max(w1End + 3, Math.floor((track.totalLaps * 2) / 3));
+        if (preset === 'dry') {
+          return [
+            { fromLap: 1, toLap: w1End, weather: 'dry', rainChancePct: 5 },
+            { fromLap: w1End + 1, toLap: w2End, weather: 'dry', rainChancePct: 5 },
+            { fromLap: w2End + 1, toLap: track.totalLaps, weather: 'dry', rainChancePct: 5 },
+          ];
+        }
+        if (preset === 'wet') {
+          return [
+            { fromLap: 1, toLap: w1End, weather: 'rain', rainChancePct: 88 },
+            { fromLap: w1End + 1, toLap: w2End, weather: 'rain', rainChancePct: 92 },
+            { fromLap: w2End + 1, toLap: track.totalLaps, weather: 'rain', rainChancePct: 90 },
+          ];
+        }
         const h = (n: number) => Math.abs((Math.imul(seed + n * 2654435761, 1597334677) >>> 0) % 100);
         const w1 = h(1); const w2 = h(2); const w3 = h(3);
+        if (preset === 'mixed') {
+          const rainInMid = w2 % 2 === 0;
+          const startW = w1 < 45 ? 'cloudy' : 'dry';
+          const midW = rainInMid ? 'rain' : 'cloudy';
+          const lateW = rainInMid ? (w3 < 55 ? 'dry' : 'cloudy') : 'rain';
+          return [
+            { fromLap: 1, toLap: w1End, weather: startW, rainChancePct: startW === 'cloudy' ? 32 : 18 },
+            { fromLap: w1End + 1, toLap: w2End, weather: midW, rainChancePct: midW === 'rain' ? 82 : 42 },
+            { fromLap: w2End + 1, toLap: track.totalLaps, weather: lateW, rainChancePct: lateW === 'rain' ? 86 : lateW === 'cloudy' ? 36 : 16 },
+          ];
+        }
         const midRain = Math.min(92, Math.max(8, Math.round(track.baseRainChance + (w2 % 35) - 12)));
         const lateRain = Math.min(90, Math.max(8, Math.round(track.baseRainChance + (w3 % 30) - 10)));
         const sw = track.baseRainChance >= 72
@@ -15513,8 +16010,6 @@ Deno.serve(async (request) => {
           : (w1 < Math.round(track.baseRainChance * 0.4) ? 'cloudy' : 'dry');
         const mw = midRain >= 52 ? 'rain' : midRain >= 32 ? 'cloudy' : 'dry';
         const lw = lateRain >= 56 ? 'rain' : lateRain >= 35 ? 'cloudy' : 'dry';
-        const w1End = Math.max(4, Math.floor(track.totalLaps / 3));
-        const w2End = Math.max(w1End + 3, Math.floor((track.totalLaps * 2) / 3));
         return [
           { fromLap: 1, toLap: w1End, weather: sw, rainChancePct: sw === 'rain' ? Math.max(60, track.baseRainChance - 10) : sw === 'cloudy' ? 28 : 10 },
           { fromLap: w1End + 1, toLap: w2End, weather: mw, rainChancePct: midRain },
@@ -15617,9 +16112,9 @@ Deno.serve(async (request) => {
           const carMul = (effTop * track.straightWeight + effCorner * track.cornerWeight) / 92;
           const aeroMul = 1 + upg.aero * 0.011;
           let compoundMul = 1.0; let baseWear = 1.58;
-          if (racer.tireCompound === 'soft') { compoundMul = 1.052; baseWear = 2.05; }
+          if (racer.tireCompound === 'soft') { compoundMul = 1.044; baseWear = 2.13; }
           else if (racer.tireCompound === 'medium') { compoundMul = 1.008; baseWear = 1.58; }
-          else if (racer.tireCompound === 'hard') { compoundMul = 0.968; baseWear = 1.12; }
+          else if (racer.tireCompound === 'hard') { compoundMul = 0.986; baseWear = 0.96; }
           else if (racer.tireCompound === 'wet') { compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905; baseWear = next.rainLevel >= 0.3 ? 1.62 : 3.45; }
           if (next.rainLevel >= 0.32 && racer.tireCompound !== 'wet') {
             const wetSave = ((next.carClass === 'all' ? 90 + (car.wetGrip - 90) * 0.7 : car.wetGrip) - 80) * 0.0022;
@@ -16134,11 +16629,13 @@ Deno.serve(async (request) => {
           entryFeeUsd: Number(room.entry_fee_usd) || 0, maxPlayers: Number(room.max_players) || 4,
           phaseEndsAt: room.phase_ends_at, secLeft, tick: Number(gs.tick) || 0,
           tickMs: RACE_TICK_MS, lastTickAtMs: Number(gs.lastTickAtMs) || Date.now(), serverNowMs: Date.now(),
-          weather: gs.weather || 'dry', rainLevel: Number(gs.rainLevel) || 0,
+          weather: gs.weather || 'dry', weatherPreset: efNormWeatherPreset(gs.weatherPreset), rainLevel: Number(gs.rainLevel) || 0,
           forecast: Array.isArray(gs.forecast) ? gs.forecast : [],
           racers, feed: Array.isArray(gs.feed) ? gs.feed : [],
           fastestLapSlot: gs.fastestLapSlot ?? null, fastestLapMs: gs.fastestLapMs ?? null,
           safetyCarTicks: Number(gs.safetyCarTicks) || 0, safetyCarReason: gs.safetyCarReason || null,
+          rematchTrackId: gs.rematchTrackId ? efNormTrack(gs.rematchTrackId) : undefined,
+          rematchWeatherPreset: gs.rematchWeatherPreset ? efNormWeatherPreset(gs.rematchWeatherPreset) : undefined,
           me: me ? {
             userId: viewerUid, slot: me.slot, isHost: Number(room.host_user_id) === viewerUid,
             ready: Boolean(me.ready), carId: me.carId, startTire: me.startTire, perk: me.perk,
@@ -16267,7 +16764,7 @@ Deno.serve(async (request) => {
             id: Number(r.id), code: r.code, title: r.title, hostUserId: Number(r.host_user_id),
             hostNick: r.host_nick, hostAvatar: r.host_avatar,
             trackId: efNormTrack(r.track_id), carClass: efNormClass(r.car_class),
-            mode: efNormMode(r.mode), fillBots: Boolean(r.fill_bots),
+            mode: efNormMode(r.mode), weatherPreset: efNormWeatherPreset(gs.weatherPreset), fillBots: Boolean(r.fill_bots),
             entryFeeUsd: Number(r.entry_fee_usd) || 0, maxPlayers: Number(r.max_players) || 4,
             humanCount: racers.filter((x: any) => !x.isBot).length,
             isPublic: Boolean(r.is_public), hasPassword: Boolean(r.password_hash),
@@ -16297,6 +16794,7 @@ Deno.serve(async (request) => {
         const trackId = efNormTrack(body?.trackId);
         const carClass = efNormClass(body?.carClass);
         const mode = efNormMode(body?.mode);
+        const weatherPreset = efNormWeatherPreset(body?.weatherPreset);
         const quickStart = mode === 'practice' && body?.quickStart === true;
         const fillBots = quickStart ? true : body?.fillBots !== false;
         const isPublic = quickStart ? false : body?.isPublic !== false;
@@ -16306,13 +16804,13 @@ Deno.serve(async (request) => {
           const deb = await efApplyRaceCashMutation(userId, -entryFee, true);
           if (!deb.ok) return json({ ok: false, error: deb.error || 'insufficient_balance' }, 400, origin);
         }
-        const forecast = efBuildForecast(trackId, Math.floor(Math.random() * 1_000_000) + Date.now());
+        const forecast = efBuildForecast(trackId, Math.floor(Math.random() * 1_000_000) + Date.now(), weatherPreset);
         const startCar = efPickCar(eco.highestCarId, eco.highestCarId, carClass);
         const stW = forecast[0]?.weather || 'dry';
         const now = Date.now();
         const gs = {
-          trackId, carClass, mode, fillBots, entryFeeUsd: entryFee, tick: 0, lastTickAtMs: now,
-          weather: stW, rainLevel: stW === 'rain' ? 0.55 : stW === 'cloudy' ? 0.16 : 0, forecast,
+          trackId, carClass, mode, weatherPreset, fillBots, entryFeeUsd: entryFee, tick: 0, lastTickAtMs: now,
+          weather: stW, rainLevel: weatherPreset === 'wet' ? 0.65 : stW === 'rain' ? 0.55 : stW === 'cloudy' ? 0.16 : 0, forecast,
           racers: [{
             slot: 0, userId, isBot: false, nick: eco.displayName, avatar: eco.avatar,
             carId: startCar, carClass: RACE_CAR_SPECS[startCar]?.carClass || 'D',
@@ -16581,6 +17079,17 @@ Deno.serve(async (request) => {
         const { data: room } = await db.from('race_rooms').select('*').eq('code', code).contains('participant_ids', [userId]).maybeSingle();
         if (!room || room.status !== 'finished') return json({ ok: false, error: 'wrong_phase' }, 400, origin);
         const gs = room.game_state || { racers: [], rematchVotes: [] };
+        const isHost = Number(room.host_user_id) === userId;
+        if (isHost && typeof body?.trackId === 'string') {
+          gs.rematchTrackId = efNormTrack(body.trackId);
+        }
+        if (isHost && typeof body?.weatherPreset === 'string') {
+          gs.rematchWeatherPreset = efNormWeatherPreset(body.weatherPreset);
+        }
+        const nextTrackId = gs.rematchTrackId ? efNormTrack(gs.rematchTrackId) : efNormTrack(room.track_id);
+        const rematchPreset = gs.rematchWeatherPreset
+          ? efNormWeatherPreset(gs.rematchWeatherPreset)
+          : efNormWeatherPreset(gs.weatherPreset);
         const votes = new Set(Array.isArray(gs.rematchVotes) ? gs.rematchVotes : []);
         votes.add(userId);
         const humans = (gs.racers || []).filter((r: any) => !r.isBot && r.userId > 0);
@@ -16600,11 +17109,12 @@ Deno.serve(async (request) => {
               charged.push(Number(h.userId));
             }
           }
-          const forecast = efBuildForecast(efNormTrack(room.track_id), Math.floor(Math.random() * 1_000_000) + Date.now());
+          const forecast = efBuildForecast(nextTrackId, Math.floor(Math.random() * 1_000_000) + Date.now(), rematchPreset);
           const stW = forecast[0]?.weather || 'dry';
           const fresh = {
-            ...gs, tick: 0, lastTickAtMs: Date.now(), weather: stW,
-            rainLevel: stW === 'rain' ? 0.55 : stW === 'cloudy' ? 0.16 : 0, forecast,
+            ...gs, trackId: nextTrackId, weatherPreset: rematchPreset, rematchTrackId: undefined, rematchWeatherPreset: undefined,
+            tick: 0, lastTickAtMs: Date.now(), weather: stW,
+            rainLevel: rematchPreset === 'wet' ? 0.65 : stW === 'rain' ? 0.55 : stW === 'cloudy' ? 0.16 : 0, forecast,
             fastestLapSlot: null, fastestLapMs: null, safetyCarTicks: 0, safetyCarReason: null, safetyCarCount: 0, rewardsDistributed: false, rematchVotes: [], feed: [],
             racers: humans.map((h: any, i: number) => ({
               ...h, slot: i, ready: false, position: i + 1, lap: 0, lapDistanceM: 0, totalDistanceM: 0,
@@ -16614,9 +17124,13 @@ Deno.serve(async (request) => {
             })),
           };
           await db.from('race_rooms').update({
-            status: 'setup', phase_ends_at: new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString(),
+            status: 'setup', track_id: nextTrackId, phase_ends_at: new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString(),
             game_state: fresh, updated_at: new Date().toISOString(),
           }).eq('id', Number(room.id));
+          await db.from('race_messages').insert({
+            room_id: Number(room.id), user_id: null, sender_name: 'Пит-Уолл', avatar: '🏁',
+            text: `🔄 Реванш на трассе «${RACE_TRACKS[nextTrackId]?.ruName || nextTrackId}»! Подготовка машин (${RACE_SETUP_SEC} сек).`,
+          });
         } else {
           gs.rematchVotes = Array.from(votes);
           await db.from('race_rooms').update({ game_state: gs, updated_at: new Date().toISOString() }).eq('id', Number(room.id));
@@ -16655,6 +17169,9 @@ Deno.serve(async (request) => {
 
     return json({ error: 'not_found' }, 404, origin);
   } catch (error) {
+    if (isClientAbortError(error, request)) {
+      return json({ error: 'client_aborted' }, 499, origin);
+    }
     console.error('[game-api]', error);
     void notifyAdminsServerError(`${request.method} ${action}`, error);
     return json({ error: 'internal_error' }, 500, origin);

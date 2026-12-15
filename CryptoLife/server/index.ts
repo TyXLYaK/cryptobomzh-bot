@@ -330,7 +330,24 @@ const isAdminUser = (uid: number | null): boolean => {
   return !IS_PRODUCTION && DEV_MODE && uid === 1;
 };
 
+function isClientAbortError(err: unknown, req?: Request): boolean {
+  if (req?.signal?.aborted) return true;
+  if (!err || typeof err !== 'object') {
+    const msg = String(err || '');
+    return /connection was closed|client closed|aborted|broken pipe|ECONNRESET|ECONNABORTED|socket hang up/i.test(msg);
+  }
+  const e = err as { name?: unknown; message?: unknown; code?: unknown };
+  const name = typeof e.name === 'string' ? e.name : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  const code = typeof e.code === 'string' ? e.code : '';
+  if (name === 'AbortError' || code === 'ECONNRESET' || code === 'ECONNABORTED' || code === 'EPIPE') {
+    return true;
+  }
+  return /connection was closed|client closed|aborted|broken pipe|ECONNRESET|ECONNABORTED|socket hang up/i.test(msg);
+}
+
 async function notifyAdminsServerError(routeLabel: string, err: unknown): Promise<void> {
+  if (isClientAbortError(err)) return;
   if (!BOT_TOKEN || ADMIN_USER_IDS.size === 0 || DEV_MODE) return;
   const rawMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err || 'unknown_error');
   const safeMsg = rawMsg.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240);
@@ -638,7 +655,13 @@ function authUserId(req: Request): number | null {
 async function readJson(req: Request, maxBytes: number): Promise<Record<string, unknown> | null> {
   const declaredSize = Number(req.headers.get('content-length') || 0);
   if (declaredSize > maxBytes) return null;
+  if (req.signal?.aborted) {
+    throw new DOMException('The connection was closed.', 'AbortError');
+  }
   const text = await req.text();
+  if (req.signal?.aborted) {
+    throw new DOMException('The connection was closed.', 'AbortError');
+  }
   if (new TextEncoder().encode(text).byteLength > maxBytes) return null;
   try {
     const value = JSON.parse(text);
@@ -7282,6 +7305,9 @@ const server = Bun.serve({
 
       return sendJson({ error: 'not_found' }, 404);
     } catch (err) {
+      if (isClientAbortError(err, req)) {
+        return sendJson({ error: 'client_aborted' }, 499);
+      }
       console.error('[api] error', err);
       void notifyAdminsServerError(`${req.method} ${path}`, err);
       return sendJson({ error: 'internal_error' }, 500);

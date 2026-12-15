@@ -3874,7 +3874,13 @@ async function readSession(request: Request): Promise<number | null> {
 async function readBody(request: Request, limit = maxBodyBytes): Promise<Record<string, unknown> | null> {
   const declaredSize = Number(request.headers.get('content-length') || 0);
   if (declaredSize > limit) return null;
+  if (request.signal?.aborted) {
+    throw new DOMException('The connection was closed.', 'AbortError');
+  }
   const text = await request.text();
+  if (request.signal?.aborted) {
+    throw new DOMException('The connection was closed.', 'AbortError');
+  }
   if (encoder.encode(text).byteLength > limit) return null;
   try {
     const body = JSON.parse(text);
@@ -4725,7 +4731,24 @@ async function notifyPlayerViaTelegramBot(
 
 const efErrorAlertCooldowns = new Map<string, number>();
 
+function isClientAbortError(err: unknown, request?: Request): boolean {
+  if (request?.signal?.aborted) return true;
+  if (!err || typeof err !== 'object') {
+    const msg = String(err || '');
+    return /connection was closed|client closed|aborted|broken pipe|ECONNRESET|ECONNABORTED|socket hang up/i.test(msg);
+  }
+  const e = err as { name?: unknown; message?: unknown; code?: unknown };
+  const name = typeof e.name === 'string' ? e.name : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  const code = typeof e.code === 'string' ? e.code : '';
+  if (name === 'AbortError' || code === 'ECONNRESET' || code === 'ECONNABORTED' || code === 'EPIPE') {
+    return true;
+  }
+  return /connection was closed|client closed|aborted|broken pipe|ECONNRESET|ECONNABORTED|socket hang up/i.test(msg);
+}
+
 async function notifyAdminsServerError(routeLabel: string, err: unknown): Promise<void> {
+  if (isClientAbortError(err)) return;
   if (!botToken || adminUserIds.size === 0) return;
   const rawMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err || 'unknown_error');
   const safeMsg = rawMsg.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240);
@@ -17146,6 +17169,9 @@ Deno.serve(async (request) => {
 
     return json({ error: 'not_found' }, 404, origin);
   } catch (error) {
+    if (isClientAbortError(error, request)) {
+      return json({ error: 'client_aborted' }, 499, origin);
+    }
     console.error('[game-api]', error);
     void notifyAdminsServerError(`${request.method} ${action}`, error);
     return json({ error: 'internal_error' }, 500, origin);

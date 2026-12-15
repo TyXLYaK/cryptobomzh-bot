@@ -59,6 +59,34 @@ function withDefaultSignal(init?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): 
   return init;
 }
 
+let lastApiReachableAt = 0;
+const apiReachableListeners = new Set<() => void>();
+
+export function subscribeApiReachable(listener: () => void): () => void {
+  apiReachableListeners.add(listener);
+  return () => {
+    apiReachableListeners.delete(listener);
+  };
+}
+
+export function getLastApiReachableAt(): number {
+  return lastApiReachableAt;
+}
+
+function noteApiResponseReachable(res: Response): Response {
+  if (res && res.status < 500) {
+    lastApiReachableAt = Date.now();
+    for (const listener of apiReachableListeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+  return res;
+}
+
 export type ServerRegion = 'ru' | 'eu';
 
 function sanitizeSupabaseBaseUrl(raw: string | undefined): string {
@@ -505,13 +533,17 @@ async function fetchWithFailoverTimeout(
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   if (activeServerRegion === 'ru' && RU_SERVER_URL) {
-    return fetch(
-      buildStandaloneEndpoint(RU_SERVER_URL, path),
-      withDefaultSignal(stripApikeyHeader(init))
+    return noteApiResponseReachable(
+      await fetch(
+        buildStandaloneEndpoint(RU_SERVER_URL, path),
+        withDefaultSignal(stripApikeyHeader(init))
+      )
     );
   }
   if (SUPABASE_URLS.length === 0) {
-    return fetch(`${LOCAL_API_ROOT}${path}`, withDefaultSignal(init));
+    return noteApiResponseReachable(
+      await fetch(`${LOCAL_API_ROOT}${path}`, withDefaultSignal(init))
+    );
   }
   const primaryIdx = activeSupabaseUrlIndex;
   const hasFallback = SUPABASE_URLS.length > 1;
@@ -522,7 +554,7 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
       hasFallback
     );
     if (!hasFallback || !isGatewayFailoverStatus(res.status)) {
-      return res;
+      return noteApiResponseReachable(res);
     }
     const altIdx = (primaryIdx + 1) % SUPABASE_URLS.length;
     try {
@@ -534,9 +566,9 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
       if (!isGatewayFailoverStatus(altRes.status)) {
         setActiveSupabaseUrlIndex(altIdx);
       }
-      return altRes;
+      return noteApiResponseReachable(altRes);
     } catch {
-      return res;
+      return noteApiResponseReachable(res);
     }
   } catch (primaryErr) {
     if (!hasFallback) throw primaryErr;
@@ -549,7 +581,32 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
     if (!isGatewayFailoverStatus(altRes.status)) {
       setActiveSupabaseUrlIndex(altIdx);
     }
-    return altRes;
+    return noteApiResponseReachable(altRes);
+  }
+}
+
+export async function probeServerHealth(timeoutMs = 5000): Promise<boolean> {
+  let controller: AbortController | null = null;
+  let timer: number | undefined;
+  try {
+    let signal: AbortSignal | undefined;
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      signal = AbortSignal.timeout(timeoutMs);
+    } else if (typeof AbortController !== 'undefined') {
+      controller = new AbortController();
+      timer = window.setTimeout(() => controller?.abort(), timeoutMs);
+      signal = controller.signal;
+    }
+    const res = await apiFetch('/health', {
+      method: 'GET',
+      cache: 'no-store',
+      ...(signal ? { signal } : {}),
+    });
+    return res.status < 500;
+  } catch {
+    return false;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
   }
 }
 
@@ -1272,7 +1329,7 @@ export function discardPendingSync(): void {
   }
 }
 
-export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<boolean> {
+export async function flushPendingSync(opts?: { keepalive?: boolean; force?: boolean }): Promise<boolean> {
   if (!token) return false;
   if (flushTimer != null) {
     window.clearTimeout(flushTimer);
@@ -1286,7 +1343,8 @@ export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<
     lastFlushAt = Date.now();
     return postSyncPayload(payload, true);
   }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+  const recentlyReachable = Date.now() - lastApiReachableAt < 30_000;
+  if (!opts?.force && !recentlyReachable && typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
   }
   let ok = true;
@@ -1310,7 +1368,8 @@ export async function flushPendingSync(opts?: { keepalive?: boolean }): Promise<
 
 function flush(): void {
   if (!pending || !token) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const recentlyReachable = Date.now() - lastApiReachableAt < 30_000;
+  if (!recentlyReachable && typeof navigator !== 'undefined' && navigator.onLine === false) return;
   // Never start a concurrent /sync POST while one is already in flight; the .finally() hook drains `pending` in order.
   if (inFlightSyncPromise) return;
   const payload = pending;

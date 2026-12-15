@@ -118,6 +118,7 @@ import {
   isRuServerConfigured,
   loginWithGoogleAccessToken,
   notifyGameEvent,
+  probeServerHealth,
   queueSync,
   redeemPromoCode,
   SERVER_REGION_KEY,
@@ -729,9 +730,12 @@ export default function App() {
   }, []);
 
   const handleNetworkReconnected = useCallback(async () => {
-    if (!hasSession()) return true;
-    if (!hasPendingSync()) return true;
-    return flushPendingSync({ keepalive: false });
+    const reachable = await probeServerHealth(5000);
+    if (!reachable) return false;
+    if (hasSession() && hasPendingSync()) {
+      await flushPendingSync({ keepalive: false, force: true });
+    }
+    return true;
   }, []);
 
   const {
