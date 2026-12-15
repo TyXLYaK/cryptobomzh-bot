@@ -3,6 +3,7 @@ import {
   Anchor,
   Bot,
   Check,
+  ChevronDown,
   Clock,
   Copy,
   Crosshair,
@@ -31,6 +32,7 @@ import {
   applyBattleshipSalvo,
   applyBattleshipShot,
   applyBattleshipSonar,
+  BS_ALLOWED_ENTRY_FEE,
   BS_ALLOWED_TURN_SEC,
   BS_COL_LABELS_EN,
   BS_COL_LABELS_RU,
@@ -67,6 +69,7 @@ import {
   rematchBattleshipRemote,
   sendBattleshipChatRemote,
   useBattleshipSkillRemote,
+  type MinigameCashSync,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
@@ -80,6 +83,7 @@ export interface BattleshipPanelProps {
   pendingRoomCode?: string | null;
   onClearPendingCode?: () => void;
   onMatchFinished?: (mode: 'pvp' | 'bot', won: boolean) => void;
+  onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -141,6 +145,18 @@ function mapBsError(code: string | undefined, isEn: boolean): string {
       return isEn ? 'Skill already used in this duel.' : 'Навык уже использован в этом бою.';
     case 'invalid_skill':
       return isEn ? 'Unknown tactical skill.' : 'Неизвестный навык.';
+    case 'insufficient_balance':
+      return isEn
+        ? 'Not enough cash for this table stake.'
+        : 'Недостаточно средств на балансе для ставки этого стола.';
+    case 'host_insufficient_balance':
+      return isEn
+        ? 'Host no longer has enough cash for this stake.'
+        : 'У создателя стола недостаточно средств для ставки.';
+    case 'insufficient_balance_for_rematch':
+      return isEn
+        ? 'One of the players lacks cash for a staked rematch.'
+        : 'У одного из игроков не хватает средств на реванш со ставкой.';
     case 'invalid_fleet_count':
     case 'invalid_fleet_composition':
     case 'invalid_ship_placement':
@@ -203,6 +219,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
   pendingRoomCode = null,
   onClearPendingCode,
   onMatchFinished,
+  onSyncCashEconomy,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -217,12 +234,14 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createAdvancedOpen, setCreateAdvancedOpen] = useState(false);
 
   // Create form state
   const [createTitle, setCreateTitle] = useState(isEn ? 'Naval Duel' : 'Морской бой');
   const [createIsPublic, setCreateIsPublic] = useState(true);
   const [createPassword, setCreatePassword] = useState('');
   const [createTurnSec, setCreateTurnSec] = useState<number>(40);
+  const [createEntryFee, setCreateEntryFee] = useState<number>(0);
   const [submittingCreate, setSubmittingCreate] = useState(false);
 
   // Join by code / password state
@@ -305,6 +324,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       if (res.ok && res.room) {
         setRoom(res.room);
         setDisplaySecLeft(res.room.secLeft);
+        if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       } else if (res.error === 'not_in_room' || res.error === 'room_not_found' || res.error === 'not_found') {
         setRoom(null);
         setMyRoomCode(null);
@@ -782,10 +802,12 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       isPublic: createIsPublic,
       password: createPassword.trim(),
       turnSec: createTurnSec,
+      entryFeeUsd: createEntryFee,
     });
     setSubmittingCreate(false);
     if (res.ok && res.room) {
       playSfx('work');
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setBotMatch(null);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
@@ -810,6 +832,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     setJoiningCode(null);
     if (res.ok && res.room) {
       playSfx('nav');
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setBotMatch(null);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
@@ -839,6 +862,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         const res = await joinBattleshipRoomRemote(rejoined.code, '');
         if (res.ok && res.room) {
           playSfx('nav');
+          if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
           setBotMatch(null);
           setRoom(res.room);
           setDisplaySecLeft(res.room.secLeft);
@@ -851,7 +875,11 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       }
 
       const candidate = latest.find(
-        (rm) => rm.status === 'waiting' && !rm.hasPassword && !rm.guestUserId
+        (rm) =>
+          rm.status === 'waiting' &&
+          !rm.hasPassword &&
+          !rm.guestUserId &&
+          (rm.entryFeeUsd || 0) <= state.balance
       );
       if (candidate) {
         const res = await joinBattleshipRoomRemote(candidate.code, '');
@@ -975,6 +1003,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         }
         setRoom(res.room);
         setDisplaySecLeft(res.room.secLeft);
+        if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       } else {
         notify(mapBsError(res.error, isEn));
       }
@@ -989,6 +1018,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       playSfx(res.outcome === 'miss' ? 'splash' : 'explosion');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
     } else {
       notify(mapBsError(res.error, isEn));
     }
@@ -1003,6 +1033,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       playSfx('toggle');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       if (res.room.status === 'placing') {
         setDraftShips(generateRandomFleet());
       }
@@ -1144,11 +1175,11 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             </ul>
           </div>
           <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-1">
-            <div className="font-bold text-indigo-300">{isEn ? 'PvP & Solo Bot · No Bets' : 'Онлайн, Бот и статистика'}</div>
+            <div className="font-bold text-indigo-300">{isEn ? 'PvP Stakes & Solo Bot' : 'Ставки PvP и игра с ботом'}</div>
             <p className="text-[11px] leading-relaxed">
               {isEn
-                ? 'Play 1v1 against players (counts toward Admiral achievements & profile wins) or practice anytime against the smart Hunt-and-Target Bot. Zero cash bets.'
-                : 'Играйте 1×1 с игроками (победы идут в профиль и достижения) или тренируйтесь против умного бота в любое время. Ставок на баланс нет.'}
+                ? 'Play 1v1 for free ($0) or optional $5 / $25 stakes (winner takes the 2× pot), or practice anytime against the smart Bot.'
+                : 'Играйте 1×1 бесплатно ($0) или со ставкой $5 / $25 (победитель забирает весь банк ×2), либо тренируйтесь против умного бота.'}
             </p>
           </div>
         </div>
@@ -1843,6 +1874,13 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-lg border text-[11px] font-bold ${phaseMeta.tone}`}>
                   {phaseMeta.text}
                 </span>
+                {(room.potUsd > 0 || (room.entryFeeUsd || 0) > 0) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/45 text-[11px] font-mono-num font-extrabold text-amber-200">
+                    {room.potUsd > 0
+                      ? `💰 ${isEn ? 'Pot' : 'Банк'} $${room.potUsd}`
+                      : `💵 $${room.entryFeeUsd}`}
+                  </span>
+                )}
                 {room.phaseEndsAt && isMatchActive && (
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono-num text-[11px] font-extrabold ${
@@ -2163,17 +2201,15 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         <div className="sm:hidden pt-2 pb-0.5 bg-[#070a12] flex justify-center">
           <span className="w-10 h-1 rounded-full bg-slate-600/70" />
         </div>
-        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-lg shrink-0">
-              ⚓
-            </div>
+            <span className="text-lg leading-none shrink-0">⚓</span>
             <div className="min-w-0">
-              <div className="font-extrabold text-sm text-white leading-tight truncate">
-                {isEn ? 'New Battleship Table' : 'Новый стол · Морской бой'}
+              <div className="font-extrabold text-[15px] text-white leading-tight truncate">
+                {isEn ? 'New Battleship Duel' : 'Новый стол · Морской бой'}
               </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {isEn ? 'Classic 10×10 naval duel' : 'Классическая дуэль 10×10'}
+              <div className="text-xs text-slate-400 font-mono-num truncate">
+                10×10 · {createEntryFee > 0 ? `$${createEntryFee}` : isEn ? 'Free' : 'Бесплатно'} · {createTurnSec}{secUnit}
               </div>
             </div>
           </div>
@@ -2187,81 +2223,65 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-4 overflow-y-auto custom-scroll">
-          {/* Name & access */}
-          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-3">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
-                {isEn ? 'Table name' : 'Название стола'}
-              </label>
-              <input
-                type="text"
-                maxLength={36}
-                value={createTitle}
-                onChange={(e) => setCreateTitle(e.target.value)}
-                placeholder={isEn ? 'Naval Duel' : 'Морская дуэль'}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-sky-400 outline-none text-xs font-semibold text-white placeholder:text-slate-500 transition"
-              />
+        <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
+          {/* Stake Selector ($0 / $5 / $25) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-300">💵 {isEn ? 'Duel Stake' : 'Ставка на дуэль'}</span>
+              <span className="font-mono-num text-amber-300">
+                {createEntryFee > 0
+                  ? isEn
+                    ? `Winner gets $${createEntryFee * 2}`
+                    : `Победителю $${createEntryFee * 2}`
+                  : isEn
+                    ? 'Friendly ($0)'
+                    : 'Без ставок'}
+              </span>
             </div>
-
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                {isEn ? 'Access mode' : 'Доступ к столу'}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCreateIsPublic(true)}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
-                    createIsPublic
-                      ? 'bg-emerald-500/18 border-emerald-400/55 text-emerald-100'
-                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">{isEn ? 'Public' : 'Открытый'}</div>
-                  <div className="text-[10px] opacity-75">
-                    {isEn ? 'Visible in lobby' : 'Виден всем в лобби'}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreateIsPublic(false)}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
-                    !createIsPublic
-                      ? 'bg-sky-500/18 border-sky-400/55 text-sky-100'
-                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">{isEn ? 'Private' : 'По коду'}</div>
-                  <div className="text-[10px] opacity-75">
-                    {isEn ? 'Invite code only' : 'Только по коду'}
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
-                {isEn ? 'Password (optional)' : 'Пароль (необязательно)'}
-              </label>
-              <input
-                type="text"
-                maxLength={24}
-                value={createPassword}
-                onChange={(e) => setCreatePassword(e.target.value)}
-                placeholder={isEn ? 'No password' : 'Без пароля'}
-                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
-              />
+            <div className="grid grid-cols-3 gap-2">
+              {BS_ALLOWED_ENTRY_FEE.map((fee) => {
+                const active = createEntryFee === fee;
+                const canAfford = state.balance >= fee;
+                return (
+                  <button
+                    key={fee}
+                    type="button"
+                    disabled={!canAfford}
+                    onClick={() => {
+                      playSfx('toggle');
+                      setCreateEntryFee(fee);
+                    }}
+                    className={`min-h-[48px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] disabled:opacity-40 ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
+                        : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-[13px] font-extrabold font-mono-num leading-none">
+                      {fee === 0 ? (isEn ? 'Free' : 'Без $') : `$${fee}`}
+                    </span>
+                    <span className="text-[11px] opacity-80 leading-none">
+                      {fee === 0
+                        ? isEn
+                          ? 'Casual'
+                          : 'Обычный'
+                        : !canAfford
+                          ? isEn
+                            ? 'Low cash'
+                            : 'Мало $'
+                          : `💰 $${fee * 2}`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Turn timer cards */}
-          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                ⏱ {isEn ? 'Turn timer' : 'Таймер хода'}
-              </span>
-              <span className="text-[11px] font-mono-num font-bold text-sky-300">
+          {/* Turn Timer Cards */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-300">⏱ {isEn ? 'Turn timer' : 'Таймер хода'}</span>
+              <span className="font-mono-num text-sky-300">
                 {createTurnSec}{secUnit}
               </span>
             </div>
@@ -2283,21 +2303,106 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                   <button
                     key={s}
                     type="button"
-                    onClick={() => setCreateTurnSec(s)}
-                    className={`min-h-[52px] px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
+                    onClick={() => {
+                      playSfx('toggle');
+                      setCreateTurnSec(s);
+                    }}
+                    className={`min-h-[48px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
                       createTurnSec === s
-                        ? 'bg-sky-500/20 border-sky-400/60 text-sky-100'
-                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                        ? 'bg-sky-500/20 border-sky-400/65 text-sky-100'
+                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <span className="text-sm font-extrabold font-mono-num leading-none">
+                    <span className="text-[13px] font-extrabold font-mono-num leading-none">
                       {s}{secUnit}
                     </span>
-                    <span className="text-[10px] opacity-80 leading-none">{paceLabel}</span>
+                    <span className="text-[11px] opacity-80 leading-none">{paceLabel}</span>
                   </button>
                 );
               })}
             </div>
+          </div>
+
+          {/* Collapsible Extra Settings (Access, Title, Password) */}
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('toggle');
+                setCreateAdvancedOpen((v) => !v);
+              }}
+              className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-extrabold text-slate-200">
+                  {isEn ? 'More options' : 'Доп. настройки'}
+                </span>
+                <span className="text-[11px] text-slate-400 truncate">
+                  {createIsPublic ? (isEn ? 'Public table' : 'Открытый стол') : isEn ? 'Private code' : 'По коду'}
+                </span>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                  createAdvancedOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {createAdvancedOpen && (
+              <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('toggle');
+                      setCreateIsPublic(true);
+                    }}
+                    className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-center transition active:scale-[0.98] ${
+                      createIsPublic
+                        ? 'bg-emerald-500/18 border-emerald-400/55 text-emerald-100'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">{isEn ? 'Public' : 'Открытый'}</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('toggle');
+                      setCreateIsPublic(false);
+                    }}
+                    className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-center transition active:scale-[0.98] ${
+                      !createIsPublic
+                        ? 'bg-sky-500/18 border-sky-400/55 text-sky-100'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">{isEn ? 'Private' : 'По коду'}</div>
+                  </button>
+                </div>
+
+                <div className={createIsPublic ? '' : 'grid grid-cols-2 gap-2'}>
+                  <input
+                    type="text"
+                    maxLength={36}
+                    value={createTitle}
+                    onChange={(e) => setCreateTitle(e.target.value)}
+                    placeholder={isEn ? 'Table name (optional)' : 'Название стола (необяз.)'}
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border border-slate-800 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
+                  />
+                  {!createIsPublic && (
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={createPassword}
+                      onChange={(e) => setCreatePassword(e.target.value)}
+                      placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border border-slate-800 focus:border-sky-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2311,16 +2416,20 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           </button>
           <button
             type="submit"
-            disabled={submittingCreate || !hasOnlineSession}
-            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
+            disabled={submittingCreate || !hasOnlineSession || state.balance < createEntryFee}
+            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-[13px] font-extrabold transition active:scale-[0.98]"
           >
             {submittingCreate
               ? isEn
                 ? 'Creating...'
                 : 'Создаём...'
-              : isEn
-                ? 'Create & Enter'
-                : 'Создать стол'}
+              : createEntryFee > 0
+                ? isEn
+                  ? `Create Duel ($${createEntryFee})`
+                  : `Создать дуэль ($${createEntryFee})`
+                : isEn
+                  ? 'Create Duel ($0)'
+                  : 'Создать стол'}
           </button>
         </div>
       </form>
@@ -2485,9 +2594,14 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                         {rm.hasPassword && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
                         <span className="text-[10px] font-mono-num text-slate-500 shrink-0">#{rm.code}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                      <div className="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
                         <span className="text-slate-300 font-semibold truncate">{rm.hostNick}</span>
                         <span className="font-mono-num shrink-0">{rm.guestUserId ? '2/2' : '1/2'}</span>
+                        {(rm.entryFeeUsd || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200 font-mono-num font-extrabold shrink-0">
+                            💵 ${rm.entryFeeUsd}
+                          </span>
+                        )}
                         <span className="font-mono-num shrink-0">
                           {rm.turnSec}{secUnit}
                         </span>

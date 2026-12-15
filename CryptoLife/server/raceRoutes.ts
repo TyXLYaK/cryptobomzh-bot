@@ -14,6 +14,7 @@ import {
   normalizeRacePerk,
   normalizeRaceTrackId,
   normalizeRaceUpgrades,
+  normalizeRaceWeatherPreset,
   normalizeTireCompound,
   pickAllowedCarForPlayer,
   populateBotsAndStartRace,
@@ -92,7 +93,7 @@ function todayUtcStr(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function applyRaceCashMutation(
+export async function applyRaceCashMutation(
   targetUserId: number,
   balanceDelta: number,
   requireSufficient: boolean,
@@ -495,6 +496,7 @@ async function buildRaceRoomView(roomId: number, viewerUserId: number): Promise<
     lastTickAtMs: gs.lastTickAtMs,
     serverNowMs: Date.now(),
     weather: gs.weather,
+    weatherPreset: normalizeRaceWeatherPreset(gs.weatherPreset),
     rainLevel: gs.rainLevel,
     forecast: gs.forecast,
     racers: gs.racers,
@@ -503,6 +505,8 @@ async function buildRaceRoomView(roomId: number, viewerUserId: number): Promise<
     fastestLapMs: gs.fastestLapMs ?? null,
     safetyCarTicks: gs.safetyCarTicks || 0,
     safetyCarReason: gs.safetyCarReason || null,
+    rematchTrackId: gs.rematchTrackId ? normalizeRaceTrackId(gs.rematchTrackId) : undefined,
+    rematchWeatherPreset: gs.rematchWeatherPreset ? normalizeRaceWeatherPreset(gs.rematchWeatherPreset) : undefined,
     me: meRacer
       ? {
           userId: viewerUserId,
@@ -768,6 +772,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         trackId: normalizeRaceTrackId(r.track_id),
         carClass: normalizeRaceCarClass(r.car_class),
         mode: normalizeRaceMode(r.mode),
+        weatherPreset: normalizeRaceWeatherPreset(gs.weatherPreset),
         fillBots: Boolean(r.fill_bots),
         entryFeeUsd: Number(r.entry_fee_usd) || 0,
         maxPlayers: Number(r.max_players) || 4,
@@ -809,6 +814,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
     const trackId = normalizeRaceTrackId(body.trackId);
     const carClass = normalizeRaceCarClass(body.carClass);
     const mode = normalizeRaceMode(body.mode);
+    const weatherPreset = normalizeRaceWeatherPreset(body.weatherPreset);
     const fillBots = mode === 'practice' && body.quickStart === true ? true : body.fillBots !== false;
     const isPublic = mode === 'practice' && body.quickStart === true ? false : body.isPublic !== false;
     const quickStart = mode === 'practice' && body.quickStart === true;
@@ -847,6 +853,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         trackId,
         carClass,
         mode,
+        weatherPreset,
         fillBots,
         hostUserId: uid,
         hostNick: nick,
@@ -1343,6 +1350,20 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
       if (room.status !== 'finished') return { ok: false as const, error: 'wrong_phase', status: 400 };
 
       const gs = normalizeServerState(room.game_state);
+      const isHost = Number(room.host_user_id) === uid;
+      if (isHost && typeof body?.trackId === 'string') {
+        gs.rematchTrackId = normalizeRaceTrackId(body.trackId);
+      }
+      if (isHost && typeof body?.weatherPreset === 'string') {
+        gs.rematchWeatherPreset = normalizeRaceWeatherPreset(body.weatherPreset);
+      }
+      const nextTrackId = gs.rematchTrackId
+        ? normalizeRaceTrackId(gs.rematchTrackId)
+        : normalizeRaceTrackId(room.track_id);
+      const nextWeatherPreset = gs.rematchWeatherPreset
+        ? normalizeRaceWeatherPreset(gs.rematchWeatherPreset)
+        : normalizeRaceWeatherPreset(gs.weatherPreset);
+
       const votes = new Set(gs.rematchVotes);
       votes.add(uid);
       const humans = gs.racers.filter((r) => !r.isBot && r.userId);
@@ -1369,9 +1390,10 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         }
         const hostRacer = humans[0];
         const fresh = createInitialRaceState({
-          trackId: normalizeRaceTrackId(room.track_id),
+          trackId: nextTrackId,
           carClass: normalizeRaceCarClass(room.car_class),
           mode: normalizeRaceMode(room.mode),
+          weatherPreset: nextWeatherPreset,
           fillBots: Boolean(room.fill_bots),
           hostUserId: Number(room.host_user_id),
           hostNick: hostRacer?.nick || room.host_nick,
@@ -1409,11 +1431,12 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
         const setupEnds = new Date(Date.now() + RACE_SETUP_SEC * 1000).toISOString();
         await tx.query(
           `update race_rooms
-           set status = 'setup', phase_ends_at = $2, game_state = $3::jsonb, updated_at = now()
+           set status = 'setup', track_id = $4, phase_ends_at = $2, game_state = $3::jsonb, updated_at = now()
            where id = $1`,
-          [Number(room.id), setupEnds, JSON.stringify(fresh)]
+          [Number(room.id), setupEnds, JSON.stringify(fresh), nextTrackId]
         );
-        await addRaceSysMsg(Number(room.id), `🔄 Реванш! Подготовка машин (${RACE_SETUP_SEC} сек).`, tx);
+        const trackLabel = RACE_TRACKS[nextTrackId]?.ruName || nextTrackId;
+        await addRaceSysMsg(Number(room.id), `🔄 Реванш на трассе «${trackLabel}»! Подготовка машин (${RACE_SETUP_SEC} сек).`, tx);
       } else {
         gs.rematchVotes = Array.from(votes);
         await tx.query(`update race_rooms set game_state = $2::jsonb, updated_at = now() where id = $1`, [

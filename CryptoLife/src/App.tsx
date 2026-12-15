@@ -4272,6 +4272,21 @@ export default function App() {
                       };
                     });
                   }}
+                  onSyncCashEconomy={(eco) => {
+                    updateAndSave((s) => {
+                      const curRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
+                      if (eco.adminRevision <= curRev && eco.balance === s.balance) return s;
+                      const revUp = eco.adminRevision > curRev;
+                      const revDelta = revUp ? Math.max(0, Math.floor(eco.adminRevision) - curRev) : 0;
+                      const alignedSaveSeq = Math.max(0, Math.floor(Number(s.saveSeq) || 0)) + revDelta;
+                      return {
+                        ...s,
+                        balance: eco.balance,
+                        adminRevision: revUp ? eco.adminRevision : s.adminRevision,
+                        saveSeq: alignedSaveSeq,
+                      };
+                    });
+                  }}
                   onRecordMinigameResult={(game, won) => {
                     const prevRewards = stateRef.current.stats.minigameStreakRewards || 0;
                     const res = dispatch({

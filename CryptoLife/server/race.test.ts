@@ -236,11 +236,15 @@ describe('Crypto Grand Prix racing engine', () => {
     expect(getRaceRankTitle(1700).en).toBe('Grand Prix Legend');
   });
 
-  test('all 6 tracks and 8 cars with defense stats are valid', () => {
-    expect(RACE_TRACK_ORDER.length).toBe(6);
+  test('all 10 tracks and 8 cars with defense stats are valid', () => {
+    expect(RACE_TRACK_ORDER.length).toBe(10);
+    for (const tid of ['monaco', 'desert', 'tokyo', 'nordic'] as const) {
+      expect(RACE_TRACK_ORDER).toContain(tid);
+    }
     for (const tid of RACE_TRACK_ORDER) {
       const tr = RACE_TRACKS[tid];
       expect(tr.totalLaps).toBeGreaterThanOrEqual(14);
+      expect(tr.straightWeight + tr.cornerWeight).toBeCloseTo(1, 5);
       const p0 = interpolateTrackPoint(tr.svgPoints, 0);
       const poseMid = interpolateTrackPose(tr.svgPoints, 0.37);
       expect(p0.x).toBe(tr.svgPoints[0][0]);
@@ -256,6 +260,101 @@ describe('Crypto Grand Prix racing engine', () => {
       expect(spec.defense).toBeGreaterThanOrEqual(78);
       expect(spec.defense).toBeLessThanOrEqual(96);
     }
+  });
+
+  test('weather presets (dry, mixed, wet) control rain forecast and starting conditions', () => {
+    const dryState = createInitialRaceState({
+      trackId: 'port', // normally 80% rain
+      carClass: 'all',
+      mode: 'practice',
+      weatherPreset: 'dry',
+      fillBots: true,
+      hostUserId: 501,
+      hostNick: 'Солнце',
+      hostAvatar: '☀️',
+      hostHighestCarId: 'car_sedan',
+      hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+    });
+    expect(dryState.weatherPreset).toBe('dry');
+    expect(dryState.weather).toBe('dry');
+    expect(dryState.rainLevel).toBe(0);
+    expect(dryState.forecast.every((w) => w.weather === 'dry')).toBe(true);
+
+    const wetState = createInitialRaceState({
+      trackId: 'desert', // normally 5% rain
+      carClass: 'all',
+      mode: 'practice',
+      weatherPreset: 'wet',
+      fillBots: true,
+      hostUserId: 502,
+      hostNick: 'Ливень',
+      hostAvatar: '🌧️',
+      hostHighestCarId: 'car_sedan',
+      hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+    });
+    expect(wetState.weatherPreset).toBe('wet');
+    expect(wetState.weather).toBe('rain');
+    expect(wetState.rainLevel).toBeGreaterThanOrEqual(0.6);
+    expect(wetState.racers[0]?.startTire).toBe('wet');
+    expect(wetState.forecast.every((w) => w.weather === 'rain')).toBe(true);
+
+    for (let s = 1; s <= 10; s++) {
+      const mixed = buildTrackForecast('desert', s * 997, 'mixed');
+      expect(mixed[0]?.weather).not.toBe('rain');
+      expect(mixed.some((w) => w.weather === 'rain')).toBe(true);
+    }
+  });
+
+  test('rebalanced Soft vs Hard tyres keep Hard competitive with far lower wear', () => {
+    const base = createInitialRaceState({
+      trackId: 'desert',
+      carClass: 'B',
+      mode: 'practice',
+      weatherPreset: 'dry',
+      fillBots: true,
+      hostUserId: 601,
+      hostNick: 'Тестер',
+      hostAvatar: '🏎️',
+      hostHighestCarId: 'car_sedan',
+      hostUpgrades: { aero: 0, cooling: 0, ers: 0, pitcrew: 0 },
+    });
+    const started = populateBotsAndStartRace(base, 1_500_000);
+    for (let i = 0; i < 3; i++) {
+      started.racers[i].isBot = false;
+      started.racers[i].carId = 'car_sedan';
+      started.racers[i].perk = 'fast_pit';
+      started.racers[i].pace = 'balanced';
+      started.racers[i].ers = 0;
+    }
+    started.racers[0].tireCompound = 'soft';
+    started.racers[1].tireCompound = 'medium';
+    started.racers[2].tireCompound = 'hard';
+    // Separate cars slightly so slipstream does not skew pure compound comparison
+    started.racers[0].totalDistanceM = 300;
+    started.racers[0].lapDistanceM = 300;
+    started.racers[1].totalDistanceM = 180;
+    started.racers[1].lapDistanceM = 180;
+    started.racers[2].totalDistanceM = 60;
+    started.racers[2].lapDistanceM = 60;
+
+    let cur = started;
+    for (let t = 1; t <= 12; t++) {
+      cur = stepRaceOneTick(cur, 1_500_000 + t * RACE_TICK_MS).state;
+    }
+    const soft = cur.racers.find((r) => r.slot === 0)!;
+    const med = cur.racers.find((r) => r.slot === 1)!;
+    const hard = cur.racers.find((r) => r.slot === 2)!;
+
+    // Soft (1.044 / 2.13) is faster than Medium & Hard, while Hard stays tight (~5.5% gap) with < 50% of Soft wear
+    expect(soft.lastSpeedMs).toBeGreaterThan(med.lastSpeedMs);
+    expect(med.lastSpeedMs).toBeGreaterThan(hard.lastSpeedMs);
+    expect(hard.lastSpeedMs / soft.lastSpeedMs).toBeGreaterThan(0.93);
+    expect(soft.lastSpeedMs / med.lastSpeedMs).toBeGreaterThan(1.02);
+
+    // Hard loses less than half as much rubber as Soft (0.96 vs 2.13 base wear/tick)
+    const softLoss = 100 - soft.tireWear;
+    const hardLoss = 100 - hard.tireWear;
+    expect(hardLoss).toBeLessThan(softLoss * 0.48);
   });
 
   test('safety car bunches pack without overtaking, pauses ERS/slipstream, and restarts cleanly', () => {

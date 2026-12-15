@@ -20,8 +20,8 @@
 <body>
   <div class="top">
     <div class="row">
-      <a class="btn zip" href="/downloads/cryptobomzh-full-project.zip" download="cryptobomzh-full-project.zip">📦 Полный проект для GitHub (ZIP)</a>
-      <a class="btn zip" href="/downloads/cryptobomzh-sql-migrations.zip" download="cryptobomzh-sql-migrations.zip">🗄️ Все SQL-миграции (ZIP)</a>
+      <a id="zipFullBtn" class="btn zip" href="/downloads/cryptobomzh-full-project.zip" download="cryptobomzh-full-project.zip">📦 Полный проект для GitHub (ZIP)</a>
+      <a id="zipSqlBtn" class="btn zip" href="/downloads/cryptobomzh-sql-migrations.zip" download="cryptobomzh-sql-migrations.zip">🗄️ Все SQL-миграции (ZIP)</a>
       <button id="copyBtn" class="primary" type="button">📋 Скопировать открытый файл</button>
       <a id="downloadCurrentBtn" class="btn" href="/downloads/game-api-index.txt" download="index.ts">⬇️ Скачать файл</a>
     </div>
@@ -51,7 +51,91 @@
     const status = document.getElementById('status');
     const copyBtn = document.getElementById('copyBtn');
     const downloadBtn = document.getElementById('downloadCurrentBtn');
+    const zipFullBtn = document.getElementById('zipFullBtn');
+    const zipSqlBtn = document.getElementById('zipSqlBtn');
     const tabs = Array.from(document.querySelectorAll('.tab'));
+
+    function triggerBlobSave(blob, filename) {
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(objectUrl);
+      }, 4000);
+    }
+
+    async function downloadViaFetch(anchorEl, url, filename) {
+      const originalText = anchorEl.textContent;
+      anchorEl.style.pointerEvents = 'none';
+      status.textContent = 'Начинаю скачивание ' + filename + '...';
+      try {
+        const res = await fetch(url + '?v=' + Date.now(), { credentials: 'include' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (url.endsWith('.zip') && contentType.includes('text/html')) {
+          throw new Error('Сервер вернул HTML (страница прогрева или авторизации), обнови страницу и попробуй ещё раз');
+        }
+        const total = Number(res.headers.get('content-length') || 0);
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let received = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            const mb = (received / 1048576).toFixed(2);
+            if (total > 0) {
+              const pct = Math.min(100, Math.round((received / total) * 100));
+              anchorEl.textContent = '⬇️ ' + pct + '% (' + mb + ' MB)';
+              status.textContent = 'Скачивание ' + filename + ': ' + pct + '% (' + mb + ' / ' + (total / 1048576).toFixed(2) + ' MB)';
+            } else {
+              anchorEl.textContent = '⬇️ ' + mb + ' MB';
+              status.textContent = 'Скачивание ' + filename + ': ' + mb + ' MB...';
+            }
+          }
+          const blob = new Blob(chunks, { type: url.endsWith('.zip') ? 'application/zip' : 'application/octet-stream' });
+          triggerBlobSave(blob, filename);
+          status.textContent = 'Готово! Файл ' + filename + ' (' + (blob.size / 1048576).toFixed(2) + ' MB) отправлен в загрузки браузера.';
+        } else {
+          const blob = await res.blob();
+          triggerBlobSave(blob, filename);
+          status.textContent = 'Готово! Файл ' + filename + ' отправлен в загрузки браузера.';
+        }
+      } catch (err) {
+        status.textContent = 'Не удалось скачать через Blob (' + (err && err.message ? err.message : 'ошибка') + '). Пробую прямую ссылку...';
+        window.location.assign(url);
+      } finally {
+        anchorEl.style.pointerEvents = '';
+        anchorEl.textContent = originalText;
+      }
+    }
+
+    zipFullBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      downloadViaFetch(zipFullBtn, '/downloads/cryptobomzh-full-project.zip', 'cryptobomzh-full-project.zip');
+    });
+
+    zipSqlBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      downloadViaFetch(zipSqlBtn, '/downloads/cryptobomzh-sql-migrations.zip', 'cryptobomzh-sql-migrations.zip');
+    });
+
+    downloadBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (currentText) {
+        triggerBlobSave(new Blob([currentText], { type: 'text/plain;charset=utf-8' }), currentLabel);
+        status.textContent = 'Файл ' + currentLabel + ' сохранён!';
+      } else {
+        downloadViaFetch(downloadBtn, downloadBtn.getAttribute('href'), currentLabel);
+      }
+    });
 
     async function loadFile(url, downloadName) {
       status.textContent = 'Загрузка ' + downloadName + '...';
@@ -59,7 +143,7 @@
       downloadBtn.href = url;
       downloadBtn.setAttribute('download', downloadName);
       try {
-        const res = await fetch(url + '?v=' + Date.now());
+        const res = await fetch(url + '?v=' + Date.now(), { credentials: 'include' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const buf = await res.arrayBuffer();
         currentText = new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/, '');

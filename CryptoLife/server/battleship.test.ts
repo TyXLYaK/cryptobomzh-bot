@@ -12,6 +12,7 @@ import {
   getBattleshipSkillCells,
   getShipCells,
   hashBattleshipPassword,
+  normalizeBattleshipEntryFee,
   parseBattleshipInviteChatText,
   pickBotBattleshipAction,
   pickBotBattleshipShot,
@@ -336,5 +337,58 @@ describe('Battleship 1v1 engine (fleet rules, combat, fog of war, security)', ()
       expect(botAct.y).toBeGreaterThanOrEqual(0);
       expect(botAct.y).toBeLessThan(10);
     }
+  });
+
+  test('normalizes Battleship stakes strictly to $0/$5/$25 and exposes potUsd in sanitized view', () => {
+    expect(normalizeBattleshipEntryFee(0)).toBe(0);
+    expect(normalizeBattleshipEntryFee(5)).toBe(5);
+    expect(normalizeBattleshipEntryFee(25)).toBe(25);
+    expect(normalizeBattleshipEntryFee(500)).toBe(0);
+    expect(normalizeBattleshipEntryFee(-10)).toBe(0);
+
+    const view = buildSanitizedBattleshipView({
+      room: {
+        id: 77,
+        code: 'BET555',
+        title: 'Staked Duel',
+        isPublic: true,
+        hasPassword: false,
+        status: 'playing',
+        turnSec: 40,
+        turnUserId: 101,
+        winnerUserId: null,
+        phaseEndsAt: new Date(Date.now() + 20_000).toISOString(),
+        hostUserId: 101,
+        hostNick: 'Host',
+        hostAvatar: '⚓',
+        hostReady: true,
+        hostLastSeen: new Date().toISOString(),
+        guestUserId: 202,
+        guestNick: 'Guest',
+        guestAvatar: '🚢',
+        guestReady: true,
+        guestLastSeen: new Date().toISOString(),
+        gameState: {
+          hostShips: generateRandomFleet(),
+          guestShips: generateRandomFleet(),
+          hostShots: [],
+          guestShots: [],
+          hostSkills: createDefaultBattleshipSkills(),
+          guestSkills: createDefaultBattleshipSkills(),
+          hostSonarScans: [],
+          guestSonarScans: [],
+          rematchVotes: [],
+          lastEventRu: '',
+          lastEventEn: '',
+          entryFeeUsd: 25,
+          potUsd: 50,
+          payoutSettled: false,
+        },
+      },
+      messages: [],
+      viewerUserId: 101,
+    });
+    expect(view.entryFeeUsd).toBe(25);
+    expect(view.potUsd).toBe(50);
   });
 });

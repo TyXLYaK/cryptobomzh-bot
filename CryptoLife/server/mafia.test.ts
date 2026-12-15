@@ -7,6 +7,7 @@ import {
   evaluateMafiaWinner,
   hashRoomPassword,
   normalizeMafiaConfig,
+  normalizeMafiaEntryFee,
   parseMafiaInviteChatText,
   resolveMafiaDayVote,
   resolveMafiaNight,
@@ -265,5 +266,31 @@ describe('Crypto Mafia engine & strict role/channel isolation', () => {
     expect(parsed).toEqual({ code: 'K7X9P2', body: '🎭 Собираю Крипто-Мафию!' });
     expect(parseMafiaInviteChatText('Обычное сообщение в чат')).toBeNull();
     expect(parseMafiaInviteChatText('[MAFIA_INVITE:bad!] nope')).toBeNull();
+  });
+
+  test('normalizes Mafia stakes strictly to $0/$5/$25 and preserves potUsd across night resolution', () => {
+    expect(normalizeMafiaEntryFee(0)).toBe(0);
+    expect(normalizeMafiaEntryFee(5)).toBe(5);
+    expect(normalizeMafiaEntryFee(25)).toBe(25);
+    expect(normalizeMafiaEntryFee(100)).toBe(0);
+    expect(normalizeMafiaEntryFee(-5)).toBe(0);
+    expect(normalizeMafiaConfig({ entryFeeUsd: 25 }).entryFeeUsd).toBe(25);
+    expect(normalizeMafiaConfig({ entryFeeUsd: 999 }).entryFeeUsd).toBe(0);
+
+    const cfg = normalizeMafiaConfig({ entryFeeUsd: 5 });
+    const players: MafiaPlayerRow[] = [
+      makePlayer(1, 1, 'scammer'),
+      makePlayer(2, 2, 'sheriff'),
+      makePlayer(3, 3, 'doctor'),
+      makePlayer(4, 4, 'citizen'),
+      makePlayer(5, 5, 'citizen'),
+    ];
+    const gs = createEmptyMafiaGameState();
+    gs.potUsd = 25;
+    gs.payoutSettled = false;
+    gs.nightActions = { mafiaVotes: { '1': 4 }, doctorTarget: 2, sheriffTarget: 1 };
+    const nightRes = resolveMafiaNight(1, players, gs, cfg);
+    expect(nightRes.nextState.potUsd).toBe(25);
+    expect(nightRes.nextState.payoutSettled).toBe(false);
   });
 });

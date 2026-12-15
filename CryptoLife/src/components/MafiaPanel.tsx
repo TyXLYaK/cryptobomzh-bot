@@ -35,6 +35,7 @@ import {
   buildMafiaRolePool,
   isMafiaTeamRole,
   MAFIA_ALLOWED_DISCUSS_SEC,
+  MAFIA_ALLOWED_ENTRY_FEE,
   MAFIA_ALLOWED_NIGHT_SEC,
   MAFIA_MIN_PLAYERS,
   MAFIA_ROLES,
@@ -59,6 +60,7 @@ import {
   submitMafiaNightActionRemote,
   submitMafiaVoteRemote,
   toggleMafiaReadyRemote,
+  type MinigameCashSync,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
@@ -72,6 +74,7 @@ export interface MafiaPanelProps {
   pendingRoomCode?: string | null;
   onClearPendingCode?: () => void;
   onMatchFinished?: (won: boolean) => void;
+  onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -138,6 +141,10 @@ function mapMafiaError(code: string | undefined, isEn: boolean): string {
       return isEn
         ? 'Ghost chat is only for eliminated players during a match.'
         : 'Чат призраков доступен только выбывшим во время партии.';
+    case 'insufficient_balance':
+      return isEn
+        ? 'Not enough cash for the table stake.'
+        : 'Недостаточно средств на балансе для ставки стола.';
     case 'rate_limited':
       return isEn ? 'Too fast — wait a moment.' : 'Слишком часто — подождите пару секунд.';
     default:
@@ -187,6 +194,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
   pendingRoomCode = null,
   onClearPendingCode,
   onMatchFinished,
+  onSyncCashEconomy,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -201,14 +209,16 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpTab, setHelpTab] = useState<'roles' | 'rules'>('roles');
   const [createOpen, setCreateOpen] = useState(false);
+  const [createAdvancedOpen, setCreateAdvancedOpen] = useState(false);
 
   // Create room form state
   const [createTitle, setCreateTitle] = useState(isEn ? 'Crypto Mafia' : 'Крипто-Мафия');
   const [createIsPublic, setCreateIsPublic] = useState(true);
   const [createPassword, setCreatePassword] = useState('');
   const [createMaxPlayers, setCreateMaxPlayers] = useState(8);
+  const [createEntryFee, setCreateEntryFee] = useState<number>(0);
   const [createDiscussSec, setCreateDiscussSec] = useState<number>(60);
-  const [createNightSec, setCreateNightSec] = useState<number>(30);
+  const [createNightSec, setCreateNightSec] = useState<number>(25);
   const [createRevealOnDeath, setCreateRevealOnDeath] = useState(true);
   const [submittingCreate, setSubmittingCreate] = useState(false);
 
@@ -282,6 +292,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
       if (res.ok && res.room) {
         setRoom(res.room);
         setDisplaySecLeft(res.room.secLeft);
+        if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       } else if (res.error === 'not_in_room' || res.error === 'room_not_found' || res.error === 'not_found') {
         setRoom(null);
         setMyRoomCode(null);
@@ -408,10 +419,12 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
       discussSec: createDiscussSec,
       nightSec: createNightSec,
       revealRoleOnDeath: createRevealOnDeath,
+      entryFeeUsd: createEntryFee,
     });
     setSubmittingCreate(false);
     if (res.ok && res.room) {
       playSfx('work');
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       setMyRoomCode(res.room.code);
@@ -467,7 +480,13 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
       }
 
       const candidates = latest
-        .filter((rm) => rm.status === 'lobby' && !rm.hasPassword && rm.playerCount < rm.maxPlayers)
+        .filter(
+          (rm) =>
+            rm.status === 'lobby' &&
+            !rm.hasPassword &&
+            rm.playerCount < rm.maxPlayers &&
+            (rm.entryFeeUsd || 0) <= state.balance
+        )
         .sort((a, b) => b.playerCount - a.playerCount);
 
       if (candidates.length > 0) {
@@ -562,6 +581,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     setActionBusy(false);
     if (res.ok && res.room) {
       playSfx('work');
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       setHideRole(false);
@@ -577,6 +597,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     setActionBusy(false);
     if (res.ok && res.room) {
       playSfx('toggle');
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       setChatTab('public');
@@ -592,6 +613,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     setActionBusy(false);
     if (res.ok && res.room) {
       playSfx('work');
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -606,6 +628,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
     setActionBusy(false);
     if (res.ok && res.room) {
       playSfx('work');
+      if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
@@ -932,6 +955,13 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                   ) : null}
                   <span>{phaseMeta.text}</span>
                 </span>
+                {(room.potUsd > 0 || (room.config.entryFeeUsd || 0) > 0) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/45 text-[11px] font-mono-num font-extrabold text-amber-200">
+                    {room.potUsd > 0
+                      ? `💰 ${isEn ? 'Pot' : 'Банк'} $${room.potUsd}`
+                      : `💵 $${room.config.entryFeeUsd}`}
+                  </span>
+                )}
                 {room.phaseEndsAt && room.status !== 'lobby' && room.status !== 'finished' && (
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono-num text-[11px] font-extrabold ${
@@ -1048,6 +1078,11 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                       ? 'Scammers took control of the exchange.'
                       : 'Скамеры захватили контроль над биржей.'}
                 </p>
+                {room.potUsd > 0 && (
+                  <div className="text-xs font-mono-num font-extrabold text-amber-300 pt-0.5">
+                    💰 {isEn ? `Pot $${room.potUsd} split among winners!` : `Банк $${room.potUsd} разделён между победителями!`}
+                  </div>
+                )}
               </div>
               {room.me.isHost && (
                 <button
@@ -1777,17 +1812,16 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
         <div className="sm:hidden pt-2 pb-0.5 bg-[#070a12] flex justify-center">
           <span className="w-10 h-1 rounded-full bg-slate-600/70" />
         </div>
-        <div className="px-4 py-3.5 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800/90 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-lg shrink-0">
-              🎭
-            </div>
+            <span className="text-lg leading-none shrink-0">🎭</span>
             <div className="min-w-0">
-              <div className="font-extrabold text-sm text-white leading-tight truncate">
+              <div className="font-extrabold text-[15px] text-white leading-tight truncate">
                 {isEn ? 'New Mafia Table' : 'Новый стол · Мафия'}
               </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {isEn ? 'Configure seats, timers and rules' : 'Настрой состав, таймеры и правила'}
+              <div className="text-xs text-slate-400 font-mono-num truncate">
+                {createMaxPlayers} {isEn ? 'seats' : 'мест'} · {createEntryFee > 0 ? `$${createEntryFee}` : isEn ? 'Free' : 'Бесплатно'} ·{' '}
+                {createIsPublic ? (isEn ? 'Public' : 'Открытый') : isEn ? 'Private' : 'По коду'}
               </div>
             </div>
           </div>
@@ -1801,82 +1835,143 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-4 overflow-y-auto custom-scroll">
-          {/* Room title & access */}
-          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-3">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
-                {isEn ? 'Table name' : 'Название стола'}
-              </label>
-              <input
-                type="text"
-                maxLength={40}
-                value={createTitle}
-                onChange={(e) => setCreateTitle(e.target.value)}
-                placeholder={isEn ? 'Crypto Mafia' : 'Крипто-Мафия'}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-rose-400 outline-none text-xs font-semibold text-white placeholder:text-slate-500 transition"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                {isEn ? 'Access mode' : 'Доступ к столу'}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
+        <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll">
+          {/* 3 Clean Quick Presets */}
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                {
+                  id: 'blitz',
+                  icon: '⚡',
+                  ru: 'Блиц',
+                  en: 'Blitz',
+                  sub: '6 · 45с',
+                  enSub: '6 · 45s',
+                  seats: 6,
+                  discuss: 45,
+                  night: 20,
+                  pub: true,
+                },
+                {
+                  id: 'classic',
+                  icon: '🎭',
+                  ru: 'Классика',
+                  en: 'Classic',
+                  sub: '8 · 60с',
+                  enSub: '8 · 60s',
+                  seats: 8,
+                  discuss: 60,
+                  night: 25,
+                  pub: true,
+                },
+                {
+                  id: 'friends',
+                  icon: '🔐',
+                  ru: 'С друзьями',
+                  en: 'Friends',
+                  sub: 'По коду',
+                  enSub: 'Private',
+                  seats: 8,
+                  discuss: 60,
+                  night: 25,
+                  pub: false,
+                },
+              ] as const
+            ).map((p) => {
+              const active =
+                createMaxPlayers === p.seats &&
+                createDiscussSec === p.discuss &&
+                createNightSec === p.night &&
+                createIsPublic === p.pub;
+              return (
                 <button
+                  key={p.id}
                   type="button"
-                  onClick={() => setCreateIsPublic(true)}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
-                    createIsPublic
-                      ? 'bg-emerald-500/18 border-emerald-400/55 text-emerald-100'
-                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                  onClick={() => {
+                    playSfx('toggle');
+                    setCreateMaxPlayers(p.seats);
+                    setCreateDiscussSec(p.discuss);
+                    setCreateNightSec(p.night);
+                    setCreateIsPublic(p.pub);
+                  }}
+                  className={`min-h-[52px] px-2 py-2 rounded-xl border text-center transition active:scale-[0.98] ${
+                    active
+                      ? 'bg-rose-500/18 border-rose-400/65 text-rose-100'
+                      : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <div className="text-xs font-extrabold">{isEn ? 'Public' : 'Открытый'}</div>
-                  <div className="text-[10px] opacity-75">
-                    {isEn ? 'Visible in lobby' : 'Виден всем в лобби'}
+                  <div className="text-xs font-extrabold truncate">
+                    {p.icon} {isEn ? p.en : p.ru}
+                  </div>
+                  <div className="text-[11px] opacity-80 font-mono-num truncate mt-0.5">
+                    {isEn ? p.enSub : p.sub}
                   </div>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setCreateIsPublic(false)}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
-                    !createIsPublic
-                      ? 'bg-purple-500/18 border-purple-400/55 text-purple-100'
-                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">{isEn ? 'Private' : 'По коду'}</div>
-                  <div className="text-[10px] opacity-75">
-                    {isEn ? 'Invite code only' : 'Только по коду'}
-                  </div>
-                </button>
-              </div>
-            </div>
+              );
+            })}
+          </div>
 
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-1.5">
-                {isEn ? 'Password (optional)' : 'Пароль (необязательно)'}
-              </label>
-              <input
-                type="text"
-                maxLength={24}
-                value={createPassword}
-                onChange={(e) => setCreatePassword(e.target.value)}
-                placeholder={isEn ? 'No password' : 'Без пароля'}
-                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0c101b] border border-slate-700/90 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
-              />
+          {/* Entry Stake ($0 / $5 / $25) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-300">💵 {isEn ? 'Table Stake' : 'Ставка с игрока'}</span>
+              <span className="font-mono-num text-amber-300">
+                {createEntryFee > 0
+                  ? isEn
+                    ? `Pot up to $${createEntryFee * createMaxPlayers}`
+                    : `Банк до $${createEntryFee * createMaxPlayers}`
+                  : isEn
+                    ? 'Friendly ($0)'
+                    : 'Без ставок'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {MAFIA_ALLOWED_ENTRY_FEE.map((fee) => {
+                const active = createEntryFee === fee;
+                const canAfford = state.balance >= fee;
+                return (
+                  <button
+                    key={fee}
+                    type="button"
+                    disabled={!canAfford}
+                    onClick={() => {
+                      playSfx('toggle');
+                      setCreateEntryFee(fee);
+                    }}
+                    className={`min-h-[46px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] disabled:opacity-40 ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
+                        : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-[13px] font-extrabold font-mono-num leading-none">
+                      {fee === 0 ? (isEn ? 'Free' : 'Без $') : `$${fee}`}
+                    </span>
+                    <span className="text-[11px] opacity-75 leading-none">
+                      {fee === 0
+                        ? isEn
+                          ? 'Practice'
+                          : 'Обычный'
+                        : !canAfford
+                          ? isEn
+                            ? 'Low cash'
+                            : 'Мало $'
+                          : isEn
+                            ? 'Winners split'
+                            : 'Делят банк'}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Table size */}
-          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                {isEn ? 'Seats' : 'Игроков за столом'}
-              </span>
-              <span className="text-[11px] font-mono-num font-bold text-indigo-300">
-                {createMaxPlayers} {isEn ? 'players' : 'мест'}
+          {/* Table Size */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-300">{isEn ? 'Players' : 'Игроков за столом'}</span>
+              <span className="font-mono-num text-indigo-300">
+                {createMaxPlayers} {isEn ? 'seats' : 'мест'}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -1888,107 +1983,179 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                 <button
                   key={opt.n}
                   type="button"
-                  onClick={() => setCreateMaxPlayers(opt.n)}
-                  className={`min-h-[52px] px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
+                  onClick={() => {
+                    playSfx('toggle');
+                    setCreateMaxPlayers(opt.n);
+                  }}
+                  className={`min-h-[46px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
                     createMaxPlayers === opt.n
-                      ? 'bg-indigo-500/20 border-indigo-400/60 text-indigo-100'
-                      : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-500/20 border-indigo-400/65 text-indigo-100'
+                      : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <span className="text-sm font-extrabold font-mono-num leading-none">{opt.n}</span>
-                  <span className="text-[10px] opacity-80 leading-none">{isEn ? opt.en : opt.ru}</span>
+                  <span className="text-[13px] font-extrabold font-mono-num leading-none">{opt.n}</span>
+                  <span className="text-[11px] opacity-80 leading-none">{isEn ? opt.en : opt.ru}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Phase timers */}
-          <div className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-3.5 space-y-3">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                  ☀️ {isEn ? 'Day discussion' : 'Дневное обсуждение'}
-                </span>
-                <span className="text-[11px] font-mono-num font-bold text-amber-300">
-                  {createDiscussSec}{isEn ? 's' : 'с'}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {MAFIA_ALLOWED_DISCUSS_SEC.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setCreateDiscussSec(s)}
-                    className={`min-h-[42px] rounded-xl border text-xs font-mono-num font-extrabold transition active:scale-[0.98] ${
-                      createDiscussSec === s
-                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {s}{isEn ? 's' : 'с'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                  🌙 {isEn ? 'Night actions' : 'Ночная фаза'}
-                </span>
-                <span className="text-[11px] font-mono-num font-bold text-purple-300">
-                  {createNightSec}{isEn ? 's' : 'с'}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {MAFIA_ALLOWED_NIGHT_SEC.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setCreateNightSec(s)}
-                    className={`min-h-[42px] rounded-xl border text-xs font-mono-num font-extrabold transition active:scale-[0.98] ${
-                      createNightSec === s
-                        ? 'bg-purple-500/20 border-purple-400/60 text-purple-100'
-                        : 'bg-[#0c101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {s}{isEn ? 's' : 'с'}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Custom toggle switch for role reveal */}
-          <button
-            type="button"
-            role="switch"
-            aria-checked={createRevealOnDeath}
-            onClick={() => setCreateRevealOnDeath((v) => !v)}
-            className="w-full flex items-center justify-between gap-3 rounded-2xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700 px-3.5 py-3 text-left transition"
-          >
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white leading-snug">
-                {isEn ? 'Reveal role on elimination' : 'Раскрывать роль при выбытии'}
-              </div>
-              <div className="text-[11px] text-slate-400 leading-snug">
-                {createRevealOnDeath
-                  ? isEn
-                    ? 'Everyone sees eliminated player’s role'
-                    : 'Все увидят роль выбывшего игрока'
-                  : isEn
-                    ? 'Roles stay hidden until game over'
-                    : 'Роли скрыты до конца партии'}
-              </div>
-            </div>
-            <span
-              className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
-                createRevealOnDeath ? 'bg-rose-500 justify-end' : 'bg-slate-700 justify-start'
-              }`}
+          {/* Collapsible Extra Settings (Timers, Access, Role Reveal, Title, Password) */}
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/90 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('toggle');
+                setCreateAdvancedOpen((v) => !v);
+              }}
+              className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition"
             >
-              <span className="w-5 h-5 rounded-full bg-white shadow" />
-            </span>
-          </button>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-extrabold text-slate-200">
+                  {isEn ? 'More options' : 'Доп. настройки'}
+                </span>
+                <span className="text-[11px] text-slate-400 font-mono-num truncate">
+                  {createDiscussSec}/{createNightSec}{isEn ? 's' : 'с'} ·{' '}
+                  {createIsPublic ? (isEn ? 'Public' : 'Открытый') : isEn ? 'Private' : 'По коду'}
+                </span>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                  createAdvancedOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {createAdvancedOpen && (
+              <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold text-slate-400">
+                      ☀️ {isEn ? 'Day (sec)' : 'День (сек)'}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0c101b] border border-slate-800">
+                      {MAFIA_ALLOWED_DISCUSS_SEC.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            playSfx('toggle');
+                            setCreateDiscussSec(s);
+                          }}
+                          className={`min-h-[34px] rounded-lg border text-xs font-mono-num font-extrabold transition ${
+                            createDiscussSec === s
+                              ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
+                              : 'border-transparent text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold text-slate-400">
+                      🌙 {isEn ? 'Night (sec)' : 'Ночь (сек)'}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0c101b] border border-slate-800">
+                      {MAFIA_ALLOWED_NIGHT_SEC.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            playSfx('toggle');
+                            setCreateNightSec(s);
+                          }}
+                          className={`min-h-[34px] rounded-lg border text-xs font-mono-num font-extrabold transition ${
+                            createNightSec === s
+                              ? 'bg-purple-500/20 border-purple-400/60 text-purple-100'
+                              : 'border-transparent text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={createIsPublic}
+                    onClick={() => {
+                      playSfx('toggle');
+                      setCreateIsPublic((v) => !v);
+                    }}
+                    className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                      createIsPublic
+                        ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
+                        : 'bg-[#0c101b] border-purple-400/45 text-purple-100'
+                    }`}
+                  >
+                    <span className="text-xs font-bold truncate">
+                      {createIsPublic ? (isEn ? 'Public' : 'Открытый') : isEn ? 'Private' : 'По коду'}
+                    </span>
+                    <span
+                      className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                        createIsPublic ? 'bg-emerald-500 justify-end' : 'bg-purple-500/70 justify-start'
+                      }`}
+                    >
+                      <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={createRevealOnDeath}
+                    onClick={() => {
+                      playSfx('toggle');
+                      setCreateRevealOnDeath((v) => !v);
+                    }}
+                    className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition ${
+                      createRevealOnDeath
+                        ? 'bg-rose-500/14 border-rose-400/50 text-white'
+                        : 'bg-[#0c101b] border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <span className="text-xs font-bold truncate">
+                      {isEn ? 'Reveal roles' : 'Вскрывать роли'}
+                    </span>
+                    <span
+                      className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                        createRevealOnDeath ? 'bg-rose-500 justify-end' : 'bg-slate-700 justify-start'
+                      }`}
+                    >
+                      <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
+                    </span>
+                  </button>
+                </div>
+
+                <div className={createIsPublic ? '' : 'grid grid-cols-2 gap-2'}>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={createTitle}
+                    onChange={(e) => setCreateTitle(e.target.value)}
+                    placeholder={isEn ? 'Table name (optional)' : 'Название стола (необяз.)'}
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border border-slate-800 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
+                  />
+                  {!createIsPublic && (
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={createPassword}
+                      onChange={(e) => setCreatePassword(e.target.value)}
+                      placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#0c101b] border border-slate-800 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500 transition"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="px-4 py-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
@@ -2001,16 +2168,20 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
           </button>
           <button
             type="submit"
-            disabled={submittingCreate || !hasOnlineSession}
-            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-extrabold transition active:scale-[0.98]"
+            disabled={submittingCreate || !hasOnlineSession || state.balance < createEntryFee}
+            className="flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-[13px] font-extrabold transition active:scale-[0.98]"
           >
             {submittingCreate
               ? isEn
                 ? 'Creating...'
                 : 'Создаём...'
-              : isEn
-                ? 'Create & Enter'
-                : 'Создать стол'}
+              : createEntryFee > 0
+                ? isEn
+                  ? `Create Table ($${createEntryFee})`
+                  : `Создать стол ($${createEntryFee})`
+                : isEn
+                  ? 'Create Table ($0)'
+                  : 'Создать стол'}
           </button>
         </div>
       </form>
@@ -2173,13 +2344,18 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                         {rm.hasPassword && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
                         <span className="text-[10px] font-mono-num text-slate-500 shrink-0">#{rm.code}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-slate-400 flex-wrap">
+                      <div className="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
                         <span>
                           {isEn ? 'Host:' : 'Хост:'} <b className="text-slate-200">{rm.hostNick}</b>
                         </span>
                         <span className="font-mono-num">
                           👥 {rm.playerCount}/{rm.maxPlayers}
                         </span>
+                        {(rm.entryFeeUsd || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200 font-mono-num font-extrabold">
+                            💵 ${rm.entryFeeUsd}
+                          </span>
+                        )}
                         <span className="font-mono-num">
                           ⏱ {rm.discussSec}{secUnit}/{rm.nightSec}{secUnit}
                         </span>

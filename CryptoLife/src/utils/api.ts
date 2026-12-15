@@ -29,6 +29,7 @@ import type {
   RaceTrackId,
   RaceUpgradeId,
   RaceUpgradesMap,
+  RaceWeatherPreset,
 } from '../core/race';
 import type {
   AuthoritativeMarketCandlesResponse,
@@ -3025,9 +3026,15 @@ export interface MafiaRoomsListResponse {
   myRoomCode: string | null;
 }
 
+export interface MinigameCashSync {
+  balance: number;
+  adminRevision: number;
+}
+
 export interface MafiaMutationResponse {
   ok: boolean;
   room?: MafiaRoomView;
+  myEconomy?: MinigameCashSync;
   error?: string;
 }
 
@@ -3077,7 +3084,7 @@ export async function fetchMafiaRoom(code?: string): Promise<MafiaMutationRespon
       },
     });
     const data = (await res.json().catch(() => null)) as MafiaMutationResponse | null;
-    if (res.ok && data?.ok && data.room) return { ok: true, room: data.room };
+    if (res.ok && data?.ok && data.room) return { ok: true, room: data.room, myEconomy: data.myEconomy };
     return { ok: false, error: data?.error || 'not_found' };
   } catch {
     return { ok: false, error: 'network_error' };
@@ -3092,6 +3099,7 @@ export async function createMafiaRoomRemote(params: {
   discussSec: number;
   nightSec: number;
   revealRoleOnDeath: boolean;
+  entryFeeUsd?: number;
 }): Promise<MafiaMutationResponse> {
   return mafiaPost('/mafia/rooms/create', params);
 }
@@ -3157,6 +3165,7 @@ export interface BattleshipRoomsListResponse {
 export interface BattleshipMutationResponse {
   ok: boolean;
   room?: BattleshipRoomView;
+  myEconomy?: MinigameCashSync;
   outcome?: 'miss' | 'hit' | 'sunk';
   sonarCount?: number;
   error?: string;
@@ -3208,7 +3217,7 @@ export async function fetchBattleshipRoom(code?: string): Promise<BattleshipMuta
       },
     });
     const data = (await res.json().catch(() => null)) as BattleshipMutationResponse | null;
-    if (res.ok && data?.ok && data.room) return { ok: true, room: data.room };
+    if (res.ok && data?.ok && data.room) return { ok: true, room: data.room, myEconomy: data.myEconomy };
     return { ok: false, error: data?.error || 'not_found' };
   } catch {
     return { ok: false, error: 'network_error' };
@@ -3220,6 +3229,7 @@ export async function createBattleshipRoomRemote(params: {
   isPublic: boolean;
   password?: string;
   turnSec: number;
+  entryFeeUsd?: number;
 }): Promise<BattleshipMutationResponse> {
   return battleshipPost('/battleship/rooms/create', params);
 }
@@ -3407,6 +3417,7 @@ export async function createRaceRoomRemote(params: {
   trackId: RaceTrackId;
   carClass: RaceCarClassFilter;
   mode: RaceMode;
+  weatherPreset?: RaceWeatherPreset;
   fillBots: boolean;
   isPublic: boolean;
   password?: string;
@@ -3450,8 +3461,15 @@ export async function controlRaceRemote(params: {
   return racePost('/race/rooms/control', params);
 }
 
-export async function rematchRaceRemote(code: string): Promise<RaceMutationResponse> {
-  return racePost('/race/rooms/rematch', { code });
+export async function rematchRaceRemote(
+  code: string,
+  opts?: { trackId?: RaceTrackId; weatherPreset?: RaceWeatherPreset }
+): Promise<RaceMutationResponse> {
+  return racePost('/race/rooms/rematch', {
+    code,
+    ...(opts?.trackId ? { trackId: opts.trackId } : {}),
+    ...(opts?.weatherPreset ? { weatherPreset: opts.weatherPreset } : {}),
+  });
 }
 
 export async function sendRaceChatRemote(code: string, text: string): Promise<RaceMutationResponse> {

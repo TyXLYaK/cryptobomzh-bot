@@ -27,6 +27,7 @@ export const MAFIA_ROLE_REVEAL_SEC = 10;
 export const MAFIA_VOTE_SEC = 25;
 export const MAFIA_ALLOWED_DISCUSS_SEC = [45, 60, 90] as const;
 export const MAFIA_ALLOWED_NIGHT_SEC = [25, 30, 35] as const;
+export const MAFIA_ALLOWED_ENTRY_FEE = [0, 5, 25] as const;
 
 export const MAFIA_ROLES: Record<MafiaRoleId, MafiaRoleMeta> = {
   citizen: {
@@ -117,6 +118,7 @@ export interface MafiaRoomConfig {
   discussSec: number;
   nightSec: number;
   revealRoleOnDeath: boolean;
+  entryFeeUsd: number;
 }
 
 export interface MafiaNightActions {
@@ -153,6 +155,8 @@ export interface MafiaServerGameState {
     ru: string;
     en: string;
   }>;
+  potUsd?: number;
+  payoutSettled?: boolean;
 }
 
 export interface MafiaPlayerRow {
@@ -192,6 +196,7 @@ export interface MafiaRoomSummary {
   discussSec: number;
   nightSec: number;
   revealRoleOnDeath: boolean;
+  entryFeeUsd: number;
   isJoined: boolean;
 }
 
@@ -244,6 +249,7 @@ export interface MafiaRoomView {
   };
   readyToVoteCount: number;
   aliveCount: number;
+  potUsd: number;
   lastSummaryRu: string;
   lastSummaryEn: string;
   history: Array<{ round: number; phase: 'night' | 'day_vote'; ru: string; en: string }>;
@@ -263,6 +269,11 @@ export function isMafiaTeamRole(role: MafiaRoleId | '' | null | undefined): bool
   return role === 'scammer' || role === 'don';
 }
 
+export function normalizeMafiaEntryFee(raw: unknown): number {
+  const n = Number(raw);
+  return (MAFIA_ALLOWED_ENTRY_FEE as readonly number[]).includes(n) ? n : 0;
+}
+
 export function normalizeMafiaConfig(raw: unknown): MafiaRoomConfig {
   const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const dRaw = Number(rec.discussSec);
@@ -270,7 +281,8 @@ export function normalizeMafiaConfig(raw: unknown): MafiaRoomConfig {
   const discussSec = (MAFIA_ALLOWED_DISCUSS_SEC as readonly number[]).includes(dRaw) ? dRaw : 60;
   const nightSec = (MAFIA_ALLOWED_NIGHT_SEC as readonly number[]).includes(nRaw) ? nRaw : 30;
   const revealRoleOnDeath = rec.revealRoleOnDeath === false ? false : true;
-  return { discussSec, nightSec, revealRoleOnDeath };
+  const entryFeeUsd = normalizeMafiaEntryFee(rec.entryFeeUsd);
+  return { discussSec, nightSec, revealRoleOnDeath, entryFeeUsd };
 }
 
 export function createEmptyMafiaGameState(): MafiaServerGameState {
@@ -284,6 +296,8 @@ export function createEmptyMafiaGameState(): MafiaServerGameState {
     lastSummaryEn: '',
     eliminatedLastRoundId: null,
     history: [],
+    potUsd: 0,
+    payoutSettled: false,
   };
 }
 
@@ -334,6 +348,8 @@ export function normalizeMafiaGameState(raw: unknown): MafiaServerGameState {
     history: Array.isArray(rec.history)
       ? (rec.history as MafiaServerGameState['history']).slice(-24)
       : [],
+    potUsd: Math.max(0, Math.floor(Number(rec.potUsd) || 0)),
+    payoutSettled: Boolean(rec.payoutSettled),
   };
 }
 
@@ -623,6 +639,8 @@ export function resolveMafiaNight(
       lastSummaryEn: summaryEn,
       eliminatedLastRoundId: killedUserId,
       history: nextHistory,
+      potUsd: gs.potUsd ?? 0,
+      payoutSettled: Boolean(gs.payoutSettled),
     },
   };
 }
@@ -869,6 +887,7 @@ export function buildSanitizedMafiaRoomView(params: {
       players.some((p) => p.userId === uid && p.alive)
     ).length,
     aliveCount,
+    potUsd: Math.max(0, Math.floor(Number(room.gameState.potUsd) || 0)),
     lastSummaryRu: room.gameState.lastSummaryRu,
     lastSummaryEn: room.gameState.lastSummaryEn,
     history: room.gameState.history,

@@ -31,6 +31,7 @@ import {
   Lock,
   Star,
   ChevronRight,
+  ArrowDown,
   ArrowLeft,
   Mail,
   Check,
@@ -3558,7 +3559,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const [text, setText] = useState('');
   const [channel, setChannel] = useState<'global' | 'clan' | 'dm'>(initialChannel);
   const [framePickerOpen, setFramePickerOpen] = useState(false);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
+  const prevStreamKeyRef = useRef<string>('');
+  const prevMsgCountRef = useRef<number>(0);
+  const prevLastMsgIdRef = useRef<string>('');
   const t = I18N[state.lang];
   const isEn = state.lang === 'en';
   const mySyn = getPlayerSyndicateInfo(state);
@@ -3581,11 +3588,86 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const visibleDmThreads = dmThreads.filter((th) => !blockedSet.has(String(th.peerId)));
   const activePeerBlocked = Boolean(activeDmPeer && blockedSet.has(String(activeDmPeer.id)));
 
-  useEffect(() => {
-    if (open && listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
+  const currentCount = channel === 'dm' ? dmMessages.length : activeMessages.length;
+  const lastMsgId =
+    channel === 'dm'
+      ? dmMessages.length > 0
+        ? String(dmMessages[dmMessages.length - 1]?.id ?? '')
+        : ''
+      : activeMessages.length > 0
+        ? String(activeMessages[activeMessages.length - 1]?.id ?? '')
+        : '';
+  const newestIsSelf =
+    channel === 'dm'
+      ? Boolean(dmMessages.length > 0 && dmMessages[dmMessages.length - 1]?.isSelf)
+      : Boolean(activeMessages.length > 0 && activeMessages[activeMessages.length - 1]?.isSelf);
+  const streamKey = `${open ? '1' : '0'}:${channel}:${activeDmPeer?.id || ''}`;
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distFromBottom <= 64;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom) {
+      setShowScrollDown(false);
+      setUnreadBelowCount(0);
+    } else {
+      setShowScrollDown(true);
     }
-  }, [open, channel, activeMessages.length, dmMessages.length, activeDmPeer?.id]);
+  };
+
+  const scrollToBottomSmooth = () => {
+    const el = listRef.current;
+    if (!el) return;
+    isNearBottomRef.current = true;
+    setShowScrollDown(false);
+    setUnreadBelowCount(0);
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (!open) {
+      prevStreamKeyRef.current = '';
+      prevMsgCountRef.current = 0;
+      prevLastMsgIdRef.current = '';
+      setShowScrollDown(false);
+      setUnreadBelowCount(0);
+      isNearBottomRef.current = true;
+      return;
+    }
+    const el = listRef.current;
+    if (!el) return;
+
+    const switchedContext = prevStreamKeyRef.current !== streamKey;
+    const countDelta = currentCount - prevMsgCountRef.current;
+    const tailChanged = Boolean(lastMsgId && lastMsgId !== prevLastMsgIdRef.current);
+    const arrivedCount = countDelta > 0 ? countDelta : tailChanged ? 1 : 0;
+
+    prevStreamKeyRef.current = streamKey;
+    prevMsgCountRef.current = currentCount;
+    prevLastMsgIdRef.current = lastMsgId;
+
+    if (switchedContext) {
+      isNearBottomRef.current = true;
+      setShowScrollDown(false);
+      setUnreadBelowCount(0);
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+
+    if (arrivedCount > 0) {
+      if (isNearBottomRef.current || newestIsSelf) {
+        isNearBottomRef.current = true;
+        setShowScrollDown(false);
+        setUnreadBelowCount(0);
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      } else {
+        setUnreadBelowCount((c) => c + arrivedCount);
+        setShowScrollDown(true);
+      }
+    }
+  }, [open, streamKey, currentCount, lastMsgId, newestIsSelf]);
 
   if (!open) return null;
 
@@ -3922,7 +4004,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           </div>
         )}
 
-        <div ref={listRef} className="flex-1 p-3 space-y-2 overflow-y-auto custom-scroll text-xs">
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          <div
+            ref={listRef}
+            onScroll={handleListScroll}
+            className="flex-1 p-3 space-y-2 overflow-y-auto custom-scroll text-xs"
+          >
           {channel === 'dm' ? (
             !hasOnlineSession ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-slate-400">
@@ -4330,6 +4417,23 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 </div>
               );
             })
+          )}
+          </div>
+
+          {(showScrollDown || unreadBelowCount > 0) && (channel !== 'dm' || Boolean(activeDmPeer)) && (
+            <button
+              type="button"
+              onClick={scrollToBottomSmooth}
+              aria-label={isEn ? 'Scroll to latest messages' : 'К новым сообщениям'}
+              className="absolute bottom-3 right-3 z-10 h-10 px-3 rounded-full bg-indigo-500 hover:bg-indigo-400 text-white shadow-lg shadow-indigo-950/70 border border-indigo-300/40 flex items-center gap-1.5 transition active:scale-95"
+            >
+              <ArrowDown className="w-4 h-4 shrink-0" />
+              {unreadBelowCount > 0 && (
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-400 text-slate-950 text-[11px] font-mono-num font-black flex items-center justify-center leading-none">
+                  {unreadBelowCount > 99 ? '99+' : unreadBelowCount}
+                </span>
+              )}
+            </button>
           )}
         </div>
 

@@ -40,26 +40,64 @@ export default defineConfig(() => {
         name: 'downloads-utf8-headers',
         configureServer(server) {
           server.middlewares.use('/downloads', (req, res, next) => {
+            if (req.method === 'OPTIONS') {
+              res.statusCode = 204;
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+              res.end();
+              return;
+            }
+            if (req.method !== 'GET' && req.method !== 'HEAD') {
+              next();
+              return;
+            }
             const urlPath = (req.url || '').split('?')[0];
-            const filePath = path.resolve(import.meta.dirname, 'public/downloads', urlPath.replace(/^\/+/, ''));
+            const downloadsRoot = path.resolve(import.meta.dirname, 'public/downloads');
+            const filePath = path.resolve(downloadsRoot, urlPath.replace(/^\/+/, ''));
+            if (!filePath.startsWith(downloadsRoot + path.sep) && filePath !== downloadsRoot) {
+              next();
+              return;
+            }
             res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Cache-Control', 'no-store');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
             if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-              if (urlPath.endsWith('.txt') || urlPath.endsWith('.html')) {
+              const stat = fs.statSync(filePath);
+              if (urlPath.endsWith('.txt') || urlPath.endsWith('.html') || urlPath.endsWith('.sql')) {
                 res.setHeader('Content-Type', urlPath.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8');
+                res.setHeader('Content-Length', String(stat.size));
+                if (req.method === 'HEAD') {
+                  res.end();
+                  return;
+                }
                 res.end(fs.readFileSync(filePath));
                 return;
               } else if (urlPath.endsWith('.zip')) {
                 const filename = path.basename(filePath);
-                const stat = fs.statSync(filePath);
                 res.setHeader('Content-Type', 'application/zip');
                 res.setHeader('Content-Length', String(stat.size));
+                res.setHeader('Accept-Ranges', 'none');
                 res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-                fs.createReadStream(filePath).pipe(res);
+                if (req.method === 'HEAD') {
+                  res.end();
+                  return;
+                }
+                const stream = fs.createReadStream(filePath);
+                stream.on('error', () => {
+                  if (!res.headersSent) res.statusCode = 500;
+                  res.end();
+                });
+                stream.pipe(res);
                 return;
               } else if (urlPath.endsWith('.xml')) {
                 const filename = path.basename(filePath);
                 res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+                res.setHeader('Content-Length', String(stat.size));
                 res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+                if (req.method === 'HEAD') {
+                  res.end();
+                  return;
+                }
                 res.end(fs.readFileSync(filePath));
                 return;
               }

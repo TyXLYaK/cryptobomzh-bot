@@ -43,6 +43,9 @@ export interface BattleshipServerState {
   rematchVotes: number[];
   lastEventRu: string;
   lastEventEn: string;
+  entryFeeUsd?: number;
+  potUsd?: number;
+  payoutSettled?: boolean;
 }
 
 export interface BattleshipMessageRow {
@@ -67,6 +70,7 @@ export interface BattleshipRoomSummary {
   hasPassword: boolean;
   status: BattleshipPhase;
   turnSec: number;
+  entryFeeUsd: number;
   isJoined: boolean;
 }
 
@@ -78,6 +82,8 @@ export interface BattleshipRoomView {
   hasPassword: boolean;
   status: BattleshipPhase;
   turnSec: number;
+  entryFeeUsd: number;
+  potUsd: number;
   turnUserId: number | null;
   winnerUserId: number | null;
   phaseEndsAt: string | null;
@@ -137,6 +143,7 @@ export const BS_FLEET_LENGTHS = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1] as const;
 export const BS_TOTAL_SHIP_CELLS = 20;
 export const BS_PLACE_SEC = 90;
 export const BS_ALLOWED_TURN_SEC = [25, 40, 60] as const;
+export const BS_ALLOWED_ENTRY_FEE = [0, 5, 25] as const;
 export const BS_COL_LABELS_RU = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'З', 'И', 'К'] as const;
 export const BS_COL_LABELS_EN = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const;
 
@@ -188,6 +195,11 @@ export function normalizeBattleshipTurnSec(raw: unknown): number {
   return (BS_ALLOWED_TURN_SEC as readonly number[]).includes(n) ? n : 40;
 }
 
+export function normalizeBattleshipEntryFee(raw: unknown): number {
+  const n = Number(raw);
+  return (BS_ALLOWED_ENTRY_FEE as readonly number[]).includes(n) ? n : 0;
+}
+
 export async function hashBattleshipPassword(password: string): Promise<string> {
   const clean = password.trim().slice(0, 24);
   if (!clean) return '';
@@ -237,6 +249,9 @@ export function createEmptyBattleshipState(): BattleshipServerState {
     rematchVotes: [],
     lastEventRu: '',
     lastEventEn: '',
+    entryFeeUsd: 0,
+    potUsd: 0,
+    payoutSettled: false,
   };
 }
 
@@ -335,6 +350,9 @@ export function normalizeBattleshipState(raw: unknown): BattleshipServerState {
       : [],
     lastEventRu: typeof rec.lastEventRu === 'string' ? rec.lastEventRu.slice(0, 220) : '',
     lastEventEn: typeof rec.lastEventEn === 'string' ? rec.lastEventEn.slice(0, 220) : '',
+    entryFeeUsd: normalizeBattleshipEntryFee(rec.entryFeeUsd),
+    potUsd: Math.max(0, Math.floor(Number(rec.potUsd) || 0)),
+    payoutSettled: Boolean(rec.payoutSettled),
   };
 }
 
@@ -959,6 +977,8 @@ export function buildSanitizedBattleshipView(params: {
     hasPassword: room.hasPassword,
     status: room.status,
     turnSec: room.turnSec,
+    entryFeeUsd: normalizeBattleshipEntryFee(gs.entryFeeUsd),
+    potUsd: Math.max(0, Math.floor(Number(gs.potUsd) || 0)),
     turnUserId: room.turnUserId,
     winnerUserId: room.winnerUserId,
     phaseEndsAt: room.phaseEndsAt,

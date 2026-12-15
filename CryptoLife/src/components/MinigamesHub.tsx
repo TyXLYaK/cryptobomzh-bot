@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react';
 import type { GameState, MinigameId } from '../types/game';
-import type { RaceEconomySnapshot } from '../utils/api';
+import type { MinigameCashSync, RaceEconomySnapshot } from '../utils/api';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import type { SoundKind } from '../utils/soundFx';
 import { MinigameTabIcon } from './ShopItemArt';
@@ -32,6 +32,7 @@ export interface MinigamesHubProps {
   onClearPendingRaceCode?: () => void;
   onRecordMinigameResult?: (game: 'mafia' | 'battleship' | 'battleship_bot' | 'race', won: boolean) => void;
   onSyncRaceEconomy?: (eco: RaceEconomySnapshot) => void;
+  onSyncCashEconomy?: (eco: MinigameCashSync) => void;
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
@@ -55,6 +56,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   onClearPendingRaceCode,
   onRecordMinigameResult,
   onSyncRaceEconomy,
+  onSyncCashEconomy,
   onPostChatInvite,
   onShareInvite,
   notify,
@@ -211,6 +213,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               pendingRoomCode={pendingMafiaCode}
               onClearPendingCode={onClearPendingMafiaCode}
               onMatchFinished={(won) => onRecordMinigameResult?.('mafia', won)}
+              onSyncCashEconomy={onSyncCashEconomy}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
               notify={notify}
@@ -226,6 +229,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               onMatchFinished={(mode, won) =>
                 onRecordMinigameResult?.(mode === 'bot' ? 'battleship_bot' : 'battleship', won)
               }
+              onSyncCashEconomy={onSyncCashEconomy}
               onPostChatInvite={onPostChatInvite}
               onShareInvite={onShareInvite}
               notify={notify}

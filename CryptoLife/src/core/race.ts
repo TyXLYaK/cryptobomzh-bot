@@ -8,8 +8,19 @@ export type RaceTireCompound = 'soft' | 'medium' | 'hard' | 'wet';
 export type RacePaceMode = 'conserve' | 'balanced' | 'push';
 export type RacePerkId = 'fast_pit' | 'cold_rubber' | 'launch_control' | 'regen_pro';
 export type RaceUpgradeId = 'aero' | 'cooling' | 'ers' | 'pitcrew';
-export type RaceTrackId = 'industrial' | 'avenue' | 'mountain' | 'port' | 'highway' | 'canyon';
+export type RaceTrackId =
+  | 'industrial'
+  | 'avenue'
+  | 'mountain'
+  | 'port'
+  | 'highway'
+  | 'canyon'
+  | 'monaco'
+  | 'desert'
+  | 'tokyo'
+  | 'nordic';
 export type RaceWeatherKind = 'dry' | 'cloudy' | 'rain';
+export type RaceWeatherPreset = 'auto' | 'dry' | 'mixed' | 'wet';
 export type RaceSafetyCarReason = 'debris' | 'storm' | null;
 
 export interface RaceCarSpec {
@@ -125,6 +136,7 @@ export interface RaceServerState {
   tick: number;
   lastTickAtMs: number;
   weather: RaceWeatherKind;
+  weatherPreset?: RaceWeatherPreset;
   rainLevel: number; // 0..1
   forecast: RaceWeatherWindow[];
   racers: RaceRacerState[];
@@ -141,6 +153,8 @@ export interface RaceServerState {
   safetyCarCount?: number;
   rewardsDistributed: boolean;
   rematchVotes: number[];
+  rematchTrackId?: RaceTrackId;
+  rematchWeatherPreset?: RaceWeatherPreset;
 }
 
 export interface RaceRoomSummary {
@@ -153,6 +167,7 @@ export interface RaceRoomSummary {
   trackId: RaceTrackId;
   carClass: RaceCarClassFilter;
   mode: RaceMode;
+  weatherPreset?: RaceWeatherPreset;
   fillBots: boolean;
   entryFeeUsd: number;
   maxPlayers: number;
@@ -184,6 +199,7 @@ export interface RaceRoomView {
   lastTickAtMs?: number;
   serverNowMs?: number;
   weather: RaceWeatherKind;
+  weatherPreset?: RaceWeatherPreset;
   rainLevel: number;
   forecast: RaceWeatherWindow[];
   racers: RaceRacerState[];
@@ -192,6 +208,8 @@ export interface RaceRoomView {
   fastestLapMs?: number | null;
   safetyCarTicks?: number;
   safetyCarReason?: RaceSafetyCarReason;
+  rematchTrackId?: RaceTrackId;
+  rematchWeatherPreset?: RaceWeatherPreset;
   me: {
     userId: number;
     slot: number;
@@ -283,6 +301,10 @@ export const RACE_TRACK_ORDER: readonly RaceTrackId[] = [
   'port',
   'highway',
   'canyon',
+  'monaco',
+  'desert',
+  'tokyo',
+  'nordic',
 ] as const;
 
 export const RACE_CAR_SPECS: Record<string, RaceCarSpec> = {
@@ -553,6 +575,108 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackSpec> = {
       [32, 42],
     ],
   },
+  monaco: {
+    id: 'monaco',
+    ruName: 'Лазурный Квартал',
+    enName: 'Azure Harbor Street',
+    ruDesc: 'Узкие городские шпильки набережной. Управляемость, оборона и ранний пит-стоп решают всё.',
+    enDesc: 'Tight harbor street hairpins. Cornering, defense & pit undercut rule.',
+    totalLaps: 16,
+    lapLengthM: 950,
+    straightWeight: 0.24,
+    cornerWeight: 0.76,
+    wearMul: 0.95,
+    baseRainChance: 30,
+    svgPoints: [
+      [36, 40],
+      [126, 26],
+      [182, 46],
+      [256, 28],
+      [292, 56],
+      [274, 96],
+      [224, 84],
+      [204, 124],
+      [134, 118],
+      [110, 88],
+      [62, 122],
+      [28, 92],
+    ],
+  },
+  desert: {
+    id: 'desert',
+    ruName: 'Дюны Заката',
+    enName: 'Sunset Dunes',
+    ruDesc: 'Раскалённый пустынный автодром с высоким износом. Звёздный час Харда и охлаждения.',
+    enDesc: 'Scorching high-wear desert sweepers. Hard tyres & cooling shine here.',
+    totalLaps: 17,
+    lapLengthM: 1080,
+    straightWeight: 0.62,
+    cornerWeight: 0.38,
+    wearMul: 1.28,
+    baseRainChance: 5,
+    svgPoints: [
+      [44, 34],
+      [226, 26],
+      [288, 46],
+      [282, 92],
+      [218, 124],
+      [162, 102],
+      [112, 126],
+      [46, 110],
+      [26, 72],
+    ],
+  },
+  tokyo: {
+    id: 'tokyo',
+    ruName: 'Токио Экспресс',
+    enName: 'Tokyo Expressway',
+    ruDesc: 'Ночная магистраль с быстрыми шиканами и переменчивой погодой 50/50.',
+    enDesc: 'Night expressway with fast chicanes & unpredictable 50/50 showers.',
+    totalLaps: 16,
+    lapLengthM: 1020,
+    straightWeight: 0.58,
+    cornerWeight: 0.42,
+    wearMul: 1.02,
+    baseRainChance: 50,
+    svgPoints: [
+      [40, 28],
+      [188, 28],
+      [218, 52],
+      [284, 44],
+      [294, 86],
+      [256, 120],
+      [136, 120],
+      [108, 92],
+      [54, 116],
+      [26, 82],
+    ],
+  },
+  nordic: {
+    id: 'nordic',
+    ruName: 'Северный Лес',
+    enName: 'Nordic Forest Ring',
+    ruDesc: 'Длинное лесное кольцо с частыми ливнями и связками на выносливость.',
+    enDesc: 'Long sweeping forest circuit with frequent rain & endurance pace.',
+    totalLaps: 19,
+    lapLengthM: 1060,
+    straightWeight: 0.48,
+    cornerWeight: 0.52,
+    wearMul: 1.18,
+    baseRainChance: 70,
+    svgPoints: [
+      [56, 26],
+      [164, 24],
+      [234, 44],
+      [290, 36],
+      [294, 78],
+      [252, 118],
+      [182, 126],
+      [140, 96],
+      [88, 124],
+      [34, 104],
+      [26, 56],
+    ],
+  },
 };
 
 export const RACE_UPGRADES: RaceUpgradeSpec[] = [
@@ -724,11 +848,20 @@ export function normalizeRaceTrackId(raw: unknown): RaceTrackId {
     raw === 'mountain' ||
     raw === 'port' ||
     raw === 'highway' ||
-    raw === 'canyon'
+    raw === 'canyon' ||
+    raw === 'monaco' ||
+    raw === 'desert' ||
+    raw === 'tokyo' ||
+    raw === 'nordic'
   ) {
     return raw;
   }
   return 'avenue';
+}
+
+export function normalizeRaceWeatherPreset(raw: unknown): RaceWeatherPreset {
+  if (raw === 'dry' || raw === 'mixed' || raw === 'wet' || raw === 'auto') return raw;
+  return 'auto';
 }
 
 export function normalizeRaceCarClass(raw: unknown): RaceCarClassFilter {
@@ -776,12 +909,54 @@ export function formatLapTimeMs(ms: number | null | undefined): string {
   return `${secs.toFixed(2)}s`;
 }
 
-export function buildTrackForecast(trackId: RaceTrackId, seed: number): RaceWeatherWindow[] {
+export function buildTrackForecast(
+  trackId: RaceTrackId,
+  seed: number,
+  weatherPreset: RaceWeatherPreset = 'auto'
+): RaceWeatherWindow[] {
   const track = RACE_TRACKS[trackId] || RACE_TRACKS.avenue;
+  const preset = normalizeRaceWeatherPreset(weatherPreset);
+  const w1End = Math.max(4, Math.floor(track.totalLaps / 3));
+  const w2End = Math.max(w1End + 3, Math.floor((track.totalLaps * 2) / 3));
+
+  if (preset === 'dry') {
+    return [
+      { fromLap: 1, toLap: w1End, weather: 'dry', rainChancePct: 5 },
+      { fromLap: w1End + 1, toLap: w2End, weather: 'dry', rainChancePct: 5 },
+      { fromLap: w2End + 1, toLap: track.totalLaps, weather: 'dry', rainChancePct: 5 },
+    ];
+  }
+
+  if (preset === 'wet') {
+    return [
+      { fromLap: 1, toLap: w1End, weather: 'rain', rainChancePct: 88 },
+      { fromLap: w1End + 1, toLap: w2End, weather: 'rain', rainChancePct: 92 },
+      { fromLap: w2End + 1, toLap: track.totalLaps, weather: 'rain', rainChancePct: 90 },
+    ];
+  }
+
   const h = (n: number) => Math.abs((Math.imul(seed + n * 2654435761, 1597334677) >>> 0) % 100);
   const w1 = h(1);
   const w2 = h(2);
   const w3 = h(3);
+
+  if (preset === 'mixed') {
+    // Guaranteed dynamic weather transition: dry/cloudy opening -> mid or late rainstorm
+    const rainInMid = w2 % 2 === 0;
+    const startW: RaceWeatherKind = w1 < 45 ? 'cloudy' : 'dry';
+    const midW: RaceWeatherKind = rainInMid ? 'rain' : 'cloudy';
+    const lateW: RaceWeatherKind = rainInMid ? (w3 < 55 ? 'dry' : 'cloudy') : 'rain';
+    return [
+      { fromLap: 1, toLap: w1End, weather: startW, rainChancePct: startW === 'cloudy' ? 32 : 18 },
+      { fromLap: w1End + 1, toLap: w2End, weather: midW, rainChancePct: midW === 'rain' ? 82 : 42 },
+      {
+        fromLap: w2End + 1,
+        toLap: track.totalLaps,
+        weather: lateW,
+        rainChancePct: lateW === 'rain' ? 86 : lateW === 'cloudy' ? 36 : 16,
+      },
+    ];
+  }
 
   const midRainChance = Math.min(92, Math.max(8, Math.round(track.baseRainChance + (w2 % 35) - 12)));
   const lateRainChance = Math.min(90, Math.max(8, Math.round(track.baseRainChance + (w3 % 30) - 10)));
@@ -796,9 +971,6 @@ export function buildTrackForecast(trackId: RaceTrackId, seed: number): RaceWeat
         : 'dry';
   const midWeather: RaceWeatherKind = midRainChance >= 52 ? 'rain' : midRainChance >= 32 ? 'cloudy' : 'dry';
   const lateWeather: RaceWeatherKind = lateRainChance >= 56 ? 'rain' : lateRainChance >= 35 ? 'cloudy' : 'dry';
-
-  const w1End = Math.max(4, Math.floor(track.totalLaps / 3));
-  const w2End = Math.max(w1End + 3, Math.floor((track.totalLaps * 2) / 3));
 
   return [
     {
@@ -816,6 +988,7 @@ export function createInitialRaceState(opts: {
   trackId: RaceTrackId;
   carClass: RaceCarClassFilter;
   mode: RaceMode;
+  weatherPreset?: RaceWeatherPreset;
   fillBots: boolean;
   hostUserId: number;
   hostNick: string;
@@ -826,9 +999,10 @@ export function createInitialRaceState(opts: {
   const trackId = normalizeRaceTrackId(opts.trackId);
   const carClass = normalizeRaceCarClass(opts.carClass);
   const mode = normalizeRaceMode(opts.mode);
+  const weatherPreset = normalizeRaceWeatherPreset(opts.weatherPreset);
   const carId = pickAllowedCarForPlayer(opts.hostHighestCarId, opts.hostHighestCarId, carClass);
   const seed = Math.floor(Math.random() * 1_000_000) + Date.now();
-  const forecast = buildTrackForecast(trackId, seed);
+  const forecast = buildTrackForecast(trackId, seed, weatherPreset);
   const startWeather = forecast[0]?.weather || 'dry';
 
   const now = Date.now();
@@ -836,12 +1010,13 @@ export function createInitialRaceState(opts: {
     trackId,
     carClass,
     mode,
+    weatherPreset,
     fillBots: Boolean(opts.fillBots),
     entryFeeUsd: mode === 'ranked' ? RACE_ENTRY_FEE_USD : 0,
     tick: 0,
     lastTickAtMs: now,
     weather: startWeather,
-    rainLevel: startWeather === 'rain' ? 0.55 : startWeather === 'cloudy' ? 0.16 : 0,
+    rainLevel: weatherPreset === 'wet' ? 0.65 : startWeather === 'rain' ? 0.55 : startWeather === 'cloudy' ? 0.16 : 0,
     forecast,
     racers: [
       {
@@ -1227,14 +1402,14 @@ export function stepRaceOneTick(state: RaceServerState, tickAtMs: number): { sta
     let compoundMul = 1.0;
     let baseWearPerTick = 1.58;
     if (racer.tireCompound === 'soft') {
-      compoundMul = 1.052;
-      baseWearPerTick = 2.05;
+      compoundMul = 1.044;
+      baseWearPerTick = 2.13;
     } else if (racer.tireCompound === 'medium') {
       compoundMul = 1.008;
       baseWearPerTick = 1.58;
     } else if (racer.tireCompound === 'hard') {
-      compoundMul = 0.968;
-      baseWearPerTick = 1.12;
+      compoundMul = 0.986;
+      baseWearPerTick = 0.96;
     } else if (racer.tireCompound === 'wet') {
       compoundMul = next.rainLevel >= 0.3 ? 0.995 : 0.905;
       baseWearPerTick = next.rainLevel >= 0.3 ? 1.62 : 3.45;

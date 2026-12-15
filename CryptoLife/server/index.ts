@@ -8,7 +8,7 @@ import {
   handleExtraRoutes,
   notifyPlayerViaTelegramBot,
 } from './extraRoutes';
-import { handleRaceRoutes } from './raceRoutes';
+import { applyRaceCashMutation, handleRaceRoutes } from './raceRoutes';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 import { getSkuTgStarsPrice } from '../src/core/promosAndAds';
 import {
@@ -93,6 +93,7 @@ import {
   generateBattleshipRoomCode,
   generateRandomFleet,
   hashBattleshipPassword,
+  normalizeBattleshipEntryFee,
   normalizeBattleshipState,
   normalizeBattleshipTurnSec,
   pickRandomUnshotCell,
@@ -5588,6 +5589,14 @@ const server = Bun.serve({
           const nextStatus: MafiaPhase = winner ? 'finished' : 'day_discuss';
           const nextEnds = winner ? null : new Date(nowMs + config.discussSec * 1000).toISOString();
 
+          const potBeforeNight = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettleNight = Boolean(
+            (winner === 'town' || winner === 'mafia') && potBeforeNight > 0 && !gs.payoutSettled
+          );
+          if (shouldSettleNight) {
+            resolved.nextState.payoutSettled = true;
+          }
+
           const upd = await db.query<DbMafiaRoom>(
             `update mafia_rooms
              set status = $2, phase_ends_at = $3, winner = $4, game_state = $5::jsonb, updated_at = now()
@@ -5620,6 +5629,24 @@ const server = Bun.serve({
                   `update players set mafia_games = mafia_games + 1, mafia_wins = mafia_wins + $2 where user_id = $1`,
                   [p.userId, won ? 1 : 0]
                 );
+              }
+              if (shouldSettleNight) {
+                const winners = nextPlayers.filter((p) => {
+                  const isMaf = isMafiaTeamRole(p.role);
+                  return (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                });
+                const share = winners.length > 0 ? Math.floor(potBeforeNight / winners.length) : 0;
+                if (share > 0) {
+                  await withTransaction(async (tx) => {
+                    for (const w of winners) {
+                      await applyRaceCashMutation(w.userId, share, false, tx);
+                    }
+                  });
+                  await pushMafiaSystemMsg(
+                    roomId,
+                    `💰 Призовой банк $${potBeforeNight} разделён между победителями (+$${share} каждому)!`
+                  );
+                }
               }
             }
             room = upd.rows[0];
@@ -5670,6 +5697,14 @@ const server = Bun.serve({
           const nextRound = winner ? room.round_num : room.round_num + 1;
           const nextEnds = winner ? null : new Date(nowMs + config.nightSec * 1000).toISOString();
 
+          const potBeforeVote = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettleVote = Boolean(
+            (winner === 'town' || winner === 'mafia') && potBeforeVote > 0 && !gs.payoutSettled
+          );
+          if (shouldSettleVote) {
+            resolved.nextState.payoutSettled = true;
+          }
+
           const upd = await db.query<DbMafiaRoom>(
             `update mafia_rooms
              set status = $2, round_num = $3, phase_ends_at = $4, winner = $5, game_state = $6::jsonb, updated_at = now()
@@ -5702,6 +5737,24 @@ const server = Bun.serve({
                   `update players set mafia_games = mafia_games + 1, mafia_wins = mafia_wins + $2 where user_id = $1`,
                   [p.userId, won ? 1 : 0]
                 );
+              }
+              if (shouldSettleVote) {
+                const winners = nextPlayers.filter((p) => {
+                  const isMaf = isMafiaTeamRole(p.role);
+                  return (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                });
+                const share = winners.length > 0 ? Math.floor(potBeforeVote / winners.length) : 0;
+                if (share > 0) {
+                  await withTransaction(async (tx) => {
+                    for (const w of winners) {
+                      await applyRaceCashMutation(w.userId, share, false, tx);
+                    }
+                  });
+                  await pushMafiaSystemMsg(
+                    roomId,
+                    `💰 Призовой банк $${potBeforeVote} разделён между победителями (+$${share} каждому)!`
+                  );
+                }
               }
             }
             room = upd.rows[0];
@@ -5737,6 +5790,25 @@ const server = Bun.serve({
           messages,
           viewerUserId,
         });
+      };
+
+      const loadPlayerCashSnap = async (targetUid: number): Promise<{ balance: number; adminRevision: number }> => {
+        const sRes = await db.query<{ state: unknown }>(`select state from saves where user_id = $1`, [targetUid]);
+        const st =
+          sRes.rows[0]?.state && typeof sRes.rows[0].state === 'object' && !Array.isArray(sRes.rows[0].state)
+            ? (sRes.rows[0].state as Record<string, unknown>)
+            : null;
+        if (st && Number.isFinite(Number(st.balance))) {
+          return {
+            balance: Math.max(0, Number(st.balance) || 0),
+            adminRevision: Math.max(0, Math.floor(Number(st.adminRevision) || 0)),
+          };
+        }
+        const pRes = await db.query<{ balance: number | string }>(
+          `select balance from players where user_id = $1`,
+          [targetUid]
+        );
+        return { balance: Math.max(0, Number(pRes.rows[0]?.balance ?? 100) || 0), adminRevision: 0 };
       };
 
       const loadPlayerIdentity = async (uid: number): Promise<{ nick: string; avatar: string }> => {
@@ -5778,16 +5850,41 @@ const server = Bun.serve({
             if (rm.status !== 'lobby' && rm.status !== 'finished') {
               const winner = evaluateMafiaWinner(rem);
               if (winner) {
-                await db.query(
-                  `update mafia_rooms set status = 'finished', winner = $2, phase_ends_at = null, updated_at = now() where id = $1`,
-                  [rid, winner]
+                const gs = normalizeMafiaGameState(rm.game_state);
+                const potUsd = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+                const shouldSettle = potUsd > 0 && !gs.payoutSettled;
+                const nextGs = shouldSettle ? { ...gs, payoutSettled: true } : gs;
+                const claimed = await db.query<{ id: number }>(
+                  `update mafia_rooms set status = 'finished', winner = $2, phase_ends_at = null, game_state = $3::jsonb, updated_at = now()
+                   where id = $1 and status <> 'finished' returning id`,
+                  [rid, winner, JSON.stringify(nextGs)]
                 );
-                await pushMafiaSystemMsg(
-                  rid,
-                  winner === 'town'
-                    ? '🏆 Победа Мирных! Последний скамер покинул партию.'
-                    : '🎭 Победа Скамеров! Мафия получила численное преимущество.'
-                );
+                if (claimed.rows[0]) {
+                  await pushMafiaSystemMsg(
+                    rid,
+                    winner === 'town'
+                      ? '🏆 Победа Мирных! Последний скамер покинул партию.'
+                      : '🎭 Победа Скамеров! Мафия получила численное преимущество.'
+                  );
+                  if (shouldSettle) {
+                    const winners = rem.filter((p) => {
+                      const isMaf = isMafiaTeamRole(p.role);
+                      return (winner === 'mafia' && isMaf) || (winner === 'town' && !isMaf);
+                    });
+                    const share = winners.length > 0 ? Math.floor(potUsd / winners.length) : 0;
+                    if (share > 0) {
+                      await withTransaction(async (tx) => {
+                        for (const w of winners) {
+                          await applyRaceCashMutation(w.userId, share, false, tx);
+                        }
+                      });
+                      await pushMafiaSystemMsg(
+                        rid,
+                        `💰 Призовой банк $${potUsd} разделён между победителями (+$${share} каждому)!`
+                      );
+                    }
+                  }
+                }
               }
             }
           }
@@ -5846,6 +5943,7 @@ const server = Bun.serve({
             discussSec: cfg.discussSec,
             nightSec: cfg.nightSec,
             revealRoleOnDeath: cfg.revealRoleOnDeath,
+            entryFeeUsd: cfg.entryFeeUsd,
             isJoined: Boolean(r.is_joined),
           };
         });
@@ -5882,7 +5980,8 @@ const server = Bun.serve({
         );
         const view = await buildDevMafiaView(roomId, uid);
         if (!view) return sendJson({ ok: false, error: 'room_not_found' }, 404);
-        return sendJson({ ok: true, room: view });
+        const myEconomy = await loadPlayerCashSnap(uid);
+        return sendJson({ ok: true, room: view, myEconomy });
       }
 
       if (path === '/api/mafia/rooms/create' && req.method === 'POST') {
@@ -5902,7 +6001,14 @@ const server = Bun.serve({
           discussSec: body.discussSec,
           nightSec: body.nightSec,
           revealRoleOnDeath: body.revealRoleOnDeath,
+          entryFeeUsd: body.entryFeeUsd,
         });
+        if (config.entryFeeUsd > 0) {
+          const snap = await loadPlayerCashSnap(uid);
+          if (snap.balance < config.entryFeeUsd) {
+            return sendJson({ ok: false, error: 'insufficient_balance' }, 400);
+          }
+        }
         const passwordRaw = typeof body.password === 'string' ? body.password.trim() : '';
         if (passwordRaw.length > 24) return sendJson({ ok: false, error: 'invalid_password' }, 400);
         const passwordHash = passwordRaw ? await hashRoomPassword(passwordRaw) : '';
@@ -5942,7 +6048,10 @@ const server = Bun.serve({
            values ($1, $2, 1, $3, $4, true, true)`,
           [createdRoomId, uid, ident.nick, ident.avatar]
         );
-        await pushMafiaSystemMsg(createdRoomId, `🎭 ${ident.nick} создал(а) комнату «${title}». Ждём от 5 игроков!`);
+        await pushMafiaSystemMsg(
+          createdRoomId,
+          `🎭 ${ident.nick} создал(а) комнату «${title}»${config.entryFeeUsd > 0 ? ` · ставка $${config.entryFeeUsd}` : ''}. Ждём от 5 игроков!`
+        );
 
         const view = await buildDevMafiaView(createdRoomId, uid);
         return sendJson({ ok: true, room: view });
@@ -5979,6 +6088,13 @@ const server = Bun.serve({
         if (room.password_hash) {
           const okPw = await verifyRoomPassword(password, room.password_hash);
           if (!okPw) return sendJson({ ok: false, error: 'wrong_password' }, 403);
+        }
+        const roomCfg = normalizeMafiaConfig(room.config);
+        if (roomCfg.entryFeeUsd > 0) {
+          const snap = await loadPlayerCashSnap(uid);
+          if (snap.balance < roomCfg.entryFeeUsd) {
+            return sendJson({ ok: false, error: 'insufficient_balance' }, 400);
+          }
         }
 
         await leaveAllMafiaRoomsForUser(uid, Number(room.id));
@@ -6085,6 +6201,30 @@ const server = Bun.serve({
           return sendJson({ ok: false, error: 'need_more_players' }, 400);
         }
 
+        const cfg = normalizeMafiaConfig(room.config);
+        const startGs = createEmptyMafiaGameState();
+        if (cfg.entryFeeUsd > 0) {
+          const debitRes = await withTransaction(async (tx) => {
+            const charged: number[] = [];
+            for (const p of players) {
+              const d = await applyRaceCashMutation(p.userId, -cfg.entryFeeUsd, true, tx);
+              if (!d.ok) {
+                for (const ru of charged) {
+                  await applyRaceCashMutation(ru, cfg.entryFeeUsd, false, tx);
+                }
+                return { ok: false as const };
+              }
+              charged.push(p.userId);
+            }
+            return { ok: true as const };
+          });
+          if (!debitRes.ok) {
+            return sendJson({ ok: false, error: 'insufficient_balance' }, 400);
+          }
+          startGs.potUsd = cfg.entryFeeUsd * players.length;
+          startGs.payoutSettled = false;
+        }
+
         const roles = shuffleMafiaRoles(buildMafiaRolePool(players.length));
         for (let i = 0; i < players.length; i++) {
           await db.query(
@@ -6099,14 +6239,15 @@ const server = Bun.serve({
            set status = 'role_reveal', round_num = 1, phase_ends_at = $2, winner = '',
                game_state = $3::jsonb, updated_at = now()
            where id = $1`,
-          [Number(room.id), revealEnds, JSON.stringify(createEmptyMafiaGameState())]
+          [Number(room.id), revealEnds, JSON.stringify(startGs)]
         );
         await pushMafiaSystemMsg(
           Number(room.id),
-          `🎬 Партия началась (${players.length} игроков)! Изучите свою секретную роль — через ${MAFIA_ROLE_REVEAL_SEC}с наступит Ночь 1.`
+          `🎬 Партия началась (${players.length} игроков${startGs.potUsd ? ` · банк $${startGs.potUsd}` : ''})! Изучите свою секретную роль — через ${MAFIA_ROLE_REVEAL_SEC}с наступит Ночь 1.`
         );
         const view = await buildDevMafiaView(Number(room.id), uid);
-        return sendJson({ ok: true, room: view });
+        const myEconomy = await loadPlayerCashSnap(uid);
+        return sendJson({ ok: true, room: view, myEconomy });
       }
 
       if (path === '/api/mafia/rooms/restart' && req.method === 'POST') {
@@ -6420,6 +6561,12 @@ const server = Bun.serve({
           const nextWinner = shotRes.allSunk ? turnUid : null;
           const nextEnds = shotRes.allSunk ? null : new Date(nowMs + Number(room.turn_sec) * 1000).toISOString();
 
+          const autoPot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettleAuto = Boolean(shotRes.allSunk && autoPot > 0 && !gs.payoutSettled);
+          if (shouldSettleAuto) {
+            nextGs.payoutSettled = true;
+          }
+
           const upd = await db.query<DbBsRoom>(
             `update battleship_rooms
              set status = $2, turn_user_id = $3, winner_user_id = $4, phase_ends_at = $5,
@@ -6431,6 +6578,10 @@ const server = Bun.serve({
           if (upd.rows[0]) {
             if (shotRes.allSunk) {
               await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все корабли соперника потоплены.`);
+              if (shouldSettleAuto) {
+                await withTransaction((tx) => applyRaceCashMutation(turnUid, autoPot, false, tx));
+                await addBsSystemMsg(Number(room.id), `💰 Банк $${autoPot} зачислен победителю!`);
+              }
             }
             return upd.rows[0];
           }
@@ -6524,6 +6675,7 @@ const server = Bun.serve({
             hasPassword: Boolean(r.password_hash),
             status: r.status,
             turnSec: Number(r.turn_sec),
+            entryFeeUsd: normalizeBattleshipEntryFee(normalizeBattleshipState(r.game_state).entryFeeUsd),
             isJoined: Number(r.host_user_id) === uid || Number(r.guest_user_id) === uid,
           })),
         });
@@ -6550,7 +6702,8 @@ const server = Bun.serve({
           await db.query(`update battleship_rooms set guest_last_seen = now() where id = $1`, [Number(room.id)]);
         }
         const view = await buildDevBattleshipView(Number(room.id), uid);
-        return sendJson({ ok: true, room: view });
+        const myEconomy = await loadPlayerCashSnap(uid);
+        return sendJson({ ok: true, room: view, myEconomy });
       }
 
       if (path === '/api/battleship/rooms/create' && req.method === 'POST') {
@@ -6559,19 +6712,26 @@ const server = Bun.serve({
         const body = await readJson(req, 4_000);
         const me = await loadPlayerIdentity(uid);
 
+        const title = sanitizeBattleshipTitle(body?.title) || 'Морской бой';
+        const isPublic = body?.isPublic === false ? false : true;
+        const turnSec = normalizeBattleshipTurnSec(body?.turnSec);
+        const entryFeeUsd = normalizeBattleshipEntryFee(body?.entryFeeUsd);
+        if (entryFeeUsd > 0) {
+          const snap = await loadPlayerCashSnap(uid);
+          if (snap.balance < entryFeeUsd) {
+            return sendJson({ ok: false, error: 'insufficient_balance' }, 400);
+          }
+        }
         // Leave any previous waiting room hosted by this user
         await db.query(
           `delete from battleship_rooms where host_user_id = $1 and status = 'waiting'`,
           [uid]
         );
-
-        const title = sanitizeBattleshipTitle(body?.title) || 'Морской бой';
-        const isPublic = body?.isPublic === false ? false : true;
-        const turnSec = normalizeBattleshipTurnSec(body?.turnSec);
         const pwHash = typeof body?.password === 'string' && body.password.trim()
           ? await hashBattleshipPassword(body.password)
           : '';
         const gs = createEmptyBattleshipState();
+        gs.entryFeeUsd = entryFeeUsd;
 
         let roomId: number | null = null;
         for (let attempt = 0; attempt < 6; attempt++) {
@@ -6591,7 +6751,10 @@ const server = Bun.serve({
           }
         }
         if (!roomId) return sendJson({ ok: false, error: 'create_failed' }, 500);
-        await addBsSystemMsg(roomId, `⚓ ${me.nick} создал стол «${title}». Ждём соперника!`);
+        await addBsSystemMsg(
+          roomId,
+          `⚓ ${me.nick} создал стол «${title}»${entryFeeUsd > 0 ? ` · ставка $${entryFeeUsd}` : ''}. Ждём соперника!`
+        );
         const view = await buildDevBattleshipView(roomId, uid);
         return sendJson({ ok: true, room: view });
       }
@@ -6625,24 +6788,46 @@ const server = Bun.serve({
         const me = await loadPlayerIdentity(uid);
 
         const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
-        const gs = normalizeBattleshipState(room.game_state);
-        gs.lastEventRu = `🚢 ${me.nick} присоединился! Расставьте свои 10 кораблей (${BS_PLACE_SEC}с).`;
-        gs.lastEventEn = `🚢 ${me.nick} joined! Place your 10 ships (${BS_PLACE_SEC}s).`;
+        const joinTx = await withTransaction(async (tx) => {
+          const lockRes = await tx.query<DbBsRoom>(
+            `select * from battleship_rooms where id = $1 for update`,
+            [Number(room.id)]
+          );
+          const locked = lockRes.rows[0];
+          if (!locked || locked.status !== 'waiting' || locked.guest_user_id !== null) {
+            return { ok: false as const, error: 'room_full', status: 400 };
+          }
+          const gs = normalizeBattleshipState(locked.game_state);
+          const fee = normalizeBattleshipEntryFee(gs.entryFeeUsd);
+          if (fee > 0) {
+            const dGuest = await applyRaceCashMutation(uid, -fee, true, tx);
+            if (!dGuest.ok) return { ok: false as const, error: 'insufficient_balance', status: 400 };
+            const dHost = await applyRaceCashMutation(Number(locked.host_user_id), -fee, true, tx);
+            if (!dHost.ok) {
+              await applyRaceCashMutation(uid, fee, false, tx);
+              return { ok: false as const, error: 'host_insufficient_balance', status: 400 };
+            }
+            gs.potUsd = fee * 2;
+            gs.payoutSettled = false;
+          }
+          gs.lastEventRu = `🚢 ${me.nick} присоединился${fee > 0 ? ` (банк $${fee * 2})` : ''}! Расставьте свои 10 кораблей (${BS_PLACE_SEC}с).`;
+          gs.lastEventEn = `🚢 ${me.nick} joined${fee > 0 ? ` (pot $${fee * 2})` : ''}! Place your 10 ships (${BS_PLACE_SEC}s).`;
+          await tx.query(
+            `update battleship_rooms
+             set guest_user_id = $2, guest_nick = $3, guest_avatar = $4, guest_last_seen = now(),
+                 status = 'placing', host_ready = false, guest_ready = false,
+                 phase_ends_at = $5, game_state = $6::jsonb, updated_at = now()
+             where id = $1`,
+            [Number(locked.id), uid, me.nick, me.avatar, placeEnds, JSON.stringify(gs)]
+          );
+          return { ok: true as const, eventRu: gs.lastEventRu };
+        });
+        if (!joinTx.ok) return sendJson({ ok: false, error: joinTx.error }, joinTx.status);
 
-        const upd = await db.query<DbBsRoom>(
-          `update battleship_rooms
-           set guest_user_id = $2, guest_nick = $3, guest_avatar = $4, guest_last_seen = now(),
-               status = 'placing', host_ready = false, guest_ready = false,
-               phase_ends_at = $5, game_state = $6::jsonb, updated_at = now()
-           where id = $1 and status = 'waiting' and guest_user_id is null
-           returning *`,
-          [Number(room.id), uid, me.nick, me.avatar, placeEnds, JSON.stringify(gs)]
-        );
-        if (!upd.rows[0]) return sendJson({ ok: false, error: 'room_full' }, 400);
-
-        await addBsSystemMsg(Number(room.id), gs.lastEventRu);
+        await addBsSystemMsg(Number(room.id), joinTx.eventRu);
         const view = await buildDevBattleshipView(Number(room.id), uid);
-        return sendJson({ ok: true, room: view });
+        const myEconomy = await loadPlayerCashSnap(uid);
+        return sendJson({ ok: true, room: view, myEconomy });
       }
 
       if (path === '/api/battleship/rooms/leave' && req.method === 'POST') {
@@ -6668,32 +6853,44 @@ const server = Bun.serve({
           const leaverNick = isHost ? room.host_nick : room.guest_nick;
           const oppNick = isHost ? room.guest_nick : room.host_nick;
           const gs = normalizeBattleshipState(room.game_state);
+          const forfeitPot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+          const shouldSettle = forfeitPot > 0 && !gs.payoutSettled;
+          if (shouldSettle) gs.payoutSettled = true;
           gs.lastEventRu = `🏳️ ${leaverNick} покинул бой — победа присуждена ${oppNick}!`;
           gs.lastEventEn = `🏳️ ${leaverNick} left the battle — ${oppNick} wins!`;
-          await db.query(
+          const claimed = await db.query<{ id: number }>(
             `update battleship_rooms
              set status = 'finished', winner_user_id = $2, turn_user_id = null, phase_ends_at = null,
                  game_state = $3::jsonb, updated_at = now()
-             where id = $1`,
+             where id = $1 and status in ('playing', 'placing')
+             returning id`,
             [Number(room.id), oppUid, JSON.stringify(gs)]
           );
-          await addBsSystemMsg(Number(room.id), gs.lastEventRu);
-          if (room.status === 'playing') {
-            await db.query(
-              `update players set battleship_games = battleship_games + 1, battleship_wins = battleship_wins + 1 where user_id = $1`,
-              [oppUid]
-            );
-            await db.query(
-              `update players set battleship_games = battleship_games + 1 where user_id = $1`,
-              [uid]
-            );
+          if (claimed.rows[0]) {
+            await addBsSystemMsg(Number(room.id), gs.lastEventRu);
+            if (shouldSettle) {
+              await withTransaction((tx) => applyRaceCashMutation(oppUid, forfeitPot, false, tx));
+              await addBsSystemMsg(Number(room.id), `💰 Банк $${forfeitPot} зачислен победителю!`);
+            }
+            if (room.status === 'playing') {
+              await db.query(
+                `update players set battleship_games = battleship_games + 1, battleship_wins = battleship_wins + 1 where user_id = $1`,
+                [oppUid]
+              );
+              await db.query(
+                `update players set battleship_games = battleship_games + 1 where user_id = $1`,
+                [uid]
+              );
+            }
           }
         } else {
           // If finished or waiting, remove room if host leaves or clear guest
           if (isHost) {
             await db.query(`delete from battleship_rooms where id = $1`, [Number(room.id)]);
           } else {
+            const prevGs = normalizeBattleshipState(room.game_state);
             const gs = createEmptyBattleshipState();
+            gs.entryFeeUsd = normalizeBattleshipEntryFee(prevGs.entryFeeUsd);
             await db.query(
               `update battleship_rooms
                set guest_user_id = null, guest_nick = '', guest_avatar = '', guest_ready = false,
@@ -6816,15 +7013,24 @@ const server = Bun.serve({
           ? null
           : new Date(Date.now() + Number(room.turn_sec) * 1000).toISOString();
 
-        await db.query(
+        const firePot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+        const shouldSettleFire = Boolean(shotRes.allSunk && firePot > 0 && !gs.payoutSettled);
+        if (shouldSettleFire) nextGs.payoutSettled = true;
+
+        const fireUpd = await db.query<{ id: number }>(
           `update battleship_rooms
            set status = $2, turn_user_id = $3, winner_user_id = $4, phase_ends_at = $5,
                game_state = $6::jsonb, updated_at = now()
-           where id = $1 and status = 'playing' and turn_user_id = $7`,
+           where id = $1 and status = 'playing' and turn_user_id = $7
+           returning id`,
           [Number(room.id), nextStatus, nextTurn, nextWinner, nextEnds, JSON.stringify(nextGs), uid]
         );
-        if (shotRes.allSunk) {
+        if (fireUpd.rows[0] && shotRes.allSunk) {
           await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          if (shouldSettleFire) {
+            await withTransaction((tx) => applyRaceCashMutation(uid, firePot, false, tx));
+            await addBsSystemMsg(Number(room.id), `💰 Банк $${firePot} зачислен победителю!`);
+          }
           await db.query(
             `update players set battleship_games = battleship_games + 1, battleship_wins = battleship_wins + 1 where user_id = $1`,
             [uid]
@@ -6833,12 +7039,13 @@ const server = Bun.serve({
             `update players set battleship_games = battleship_games + 1 where user_id = $1`,
             [oppUid]
           );
-        } else if (shotRes.outcome === 'sunk') {
+        } else if (fireUpd.rows[0] && shotRes.outcome === 'sunk') {
           await addBsSystemMsg(Number(room.id), nextGs.lastEventRu);
         }
 
         const view = await buildDevBattleshipView(Number(room.id), uid);
-        return sendJson({ ok: true, outcome: shotRes.outcome, room: view });
+        const myEconomy = shotRes.allSunk ? await loadPlayerCashSnap(uid) : undefined;
+        return sendJson({ ok: true, outcome: shotRes.outcome, room: view, ...(myEconomy ? { myEconomy } : {}) });
       }
 
       if (path === '/api/battleship/rooms/skill' && req.method === 'POST') {
@@ -6939,15 +7146,24 @@ const server = Bun.serve({
           ? null
           : new Date(Date.now() + Number(room.turn_sec) * 1000).toISOString();
 
-        await db.query(
+        const skillPot = Math.max(0, Math.floor(Number(gs.potUsd) || 0));
+        const shouldSettleSkill = Boolean(salvoRes.allSunk && skillPot > 0 && !gs.payoutSettled);
+        if (shouldSettleSkill) nextGs.payoutSettled = true;
+
+        const skillUpd = await db.query<{ id: number }>(
           `update battleship_rooms
            set status = $2, turn_user_id = $3, winner_user_id = $4, phase_ends_at = $5,
                game_state = $6::jsonb, updated_at = now()
-           where id = $1 and status = 'playing' and turn_user_id = $7`,
+           where id = $1 and status = 'playing' and turn_user_id = $7
+           returning id`,
           [Number(room.id), nextStatus, nextTurn, nextWinner, nextEnds, JSON.stringify(nextGs), uid]
         );
-        if (salvoRes.allSunk) {
+        if (skillUpd.rows[0] && salvoRes.allSunk) {
           await addBsSystemMsg(Number(room.id), `🏆 Победа ${shooterNick}! Все 10 кораблей соперника уничтожены.`);
+          if (shouldSettleSkill) {
+            await withTransaction((tx) => applyRaceCashMutation(uid, skillPot, false, tx));
+            await addBsSystemMsg(Number(room.id), `💰 Банк $${skillPot} зачислен победителю!`);
+          }
           await db.query(
             `update players set battleship_games = battleship_games + 1, battleship_wins = battleship_wins + 1 where user_id = $1`,
             [uid]
@@ -6956,12 +7172,13 @@ const server = Bun.serve({
             `update players set battleship_games = battleship_games + 1 where user_id = $1`,
             [oppUid]
           );
-        } else if (salvoRes.sunkShips.length > 0) {
+        } else if (skillUpd.rows[0] && salvoRes.sunkShips.length > 0) {
           await addBsSystemMsg(Number(room.id), nextGs.lastEventRu);
         }
 
         const view = await buildDevBattleshipView(Number(room.id), uid);
-        return sendJson({ ok: true, outcome: salvoRes.outcome, room: view });
+        const myEconomy = salvoRes.allSunk ? await loadPlayerCashSnap(uid) : undefined;
+        return sendJson({ ok: true, outcome: salvoRes.outcome, room: view, ...(myEconomy ? { myEconomy } : {}) });
       }
 
       if (path === '/api/battleship/rooms/rematch' && req.method === 'POST') {
@@ -6980,6 +7197,7 @@ const server = Bun.serve({
         }
 
         const gs = normalizeBattleshipState(room.game_state);
+        const entryFee = normalizeBattleshipEntryFee(gs.entryFeeUsd);
         const votes = new Set(gs.rematchVotes);
         votes.add(uid);
         const bothVoted =
@@ -6987,17 +7205,41 @@ const server = Bun.serve({
 
         if (bothVoted) {
           const fresh = createEmptyBattleshipState();
-          fresh.lastEventRu = `🔄 Реванш принят! Расставьте корабли заново (${BS_PLACE_SEC}с).`;
-          fresh.lastEventEn = `🔄 Rematch accepted! Place your fleets again (${BS_PLACE_SEC}s).`;
+          fresh.entryFeeUsd = entryFee;
           const placeEnds = new Date(Date.now() + BS_PLACE_SEC * 1000).toISOString();
-          await db.query(
-            `update battleship_rooms
-             set status = 'placing', host_ready = false, guest_ready = false,
-                 turn_user_id = null, winner_user_id = null, phase_ends_at = $2,
-                 game_state = $3::jsonb, updated_at = now()
-             where id = $1 and status = 'finished'`,
-            [Number(room.id), placeEnds, JSON.stringify(fresh)]
-          );
+          const rematchTx = await withTransaction(async (tx) => {
+            const lockRes = await tx.query<DbBsRoom>(
+              `select * from battleship_rooms where id = $1 for update`,
+              [Number(room.id)]
+            );
+            const locked = lockRes.rows[0];
+            if (!locked || locked.status !== 'finished' || !locked.guest_user_id) {
+              return { ok: false as const, error: 'wrong_phase', status: 400 };
+            }
+            if (entryFee > 0) {
+              const d1 = await applyRaceCashMutation(Number(locked.host_user_id), -entryFee, true, tx);
+              if (!d1.ok) return { ok: false as const, error: 'insufficient_balance_for_rematch', status: 400 };
+              const d2 = await applyRaceCashMutation(Number(locked.guest_user_id), -entryFee, true, tx);
+              if (!d2.ok) {
+                await applyRaceCashMutation(Number(locked.host_user_id), entryFee, false, tx);
+                return { ok: false as const, error: 'insufficient_balance_for_rematch', status: 400 };
+              }
+              fresh.potUsd = entryFee * 2;
+              fresh.payoutSettled = false;
+            }
+            fresh.lastEventRu = `🔄 Реванш принят${entryFee > 0 ? ` (банк $${entryFee * 2})` : ''}! Расставьте корабли заново (${BS_PLACE_SEC}с).`;
+            fresh.lastEventEn = `🔄 Rematch accepted${entryFee > 0 ? ` (pot $${entryFee * 2})` : ''}! Place your fleets again (${BS_PLACE_SEC}s).`;
+            await tx.query(
+              `update battleship_rooms
+               set status = 'placing', host_ready = false, guest_ready = false,
+                   turn_user_id = null, winner_user_id = null, phase_ends_at = $2,
+                   game_state = $3::jsonb, updated_at = now()
+               where id = $1`,
+              [Number(locked.id), placeEnds, JSON.stringify(fresh)]
+            );
+            return { ok: true as const };
+          });
+          if (!rematchTx.ok) return sendJson({ ok: false, error: rematchTx.error }, rematchTx.status);
           await addBsSystemMsg(Number(room.id), fresh.lastEventRu);
         } else {
           gs.rematchVotes = Array.from(votes);
@@ -7007,7 +7249,8 @@ const server = Bun.serve({
           );
         }
         const view = await buildDevBattleshipView(Number(room.id), uid);
-        return sendJson({ ok: true, room: view });
+        const myEconomy = bothVoted && entryFee > 0 ? await loadPlayerCashSnap(uid) : undefined;
+        return sendJson({ ok: true, room: view, ...(myEconomy ? { myEconomy } : {}) });
       }
 
       if (path === '/api/battleship/rooms/chat' && req.method === 'POST') {
