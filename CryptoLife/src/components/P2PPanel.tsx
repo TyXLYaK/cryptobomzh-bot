@@ -502,7 +502,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         method: ordMethod,
       });
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
@@ -527,11 +527,12 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     try {
       const res = await cancelP2POrderRemote(orderId);
       if (!res.ok) {
+        playSfx('error');
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
       onApplyServerDelta(res, en ? `Cancelled P2P order #${orderId}` : `Отменён P2P-ордер #${orderId}`);
-      playSfx('toggle');
+      playSfx('cancel');
       notify(en ? 'Order cancelled, escrow returned' : 'Ордер отменён, эскроу возвращён');
       await refreshBoard(true);
     } finally {
@@ -546,7 +547,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
       await syncNow(buildSyncPayload(state, coins));
       const res = await takeP2POrderRemote(order.id);
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
@@ -575,7 +576,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
       }
       const res = await markP2PDealPaidRemote(deal.id, attemptScam);
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
@@ -583,7 +584,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
       if (!attemptScam) {
         onApplyServerDelta(res, en ? `Escrow frozen for deal #${deal.id}` : `Эскроу заморожен по сделке #${deal.id}`);
       }
-      playSfx(attemptScam ? 'toggle' : 'trade');
+      playSfx(attemptScam ? 'click' : 'trade');
       notify(
         attemptScam
           ? en
@@ -607,7 +608,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     try {
       const res = await releaseP2PDealRemote(deal.id);
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
@@ -637,12 +638,12 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     try {
       const res = await disputeP2PDealRemote(deal.id);
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
       if (res.verifiedHonest) {
-        playSfx('win');
+        playSfx('reward');
         notify(
           en
             ? '✅ Server verified: counterparty funds ARE safely frozen in escrow!'
@@ -662,6 +663,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
             : `🛡️ Кидала пойман! Эскроу возвращён + компенсация $${res.rewardUsd ?? 0}`
         );
       } else {
+        playSfx('cancel');
         notify(en ? 'Expired deal closed, escrow refunded' : 'Истёкшая сделка отменена, эскроу возвращён');
       }
       await refreshBoard(true);
@@ -679,6 +681,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
     try {
       const res = await sendP2PDealMessageRemote(activeDealId, chatText.trim());
       if (res.ok) {
+        playSfx('chat');
         setChatText('');
         const msgs = await fetchP2PDealMessages(activeDealId);
         if (msgs) setDealMessages(msgs.messages);
@@ -698,13 +701,14 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         comment: reviewComment.trim(),
       });
       if (!res.ok) {
+        playSfx('error');
         notify(mapP2PError(res.error, state.lang, res));
         return;
       }
       dismissedReviewIdsRef.current.add(reviewDeal.id);
       setReviewDeal(null);
       setReviewComment('');
-      playSfx('win');
+      playSfx('reward');
       notify(en ? 'Written review saved!' : 'Письменный отзыв сохранён!');
       await refreshBoard(true);
     } finally {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Search, Send, Users, X } from 'lucide-react';
 import type { Lang } from '../types/game';
 import { inviteFriendsToRoomRemote, type FriendEntry } from '../utils/api';
+import type { SoundKind } from '../utils/soundFx';
 import { AvatarDisplay } from './AvatarDisplay';
 import { SwipeSheet } from './SwipeSheet';
 
@@ -14,6 +15,7 @@ export interface InviteFriendsModalProps {
   friends: FriendEntry[];
   onRefreshFriends?: () => void;
   notify: (msg: string) => void;
+  playSfx?: (kind: SoundKind, extra?: { mult?: number }) => void;
   onClose: () => void;
 }
 
@@ -26,6 +28,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
   friends,
   onRefreshFriends,
   notify,
+  playSfx,
   onClose,
 }) => {
   const isEn = lang === 'en';
@@ -78,6 +81,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
           };
 
   const toggleId = (id: string) => {
+    playSfx?.('click');
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 20 ? [...prev, id] : prev
     );
@@ -88,6 +92,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
     visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
 
   const toggleAllVisible = () => {
+    playSfx?.('click');
     if (allVisibleSelected) {
       const set = new Set(visibleIds);
       setSelectedIds((prev) => prev.filter((id) => !set.has(id)));
@@ -107,6 +112,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
     });
     setSending(false);
     if (!res.ok) {
+      playSfx?.('error');
       if (res.error === 'rate_limited') {
         notify(isEn ? 'Wait a couple of seconds before sending again.' : 'Подожди пару секунд перед новой рассылкой.');
       } else {
@@ -114,6 +120,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
       }
       return;
     }
+    playSfx?.('friend_add');
     const count = res.sentCount ?? selectedIds.length;
     notify(
       isEn
@@ -123,15 +130,20 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
     onClose();
   };
 
+  const handleCancelClose = () => {
+    playSfx?.('cancel');
+    onClose();
+  };
+
   return (
     <div
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => e.target === e.currentTarget && handleCancelClose()}
       className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
       <SwipeSheet
-        onClose={onClose}
+        onClose={handleCancelClose}
         className={`w-full sm:max-w-md max-h-[84vh] rounded-t-3xl sm:rounded-2xl bg-[#0c101b] border ${gameMeta.accent} flex flex-col overflow-hidden shadow-2xl`}
       >
         <div className="px-4 py-3 bg-[#070a12] border-b border-slate-800 flex items-center justify-between gap-2">
@@ -149,7 +161,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancelClose}
             aria-label={isEn ? 'Close' : 'Закрыть'}
             className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0"
           >
@@ -172,7 +184,10 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setOnlineOnly((v) => !v)}
+                onClick={() => {
+                  playSfx?.('toggle');
+                  setOnlineOnly((v) => !v);
+                }}
                 className={`h-9 px-2.5 rounded-xl border text-[11px] font-bold shrink-0 transition ${
                   onlineOnly
                     ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
@@ -273,7 +288,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
         <div className="px-4 py-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancelClose}
             className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold"
           >
             {isEn ? 'Cancel' : 'Отмена'}

@@ -1,5 +1,6 @@
 import { db, withTransaction, type DbAdapter } from './db';
 import { notifyPlayerViaTelegramBot } from './extraRoutes';
+import { rtNotifyRoomDirty } from './realtime';
 import { hashBattleshipPassword, verifyBattleshipPassword } from '../src/core/battleship';
 import {
   catchUpRaceState,
@@ -911,6 +912,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
     if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, txRes.status);
     const view = await buildRaceRoomView(txRes.roomId, uid);
+    if (view?.code) rtNotifyRoomDirty('race', view.code, true);
     const myEconomy = await buildMyRaceEconomy(uid);
     return sendJson({ ok: true, room: view, myEconomy });
   }
@@ -1050,6 +1052,9 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
       );
     }
     const view = await buildRaceRoomView(txRes.roomId, uid);
+    if (txRes.newlyJoined && view?.code) {
+      rtNotifyRoomDirty('race', view.code, true);
+    }
     const myEconomy = await buildMyRaceEconomy(uid);
     return sendJson({ ok: true, room: view, myEconomy });
   }
@@ -1136,6 +1141,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
       }
     });
 
+    rtNotifyRoomDirty('race', code, true);
     const myEconomy = await buildMyRaceEconomy(uid);
     return sendJson({ ok: true, myEconomy });
   }
@@ -1207,6 +1213,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
     if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, txRes.status);
     const view = await buildRaceRoomView(txRes.roomId, uid);
+    if (view?.code) rtNotifyRoomDirty('race', view.code, view.status === 'racing');
     return sendJson({ ok: true, room: view });
   }
 
@@ -1257,6 +1264,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
     if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, txRes.status);
     const view = await buildRaceRoomView(txRes.roomId, uid);
+    if (view?.code) rtNotifyRoomDirty('race', view.code, true);
     return sendJson({ ok: true, room: view });
   }
 
@@ -1331,6 +1339,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
     if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, txRes.status);
     const view = await buildRaceRoomView(txRes.roomId, uid);
+    if (view?.code) rtNotifyRoomDirty('race', view.code, view.status === 'finished');
     const myEconomy = await buildMyRaceEconomy(uid);
     return sendJson({ ok: true, room: view, myEconomy });
   }
@@ -1450,6 +1459,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
 
     if (!txRes.ok) return sendJson({ ok: false, error: txRes.error }, txRes.status);
     const view = await buildRaceRoomView(txRes.roomId, uid);
+    if (view?.code) rtNotifyRoomDirty('race', view.code, view.status === 'setup');
     const myEconomy = await buildMyRaceEconomy(uid);
     return sendJson({ ok: true, room: view, myEconomy });
   }
@@ -1486,6 +1496,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
       [Number(room.id), uid, me?.nick || 'Гонщик', me?.avatar || '🏎️', text]
     );
     const view = await buildRaceRoomView(Number(room.id), uid);
+    rtNotifyRoomDirty('race', code, false);
     return sendJson({ ok: true, room: view });
   }
 

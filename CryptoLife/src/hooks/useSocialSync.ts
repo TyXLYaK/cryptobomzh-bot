@@ -93,6 +93,14 @@ import {
 } from '../utils/gameEngine';
 import { soundFx, type SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
+import { readBlockedPlayers } from '../utils/moderation';
+import {
+  acquireWsTopics,
+  isWsConnected,
+  onWsEvent,
+  onWsStatusChange,
+  syncWsSession,
+} from '../utils/wsClient';
 
 interface UseSocialSyncParams {
   state: GameState;
@@ -159,6 +167,7 @@ export function useSocialSync({
   const deferAutoAuthRef = useRef(deferAutoAuth);
   deferAutoAuthRef.current = deferAutoAuth;
   const [sessionReady, setSessionReady] = useState(() => hasSession());
+  const [wsLive, setWsLive] = useState<boolean>(() => isWsConnected());
   const [hydratingAuth, setHydratingAuth] = useState(
     () => !deferAutoAuth && (telegram.isActive() || hasSession())
   );
@@ -215,6 +224,8 @@ export function useSocialSync({
   activeDmPeerIdRef.current = activeDmPeer?.id ?? null;
   const chatChannelRef = useRef(chatChannel);
   chatChannelRef.current = chatChannel;
+  const loadDmThreadsRef = useRef<(() => void) | null>(null);
+  const loadActiveDmRef = useRef<(() => void) | null>(null);
 
   const hydrateAfterAuth = useCallback(
     async (
@@ -525,6 +536,7 @@ export function useSocialSync({
 
   const resetSessionState = useCallback((clearPersisted = true) => {
     clearSession(clearPersisted);
+    syncWsSession(false, getSelectedServerRegion());
     setSessionReady(false);
     setHydratingAuth(false);
     setLiveTop(null);
@@ -1408,6 +1420,19 @@ export function useSocialSync({
     }
   }, [modalOpenRef, setState, stateRef]);
 
+  useEffect(() => onWsStatusChange(setWsLive), []);
+
+  useEffect(() => {
+    syncWsSession(sessionReady, getSelectedServerRegion());
+  }, [sessionReady]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    const topics = ['chat:global', 'dm', 'friends'];
+    if (hasClan(stateRef.current)) topics.push('chat:clan');
+    return acquireWsTopics(topics);
+  }, [sessionReady, state.syndicateId, stateRef]);
+
   useEffect(() => {
     if (!sessionReady) return;
     const poll = () => {
@@ -1422,10 +1447,10 @@ export function useSocialSync({
     };
 
     poll();
-    const intervalMs = chatOpen && chatChannel !== 'dm' ? 2500 : 15000;
+    const intervalMs = wsLive ? 30_000 : chatOpen && chatChannel !== 'dm' ? 2500 : 15000;
     const id = window.setInterval(poll, intervalMs);
     return () => window.clearInterval(id);
-  }, [sessionReady, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat, stateRef]);
+  }, [sessionReady, wsLive, chatOpen, chatChannel, state.syndicateId, refreshRemoteChat, stateRef]);
 
   // DM threads polling
   useEffect(() => {
@@ -1471,14 +1496,18 @@ export function useSocialSync({
       setDmThreads(adjustedThreads);
       setDmUnreadCount(adjustedUnread);
     };
+    loadDmThreadsRef.current = () => {
+      void loadThreads();
+    };
     void loadThreads();
-    const intervalMs = chatOpen && chatChannel === 'dm' && !activeDmPeer ? 3000 : 15000;
+    const intervalMs = wsLive ? 35_000 : chatOpen && chatChannel === 'dm' && !activeDmPeer ? 3000 : 15000;
     const id = window.setInterval(loadThreads, intervalMs);
     return () => {
       cancelled = true;
+      loadDmThreadsRef.current = null;
       window.clearInterval(id);
     };
-  }, [sessionReady, chatOpen, chatChannel, activeDmPeer, modalOpenRef, playSfx]);
+  }, [sessionReady, wsLive, chatOpen, chatChannel, activeDmPeer, modalOpenRef, playSfx]);
 
   // Active 1-on-1 DM conversation polling
   useEffect(() => {
@@ -1530,15 +1559,19 @@ export function useSocialSync({
       }
     };
 
+    loadActiveDmRef.current = () => {
+      void loadConversation(false);
+    };
     void loadConversation(true);
     const id = window.setInterval(() => {
       void loadConversation(false);
-    }, 2500);
+    }, wsLive ? 20_000 : 2500);
     return () => {
       cancelled = true;
+      loadActiveDmRef.current = null;
       window.clearInterval(id);
     };
-  }, [sessionReady, chatOpen, chatChannel, activeDmPeer?.id, playSfx]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessionReady, wsLive, chatOpen, chatChannel, activeDmPeer?.id, playSfx]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Inspected player profile loader
   useEffect(() => {
@@ -1604,12 +1637,126 @@ export function useSocialSync({
     if (!sessionReady) return;
     const isViewingFriends = state.activeTab === 'friends' || state.activeTab === 'minigames';
     void refreshFriends(isViewingFriends && friends.length === 0);
+    const intervalMs = wsLive ? 45_000 : isViewingFriends ? 12_000 : 25_000;
     const id = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void refreshFriends(false);
-    }, isViewingFriends ? 12_000 : 25_000);
+    }, intervalMs);
     return () => window.clearInterval(id);
-  }, [sessionReady, state.activeTab, refreshFriends]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessionReady, wsLive, state.activeTab, refreshFriends]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Handle real-time WebSocket social pushes (chat, DM, friends)
+  useEffect(() => {
+    if (!sessionReady) return;
+    return onWsEvent((evt) => {
+      if (evt.type === 'chat_message') {
+        const raw = evt.message;
+        const myUid = getAuthUserId();
+        const isSelf = Boolean(myUid && String(myUid) === raw.userId);
+        if (!isSelf && readBlockedPlayers().some((b) => b.id === raw.userId)) {
+          return;
+        }
+        if (evt.channel === 'clan' && !hasClan(stateRef.current)) {
+          return;
+        }
+        const confirmed = formatRemoteChatMessage({ ...raw, isSelf });
+        if (evt.channel === 'global') {
+          if (isSelf) {
+            globalSessionSelfIdsRef.current.add(confirmed.id);
+          }
+          const numMatch = /^srv_(\d+)$/.exec(confirmed.id);
+          if (numMatch) {
+            const num = Number(numMatch[1]);
+            if (num > globalChatBaselineMaxNumRef.current) {
+              globalChatBaselineMaxNumRef.current = num;
+            }
+          }
+          lastSeenServerChatIdRef.current.global = confirmed.id;
+          const isViewing = modalOpenRef.current.chatOpen && chatChannelRef.current === 'global';
+          setState((prev) => {
+            const nextList = [
+              ...prev.chatMessages.filter(
+                (m) =>
+                  m.id !== confirmed.id &&
+                  !(m.id.startsWith('tmp_') && m.sender === confirmed.sender && m.text === confirmed.text)
+              ),
+              confirmed,
+            ].slice(-40);
+            const updated: GameState = {
+              ...prev,
+              chatMessages: nextList,
+              unreadChat: !isSelf && !isViewing ? true : prev.unreadChat,
+            };
+            stateRef.current = updated;
+            return updated;
+          });
+          return;
+        }
+
+        lastSeenServerChatIdRef.current.clan = confirmed.id;
+        const isViewing = modalOpenRef.current.chatOpen && chatChannelRef.current === 'clan';
+        setState((prev) => {
+          const nextList = [
+            ...prev.clanChatMessages.filter(
+              (m) =>
+                m.id !== confirmed.id &&
+                !(m.id.startsWith('tmp_') && m.sender === confirmed.sender && m.text === confirmed.text)
+            ),
+            confirmed,
+          ].slice(-40);
+          const updated: GameState = {
+            ...prev,
+            clanChatMessages: nextList,
+            unreadClanChat: !isSelf && !isViewing ? true : prev.unreadClanChat,
+          };
+          stateRef.current = updated;
+          return updated;
+        });
+        return;
+      }
+
+      if (evt.type === 'dm_message') {
+        const raw = evt.message;
+        const myUid = getAuthUserId();
+        const isSelf = Boolean(myUid && String(myUid) === raw.senderId);
+        const peerId = isSelf ? raw.recipientId : raw.senderId;
+        if (!isSelf && readBlockedPlayers().some((b) => b.id === peerId)) {
+          return;
+        }
+        const dmRow: RemoteDirectMessage = { ...raw, isSelf };
+        const isViewingPeer =
+          modalOpenRef.current.chatOpen &&
+          chatChannelRef.current === 'dm' &&
+          activeDmPeerIdRef.current === peerId;
+
+        if (isViewingPeer) {
+          if (!isSelf && lastSeenDmMsgIdRef.current[peerId] !== dmRow.id) {
+            playSfx('dm_notify');
+          }
+          lastSeenDmMsgIdRef.current[peerId] = dmRow.id;
+          setDmMessages((prev) => {
+            if (prev.some((m) => m.id === dmRow.id)) return prev;
+            const cleaned = prev.filter(
+              (m) => !(isSelf && m.id.startsWith('tmp_dm_') && m.text === dmRow.text)
+            );
+            return [...cleaned, dmRow];
+          });
+          if (!isSelf) {
+            // Sync read_at on server while keeping DM open
+            loadActiveDmRef.current?.();
+          }
+          return;
+        }
+
+        loadDmThreadsRef.current?.();
+        return;
+      }
+
+      if (evt.type === 'friends_dirty') {
+        void refreshFriends(false);
+      }
+    });
+  }, [sessionReady, modalOpenRef, playSfx, refreshFriends, setState, stateRef]);
 
   const handleSendFriendRequest = useCallback(
     async (target: { id: string; nick: string }): Promise<boolean> => {
@@ -1617,7 +1764,7 @@ export function useSocialSync({
       const isEn = stateRef.current.lang === 'en';
       const res = await sendFriendRequestRemote(target.id);
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(
           res.error === 'friends_limit_reached'
             ? isEn
@@ -1629,7 +1776,7 @@ export function useSocialSync({
         );
         return false;
       }
-      playSfx('win');
+      playSfx('friend_add');
       if (res.status === 'accepted') {
         notify(
           isEn
@@ -1664,12 +1811,12 @@ export function useSocialSync({
       const isEn = stateRef.current.lang === 'en';
       const res = await respondFriendRequestRemote(friendshipId, accept);
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(isEn ? 'Request is no longer active.' : 'Заявка больше не активна.');
         void refreshFriends(false);
         return false;
       }
-      playSfx(accept ? 'win' : 'toggle');
+      playSfx(accept ? 'friend_add' : 'cancel');
       notify(
         accept
           ? isEn
@@ -1696,10 +1843,10 @@ export function useSocialSync({
       const isEn = stateRef.current.lang === 'en';
       const ok = await removeFriendRemote(friendUserId);
       if (!ok) {
-        playSfx('loss');
+        playSfx('error');
         return false;
       }
-      playSfx('toggle');
+      playSfx('cancel');
       notify(
         isEn
           ? `${peerNick || 'Player'} removed from friends.`
@@ -1723,7 +1870,7 @@ export function useSocialSync({
       isOnline?: boolean;
       tag?: string;
     }) => {
-      playSfx('toggle');
+      playSfx('click');
       if (player.isPlayer) {
         setProfileOpen(true);
         return;
@@ -1741,7 +1888,7 @@ export function useSocialSync({
 
   const handleOpenDmWithPeer = useCallback(
     (peer: DmPeer) => {
-      playSfx('toggle');
+      playSfx('nav');
       setActionSheetTarget(null);
       setInspectedTarget(null);
       setProfileOpen(false);
@@ -1769,7 +1916,7 @@ export function useSocialSync({
 
   const handleActionOpenProfile = useCallback(() => {
     if (!actionSheetTarget) return;
-    playSfx('toggle');
+    playSfx('nav');
     const target = actionSheetTarget;
     setActionSheetTarget(null);
     setInspectedProfile(null);
@@ -1790,7 +1937,7 @@ export function useSocialSync({
 
   const handleOpenDmPeerProfile = useCallback(
     (peer: DmPeer) => {
-      playSfx('toggle');
+      playSfx('nav');
       setInspectedProfile(null);
       setInspectedError(false);
       setInspectedTarget({ id: peer.id, nick: peer.nick, avatar: peer.avatar });
@@ -1977,7 +2124,7 @@ export function useSocialSync({
       const remote = await joinClanRemote(clan.tag);
       setJoiningClanTag(null);
       if (!remote.ok || !remote.clan) {
-        playSfx('loss');
+        playSfx('error');
         if (remote.error === 'clan_full') {
           notify(
             cur.lang === 'en'
@@ -2079,7 +2226,7 @@ export function useSocialSync({
     if (!hasClan(cur) || !cur.customSyndicate) return false;
     const cleanConfirm = confirmTag.replace(/[^A-Z0-9А-ЯЁ]/gi, '').toUpperCase().slice(0, 4);
     if (cleanConfirm !== cur.customSyndicate.tag.toUpperCase()) {
-      playSfx('loss');
+      playSfx('error');
       notify(
         cur.lang === 'en'
           ? `Enter [${cur.customSyndicate.tag}] to confirm disbanding.`
@@ -2096,7 +2243,7 @@ export function useSocialSync({
       }
       const remote = await disbandClanRemote(cleanConfirm);
       if (!remote.ok) {
-        playSfx('loss');
+        playSfx('error');
         const msg =
           remote.error === 'leader_only'
             ? cur.lang === 'en'
@@ -2138,7 +2285,7 @@ export function useSocialSync({
       coinsRef.current,
       true
     );
-    playSfx('toggle');
+    playSfx('cancel');
     notify(
       cur.lang === 'en'
         ? `Clan [${clanTag}] has been disbanded.`
@@ -2159,7 +2306,7 @@ export function useSocialSync({
       return;
     }
     if (cur.balance < amt) {
-      playSfx('loss');
+      playSfx('error');
       notify(cur.lang === 'en' ? 'Not enough cash for contribution.' : 'Не хватает наличных для взноса.');
       return;
     }
@@ -2170,7 +2317,7 @@ export function useSocialSync({
     }
     const remote = await contributeClanRemote(amt);
     if (!remote.ok) {
-      playSfx('loss');
+      playSfx('error');
       if (remote.error === 'insufficient_balance') {
         notify(cur.lang === 'en' ? 'Not enough cash on server balance.' : 'Недостаточно средств для взноса.');
       } else {
@@ -2183,7 +2330,7 @@ export function useSocialSync({
       return;
     }
 
-    playSfx('win');
+    playSfx('pay');
     updateAndSave((prev) => ({
       ...prev,
       balance: typeof remote.balance === 'number' ? remote.balance : Math.max(0, Math.round((prev.balance - amt) * 100) / 100),
@@ -2225,7 +2372,7 @@ export function useSocialSync({
     }
     const remote = await claimClanContractRemote(contractId);
     if (!remote.ok) {
-      playSfx('loss');
+      playSfx('error');
       const errMsg =
         remote.error === 'already_claimed'
           ? cur.lang === 'en'
@@ -2246,7 +2393,7 @@ export function useSocialSync({
       setClanWeeklyContracts(remote.weeklyContracts);
     }
     const nowMs = Date.now();
-    playSfx('win');
+    playSfx('reward');
     updateAndSave((prev) => {
       const nextVault = remote.boostVault
         ? normalizeBoostVault(remote.boostVault, nowMs)
@@ -2306,7 +2453,7 @@ export function useSocialSync({
     }
     const remote = await researchClanRemote({ action: 'buy', upgradeId });
     if (!remote.ok) {
-      playSfx('loss');
+      playSfx('error');
       const errMap: Record<string, { ru: string; en: string }> = {
         forbidden: { ru: 'Только глава и замы могут запускать исследования.', en: 'Only leader and deputies can research.' },
         insufficient_treasury: { ru: 'Недостаточно средств в казне клана.', en: 'Not enough funds in clan treasury.' },
@@ -2322,7 +2469,7 @@ export function useSocialSync({
       notify(cur.lang === 'en' ? m.en : m.ru);
       return;
     }
-    playSfx('win');
+    playSfx('upgrade');
     const resIds = Array.isArray(remote.research) ? remote.research : [];
     updateAndSave((prev) => {
       if (!prev.customSyndicate) return prev;
@@ -2350,7 +2497,7 @@ export function useSocialSync({
     }
     const remote = await researchClanRemote({ action: 'reset' });
     if (!remote.ok) {
-      playSfx('loss');
+      playSfx('error');
       notify(
         remote.error === 'forbidden'
           ? cur.lang === 'en'
@@ -2362,7 +2509,7 @@ export function useSocialSync({
       );
       return;
     }
-    playSfx('toggle');
+    playSfx('cancel');
     updateAndSave((prev) => {
       if (!prev.customSyndicate) return prev;
       return {
@@ -2430,7 +2577,7 @@ export function useSocialSync({
       });
       setCreatingClan(false);
       if (!remote.ok || !remote.clan) {
-        playSfx('loss');
+        playSfx('error');
         if (remote.error === 'tag_taken') {
           notify(
             cur.lang === 'en'
@@ -2478,7 +2625,7 @@ export function useSocialSync({
     if (hasSession()) {
       const res = await updateClanRemote({ motto: cleanMotto });
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(
           cur.lang === 'en'
             ? 'Only the leader and deputies can edit the clan description.'
@@ -2487,7 +2634,7 @@ export function useSocialSync({
         return false;
       }
     }
-    playSfx('win');
+    playSfx('click');
     updateAndSave((prev) =>
       prev.customSyndicate
         ? { ...prev, customSyndicate: { ...prev.customSyndicate, motto: cleanMotto } }
@@ -2517,7 +2664,7 @@ export function useSocialSync({
     if (hasSession()) {
       const res = await updateClanRemote({ announcement: cleanAnn });
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(
           cur.lang === 'en'
             ? 'Only the leader and deputies can post announcements.'
@@ -2527,7 +2674,7 @@ export function useSocialSync({
       }
       if (res.roleLabels) nextLabels = res.roleLabels;
     }
-    playSfx('win');
+    playSfx('chat');
     updateAndSave((prev) =>
       prev.customSyndicate
         ? { ...prev, customSyndicate: { ...prev.customSyndicate, roleLabels: nextLabels } }
@@ -2550,7 +2697,7 @@ export function useSocialSync({
     if (!hasClan(cur) || !cur.customSyndicate || !hasSession()) return false;
     const res = await kickClanMemberRemote(targetUserId);
     if (!res.ok) {
-      playSfx('loss');
+      playSfx('error');
       notify(
         cur.lang === 'en'
           ? 'Could not kick this member.'
@@ -2558,7 +2705,7 @@ export function useSocialSync({
       );
       return false;
     }
-    playSfx('toggle');
+    playSfx('cancel');
     notify(
       cur.lang === 'en'
         ? `${nick} was removed from the clan.`
@@ -2577,7 +2724,7 @@ export function useSocialSync({
     if (!hasClan(cur) || !cur.customSyndicate || !hasSession()) return false;
     const res = await setClanMemberRoleRemote(targetUserId, role);
     if (!res.ok) {
-      playSfx('loss');
+      playSfx('error');
       if (res.error === 'deputy_limit_reached') {
         notify(
           cur.lang === 'en'
@@ -2599,7 +2746,7 @@ export function useSocialSync({
       }
       return false;
     }
-    playSfx('win');
+    playSfx('equip');
     notify(cur.lang === 'en' ? 'Member role updated!' : 'Роль участника обновлена!');
     await syncClanRoster(cur.customSyndicate.tag);
     return true;
@@ -2613,7 +2760,7 @@ export function useSocialSync({
     if (!hasClan(cur) || !cur.customSyndicate || !hasSession()) return false;
     const res = await transferClanLeaderRemote(targetUserId);
     if (!res.ok) {
-      playSfx('loss');
+      playSfx('error');
       notify(
         cur.lang === 'en'
           ? 'Failed to transfer leadership.'
@@ -2621,7 +2768,7 @@ export function useSocialSync({
       );
       return false;
     }
-    playSfx('win');
+    playSfx('friend_add');
     notify(
       cur.lang === 'en'
         ? `Leadership transferred to ${targetNick}!`
@@ -2652,7 +2799,7 @@ export function useSocialSync({
     if (hasSession()) {
       const res = await updateClanRoleNamesRemote(labels);
       if (!res.ok) {
-        playSfx('loss');
+        playSfx('error');
         notify(
           cur.lang === 'en'
             ? 'Only the clan leader can rename roles.'
@@ -2662,7 +2809,7 @@ export function useSocialSync({
       }
       if (res.roleLabels) nextLabels = res.roleLabels;
     }
-    playSfx('win');
+    playSfx('click');
     updateAndSave((prev) =>
       prev.customSyndicate
         ? { ...prev, customSyndicate: { ...prev.customSyndicate, roleLabels: nextLabels } }
@@ -2680,7 +2827,7 @@ export function useSocialSync({
     if (!hasClan(cur) || !hasSession()) return false;
     const res = await inviteToClanRemote(target.id);
     if (!res.ok) {
-      playSfx('loss');
+      playSfx('error');
       const errMap: Record<string, { ru: string; en: string }> = {
         target_in_clan: {
           ru: `${target.nick} уже состоит в клане.`,
@@ -2706,7 +2853,7 @@ export function useSocialSync({
       notify(cur.lang === 'en' ? msg.en : msg.ru);
       return false;
     }
-    playSfx('win');
+    playSfx('friend_add');
     notify(
       cur.lang === 'en'
         ? `Clan invite sent to ${target.nick}!`
@@ -2719,7 +2866,7 @@ export function useSocialSync({
     const cur = stateRef.current;
     if (!hasSession()) return;
     if (accept && (cur.clanCooldownUntilMs || 0) > Date.now()) {
-      playSfx('loss');
+      playSfx('error');
       notify(
         cur.lang === 'en'
           ? 'Wait for the 24h clan cooldown before accepting.'
@@ -2729,7 +2876,7 @@ export function useSocialSync({
     }
     const res = await respondClanInviteRemote(inviteId, accept);
     if (!res.ok) {
-      playSfx('loss');
+      playSfx('error');
       if (res.error === 'clan_full') {
         notify(
           cur.lang === 'en'
@@ -2788,7 +2935,7 @@ export function useSocialSync({
         void syncClanRoster(nextClan.tag);
       }
     } else {
-      playSfx('toggle');
+      playSfx('cancel');
       notify(cur.lang === 'en' ? 'Invitation declined.' : 'Приглашение отклонено.');
     }
   };
@@ -2839,7 +2986,7 @@ export function useSocialSync({
   };
 
   const handleOpenClanChat = () => {
-    playSfx('toggle');
+    playSfx('nav');
     setChatChannel('clan');
     setChatOpen(true);
     updateAndSave((s) => ({ ...s, unreadClanChat: false }));

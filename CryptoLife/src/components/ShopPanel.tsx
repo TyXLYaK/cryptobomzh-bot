@@ -262,7 +262,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx?.('toggle');
+                    playSfx?.('click');
                     setUpgradeFilter('avail');
                   }}
                   className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${
@@ -276,7 +276,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx?.('toggle');
+                    playSfx?.('click');
                     setUpgradeFilter('all');
                   }}
                   className={`h-7 px-2.5 rounded-md text-[11px] font-bold transition ${

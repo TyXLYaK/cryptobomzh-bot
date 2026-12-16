@@ -38,7 +38,7 @@ export interface MinigamesHubProps {
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
-  playSfx: (kind: SoundKind) => void;
+  playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }
 
 export const MinigamesHub: React.FC<MinigamesHubProps> = ({

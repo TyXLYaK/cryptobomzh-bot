@@ -654,6 +654,47 @@ export function hasSession(): boolean {
   return token != null;
 }
 
+export interface ActiveWsConfig {
+  url: string;
+  token: string;
+  region: ServerRegion;
+}
+
+export function isWsSupportedForActiveServer(): boolean {
+  const baseUrl = getActiveSupabaseBaseUrl();
+  if (!baseUrl) return typeof window !== 'undefined';
+  return !isSupabaseManagedHost(baseUrl);
+}
+
+export function getActiveWsConfig(): ActiveWsConfig | null {
+  if (!token) return null;
+  const baseUrl = getActiveSupabaseBaseUrl();
+  if (!baseUrl) {
+    if (typeof window === 'undefined' || !window.location?.host) return null;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return {
+      url: `${proto}//${window.location.host}/api/ws`,
+      token,
+      region: activeServerRegion,
+    };
+  }
+  if (isSupabaseManagedHost(baseUrl)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(baseUrl);
+    const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+    const basePath = parsed.pathname.replace(/\/+$/, '');
+    return {
+      url: `${wsProto}//${parsed.host}${basePath}/api/ws`,
+      token,
+      region: activeServerRegion,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function clearSession(clearPersisted = true): void {
   token = null;
   authUserId = null;

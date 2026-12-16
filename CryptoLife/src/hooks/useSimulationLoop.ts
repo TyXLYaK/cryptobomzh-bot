@@ -332,7 +332,7 @@ export function useSimulationLoop({
             stats: { ...s.stats, tradesCount: s.stats.tradesCount + countedLimitTrades },
           };
           shouldPersistNow = true;
-          playSfx('win');
+          playSfx('trade');
           notify(s.lang === 'en' ? 'Limit order filled!' : 'Лимитный ордер исполнен!');
           const firstFilled = newTradeLogs[0];
           if (firstFilled) {
@@ -921,7 +921,7 @@ export function useSimulationLoop({
           },
         };
         shouldPersistNow = true;
-        playSfx('win');
+        playSfx('cash');
         telegram.haptic('success');
         spawnFloater(`+${formatUsd(doneJob.payout, 0)}`, 'emerald');
         notify(
@@ -939,7 +939,7 @@ export function useSimulationLoop({
       if (s.futuresPos && s.focus <= 0) {
         if (energyWarningSecLeftRef.current <= 0) {
           energyWarningSecLeftRef.current = BALANCE.passive.futuresZeroWarningSec;
-          playSfx('loss');
+          playSfx('error');
           telegram.haptic('error');
         } else {
           const nextWarn = energyWarningSecLeftRef.current - 1;
@@ -994,7 +994,7 @@ export function useSimulationLoop({
             stress: Math.min(curMaxStress, Math.round(s.stress + stressRelief)),
           };
           shouldPersistNow = true;
-          playSfx('win');
+          playSfx('reward');
           notify(
             s.lang === 'en'
               ? `Awake! ⚡ +${focusGain} · 🧠 +${stressRelief}`
@@ -1065,7 +1065,7 @@ export function useSimulationLoop({
             stats: { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + filledCount },
           };
           shouldPersistNow = true;
-          playSfx('win');
+          playSfx('trade');
           notify(s.lang === 'en' ? 'P2P order matched!' : 'P2P-ордер исполнен по рынку!');
         }
       }
@@ -1091,7 +1091,7 @@ export function useSimulationLoop({
             },
             nextStreetEventInSec: next.nextInSec,
           };
-          playSfx('chat');
+          playSfx('price_alert');
           notify(
             s.lang === 'en' ? '⚡ Street event! Tap the badge' : '⚡ Уличное событие! Жми бейдж'
           );
@@ -1187,7 +1187,7 @@ export function useSimulationLoop({
           p2pSellerUsedToday: {},
         };
         shouldPersistNow = true;
-        playSfx('win');
+        playSfx('reward');
       } else {
         s = { ...s, daySecLeft: nextDaySec };
       }

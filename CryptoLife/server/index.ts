@@ -9,6 +9,16 @@ import {
   notifyPlayerViaTelegramBot,
 } from './extraRoutes';
 import { applyRaceCashMutation, handleRaceRoutes } from './raceRoutes';
+import {
+  attachRealtimeServer,
+  realtimeWebsocketHandler,
+  rtBroadcastChatMessage,
+  rtBroadcastDmMessage,
+  rtNotifyFriendsDirty,
+  rtNotifyRoomDirty,
+  upgradeWsConnection,
+  type WsSocketData,
+} from './realtime';
 import { DONATE_CATALOG, getDonateSku } from '../src/core/donate';
 import { getSkuTgStarsPrice } from '../src/core/promosAndAds';
 import {
@@ -769,10 +779,10 @@ function ensureMarketSseTimer(): void {
   }, PRICE_TICK_MS);
 }
 
-const server = Bun.serve({
+const server = Bun.serve<WsSocketData>({
   port: PORT,
   hostname: '0.0.0.0',
-  async fetch(req: Request): Promise<Response> {
+  async fetch(req: Request, serverInstance): Promise<Response | undefined> {
     const url = new URL(req.url);
     const rawAction = url.pathname === '/functions/v1/game-api' ? url.searchParams.get('action') || '' : '';
     const path = rawAction ? `/api/${rawAction.replace(/^\/+/, '')}` : url.pathname;
@@ -783,6 +793,9 @@ const server = Bun.serve({
       return sendJson({ error: 'origin_not_allowed' }, 403);
     }
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    if (path === '/api/ws' && req.method === 'GET') {
+      return upgradeWsConnection(req, serverInstance);
+    }
 
     try {
       // --- health -----------------------------------------------------------
@@ -2834,20 +2847,24 @@ const server = Bun.serve({
           typeof me?.syndicate_tag === 'string'
             ? me.syndicate_tag.trim().toUpperCase().slice(0, 6)
             : '';
+        const chatPayload = {
+          id: `srv_${row.id}`,
+          userId: String(uid),
+          sender: row.sender_name,
+          avatar: row.avatar,
+          role: row.role || undefined,
+          tag: selfTag || undefined,
+          text: row.text,
+          messageFrameId: row.message_frame_id || 'msg_default',
+          createdAt: row.created_at,
+          isOnline: true,
+        };
+        rtBroadcastChatMessage(channel, clanTag, chatPayload);
         return sendJson({
           ok: true,
           message: {
-            id: `srv_${row.id}`,
-            userId: String(uid),
-            sender: row.sender_name,
-            avatar: row.avatar,
-            role: row.role || undefined,
-            tag: selfTag || undefined,
-            text: row.text,
-            messageFrameId: row.message_frame_id || 'msg_default',
-            createdAt: row.created_at,
+            ...chatPayload,
             isSelf: true,
-            isOnline: true,
           },
         });
       }
@@ -4712,16 +4729,20 @@ const server = Bun.serve({
         );
         const row = ins.rows[0];
         await touchPlayerPresence(uid);
+        const dmPayload = {
+          id: `dm_${row.id}`,
+          senderId: String(row.sender_user_id),
+          recipientId: String(row.recipient_user_id),
+          text: row.text,
+          messageFrameId: row.message_frame_id || 'msg_default',
+          createdAt: row.created_at,
+          readAt: row.read_at,
+        };
+        rtBroadcastDmMessage(uid, peerId, dmPayload);
         return sendJson({
           ok: true,
           message: {
-            id: `dm_${row.id}`,
-            senderId: String(row.sender_user_id),
-            recipientId: String(row.recipient_user_id),
-            text: row.text,
-            messageFrameId: row.message_frame_id || 'msg_default',
-            createdAt: row.created_at,
-            readAt: row.read_at,
+            ...dmPayload,
             isSelf: true,
           },
         });
@@ -4996,6 +5017,7 @@ const server = Bun.serve({
               `update friendships set status = 'accepted', updated_at = now() where id = $1`,
               [existing.id]
             );
+            rtNotifyFriendsDirty([uid, targetId]);
             return sendJson({
               ok: true,
               status: 'accepted',
@@ -5021,6 +5043,7 @@ const server = Bun.serve({
           [uid, targetId]
         );
         await touchPlayerPresence(uid);
+        rtNotifyFriendsDirty([uid, targetId]);
         return sendJson({ ok: true, status: 'pending', friendshipId: String(insRes.rows[0].id) });
       }
 
@@ -5060,10 +5083,12 @@ const server = Bun.serve({
             [row.id]
           );
           await touchPlayerPresence(uid);
+          rtNotifyFriendsDirty([Number(row.requester_user_id), Number(row.addressee_user_id)]);
           return sendJson({ ok: true, status: 'accepted' });
         }
 
         await db.query(`delete from friendships where id = $1 and status = 'pending'`, [row.id]);
+        rtNotifyFriendsDirty([Number(row.requester_user_id), Number(row.addressee_user_id)]);
         return sendJson({ ok: true, status: 'declined' });
       }
 
@@ -5083,6 +5108,7 @@ const server = Bun.serve({
               or (requester_user_id = $2 and addressee_user_id = $1)`,
           [uid, friendUserId]
         );
+        rtNotifyFriendsDirty([uid, friendUserId]);
         return sendJson({ ok: true });
       }
 
@@ -5168,12 +5194,32 @@ const server = Bun.serve({
         );
         const messageFrameId = resolveVerifiedMessageFrameId(saveRes.rows[0]?.state);
 
-        await db.query(
+        const insertedInvites = await db.query<{
+          id: number;
+          sender_user_id: string;
+          recipient_user_id: string;
+          text: string;
+          message_frame_id: string | null;
+          read_at: string | null;
+          created_at: string;
+        }>(
           `insert into direct_messages (sender_user_id, recipient_user_id, text, message_frame_id)
-           select $1, unnest($2::bigint[]), $3, $4`,
+           select $1, unnest($2::bigint[]), $3, $4
+           returning id, sender_user_id, recipient_user_id, text, message_frame_id, read_at, created_at`,
           [uid, validFriendIds, cleanText, messageFrameId]
         );
         await touchPlayerPresence(uid);
+        for (const row of insertedInvites.rows) {
+          rtBroadcastDmMessage(uid, Number(row.recipient_user_id), {
+            id: `dm_${row.id}`,
+            senderId: String(row.sender_user_id),
+            recipientId: String(row.recipient_user_id),
+            text: row.text,
+            messageFrameId: row.message_frame_id || 'msg_default',
+            createdAt: row.created_at,
+            readAt: row.read_at,
+          });
+        }
 
         return sendJson({
           ok: true,
@@ -6092,6 +6138,7 @@ const server = Bun.serve({
               '🌙 Город засыпает — наступает Ночь 1. Скамеры, Хакер, Админ и ДДоСер делают свой выбор.'
             );
             room = upd.rows[0];
+            rtNotifyRoomDirty('mafia', String(room.code || ''), false);
           }
           return room;
         }
@@ -6170,6 +6217,7 @@ const server = Bun.serve({
               }
             }
             room = upd.rows[0];
+            rtNotifyRoomDirty('mafia', String(room.code || ''), room.status === 'finished');
           }
           return room;
         }
@@ -6198,6 +6246,7 @@ const server = Bun.serve({
             );
             await pushMafiaSystemMsg(roomId, `🗳️ День ${room.round_num}: время голосования! Выберите подозреваемого или пропустите.`);
             room = upd.rows[0];
+            rtNotifyRoomDirty('mafia', String(room.code || ''), false);
           }
           return room;
         }
@@ -6278,6 +6327,7 @@ const server = Bun.serve({
               }
             }
             room = upd.rows[0];
+            rtNotifyRoomDirty('mafia', String(room.code || ''), room.status === 'finished');
           }
           return room;
         }
@@ -6351,7 +6401,7 @@ const server = Bun.serve({
           const rid = Number(row.room_id);
           if (exceptRoomId && rid === exceptRoomId) continue;
           const roomRes = await db.query<DbMafiaRoom>(
-            `select id, host_user_id, status, round_num, game_state from mafia_rooms where id = $1`,
+            `select id, code, host_user_id, status, round_num, game_state from mafia_rooms where id = $1`,
             [rid]
           );
           const rm = roomRes.rows[0];
@@ -6408,6 +6458,7 @@ const server = Bun.serve({
               }
             }
           }
+          rtNotifyRoomDirty('mafia', String(rm.code || ''), true);
         }
       };
 
@@ -6574,6 +6625,7 @@ const server = Bun.serve({
         );
 
         const view = await buildDevMafiaView(createdRoomId, uid);
+        if (view?.code) rtNotifyRoomDirty('mafia', view.code, true);
         return sendJson({ ok: true, room: view });
       }
 
@@ -6633,6 +6685,7 @@ const server = Bun.serve({
         await pushMafiaSystemMsg(Number(room.id), `➕ ${ident.nick} зашёл(а) в комнату.`);
 
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, true);
         return sendJson({ ok: true, room: view });
       }
 
@@ -6678,6 +6731,7 @@ const server = Bun.serve({
         }
 
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, false);
         return sendJson({ ok: true, room: view });
       }
 
@@ -6703,6 +6757,7 @@ const server = Bun.serve({
           targetUserId,
         ]);
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, true);
         return sendJson({ ok: true, room: view });
       }
 
@@ -6766,6 +6821,7 @@ const server = Bun.serve({
           `🎬 Партия началась (${players.length} игроков${startGs.potUsd ? ` · банк $${startGs.potUsd}` : ''})! Изучите свою секретную роль — через ${MAFIA_ROLE_REVEAL_SEC}с наступит Ночь 1.`
         );
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, true);
         const myEconomy = await loadPlayerCashSnap(uid);
         return sendJson({ ok: true, room: view, myEconomy });
       }
@@ -6794,6 +6850,7 @@ const server = Bun.serve({
         );
         await pushMafiaSystemMsg(Number(room.id), '🔄 Комната открыта для новой партии!');
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, true);
         return sendJson({ ok: true, room: view });
       }
 
@@ -6850,6 +6907,7 @@ const server = Bun.serve({
           [Number(room.id), JSON.stringify(gs)]
         );
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, false);
         return sendJson({ ok: true, room: view });
       }
 
@@ -6887,6 +6945,7 @@ const server = Bun.serve({
           [Number(room.id), uid, targetUserId]
         );
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, false);
         return sendJson({ ok: true, room: view });
       }
 
@@ -6940,6 +6999,7 @@ const server = Bun.serve({
           [Number(room.id), uid]
         );
         const view = await buildDevMafiaView(Number(room.id), uid);
+        rtNotifyRoomDirty('mafia', code, false);
         return sendJson({ ok: true, room: view });
       }
 
@@ -7035,6 +7095,7 @@ const server = Bun.serve({
           );
           if (upd.rows[0]) {
             await addBsSystemMsg(Number(room.id), nextGs.lastEventRu);
+            rtNotifyRoomDirty('battleship', room.code, false);
             return upd.rows[0];
           }
           return room;
@@ -7103,6 +7164,7 @@ const server = Bun.serve({
                 await addBsSystemMsg(Number(room.id), `💰 Банк $${autoPot} зачислен победителю!`);
               }
             }
+            rtNotifyRoomDirty('battleship', room.code, shotRes.allSunk);
             return upd.rows[0];
           }
         }
@@ -7276,6 +7338,7 @@ const server = Bun.serve({
           `⚓ ${me.nick} создал стол «${title}»${entryFeeUsd > 0 ? ` · ставка $${entryFeeUsd}` : ''}. Ждём соперника!`
         );
         const view = await buildDevBattleshipView(roomId, uid);
+        if (view?.code) rtNotifyRoomDirty('battleship', view.code, true);
         return sendJson({ ok: true, room: view });
       }
 
@@ -7346,6 +7409,7 @@ const server = Bun.serve({
 
         await addBsSystemMsg(Number(room.id), joinTx.eventRu);
         const view = await buildDevBattleshipView(Number(room.id), uid);
+        rtNotifyRoomDirty('battleship', code, true);
         const myEconomy = await loadPlayerCashSnap(uid);
         return sendJson({ ok: true, room: view, myEconomy });
       }
@@ -7365,6 +7429,7 @@ const server = Bun.serve({
         const isHost = Number(room.host_user_id) === uid;
         if (!room.guest_user_id) {
           await db.query(`delete from battleship_rooms where id = $1`, [Number(room.id)]);
+          rtNotifyRoomDirty('battleship', code, true);
           return sendJson({ ok: true });
         }
 
@@ -7421,6 +7486,7 @@ const server = Bun.serve({
             );
           }
         }
+        rtNotifyRoomDirty('battleship', code, true);
         return sendJson({ ok: true });
       }
 
@@ -7475,6 +7541,7 @@ const server = Bun.serve({
         }
 
         const view = await buildDevBattleshipView(Number(room.id), uid);
+        rtNotifyRoomDirty('battleship', code, false);
         return sendJson({ ok: true, room: view });
       }
 
@@ -7564,6 +7631,7 @@ const server = Bun.serve({
         }
 
         const view = await buildDevBattleshipView(Number(room.id), uid);
+        rtNotifyRoomDirty('battleship', code, shotRes.allSunk);
         const myEconomy = shotRes.allSunk ? await loadPlayerCashSnap(uid) : undefined;
         return sendJson({ ok: true, outcome: shotRes.outcome, room: view, ...(myEconomy ? { myEconomy } : {}) });
       }
@@ -7628,6 +7696,7 @@ const server = Bun.serve({
             [Number(room.id), JSON.stringify(nextGs), uid]
           );
           const view = await buildDevBattleshipView(Number(room.id), uid);
+          rtNotifyRoomDirty('battleship', code, false);
           return sendJson({ ok: true, sonarCount: sonarRes.count, room: view });
         }
 
@@ -7697,6 +7766,7 @@ const server = Bun.serve({
         }
 
         const view = await buildDevBattleshipView(Number(room.id), uid);
+        rtNotifyRoomDirty('battleship', code, salvoRes.allSunk);
         const myEconomy = salvoRes.allSunk ? await loadPlayerCashSnap(uid) : undefined;
         return sendJson({ ok: true, outcome: salvoRes.outcome, room: view, ...(myEconomy ? { myEconomy } : {}) });
       }
@@ -7769,6 +7839,7 @@ const server = Bun.serve({
           );
         }
         const view = await buildDevBattleshipView(Number(room.id), uid);
+        rtNotifyRoomDirty('battleship', code, bothVoted);
         const myEconomy = bothVoted && entryFee > 0 ? await loadPlayerCashSnap(uid) : undefined;
         return sendJson({ ok: true, room: view, ...(myEconomy ? { myEconomy } : {}) });
       }
@@ -7797,6 +7868,7 @@ const server = Bun.serve({
           [Number(room.id), uid, senderNick, senderAvatar, text]
         );
         const view = await buildDevBattleshipView(Number(room.id), uid);
+        rtNotifyRoomDirty('battleship', code, false);
         return sendJson({ ok: true, room: view });
       }
 
@@ -7810,8 +7882,10 @@ const server = Bun.serve({
       return sendJson({ error: 'internal_error' }, 500);
     }
   },
+  websocket: realtimeWebsocketHandler,
 });
 
+attachRealtimeServer(server);
 console.log(`[api] CryptoHobo backend on http://localhost:${server.port} (${DEV_MODE ? 'dev' : 'prod'} mode)`);
 
 const maintenanceTimer = setInterval(() => {
@@ -7853,6 +7927,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   clearInterval(maintenanceTimer);
   if (retentionBootTimer) clearTimeout(retentionBootTimer);
   if (retentionTimer) clearInterval(retentionTimer);
+  attachRealtimeServer(null);
   try {
     server.stop(false);
   } catch {

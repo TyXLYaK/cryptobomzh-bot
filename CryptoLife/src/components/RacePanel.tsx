@@ -30,6 +30,12 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  acquireWsTopics,
+  isWsConnected,
+  onWsEvent,
+  onWsStatusChange,
+} from '../utils/wsClient';
+import {
   formatLapTimeMs,
   getRaceRankTitle,
   getUnlockedRaceCarIds,
@@ -101,7 +107,7 @@ export interface RacePanelProps {
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
-  playSfx: (kind: SoundKind) => void;
+  playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }
 
 type RaceSubtab = 'race' | 'garage' | 'leaderboard';
@@ -348,6 +354,12 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   const [rematchWeather, setRematchWeather] = useState<RaceWeatherPreset>('auto');
 
   // Telemetry audio transition refs (debounced so SFX never spams)
+  const prevRaceStatusRef = useRef<string | null>(null);
+  const prevMyPositionRef = useRef<number | null>(null);
+  const prevPuncturedRef = useRef<boolean>(false);
+  const prevPitTicksRef = useRef<number>(0);
+  const prevScTicksRef = useRef<number>(0);
+  const prevFastestLapMsRef = useRef<number | null>(null);
   const prevSlipstreamRef = useRef<boolean>(false);
   const prevRaceWeatherRef = useRef<string | null>(null);
   const lastTelemetryAudioAtRef = useRef<number>(0);
@@ -364,6 +376,9 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   const [inviteFriendsOpen, setInviteFriendsOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [wsLive, setWsLive] = useState<boolean>(() => isWsConnected());
+
+  useEffect(() => onWsStatusChange(setWsLive), []);
   const animDistRef = useRef<Record<number, number>>({});
   const animVelRef = useRef<Record<number, number>>({});
   const animAngleRef = useRef<Record<number, number>>({});
@@ -420,30 +435,121 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     matchFinishedRef.current?.(won);
   }, [room]);
 
-  // Subtle debounced telemetry SFX cues on slipstream engage & weather transitions
+  // Logical telemetry SFX cues for race start, finish podium, punctures, pit-stops, SC, rain, DRS, overtakes & fastest laps
   useEffect(() => {
-    if (!room || room.status !== 'racing') {
+    if (!room) {
+      prevRaceStatusRef.current = null;
+      prevMyPositionRef.current = null;
+      prevPuncturedRef.current = false;
+      prevPitTicksRef.current = 0;
+      prevScTicksRef.current = 0;
+      prevFastestLapMsRef.current = null;
       prevSlipstreamRef.current = false;
       prevRaceWeatherRef.current = null;
       return;
     }
-    const now = Date.now();
+
+    const prevStatus = prevRaceStatusRef.current;
+    prevRaceStatusRef.current = room.status;
     const myRacer = room.me
       ? room.racers.find((x) => !x.isBot && x.slot === room.me?.slot) || null
       : null;
-    const inDraft = Boolean(myRacer?.inSlipstream && !myRacer.punctured && !(room.safetyCarTicks || 0));
-    if (inDraft && !prevSlipstreamRef.current && now - lastTelemetryAudioAtRef.current >= 2200) {
-      lastTelemetryAudioAtRef.current = now;
-      playSfx('race');
+
+    if (room.status === 'finished') {
+      if (prevStatus === 'racing') {
+        const pos = myRacer?.position ?? 4;
+        if (pos === 1) playSfx('win');
+        else if (pos <= 3) playSfx('race_finish_podium');
+        else playSfx('loss');
+      }
+      prevSlipstreamRef.current = false;
+      prevRaceWeatherRef.current = null;
+      prevPuncturedRef.current = false;
+      prevPitTicksRef.current = 0;
+      prevScTicksRef.current = 0;
+      prevMyPositionRef.current = null;
+      prevFastestLapMsRef.current = null;
+      return;
     }
-    prevSlipstreamRef.current = inDraft;
+
+    if (room.status !== 'racing') {
+      prevSlipstreamRef.current = false;
+      prevRaceWeatherRef.current = null;
+      prevPuncturedRef.current = false;
+      prevPitTicksRef.current = 0;
+      prevScTicksRef.current = 0;
+      prevMyPositionRef.current = null;
+      prevFastestLapMsRef.current = null;
+      return;
+    }
+
+    const isPunctured = Boolean(myRacer?.punctured);
+    const pitTicks = myRacer?.pitRemainingTicks || 0;
+    const scTicks = room.safetyCarTicks || 0;
+    const myBestMs = myRacer?.bestLapMs ?? null;
+    const myPos = myRacer?.position ?? null;
+    const inDraft = Boolean(myRacer?.inSlipstream && !isPunctured && scTicks === 0 && pitTicks === 0);
+
+    if (prevStatus && prevStatus !== 'racing') {
+      playSfx('race_start');
+      prevPuncturedRef.current = isPunctured;
+      prevPitTicksRef.current = pitTicks;
+      prevScTicksRef.current = scTicks;
+      prevFastestLapMsRef.current = myBestMs;
+      prevMyPositionRef.current = myPos;
+      prevSlipstreamRef.current = inDraft;
+      prevRaceWeatherRef.current = room.weather;
+      return;
+    }
+
+    const now = Date.now();
+
+    if (isPunctured && !prevPuncturedRef.current) {
+      playSfx('race_puncture');
+    }
+    prevPuncturedRef.current = isPunctured;
+
+    if (pitTicks > 0 && prevPitTicksRef.current === 0) {
+      playSfx('race_pit_enter');
+    } else if (pitTicks === 0 && prevPitTicksRef.current > 0) {
+      playSfx('race_pit_exit');
+    }
+    prevPitTicksRef.current = pitTicks;
+
+    if (scTicks > 0 && prevScTicksRef.current === 0) {
+      playSfx('race_sc');
+    }
+    prevScTicksRef.current = scTicks;
 
     const prevW = prevRaceWeatherRef.current;
-    if (prevW && prevW !== room.weather && now - lastTelemetryAudioAtRef.current >= 1500) {
+    if (prevW && prevW !== room.weather && now - lastTelemetryAudioAtRef.current >= 1400) {
       lastTelemetryAudioAtRef.current = now;
-      playSfx(room.weather === 'rain' ? 'splash' : 'toggle');
+      if (room.weather === 'rain') playSfx('race_rain');
+      else if (prevW === 'rain') playSfx('nav');
     }
     prevRaceWeatherRef.current = room.weather;
+
+    if (myRacer && room.fastestLapSlot === myRacer.slot && myBestMs && myBestMs !== prevFastestLapMsRef.current) {
+      playSfx('race_fastest_lap');
+    }
+    prevFastestLapMsRef.current = myBestMs;
+
+    if (
+      myPos !== null &&
+      prevMyPositionRef.current !== null &&
+      myPos < prevMyPositionRef.current &&
+      pitTicks === 0 &&
+      prevPitTicksRef.current === 0
+    ) {
+      playSfx('race_overtake');
+    }
+    prevMyPositionRef.current = myPos;
+
+    if (inDraft && !prevSlipstreamRef.current && now - lastTelemetryAudioAtRef.current >= 2200) {
+      lastTelemetryAudioAtRef.current = now;
+      playSfx('race_drs');
+    }
+    prevSlipstreamRef.current = inDraft;
   }, [room, playSfx]);
 
   const applyEconomy = useCallback((eco?: RaceEconomySnapshot) => {
@@ -506,6 +612,25 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     void loadLobby();
   }, [hasOnlineSession]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Live WS updates for Race lobby tables + gentle safety refresh
+  useEffect(() => {
+    if (!hasOnlineSession || room) return;
+    const release = acquireWsTopics(['rooms:race']);
+    const offEvt = onWsEvent((evt) => {
+      if (evt.type === 'rooms_dirty' && evt.game === 'race') {
+        void loadLobby();
+      }
+    });
+    const id = window.setInterval(() => {
+      void loadLobby();
+    }, wsLive ? 30_000 : 8000);
+    return () => {
+      release();
+      offEvt();
+      window.clearInterval(id);
+    };
+  }, [hasOnlineSession, room, wsLive, loadLobby]);
+
   useEffect(() => {
     if (subtab !== 'leaderboard') return;
     if (lbTab === 'mmr') {
@@ -531,17 +656,19 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         applyEconomy(res.myEconomy);
         playSfx('nav');
       } else if (res.error === 'wrong_password') {
+        playSfx('error');
         setPwPromptCode(clean);
       } else {
+        playSfx('error');
         notify(mapRaceError(res.error, isEn));
       }
     })();
   }, [pendingRoomCode, hasOnlineSession]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Phase-locked non-overlapping room polling synchronized to the server tick clock (~750ms)
-  // Aims ~35ms past the next server tick boundary minus half RTT so every poll captures a fresh tick cleanly.
+  // Phase-locked polling synchronized to server tick (~750ms during racing) + live WS pushes for lobby/setup/control/chat/rematch
   useEffect(() => {
     if (!hasOnlineSession || !room) return;
+    const code = room.code;
     let cancelled = false;
     let timerId = 0;
 
@@ -559,14 +686,19 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         return Math.max(240, tickMs + 30 - Math.round(smoothedRtt * 0.45));
       }
       if (rm.status === 'setup') {
-        return Math.max(450, 950 - Math.round(rttMs));
+        return wsLive
+          ? Math.max(1800, 4000 - Math.round(rttMs))
+          : Math.max(450, 950 - Math.round(rttMs));
       }
-      return Math.max(900, 2500 - Math.round(rttMs));
+      return wsLive
+        ? Math.max(4000, 10_000 - Math.round(rttMs))
+        : Math.max(900, 2500 - Math.round(rttMs));
     };
 
     const scheduleNext = (delayMs: number) => {
       if (cancelled) return;
-      timerId = window.setTimeout(() => void pollOnce(), Math.max(160, delayMs));
+      if (timerId) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => void pollOnce(), Math.max(25, delayMs));
     };
 
     const pollOnce = async () => {
@@ -577,7 +709,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       }
       const reqEpoch = mutationEpochRef.current;
       const startedAt = performance.now();
-      const res = await fetchRaceRoom(room.code);
+      const res = await fetchRaceRoom(code);
       if (cancelled) return;
       const rtt = Math.max(15, Math.min(2000, performance.now() - startedAt));
       lastPollRttRef.current = Math.round(lastPollRttRef.current * 0.72 + rtt * 0.28);
@@ -602,12 +734,21 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       }
     };
 
+    const release = acquireWsTopics([`race:${code}`]);
+    const offEvt = onWsEvent((evt) => {
+      if (evt.type === 'room_dirty' && evt.game === 'race' && evt.code === code) {
+        scheduleNext(25);
+      }
+    });
+
     scheduleNext(calcPhaseLockedDelay(room, lastPollRttRef.current));
     return () => {
       cancelled = true;
+      release();
+      offEvt();
       window.clearTimeout(timerId);
     };
-  }, [hasOnlineSession, room?.code, room?.status, applyEconomy, loadLobby]);
+  }, [hasOnlineSession, room?.code, room?.status, wsLive, applyEconomy, loadLobby]);
 
   // Sync smooth interpolation anchor whenever server race snapshot arrives
   useEffect(() => {
@@ -860,8 +1001,9 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         setCreateOpen(false);
         setCreateTitle('');
         setCreatePw('');
-        playSfx('work');
+        playSfx(res.room.status === 'racing' ? 'race_start' : 'race_lobby');
       } else {
+        playSfx('error');
         notify(mapRaceError(res.error, isEn));
       }
     } finally {
@@ -884,8 +1026,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         setJoinPassword('');
         playSfx('nav');
       } else if (res.error === 'wrong_password' && !pw) {
+        playSfx('error');
         setPwPromptCode(clean);
       } else {
+        playSfx('error');
         notify(mapRaceError(res.error, isEn));
       }
     } finally {
@@ -953,13 +1097,14 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       if (res.ok && res.room) {
         setRoom(res.room);
         applyEconomy(res.myEconomy);
-        playSfx('work');
+        playSfx('race_lobby');
         notify(
           isEn
             ? `No open grid — created public race [${res.room.code}]. You can invite or start with bots!`
             : `Открытых заездов не было — создан публичный [${res.room.code}]. Ждите игроков или стартуйте с ботами!`
         );
       } else {
+        playSfx('error');
         notify(mapRaceError(res.error, isEn));
       }
     } finally {
@@ -973,11 +1118,13 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     try {
       const res = await leaveRaceRoomRemote(room.code);
       if (res.ok) {
+        playSfx('cancel');
         applyEconomy(res.myEconomy);
         setRoom(null);
         setLeaveConfirmOpen(false);
         void loadLobby();
       } else {
+        playSfx('error');
         notify(mapRaceError(res.error, isEn));
       }
     } finally {
@@ -992,8 +1139,9 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       const res = await startRaceRemote(room.code);
       if (res.ok && res.room) {
         setRoom(res.room);
-        playSfx('race');
+        playSfx(res.room.status === 'racing' ? 'race_start' : 'race_countdown');
       } else {
+        playSfx('error');
         notify(mapRaceError(res.error, isEn));
       }
     } finally {
@@ -1010,7 +1158,9 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     if (!room) return;
     const roomCode = room.code;
     mutationEpochRef.current += 1;
-    playSfx('toggle');
+    if (patch.carId || patch.perk) playSfx('equip');
+    else if (patch.startTire) playSfx('race_pit_queue');
+    else if (typeof patch.ready === 'boolean') playSfx(patch.ready ? 'click' : 'cancel');
 
     setRoom((prev) => {
       if (!prev || prev.code !== roomCode || !prev.me) return prev;
@@ -1045,6 +1195,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           }
         } else {
           setupQueuedPatchRef.current = null;
+          playSfx('error');
           notify(mapRaceError(res.error, isEn));
         }
       }
@@ -1062,7 +1213,17 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     if (!room) return;
     const roomCode = room.code;
     mutationEpochRef.current += 1;
-    playSfx(patch.activateErs ? 'race' : 'toggle');
+    if (patch.activateErs) {
+      playSfx('race_ers');
+    } else if (patch.activateDefend) {
+      playSfx('race_defend');
+    } else if (patch.pitCompound !== undefined) {
+      playSfx(patch.pitCompound ? 'race_pit_queue' : 'cancel');
+    } else if (patch.pace) {
+      playSfx('race_shift', {
+        mult: patch.pace === 'push' ? 1.25 : patch.pace === 'conserve' ? 0.85 : 1.0,
+      });
+    }
 
     setRoom((prev) => {
       if (!prev || prev.code !== roomCode || !prev.me) return prev;
@@ -1185,9 +1346,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             highestCarId: economy?.highestCarId || state.carId,
           });
         }
-        playSfx('race');
+        playSfx('upgrade');
         notify(isEn ? 'Upgrade installed!' : 'Улучшение установлено!');
       } else {
+        playSfx('error');
         notify(mapRaceError(res.error, isEn));
       }
     } finally {
@@ -1201,7 +1363,12 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     const text = chatInput.trim();
     setChatInput('');
     const res = await sendRaceChatRemote(room.code, text);
-    if (res.ok && res.room) setRoom(res.room);
+    if (res.ok && res.room) {
+      playSfx('chat');
+      setRoom(res.room);
+    } else {
+      playSfx('error');
+    }
   };
 
   if (!hasOnlineSession) {
@@ -1252,7 +1419,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           <button
             type="button"
             onClick={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setRulesOpen(true);
             }}
             className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center gap-1 text-xs font-bold shrink-0"
@@ -1309,7 +1476,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setCreateOpen((v) => !v)}
+                onClick={() => {
+                  playSfx('nav');
+                  setCreateOpen((v) => !v);
+                }}
                 className="flex-1 h-9 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-4 h-4 shrink-0" />
@@ -1401,7 +1571,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setCreateOpen(false)}
+                      onClick={() => {
+                        playSfx('cancel');
+                        setCreateOpen(false);
+                      }}
                       aria-label={isEn ? 'Close' : 'Закрыть'}
                       className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
                     >
@@ -1415,7 +1588,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          playSfx('toggle');
+                          playSfx('click');
                           setCreateFormat('ranked');
                         }}
                         className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
@@ -1434,7 +1607,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          playSfx('toggle');
+                          playSfx('click');
                           setCreateFormat('practice');
                         }}
                         className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
@@ -1453,7 +1626,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          playSfx('toggle');
+                          playSfx('click');
                           setCreateFormat('solo_bots');
                         }}
                         className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left transition active:scale-[0.98] ${
@@ -1480,7 +1653,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            playSfx('toggle');
+                            playSfx('click');
                             const pool = RACE_TRACK_ORDER.filter((t) => t !== createTrack);
                             const pick = pool[Math.floor(Math.random() * pool.length)] || RACE_TRACK_ORDER[0];
                             setCreateTrack(pick);
@@ -1499,7 +1672,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                               key={tr.id}
                               type="button"
                               onClick={() => {
-                                playSfx('toggle');
+                                playSfx('click');
                                 setCreateTrack(tr.id);
                               }}
                               className={`w-[138px] shrink-0 snap-start px-2.5 py-2 rounded-xl border flex flex-col gap-1.5 text-left transition active:scale-[0.98] ${
@@ -1569,7 +1742,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                               key={wp}
                               type="button"
                               onClick={() => {
-                                playSfx('toggle');
+                                playSfx('click');
                                 setCreateWeather(wp);
                               }}
                               className={`min-h-[40px] px-1 rounded-lg border text-xs font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition active:scale-[0.98] ${
@@ -1603,7 +1776,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                             key={cls.id}
                             type="button"
                             onClick={() => {
-                              playSfx('toggle');
+                              playSfx('click');
                               setCreateClass(cls.id);
                             }}
                             className={`min-h-[40px] rounded-lg text-xs font-extrabold transition ${
@@ -1630,7 +1803,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            playSfx('toggle');
+                            playSfx('nav');
                             setCreateAdvancedOpen((v) => !v);
                           }}
                           className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition"
@@ -1748,7 +1921,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   <div className="px-4 py-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setCreateOpen(false)}
+                      onClick={() => {
+                        playSfx('cancel');
+                        setCreateOpen(false);
+                      }}
                       className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
                     >
                       {isEn ? 'Cancel' : 'Отмена'}
@@ -1924,6 +2100,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   type="button"
                   onClick={() => {
                     navigator.clipboard?.writeText(room.code);
+                    playSfx('copy');
                     setCopiedCode(true);
                     setTimeout(() => setCopiedCode(false), 1800);
                   }}
@@ -1940,6 +2117,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       'global',
                       `[RACE_INVITE:${room.code}] 🏎️ Гонка «${room.title}» (${isEn ? activeTrack.enName : activeTrack.ruName})!`
                     );
+                    playSfx('chat');
                     notify(isEn ? 'Invite sent to global chat' : 'Приглашение отправлено в чат');
                   }}
                   className="flex-1 min-w-[78px] h-8 px-2 sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-bold text-sky-200 flex items-center justify-center gap-1 transition active:scale-95"
@@ -1950,7 +2128,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx('toggle');
+                    playSfx('nav');
                     setInviteFriendsOpen(true);
                   }}
                   className="h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-[11px] font-bold text-emerald-100 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
@@ -1966,6 +2144,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         'clan',
                         `[RACE_INVITE:${room.code}] 🏎️ Клан-заезд «${room.title}» (${isEn ? activeTrack.enName : activeTrack.ruName})!`
                       );
+                      playSfx('chat');
                       notify(isEn ? 'Invite sent to clan chat' : 'Отправлено в клан');
                     }}
                     className="h-8 px-2 sm:px-2.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
@@ -2307,7 +2486,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          playSfx('toggle');
+                          playSfx('nav');
                           setRulesOpen(true);
                         }}
                         aria-label={isEn ? 'Rules' : 'Правила'}
@@ -2886,7 +3065,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            playSfx('toggle');
+                            playSfx('click');
                             const pool = RACE_TRACK_ORDER.filter((t) => t !== rematchTrack);
                             const pick = pool[Math.floor(Math.random() * pool.length)] || RACE_TRACK_ORDER[0];
                             setRematchTrack(pick);
@@ -2900,7 +3079,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         <select
                           value={rematchTrack}
                           onChange={(e) => {
-                            playSfx('toggle');
+                            playSfx('click');
                             setRematchTrack(e.target.value as RaceTrackId);
                           }}
                           className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-[#0c101b] border border-slate-700 text-xs font-bold text-white outline-none focus:border-emerald-400"
@@ -2924,7 +3103,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                                 type="button"
                                 title={isEn ? meta.en : meta.ru}
                                 onClick={() => {
-                                  playSfx('toggle');
+                                  playSfx('click');
                                   setRematchWeather(wp);
                                 }}
                                 className={`min-h-[30px] px-2 rounded-lg border text-xs font-bold transition ${
@@ -2989,7 +3168,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       type="button"
                       disabled={busy || Boolean(room.me?.rematchVoted)}
                       onClick={() => {
-                        playSfx('toggle');
+                        playSfx('click');
                         void rematchRaceRemote(
                           room.code,
                           room.me?.isHost
@@ -2997,9 +3176,11 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                             : undefined
                         ).then((r) => {
                           if (r.ok && r.room) {
+                            playSfx('race_lobby');
                             applyEconomy(r.myEconomy);
                             setRoom(r.room);
                           } else if (r.error) {
+                            playSfx('error');
                             notify(mapRaceError(r.error, isEn));
                           }
                         });
@@ -3322,7 +3503,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx('toggle');
+                playSfx('nav');
                 setLbTab('mmr');
               }}
               className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition ${
@@ -3336,7 +3517,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx('toggle');
+                playSfx('nav');
                 setLbTab('laps');
               }}
               className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition ${
@@ -3408,7 +3589,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       key={tid}
                       type="button"
                       onClick={() => {
-                        playSfx('toggle');
+                        playSfx('click');
                         setLbTrack(tid);
                       }}
                       className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-left transition ${
@@ -3441,7 +3622,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     key={cls.id}
                     type="button"
                     onClick={() => {
-                      playSfx('toggle');
+                      playSfx('click');
                       setLbClass(cls.id);
                     }}
                     className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition ${
@@ -3518,7 +3699,14 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                 <ChevronRight className="w-4 h-4 text-emerald-400" />
                 <span>{isEn ? 'How to Win Grand Prix' : 'Как побеждать в Гран-При'}</span>
               </h3>
-              <button type="button" onClick={() => setRulesOpen(false)} className="text-slate-400 hover:text-white">
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('cancel');
+                  setRulesOpen(false);
+                }}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -3577,6 +3765,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
           friends={friends}
           onRefreshFriends={onRefreshFriends}
           notify={notify}
+          playSfx={playSfx}
           onClose={() => setInviteFriendsOpen(false)}
         />
       )}
@@ -3597,6 +3786,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  playSfx('cancel');
                   setPwPromptCode(null);
                   setPwPromptInput('');
                 }}

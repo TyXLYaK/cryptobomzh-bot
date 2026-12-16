@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
-import { getUnlockedStoryChapters } from '../data/storyData';
+import { getUnlockedStoryChapterIds } from '../data/storyTriggers';
 import type { Coin, GameState } from '../types/game';
 import {
   canClaimStreakToday,
@@ -83,9 +83,9 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   const currentCloth = CLOTHES.find((c) => c.id === state.clothingId) || CLOTHES[maxClothIdx] || CLOTHES[0];
   const nextCloth = CLOTHES[maxClothIdx + 1] || null;
 
-  const unlockedChapters = getUnlockedStoryChapters(state);
+  const unlockedChapterIds = getUnlockedStoryChapterIds(state);
   const seenSet = new Set(Array.isArray(state.storySeenIds) ? state.storySeenIds : []);
-  const unseenStoryCount = unlockedChapters.filter((ch) => !seenSet.has(ch.id)).length;
+  const unseenStoryCount = unlockedChapterIds.filter((id) => !seenSet.has(id)).length;
 
   const readyTasksCount =
     DAILY_TASKS.filter(

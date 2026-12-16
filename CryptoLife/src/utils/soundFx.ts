@@ -1,21 +1,63 @@
 import { telegram } from './telegram';
 
 export type SoundKind =
+  // Core UI & navigation
   | 'click'
   | 'nav'
   | 'toggle'
+  | 'cancel'
+  | 'error'
+  | 'copy'
+  // Economy, market & life-sim
   | 'trade'
   | 'cash'
+  | 'pay'
+  | 'consume'
+  | 'equip'
+  | 'upgrade'
+  | 'home_unlock'
+  | 'car_buy'
   | 'work'
+  | 'sleep'
+  | 'reward'
+  | 'price_alert'
   | 'win'
   | 'loss'
-  | 'sleep'
+  // Social & chat
   | 'chat'
   | 'dm_notify'
+  | 'friend_add'
+  // Mafia
+  | 'mafia_deal'
+  | 'mafia_day'
+  | 'mafia_vote'
+  | 'mafia_eliminated'
+  // Battleship
+  | 'ship_place'
   | 'sonar'
+  | 'torpedo'
   | 'splash'
   | 'explosion'
-  | 'race';
+  | 'ship_sunk'
+  | 'turn_mine'
+  // Crypto Grand Prix racing
+  | 'race'
+  | 'race_lobby'
+  | 'race_countdown'
+  | 'race_start'
+  | 'race_shift'
+  | 'race_ers'
+  | 'race_defend'
+  | 'race_drs'
+  | 'race_overtake'
+  | 'race_pit_queue'
+  | 'race_pit_enter'
+  | 'race_pit_exit'
+  | 'race_puncture'
+  | 'race_sc'
+  | 'race_rain'
+  | 'race_fastest_lap'
+  | 'race_finish_podium';
 
 interface AmbientChord {
   bass: number;
@@ -586,15 +628,56 @@ class SoundSynth {
     src.stop(t1 + 0.02);
   }
 
-  play(kind: SoundKind, enabled: boolean, _extra: { mult?: number } = {}, hapticsEnabled = true) {
+  private lastPlayAt: Record<string, number> = {};
+
+  play(kind: SoundKind, enabled: boolean, extra: { mult?: number } = {}, hapticsEnabled = true) {
+    const nowWall = Date.now();
+    const prevWall = this.lastPlayAt[kind] || 0;
+    if (nowWall - prevWall < 28) return;
+    this.lastPlayAt[kind] = nowWall;
+
     if (hapticsEnabled) {
-      if (kind === 'win' || kind === 'trade' || kind === 'cash' || kind === 'work') {
+      if (
+        kind === 'win' ||
+        kind === 'trade' ||
+        kind === 'cash' ||
+        kind === 'work' ||
+        kind === 'reward' ||
+        kind === 'upgrade' ||
+        kind === 'home_unlock' ||
+        kind === 'car_buy' ||
+        kind === 'friend_add' ||
+        kind === 'race_overtake' ||
+        kind === 'race_fastest_lap' ||
+        kind === 'race_finish_podium'
+      ) {
         telegram.haptic('success');
-      } else if (kind === 'loss') {
+      } else if (
+        kind === 'loss' ||
+        kind === 'ship_sunk' ||
+        kind === 'mafia_eliminated' ||
+        kind === 'race_puncture'
+      ) {
         telegram.haptic('error');
-      } else if (kind === 'explosion' || kind === 'race') {
+      } else if (kind === 'error' || kind === 'race_sc') {
+        telegram.haptic('warning');
+      } else if (
+        kind === 'explosion' ||
+        kind === 'torpedo' ||
+        kind === 'race' ||
+        kind === 'race_start' ||
+        kind === 'race_ers' ||
+        kind === 'race_pit_enter'
+      ) {
         telegram.haptic('medium');
-      } else if (kind === 'nav' || kind === 'toggle') {
+      } else if (
+        kind === 'nav' ||
+        kind === 'toggle' ||
+        kind === 'copy' ||
+        kind === 'equip' ||
+        kind === 'race_shift' ||
+        kind === 'race_pit_queue'
+      ) {
         telegram.haptic('selection');
       } else {
         telegram.haptic('light');
@@ -606,7 +689,8 @@ class SoundSynth {
     if (!ac) return;
 
     try {
-      const j = this.jitter(0.04);
+      const j = this.jitter(0.035);
+      const mult = typeof extra?.mult === 'number' && Number.isFinite(extra.mult) ? extra.mult : 1;
 
       if (kind === 'click') {
         // Crisp tactile tap with organic micro-pitch variance
@@ -614,7 +698,7 @@ class SoundSynth {
           freq: 310 * j,
           endFreq: 175 * j,
           duration: 0.048,
-          peakGain: 0.045,
+          peakGain: 0.042,
           filterFreq: 1000,
           filterEndFreq: 440,
           q: 1.15,
@@ -625,79 +709,124 @@ class SoundSynth {
           startOffset: 0.003,
           duration: 0.024,
           type: 'triangle',
-          peakGain: 0.015,
+          peakGain: 0.014,
           filterFreq: 1450,
           q: 0.8,
         });
       } else if (kind === 'nav') {
         // Airy low-mid tab switch / navigation glide
         this.playSynthVoice(ac, {
-          freq: 220 * j,
-          endFreq: 340 * j,
-          duration: 0.068,
+          freq: 230 * j,
+          endFreq: 350 * j,
+          duration: 0.065,
           type: 'sine',
-          peakGain: 0.036,
+          peakGain: 0.034,
           filterFreq: 1200,
-          filterEndFreq: 1650,
+          filterEndFreq: 1700,
           q: 0.9,
         });
         this.playFilteredNoise(ac, {
-          duration: 0.03,
-          filterFreq: 1600,
+          duration: 0.028,
+          filterFreq: 1550,
           filterEndFreq: 2100,
           q: 1.5,
-          peakGain: 0.009,
+          peakGain: 0.008,
         });
       } else if (kind === 'toggle') {
-        // Crisp mechanical switch detent (switches, modals, filters, rotation)
+        // Crisp mechanical switch detent (switches, filters, settings)
         this.playSynthVoice(ac, {
           freq: 560 * j,
-          endFreq: 410 * j,
-          duration: 0.036,
+          endFreq: 420 * j,
+          duration: 0.034,
           type: 'triangle',
-          peakGain: 0.038,
+          peakGain: 0.034,
           filterFreq: 1750,
-          filterEndFreq: 900,
+          filterEndFreq: 950,
           q: 1.2,
         });
         this.playSynthVoice(ac, {
           freq: 820 * j,
-          endFreq: 690 * j,
+          endFreq: 700 * j,
           startOffset: 0.012,
-          duration: 0.026,
+          duration: 0.024,
           type: 'sine',
-          peakGain: 0.02,
+          peakGain: 0.018,
           filterFreq: 2200,
           q: 0.9,
         });
+      } else if (kind === 'cancel') {
+        // Soft downward unlatch (cancel order, close dialog, decline invite, leave)
+        this.playSynthVoice(ac, {
+          freq: 360 * j,
+          endFreq: 210 * j,
+          duration: 0.07,
+          type: 'triangle',
+          peakGain: 0.034,
+          filterFreq: 1100,
+          filterEndFreq: 480,
+          q: 1.0,
+        });
+      } else if (kind === 'error') {
+        // Muted double-tick rejection (insufficient cash, cooldown, invalid cell)
+        this.playSynthVoice(ac, {
+          freq: 195,
+          endFreq: 160,
+          duration: 0.055,
+          type: 'triangle',
+          peakGain: 0.042,
+          filterFreq: 680,
+          q: 1.3,
+        });
+        this.playSynthVoice(ac, {
+          freq: 165,
+          endFreq: 132,
+          startOffset: 0.068,
+          duration: 0.075,
+          type: 'triangle',
+          peakGain: 0.044,
+          filterFreq: 560,
+          q: 1.3,
+        });
+      } else if (kind === 'copy') {
+        // Crisp glass clipboard tick
+        this.playSynthVoice(ac, {
+          freq: 1046.5 * j,
+          endFreq: 1318.5 * j,
+          duration: 0.045,
+          type: 'sine',
+          peakGain: 0.032,
+          filterFreq: 2600,
+          q: 0.85,
+        });
       } else if (kind === 'trade') {
+        // Electronic order execution confirmation
         this.playSynthVoice(ac, {
           freq: 440,
           endFreq: 466,
-          duration: 0.11,
-          peakGain: 0.05,
+          duration: 0.1,
+          peakGain: 0.046,
           filterFreq: 1600,
-          filterEndFreq: 1900,
+          filterEndFreq: 1950,
           q: 0.9,
         });
         this.playSynthVoice(ac, {
           freq: 659.25,
           endFreq: 698.46,
-          startOffset: 0.075,
-          duration: 0.16,
-          peakGain: 0.055,
+          startOffset: 0.07,
+          duration: 0.15,
+          peakGain: 0.05,
           filterFreq: 1850,
-          filterEndFreq: 2200,
+          filterEndFreq: 2250,
           q: 0.9,
         });
       } else if (kind === 'cash') {
-        // Crisp dual coin / cash-register shimmer
+        // Crisp dual coin / cash-register shimmer (income, payout, loan received)
         this.playSynthVoice(ac, {
           freq: 1174.66, // D6
           endFreq: 1185,
-          duration: 0.09,
+          duration: 0.085,
           type: 'sine',
-          peakGain: 0.044,
+          peakGain: 0.042,
           filterFreq: 2800,
           q: 0.8,
         });
@@ -705,21 +834,150 @@ class SoundSynth {
           freq: 1567.98, // G6
           endFreq: 1585,
           startOffset: 0.055,
-          duration: 0.18,
+          duration: 0.17,
           type: 'triangle',
-          peakGain: 0.042,
+          peakGain: 0.04,
           filterFreq: 3200,
           filterEndFreq: 1800,
           q: 0.75,
         });
+      } else if (kind === 'pay') {
+        // Crisp coin-out / debt repayment / fee stamp (descending ledger chime)
+        this.playSynthVoice(ac, {
+          freq: 698.46, // F5
+          endFreq: 523.25, // C5
+          duration: 0.085,
+          type: 'triangle',
+          peakGain: 0.04,
+          filterFreq: 1600,
+          filterEndFreq: 900,
+          q: 1.0,
+        });
+        this.playSynthVoice(ac, {
+          freq: 392.0, // G4
+          endFreq: 329.63, // E4
+          startOffset: 0.055,
+          duration: 0.11,
+          type: 'sine',
+          peakGain: 0.036,
+          filterFreq: 1200,
+          q: 0.9,
+        });
+      } else if (kind === 'consume') {
+        // Refreshing sip / energy boost / stress relief puff
+        this.playFilteredNoise(ac, {
+          duration: 0.07,
+          filterFreq: 2600,
+          filterEndFreq: 4200,
+          q: 2.2,
+          peakGain: 0.018,
+        });
+        this.playSynthVoice(ac, {
+          freq: 392 * j,
+          endFreq: 587.33 * j,
+          startOffset: 0.02,
+          duration: 0.11,
+          type: 'sine',
+          peakGain: 0.042,
+          filterFreq: 2100,
+          q: 0.9,
+        });
+        this.playSynthVoice(ac, {
+          freq: 783.99 * j,
+          endFreq: 987.77 * j,
+          startOffset: 0.075,
+          duration: 0.11,
+          type: 'sine',
+          peakGain: 0.03,
+          filterFreq: 2400,
+          q: 0.85,
+        });
+      } else if (kind === 'equip') {
+        // Clean zipper / gear snap detent
+        this.playFilteredNoise(ac, {
+          duration: 0.042,
+          filterFreq: 1800,
+          filterEndFreq: 2900,
+          q: 2.0,
+          peakGain: 0.016,
+        });
+        this.playSynthVoice(ac, {
+          freq: 480 * j,
+          endFreq: 740 * j,
+          startOffset: 0.012,
+          duration: 0.055,
+          type: 'triangle',
+          peakGain: 0.034,
+          filterFreq: 2000,
+          q: 1.0,
+        });
+      } else if (kind === 'upgrade') {
+        // Cyber-tech ascending 3-step install arpeggio
+        [392.0, 523.25, 783.99].forEach((freq, idx) => {
+          this.playSynthVoice(ac, {
+            freq,
+            endFreq: freq * 1.03,
+            startOffset: idx * 0.052,
+            duration: 0.14,
+            type: idx === 2 ? 'sine' : 'triangle',
+            peakGain: 0.04,
+            filterFreq: 1800 + idx * 450,
+            q: 0.9,
+          });
+        });
+      } else if (kind === 'home_unlock') {
+        // Warm major-9th keys/hearth milestone chord
+        [261.63, 329.63, 392.0, 587.33].forEach((freq, idx) => {
+          this.playSynthVoice(ac, {
+            freq,
+            startOffset: idx * 0.055,
+            duration: 0.36,
+            type: idx < 2 ? 'triangle' : 'sine',
+            peakGain: 0.036,
+            filterFreq: 1900,
+            filterEndFreq: 1200,
+            q: 0.85,
+          });
+        });
+      } else if (kind === 'car_buy') {
+        // Ignition starter click + sporty engine purr & rev
+        this.playSynthVoice(ac, {
+          freq: 82.41,
+          endFreq: 196.0,
+          duration: 0.24,
+          type: 'sawtooth',
+          peakGain: 0.055,
+          filterFreq: 420,
+          filterEndFreq: 1650,
+          q: 1.3,
+        });
+        this.playSynthVoice(ac, {
+          freq: 196.0,
+          endFreq: 128.0,
+          startOffset: 0.21,
+          duration: 0.24,
+          type: 'sawtooth',
+          peakGain: 0.045,
+          filterFreq: 1400,
+          filterEndFreq: 480,
+          q: 1.1,
+        });
+        this.playFilteredNoise(ac, {
+          startOffset: 0.02,
+          duration: 0.28,
+          filterFreq: 750,
+          filterEndFreq: 1500,
+          q: 1.4,
+          peakGain: 0.018,
+        });
       } else if (kind === 'work') {
-        // Upbeat punchy start-shift / action cue
+        // Upbeat punchy start-shift / hustle cue
         this.playSynthVoice(ac, {
           freq: 293.66,
           endFreq: 329.63,
           duration: 0.075,
           type: 'triangle',
-          peakGain: 0.048,
+          peakGain: 0.045,
           filterFreq: 1350,
           q: 1.0,
         });
@@ -729,32 +987,73 @@ class SoundSynth {
           startOffset: 0.065,
           duration: 0.12,
           type: 'triangle',
-          peakGain: 0.05,
+          peakGain: 0.048,
           filterFreq: 1700,
           q: 0.9,
         });
+      } else if (kind === 'reward') {
+        // Bright 3-note achievement / quest / season pass chime
+        [587.33, 739.99, 1046.5].forEach((freq, idx) => {
+          this.playSynthVoice(ac, {
+            freq,
+            endFreq: freq * 1.01,
+            startOffset: idx * 0.06,
+            duration: 0.22,
+            type: idx === 2 ? 'sine' : 'triangle',
+            peakGain: 0.042,
+            filterFreq: 2400,
+            q: 0.85,
+          });
+        });
+      } else if (kind === 'price_alert') {
+        // Crisp double metallic bell ping for price alerts
+        [0, 0.12].forEach((offset, idx) => {
+          this.playSynthVoice(ac, {
+            freq: idx === 0 ? 1174.66 : 1396.91,
+            startOffset: offset,
+            duration: 0.2,
+            type: 'sine',
+            peakGain: 0.045,
+            filterFreq: 3200,
+            filterEndFreq: 1800,
+            q: 1.2,
+          });
+        });
       } else if (kind === 'win') {
-        [523.25, 659.25, 783.99, 987.77].forEach((noteFreq, idx) => {
+        // Triumphant 4-note victory fanfare
+        [523.25, 659.25, 783.99, 1046.5].forEach((noteFreq, idx) => {
           this.playSynthVoice(ac, {
             freq: noteFreq,
             endFreq: noteFreq * 1.01,
             startOffset: idx * 0.065,
             duration: 0.28,
             peakGain: 0.045 - idx * 0.004,
-            filterFreq: 1400,
-            filterEndFreq: 2200,
+            filterFreq: 1500,
+            filterEndFreq: 2400,
             q: 0.85,
           });
         });
       } else if (kind === 'loss') {
+        // Deep downward impact thud for real financial loss / match defeat
         this.playSynthVoice(ac, {
           freq: 175,
-          endFreq: 92,
-          duration: 0.22,
-          peakGain: 0.07,
+          endFreq: 86,
+          duration: 0.24,
+          type: 'sawtooth',
+          peakGain: 0.065,
           filterFreq: 420,
-          filterEndFreq: 170,
+          filterEndFreq: 150,
           q: 1.4,
+        });
+        this.playSynthVoice(ac, {
+          freq: 130.81,
+          endFreq: 98.0,
+          startOffset: 0.08,
+          duration: 0.22,
+          type: 'triangle',
+          peakGain: 0.045,
+          filterFreq: 360,
+          q: 1.1,
         });
       } else if (kind === 'sleep') {
         [392.0, 329.63, 246.94].forEach((noteFreq, idx) => {
@@ -763,24 +1062,25 @@ class SoundSynth {
             endFreq: noteFreq * 0.92,
             startOffset: idx * 0.14,
             duration: 0.52,
-            peakGain: 0.04,
+            peakGain: 0.038,
             filterFreq: 1080,
             filterEndFreq: 520,
             q: 0.8,
           });
         });
       } else if (kind === 'chat') {
+        // Crisp outgoing chat bubble pop
         this.playSynthVoice(ac, {
-          freq: 480,
-          endFreq: 720,
-          duration: 0.085,
-          peakGain: 0.044,
+          freq: 480 * j,
+          endFreq: 720 * j,
+          duration: 0.075,
+          peakGain: 0.038,
           filterFreq: 1900,
           filterEndFreq: 2400,
           q: 1.0,
         });
       } else if (kind === 'dm_notify') {
-        // Custom cyber-terminal 3-note chime distinct from standard OS phone notifications
+        // Custom cyber-terminal 3-note chime
         this.playSynthVoice(ac, {
           freq: 493.88,
           endFreq: 523.25,
@@ -814,6 +1114,115 @@ class SoundSynth {
           filterEndFreq: 1500,
           q: 0.9,
         });
+      } else if (kind === 'friend_add') {
+        // Warm friendly 2-note ding
+        this.playSynthVoice(ac, {
+          freq: 523.25,
+          startOffset: 0,
+          duration: 0.09,
+          type: 'sine',
+          peakGain: 0.042,
+          filterFreq: 2000,
+          q: 0.9,
+        });
+        this.playSynthVoice(ac, {
+          freq: 783.99,
+          startOffset: 0.07,
+          duration: 0.16,
+          type: 'sine',
+          peakGain: 0.044,
+          filterFreq: 2400,
+          q: 0.9,
+        });
+      } else if (kind === 'mafia_deal') {
+        // Mysterious low-mid nocturnal minor shimmer (night falls / game start)
+        [220.0, 261.63, 311.13].forEach((freq, idx) => {
+          this.playSynthVoice(ac, {
+            freq,
+            endFreq: freq * 0.985,
+            startOffset: idx * 0.075,
+            duration: 0.34,
+            type: idx === 0 ? 'triangle' : 'sine',
+            peakGain: 0.036,
+            filterFreq: 1200,
+            filterEndFreq: 680,
+            q: 0.9,
+          });
+        });
+      } else if (kind === 'mafia_day') {
+        // Bright dawn bell chime (day discussion starts)
+        [392.0, 493.88, 587.33].forEach((freq, idx) => {
+          this.playSynthVoice(ac, {
+            freq,
+            startOffset: idx * 0.06,
+            duration: 0.24,
+            type: 'sine',
+            peakGain: 0.038,
+            filterFreq: 2200,
+            q: 0.9,
+          });
+        });
+      } else if (kind === 'mafia_vote') {
+        // Wooden gavel / dossier stamp thud (vote / night action / vote phase)
+        this.playSynthVoice(ac, {
+          freq: 240 * j,
+          endFreq: 115 * j,
+          duration: 0.085,
+          type: 'triangle',
+          peakGain: 0.055,
+          filterFreq: 900,
+          filterEndFreq: 350,
+          q: 1.3,
+        });
+        this.playFilteredNoise(ac, {
+          duration: 0.032,
+          filterFreq: 1200,
+          filterEndFreq: 550,
+          q: 1.8,
+          peakGain: 0.022,
+        });
+      } else if (kind === 'mafia_eliminated') {
+        // Somber low minor toll (player eliminated)
+        this.playSynthVoice(ac, {
+          freq: 196.0,
+          endFreq: 130.81,
+          duration: 0.42,
+          type: 'triangle',
+          peakGain: 0.052,
+          filterFreq: 750,
+          filterEndFreq: 300,
+          q: 1.1,
+        });
+        this.playSynthVoice(ac, {
+          freq: 233.08,
+          endFreq: 155.56,
+          startOffset: 0.04,
+          duration: 0.38,
+          type: 'sine',
+          peakGain: 0.034,
+          filterFreq: 950,
+          q: 0.9,
+        });
+      } else if (kind === 'ship_place') {
+        // Hollow naval hull clunk + soft water displacement
+        this.playSynthVoice(ac, {
+          freq: 210 * j,
+          endFreq: 135 * j,
+          duration: 0.075,
+          type: 'triangle',
+          peakGain: 0.046,
+          filterFreq: 850,
+          filterEndFreq: 420,
+          q: 1.2,
+        });
+        this.playFilteredNoise(ac, {
+          startOffset: 0.015,
+          duration: 0.05,
+          filterFreq: 950,
+          filterEndFreq: 480,
+          q: 1.6,
+          peakGain: 0.018,
+        });
       } else if (kind === 'sonar') {
         // Submarine radar ping with soft echo repeat
         this.playSynthVoice(ac, {
@@ -837,6 +1246,24 @@ class SoundSynth {
           filterEndFreq: 1100,
           q: 1.3,
         });
+      } else if (kind === 'torpedo') {
+        // Underwater pneumatic tube launch + whoosh
+        this.playFilteredNoise(ac, {
+          duration: 0.22,
+          filterFreq: 600,
+          filterEndFreq: 1850,
+          q: 2.0,
+          peakGain: 0.055,
+        });
+        this.playSynthVoice(ac, {
+          freq: 180,
+          endFreq: 95,
+          duration: 0.18,
+          type: 'triangle',
+          peakGain: 0.048,
+          filterFreq: 650,
+          q: 1.2,
+        });
       } else if (kind === 'splash') {
         // Water splash on Battleship miss
         this.playFilteredNoise(ac, {
@@ -857,15 +1284,15 @@ class SoundSynth {
           q: 1.1,
         });
       } else if (kind === 'explosion') {
-        // Naval hit / sunk deep impact + filtered crackle
+        // Naval hit impact + crackle
         this.playSynthVoice(ac, {
-          freq: 125,
-          endFreq: 44,
+          freq: 135,
+          endFreq: 46,
           duration: 0.24,
           type: 'sawtooth',
-          peakGain: 0.075,
-          filterFreq: 520,
-          filterEndFreq: 140,
+          peakGain: 0.072,
+          filterFreq: 540,
+          filterEndFreq: 145,
           q: 1.2,
         });
         this.playFilteredNoise(ac, {
@@ -873,29 +1300,389 @@ class SoundSynth {
           filterFreq: 980,
           filterEndFreq: 260,
           q: 1.1,
-          peakGain: 0.065,
+          peakGain: 0.062,
         });
-      } else if (kind === 'race') {
-        // Motorsport telemetry / ERS shift blip
+      } else if (kind === 'ship_sunk') {
+        // Heavy depth-charge double boom + descending hull groan
+        this.playSynthVoice(ac, {
+          freq: 110,
+          endFreq: 36,
+          duration: 0.36,
+          type: 'sawtooth',
+          peakGain: 0.085,
+          filterFreq: 460,
+          filterEndFreq: 110,
+          q: 1.3,
+        });
+        this.playFilteredNoise(ac, {
+          duration: 0.3,
+          filterFreq: 860,
+          filterEndFreq: 180,
+          q: 1.0,
+          peakGain: 0.075,
+        });
+        this.playSynthVoice(ac, {
+          freq: 146.83,
+          endFreq: 55,
+          startOffset: 0.14,
+          duration: 0.34,
+          type: 'triangle',
+          peakGain: 0.065,
+          filterFreq: 380,
+          filterEndFreq: 120,
+          q: 1.2,
+        });
+      } else if (kind === 'turn_mine') {
+        // Crisp naval bridge intercom chime ("Your turn!")
+        this.playSynthVoice(ac, {
+          freq: 659.25,
+          startOffset: 0,
+          duration: 0.075,
+          type: 'sine',
+          peakGain: 0.036,
+          filterFreq: 2100,
+          q: 1.0,
+        });
+        this.playSynthVoice(ac, {
+          freq: 880.0,
+          startOffset: 0.065,
+          duration: 0.11,
+          type: 'sine',
+          peakGain: 0.036,
+          filterFreq: 2300,
+          q: 1.0,
+        });
+      } else if (kind === 'race' || kind === 'race_lobby') {
+        // Crisp motorsport pit-wall telemetry ready chirp
         this.playSynthVoice(ac, {
           freq: 520,
-          endFreq: 780,
-          duration: 0.085,
-          type: 'sawtooth',
-          peakGain: 0.036,
-          filterFreq: 1500,
+          endFreq: 760,
+          duration: 0.07,
+          type: 'triangle',
+          peakGain: 0.038,
+          filterFreq: 1700,
           filterEndFreq: 2300,
-          q: 1.2,
+          q: 1.1,
         });
         this.playSynthVoice(ac, {
           freq: 880,
-          endFreq: 1120,
-          startOffset: 0.06,
-          duration: 0.11,
+          endFreq: 1046.5,
+          startOffset: 0.055,
+          duration: 0.095,
+          type: 'sine',
+          peakGain: 0.036,
+          filterFreq: 2200,
+          q: 0.9,
+        });
+      } else if (kind === 'race_countdown') {
+        // F1 red-light start gantry beep
+        this.playSynthVoice(ac, {
+          freq: 440,
+          duration: 0.13,
           type: 'triangle',
-          peakGain: 0.04,
+          peakGain: 0.05,
+          filterFreq: 1600,
+          q: 1.3,
+        });
+      } else if (kind === 'race_start') {
+        // Lights out! High-pitch green chirp + sporty launch rev roar
+        this.playSynthVoice(ac, {
+          freq: 880,
+          duration: 0.16,
+          type: 'sine',
+          peakGain: 0.048,
+          filterFreq: 2500,
+          q: 1.0,
+        });
+        this.playSynthVoice(ac, {
+          freq: 92,
+          endFreq: 255,
+          startOffset: 0.03,
+          duration: 0.38,
+          type: 'sawtooth',
+          peakGain: 0.058,
+          filterFreq: 480,
+          filterEndFreq: 2100,
+          q: 1.3,
+        });
+        this.playFilteredNoise(ac, {
+          startOffset: 0.04,
+          duration: 0.34,
+          filterFreq: 900,
+          filterEndFreq: 2200,
+          q: 1.2,
+          peakGain: 0.028,
+        });
+      } else if (kind === 'race_shift') {
+        // Sequential gearbox shift blip (pitch scaled by extra.mult: <1 downshift, >1 upshift)
+        const base = 240 * Math.max(0.75, Math.min(1.45, mult));
+        this.playSynthVoice(ac, {
+          freq: base * j,
+          endFreq: base * (mult >= 1 ? 1.38 : 0.78) * j,
+          duration: 0.068,
+          type: 'sawtooth',
+          peakGain: 0.042,
+          filterFreq: 1350,
+          filterEndFreq: mult >= 1 ? 1950 : 900,
+          q: 1.25,
+        });
+        this.playFilteredNoise(ac, {
+          duration: 0.025,
+          filterFreq: 1800,
+          filterEndFreq: 1200,
+          q: 1.8,
+          peakGain: 0.015,
+        });
+      } else if (kind === 'race_ers') {
+        // Electric KERS turbine whine + boost surge
+        this.playSynthVoice(ac, {
+          freq: 360,
+          endFreq: 1240,
+          duration: 0.28,
+          type: 'sawtooth',
+          peakGain: 0.046,
+          filterFreq: 1100,
+          filterEndFreq: 3100,
+          q: 1.5,
+        });
+        this.playSynthVoice(ac, {
+          freq: 620,
+          endFreq: 1580,
+          startOffset: 0.03,
+          duration: 0.24,
+          type: 'sine',
+          peakGain: 0.036,
+          filterFreq: 2600,
+          q: 1.1,
+        });
+        this.playFilteredNoise(ac, {
+          duration: 0.22,
+          filterFreq: 1200,
+          filterEndFreq: 3000,
+          q: 1.6,
+          peakGain: 0.026,
+        });
+      } else if (kind === 'race_defend') {
+        // Heavy magnetic shield / ERS aero barrier engagement hum
+        this.playSynthVoice(ac, {
+          freq: 260,
+          endFreq: 165,
+          duration: 0.19,
+          type: 'triangle',
+          peakGain: 0.055,
+          filterFreq: 1100,
+          filterEndFreq: 550,
+          q: 1.4,
+        });
+        this.playSynthVoice(ac, {
+          freq: 390,
+          endFreq: 330,
+          startOffset: 0.04,
+          duration: 0.16,
+          type: 'sine',
+          peakGain: 0.038,
+          filterFreq: 1400,
+          q: 1.1,
+        });
+      } else if (kind === 'race_drs') {
+        // Active aero wing flap + slipstream air whoosh
+        this.playFilteredNoise(ac, {
+          duration: 0.16,
+          filterFreq: 1100,
+          filterEndFreq: 2800,
+          q: 2.0,
+          peakGain: 0.026,
+        });
+        this.playSynthVoice(ac, {
+          freq: 680,
+          endFreq: 960,
+          startOffset: 0.02,
+          duration: 0.1,
+          type: 'sine',
+          peakGain: 0.028,
+          filterFreq: 2200,
+          q: 1.0,
+        });
+      } else if (kind === 'race_overtake') {
+        // Punchy ascending pass cue + air swoosh (position gained!)
+        this.playFilteredNoise(ac, {
+          duration: 0.12,
+          filterFreq: 1600,
+          filterEndFreq: 680,
+          q: 1.5,
+          peakGain: 0.024,
+        });
+        this.playSynthVoice(ac, {
+          freq: 523.25,
+          endFreq: 587.33,
+          startOffset: 0.01,
+          duration: 0.08,
+          type: 'triangle',
+          peakGain: 0.044,
           filterFreq: 2100,
           q: 1.0,
+        });
+        this.playSynthVoice(ac, {
+          freq: 783.99,
+          endFreq: 1046.5,
+          startOffset: 0.07,
+          duration: 0.13,
+          type: 'sine',
+          peakGain: 0.044,
+          filterFreq: 2600,
+          q: 0.9,
+        });
+      } else if (kind === 'race_pit_queue') {
+        // Crisp pit-wall radio confirm blip
+        this.playSynthVoice(ac, {
+          freq: 740 * j,
+          startOffset: 0,
+          duration: 0.045,
+          type: 'sine',
+          peakGain: 0.034,
+          filterFreq: 2200,
+          q: 1.0,
+        });
+        this.playSynthVoice(ac, {
+          freq: 987.77 * j,
+          startOffset: 0.048,
+          duration: 0.06,
+          type: 'sine',
+          peakGain: 0.032,
+          filterFreq: 2400,
+          q: 0.9,
+        });
+      } else if (kind === 'race_pit_enter') {
+        // Pneumatic wheel-gun bursts ("brrrt-brrrt!") + pit limiter tone
+        [0, 0.13].forEach((offset) => {
+          this.playSynthVoice(ac, {
+            freq: 290,
+            endFreq: 215,
+            startOffset: offset,
+            duration: 0.09,
+            type: 'sawtooth',
+            peakGain: 0.048,
+            filterFreq: 1950,
+            filterEndFreq: 1200,
+            q: 2.2,
+          });
+          this.playFilteredNoise(ac, {
+            startOffset: offset,
+            duration: 0.085,
+            filterFreq: 2400,
+            filterEndFreq: 1500,
+            q: 2.0,
+            peakGain: 0.032,
+          });
+        });
+      } else if (kind === 'race_pit_exit') {
+        // Green pit-release chirp + throttle surge back onto track
+        this.playSynthVoice(ac, {
+          freq: 987.77,
+          duration: 0.075,
+          type: 'sine',
+          peakGain: 0.038,
+          filterFreq: 2600,
+          q: 1.0,
+        });
+        this.playSynthVoice(ac, {
+          freq: 130.81,
+          endFreq: 245,
+          startOffset: 0.04,
+          duration: 0.22,
+          type: 'sawtooth',
+          peakGain: 0.044,
+          filterFreq: 680,
+          filterEndFreq: 1850,
+          q: 1.2,
+        });
+      } else if (kind === 'race_puncture') {
+        // Tire blowout hiss + rubber thump + urgent cockpit alert
+        this.playFilteredNoise(ac, {
+          duration: 0.26,
+          filterFreq: 3200,
+          filterEndFreq: 750,
+          q: 1.3,
+          peakGain: 0.065,
+        });
+        this.playSynthVoice(ac, {
+          freq: 155,
+          endFreq: 48,
+          duration: 0.2,
+          type: 'sawtooth',
+          peakGain: 0.072,
+          filterFreq: 420,
+          filterEndFreq: 120,
+          q: 1.3,
+        });
+        this.playSynthVoice(ac, {
+          freq: 784,
+          endFreq: 523,
+          startOffset: 0.14,
+          duration: 0.11,
+          type: 'triangle',
+          peakGain: 0.042,
+          filterFreq: 1800,
+          q: 1.2,
+        });
+      } else if (kind === 'race_sc') {
+        // Safety Car amber double caution strobe
+        [0, 0.14].forEach((offset) => {
+          this.playSynthVoice(ac, {
+            freq: 622.25,
+            endFreq: 587.33,
+            startOffset: offset,
+            duration: 0.1,
+            type: 'triangle',
+            peakGain: 0.044,
+            filterFreq: 1750,
+            q: 1.2,
+          });
+        });
+      } else if (kind === 'race_rain') {
+        // Soft atmospheric rain shower hiss + wiper sweep (distinct from Battleship splash)
+        this.playFilteredNoise(ac, {
+          duration: 0.34,
+          filterFreq: 2100,
+          filterEndFreq: 1250,
+          q: 0.9,
+          peakGain: 0.032,
+        });
+        this.playSynthVoice(ac, {
+          freq: 330,
+          endFreq: 260,
+          startOffset: 0.05,
+          duration: 0.18,
+          type: 'sine',
+          peakGain: 0.018,
+          filterFreq: 900,
+          q: 0.8,
+        });
+      } else if (kind === 'race_fastest_lap') {
+        // Purple-sector telemetry 3-note chime
+        [783.99, 987.77, 1318.51].forEach((freq, idx) => {
+          this.playSynthVoice(ac, {
+            freq,
+            startOffset: idx * 0.052,
+            duration: 0.16,
+            type: 'sine',
+            peakGain: 0.04,
+            filterFreq: 2800,
+            q: 0.9,
+          });
+        });
+      } else if (kind === 'race_finish_podium') {
+        // Warm P2 / P3 podium chord (P1 uses 'win', P4 uses 'loss')
+        [440.0, 554.37, 659.25].forEach((freq, idx) => {
+          this.playSynthVoice(ac, {
+            freq,
+            startOffset: idx * 0.065,
+            duration: 0.28,
+            type: 'triangle',
+            peakGain: 0.04,
+            filterFreq: 2000,
+            q: 0.9,
+          });
         });
       }
     } catch {

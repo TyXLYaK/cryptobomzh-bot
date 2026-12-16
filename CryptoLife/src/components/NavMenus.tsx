@@ -281,7 +281,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
-          playSfx('toggle');
+          playSfx('nav');
           setMoreMenuOpen(false);
           onOpenPortfolio();
         }}
@@ -301,7 +301,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
-          playSfx('toggle');
+          playSfx('nav');
           setMoreMenuOpen(false);
           onOpenDaily();
         }}
@@ -321,7 +321,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
       <button
         type="button"
         onClick={() => {
-          playSfx('toggle');
+          playSfx('nav');
           setMoreMenuOpen(false);
           onOpenRoadmap();
         }}
@@ -375,7 +375,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         <button
           type="button"
           onClick={() => {
-            playSfx('toggle');
+            playSfx('nav');
             setMoreMenuOpen(false);
             onOpenSettings();
           }}
@@ -395,7 +395,7 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           type="button"
           data-tour="nav-support"
           onClick={() => {
-            playSfx('toggle');
+            playSfx('nav');
             setMoreMenuOpen(false);
             onOpenSupport();
           }}
@@ -484,7 +484,7 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
       <button
         type="button"
         onClick={() => {
-          playSfx('toggle');
+          playSfx('nav');
           setOpenNavMenu(null);
           setMoreMenuOpen((v) => !v);
         }}
@@ -570,7 +570,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
             }}
             onTouchEnd={() => {
               if (sheetDragY >= 56) {
-                playSfx('toggle');
+                playSfx('cancel');
                 setMoreMenuOpen(false);
               }
               sheetDragStartYRef.current = null;
@@ -662,7 +662,7 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
           <button
             type="button"
             onClick={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setOpenNavMenu(null);
               setMoreMenuOpen((v) => !v);
             }}

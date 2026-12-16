@@ -974,7 +974,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           <button
             type="button"
             onClick={() => {
-              playSfx?.('toggle');
+              playSfx?.('click');
               setIsNewsExpanded((v) => !v);
             }}
             className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
@@ -1068,7 +1068,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx?.('toggle');
+                    playSfx?.('click');
                     setShowArchive((v) => !v);
                   }}
                   className={`h-6 px-2 rounded-md border text-[10px] font-bold flex items-center gap-1 shrink-0 transition ${
@@ -1159,7 +1159,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     return;
                   }
                   setCoinSearch('');
-                  playSfx?.('toggle');
+                  playSfx?.('nav');
                   setCoinPickerOpen(true);
                 }}
                 aria-label={t.selectCoinTitle}
@@ -1207,7 +1207,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx?.('toggle');
+                    playSfx?.('click');
                     setSpotSide('sell');
                     setSpotQty(Number(heldQty.toFixed(6)));
                   }}
@@ -1292,7 +1292,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx?.('toggle');
+                  playSfx?.('click');
                   setAlertPopoverOpen((prev) => {
                     const next = !prev;
                     if (next) {
@@ -1354,7 +1354,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     key={pct}
                     type="button"
                     onClick={() => {
-                      playSfx?.('toggle');
+                      playSfx?.('click');
                       setAlertTargetInput(String(preset));
                     }}
                     className={`px-2 py-1 rounded-lg border text-[10px] font-extrabold font-mono-num transition ${
@@ -1384,7 +1384,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     const num = Number(alertTargetInput.replace(',', '.'));
                     if (!Number.isFinite(num) || num <= 0) return;
                     onAddPriceAlert(activeCoin.id, num);
-                    playSfx?.('win');
+                    playSfx?.('price_alert');
                   }}
                   className="min-h-[30px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-extrabold text-[11px] whitespace-nowrap shrink-0 transition"
                 >
@@ -1423,7 +1423,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            playSfx?.('toggle');
+                            playSfx?.('cancel');
                             onRemovePriceAlert(al.id);
                           }}
                           aria-label={state.lang === 'en' ? 'Delete alert' : 'Удалить алерт'}
@@ -1487,7 +1487,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx?.('toggle');
+                playSfx?.('click');
                 setAlertPopoverOpen((prev) => {
                   const next = !prev;
                   if (next) {
@@ -1545,7 +1545,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   key={tf.id}
                   type="button"
                   onClick={() => {
-                    playSfx?.('toggle');
+                    playSfx?.('click');
                     setTimeframe(tf.id);
                     try {
                       localStorage.setItem('cryptobomzh_chart_tf', tf.id);
@@ -1667,7 +1667,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx?.('toggle');
+                playSfx?.('click');
                 setAnalyticsExpanded((v) => !v);
               }}
               className="w-full flex items-center justify-between gap-2 text-[11px] text-left"
@@ -1955,7 +1955,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          playSfx?.('toggle');
+                          playSfx?.('click');
                           setSpotSide('sell');
                           setSpotQty(Number(heldQty.toFixed(6)));
                         }}
@@ -2814,7 +2814,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx?.('toggle');
+                    playSfx?.('click');
                     setSpotSide('buy');
                   }}
                   className={`h-7 px-2 rounded-lg text-[11px] font-bold transition whitespace-nowrap active:scale-[0.98] ${
@@ -2828,7 +2828,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playSfx?.('toggle');
+                    playSfx?.('click');
                     setSpotSide('sell');
                   }}
                   className={`h-7 px-2 rounded-lg text-[11px] font-bold transition whitespace-nowrap active:scale-[0.98] ${
@@ -2846,7 +2846,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      playSfx?.('toggle');
+                      playSfx?.('click');
                       setSpotOrderMode('market');
                       onSpotOrderModeChange?.('market');
                     }}
@@ -2862,7 +2862,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     type="button"
                     data-tour="market-mode"
                     onClick={() => {
-                      playSfx?.('toggle');
+                      playSfx?.('click');
                       setSpotOrderMode('limit');
                       onSpotOrderModeChange?.('limit');
                     }}
@@ -2972,7 +2972,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     key={frac}
                     type="button"
                     onClick={() => {
-                      playSfx?.('toggle');
+                      playSfx?.('click');
                       if (frac === 1 && spotSide === 'buy' && !tourSandboxActive) {
                         setConfirm({
                           title: t.confirmAllInTitle,
@@ -3180,7 +3180,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         type="button"
         data-tour="market-guide-btn"
         onClick={() => {
-          playSfx?.('toggle');
+          playSfx?.('nav');
           setMarketGuideOpen(true);
         }}
         className="w-full rounded-2xl bg-gradient-to-r from-[#0d1526] via-[#0f1a2d] to-[#0c1422] hover:from-[#111c33] hover:to-[#101c2e] border border-sky-500/35 hover:border-sky-400/55 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition active:scale-[0.99] shadow-sm"
@@ -3948,7 +3948,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx?.('toggle');
+                  playSfx?.('click');
                   setMarketGuideOpen(false);
                 }}
                 className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/70 text-xs font-extrabold text-white transition active:scale-[0.99]"

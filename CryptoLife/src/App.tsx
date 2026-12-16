@@ -168,7 +168,8 @@ import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './compone
 import { HomePanel } from './components/HomePanel';
 import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
 import { LoadingScreen } from './components/LoadingScreen';
-import { getNextUnseenStoryChapter, STORY_CHAPTERS, type StoryChapter } from './data/storyData';
+import { ALL_STORY_CHAPTER_IDS, getNextUnseenStoryChapterId } from './data/storyTriggers';
+import type { StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
 import type { P2PSubtab } from './components/P2PPanel';
 
@@ -268,16 +269,16 @@ const StarsTopUpModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.StarsTopUpModal }))
 );
 const DailyTasksModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.DailyTasksModal }))
+  import('./components/modals/TasksRoadmapModals').then((m) => ({ default: m.DailyTasksModal }))
 );
 const RoadmapModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.RoadmapModal }))
+  import('./components/modals/TasksRoadmapModals').then((m) => ({ default: m.RoadmapModal }))
 );
 const ChatModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.ChatModal }))
+  import('./components/modals/ChatModal').then((m) => ({ default: m.ChatModal }))
 );
 const PlayerActionModal = lazyRetry(() =>
-  import('./components/Modals').then((m) => ({ default: m.PlayerActionModal }))
+  import('./components/modals/PlayerActionModal').then((m) => ({ default: m.PlayerActionModal }))
 );
 const MobilePortfolioModal = lazyRetry(() =>
   import('./components/Modals').then((m) => ({ default: m.MobilePortfolioModal }))
@@ -805,7 +806,7 @@ export default function App() {
     if (triggered.length === 0) return;
     setPriceAlerts(remaining);
     savePriceAlerts(remaining);
-    playSfx('win');
+    playSfx('price_alert');
     for (const { alert, coin } of triggered) {
       notify(
         stateRef.current.lang === 'en'
@@ -947,10 +948,10 @@ export default function App() {
         if (!nextState.tutorialDone && cmd.type === 'spotTrade') {
           if (nextState.tutorialStep === 0 && cmd.side === 'buy') {
             nextState = { ...nextState, tutorialStep: 1 };
-            playSfx('win');
+            playSfx('reward');
           } else if (nextState.tutorialStep === 1 && cmd.side === 'sell') {
             nextState = { ...nextState, tutorialStep: 2 };
-            playSfx('win');
+            playSfx('reward');
           }
         }
         const immediateSync =
@@ -1110,7 +1111,7 @@ export default function App() {
       telegram.setCloudValue(SERVER_REGION_KEY, applied);
       setTgServerPromptState('done');
       setAuthProfileTick((v) => v + 1);
-      playSfx('win');
+      playSfx('reward');
     },
     [playSfx, social]
   );
@@ -1211,7 +1212,7 @@ export default function App() {
         // ignore storage errors
       }
       setAuthProfileTick((v) => v + 1);
-      playSfx('win');
+      playSfx('reward');
       notify(
         stateRef.current.lang === 'en'
           ? 'Progress transferred to Moscow server!'
@@ -1251,7 +1252,7 @@ export default function App() {
           setAuthProfileTick((v) => v + 1);
           setAuthGatePassed(true);
           setWebAuthOpen(false);
-          playSfx('win');
+          playSfx('reward');
           notify(
             stateRef.current.lang === 'en'
               ? 'Signed in with Google!'
@@ -1624,7 +1625,7 @@ export default function App() {
         ) ?? null
       : null;
 
-  const pendingStoryChapter: StoryChapter | null =
+  const pendingStoryId: string | null =
     !tgServerGateActive &&
     !showStartupAuthGate &&
     !welcomePlaqueOpen &&
@@ -1633,7 +1634,7 @@ export default function App() {
     !state.activeSideJob &&
     !state.gameOverReason &&
     !pendingUnlockId
-      ? getNextUnseenStoryChapter(state)
+      ? getNextUnseenStoryChapterId(state)
       : null;
 
   const isTutorialOverlayOpen =
@@ -1657,8 +1658,6 @@ export default function App() {
     isTourSandbox && activeTutorialTourAttr !== 'header-stats';
   const hideMobileNavForTour = isTourSandbox;
   const tourChromeKey = `${hideMobileHeaderForTour ? '1' : '0'}:${hideMobileNavForTour ? '1' : '0'}`;
-
-  const pendingStoryId = pendingStoryChapter?.id ?? null;
 
   const canShowPassiveOverlay =
     !tgServerGateActive &&
@@ -1715,24 +1714,38 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    let cancelled = false;
     if (
-      pendingStoryChapter &&
+      pendingStoryId &&
       !storyModalOpen &&
-      lastAutoStoryIdRef.current !== pendingStoryChapter.id
+      lastAutoStoryIdRef.current !== pendingStoryId
     ) {
-      lastAutoStoryIdRef.current = pendingStoryChapter.id;
-      setManualStoryChapter(pendingStoryChapter);
-      setStoryModalOpen(true);
+      lastAutoStoryIdRef.current = pendingStoryId;
+      void import('./data/storyData')
+        .then(({ STORY_CHAPTERS }) => {
+          if (cancelled) return;
+          const chapter = STORY_CHAPTERS.find((ch) => ch.id === pendingStoryId) || null;
+          if (!chapter) return;
+          setManualStoryChapter(chapter);
+          setStoryModalOpen(true);
+        })
+        .catch(() => {
+          if (!cancelled && lastAutoStoryIdRef.current === pendingStoryId) {
+            lastAutoStoryIdRef.current = null;
+          }
+        });
     } else if (!pendingStoryId) {
       lastAutoStoryIdRef.current = null;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      cancelled = true;
+    };
   }, [pendingStoryId, storyModalOpen]);
 
   useEffect(() => {
     if (pendingUnlockId && lastAnnouncedUnlockRef.current !== pendingUnlockId) {
       lastAnnouncedUnlockRef.current = pendingUnlockId;
-      playSfx('win');
+      playSfx('reward');
       telegram.haptic('success');
     } else if (!pendingUnlockId) {
       lastAnnouncedUnlockRef.current = null;
@@ -1769,7 +1782,7 @@ export default function App() {
   }, []);
 
   const handleLockedFeature = (id: FeatureUnlockId) => {
-    playSfx('toggle');
+    playSfx('error');
     notify(getFeatureUnlockHint(id, stateRef.current, coinsRef.current));
   };
 
@@ -1956,7 +1969,7 @@ export default function App() {
   const handleDismissFeatureUnlock = (mode: 'skip' | 'open' | 'tour') => {
     if (!pendingUnlockId) return;
     const def = FEATURE_UNLOCKS[pendingUnlockId];
-    playSfx(mode === 'skip' ? 'toggle' : 'nav');
+    playSfx(mode === 'skip' ? 'cancel' : 'nav');
     setMoreMenuOpen(false);
     const shouldNavigate = mode === 'open' || mode === 'tour';
     updateAndSave((s) => ({
@@ -2019,7 +2032,7 @@ export default function App() {
   };
 
   const notifySandbox = (ruText: string, enText: string) => {
-    playSfx('win');
+    playSfx('reward');
     telegram.haptic('light');
     notify(stateRef.current.lang === 'en' ? enText : ruText);
   };
@@ -2050,7 +2063,7 @@ export default function App() {
   const handleSetCopyStake = (amount: number) =>
     updateAndSave((s) => ({ ...s, copyStakeAmount: Math.max(0, amount) }));
   const handleSetCopyStopLoss = (slPct: number) => {
-    playSfx('toggle');
+    playSfx('click');
     updateAndSave((s) => ({ ...s, copyStopLossPct: slPct }));
   };
   const handleStartCopyTrade = (trader: CopyTraderProfile, stake: number, stopLossPct: number) => {
@@ -2176,7 +2189,7 @@ export default function App() {
   const handleSetOptionStake = (amount: number) =>
     updateAndSave((s) => ({ ...s, optionStakeAmount: Math.max(0, amount) }));
   const handleSetOptionDuration = (dur: OptionDurationSec) => {
-    playSfx('toggle');
+    playSfx('click');
     updateAndSave((s) => ({ ...s, optionDurationSec: dur }));
   };
 
@@ -2311,7 +2324,7 @@ export default function App() {
   const handleUseVaultTicket = (ticketId: BoostVaultTicketId) =>
     dispatch({ type: 'useVaultTicket', ticketId, nowMs: Date.now() });
   const handleOpenBoostVault = () => {
-    playSfx('toggle');
+    playSfx('nav');
     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setSidebarPortfolioTabReq((prev) => ({ tab: 'vault', seq: (prev?.seq ?? 0) + 1 }));
     } else {
@@ -2378,7 +2391,7 @@ export default function App() {
     const link = buildReferralLink(state.referral.myCode);
     try {
       await navigator.clipboard?.writeText(link);
-      playSfx('toggle');
+      playSfx('copy');
       notify(
         state.lang === 'en'
           ? `Referral link copied (${state.referral.myCode})`
@@ -2433,7 +2446,7 @@ export default function App() {
             setStarsWalletBalance(Math.max(0, Math.floor(nextStarsBal)));
           }
           persistLocalOnly(hydrated.state, hydrated.coins);
-          playSfx('win');
+          playSfx('reward');
           notify(stateRef.current.lang === 'en' ? successEn : successRu);
           return true;
         }
@@ -2517,7 +2530,7 @@ export default function App() {
   const handleWatchRewardedAd = useCallback(async () => {
     if (!isRewardedAdsEnabled(storeChannel)) return;
     if (adBusy || adCooldownSec > 0) return;
-    playSfx('toggle');
+    playSfx('click');
     if (!social.sessionReady) {
       setWebAuthMode('register');
       setWebAuthOpen(true);
@@ -2599,7 +2612,7 @@ export default function App() {
       const cdSec = Math.max(0, Number(claim.cooldownRemainingSec ?? AD_REWARD_CONFIG.cooldownSec) || 0);
       adCooldownTargetMsRef.current = cdSec > 0 ? Date.now() + cdSec * 1000 : 0;
       setAdCooldownSec(cdSec);
-      playSfx('cash');
+      playSfx('reward');
       notify(
         stateRef.current.lang === 'en'
           ? `Reward claimed: +${claim.starsGranted ?? AD_REWARD_CONFIG.rewardStars} ⭐ & +${claim.focusGranted ?? AD_REWARD_CONFIG.rewardFocus} ⚡!`
@@ -2614,7 +2627,7 @@ export default function App() {
   const handleRedeemPromoCode = useCallback(
     async (rawCode: string): Promise<boolean> => {
       if (promoBusy) return false;
-      playSfx('toggle');
+      playSfx('click');
       if (!social.sessionReady) {
         setWebAuthMode('register');
         setWebAuthOpen(true);
@@ -2649,7 +2662,7 @@ export default function App() {
         }
 
         applyServerMutatedState(res.state, res.starsBalance);
-        playSfx('cash');
+        playSfx('reward');
         const parts: string[] = [];
         if ((res.rewardStars || 0) > 0) parts.push(`+${res.rewardStars} ⭐`);
         if ((res.rewardCash || 0) > 0) parts.push(`+$${res.rewardCash}`);
@@ -2668,7 +2681,7 @@ export default function App() {
 
   const startExternalStarsCheckout = async (sku: DonateSkuDef): Promise<boolean> => {
     if (busyDonateSkuId) return false;
-    playSfx('toggle');
+    playSfx('click');
 
     if (!social.sessionReady) {
       setWebAuthMode('register');
@@ -2713,7 +2726,7 @@ export default function App() {
           } else if (payStatus === 'cancelled') {
             notify(state.lang === 'en' ? 'Payment cancelled.' : 'Оплата отменена.');
           } else if (payStatus === 'failed') {
-            playSfx('loss');
+            playSfx('error');
             notify(state.lang === 'en' ? 'Telegram Stars payment failed.' : 'Ошибка оплаты Telegram Stars.');
           }
           return false;
@@ -2787,7 +2800,7 @@ export default function App() {
 
   const handleBuyDonateSku = async (sku: DonateSkuDef) => {
     if (busyDonateSkuId) return;
-    playSfx('toggle');
+    playSfx('click');
 
     if (!social.sessionReady) {
       setWebAuthMode('register');
@@ -2817,7 +2830,7 @@ export default function App() {
         const res = await spendInGameStars(sku.id);
         if (res.ok) {
           applyServerMutatedState(res.state, res.starsBalance);
-          playSfx('win');
+          playSfx('upgrade');
           notify(
             state.lang === 'en'
               ? `Unlocked for ${sku.stars} ⭐!`
@@ -2854,7 +2867,7 @@ export default function App() {
           }
           return;
         }
-        playSfx('loss');
+        playSfx('error');
         notify(
           state.lang === 'en'
             ? 'Could not complete purchase right now. Check connection and try again.'
@@ -2927,7 +2940,7 @@ export default function App() {
     coinsRef.current = freshCoins;
     setState(savedFresh);
     setCoins(freshCoins);
-    playSfx('win');
+    playSfx('reward');
   };
 
   const handleToggleBlockUser = useCallback(
@@ -2968,7 +2981,7 @@ export default function App() {
       messageText?: string;
       channel?: 'global' | 'clan' | 'dm';
     }) => {
-      playSfx('toggle');
+      playSfx('click');
       if (!social.sessionReady) {
         notify(
           stateRef.current.lang === 'en'
@@ -3054,7 +3067,7 @@ export default function App() {
     if (!telegram.isActive()) {
       setAuthGatePassed(false);
     }
-    playSfx('toggle');
+    playSfx('cancel');
     notify(
       stateRef.current.lang === 'en'
         ? 'Account and game data permanently deleted.'
@@ -3079,7 +3092,7 @@ export default function App() {
   );
 
   const openChatRouting = (preferDmPeer?: { id: string; nick: string; avatar: string; tag?: string } | null) => {
-    playSfx('toggle');
+    playSfx('nav');
     setMoreMenuOpen(false);
     setOpenNavMenu(null);
     if (preferDmPeer) {
@@ -3270,7 +3283,7 @@ export default function App() {
               updateAndSave((s) => ({ ...s, lang: s.lang === 'ru' ? 'en' : 'ru' }));
             }}
             onOpenPrivacy={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setPrivacyOpen(true);
             }}
           onSuccess={async (mode) => {
@@ -3282,7 +3295,7 @@ export default function App() {
             const hydrated = await social.hydrateAfterAuth(mode);
             setAuthProfileTick((v) => v + 1);
             setAuthGatePassed(true);
-            playSfx('win');
+            playSfx('reward');
             if (hydrated.loadedRemote && hydrated.day && hydrated.day > 1) {
               notify(
                 stateRef.current.lang === 'en'
@@ -3485,11 +3498,11 @@ export default function App() {
         stressReliefSecLeft={stressReliefSecLeft}
         futuresDrainSecLeft={futuresDrainSecLeft}
         onOpenProfile={() => {
-          playSfx('toggle');
+          playSfx('nav');
           setProfileOpen(true);
         }}
         onOpenTour={() => {
-          playSfx('toggle');
+          playSfx('nav');
           setMoreMenuOpen(false);
           setOpenNavMenu(null);
           launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
@@ -3498,7 +3511,7 @@ export default function App() {
         onOpenDonate={() => handleSwitchTab('donate')}
         onSleep={handleSleep}
         onOpenRoadmap={() => {
-          playSfx('toggle');
+          playSfx('nav');
           setRoadmapOpen(true);
         }}
         onOpenHousingShop={() => {
@@ -3717,7 +3730,7 @@ export default function App() {
             <StreetEventBadge
               state={state}
               onOpen={() => {
-                playSfx('toggle');
+                playSfx('nav');
                 setStreetEventOpen(true);
               }}
             />
@@ -3761,16 +3774,18 @@ export default function App() {
                     handleSwitchTab('city', 'shop');
                   }}
                   onOpenStoryDiary={() => {
-                    playSfx('toggle');
-                    setManualStoryChapter(getNextUnseenStoryChapter(state));
-                    setStoryModalOpen(true);
+                    playSfx('nav');
+                    void import('./data/storyData').then(({ getNextUnseenStoryChapter }) => {
+                      setManualStoryChapter(getNextUnseenStoryChapter(state));
+                      setStoryModalOpen(true);
+                    });
                   }}
                   onOpenDaily={() => {
-                    playSfx('toggle');
+                    playSfx('nav');
                     setDailyOpen(true);
                   }}
                   onOpenRoadmap={() => {
-                    playSfx('toggle');
+                    playSfx('nav');
                     setRoadmapOpen(true);
                   }}
                   onNavigateRoadmap={(tab, citySubtab, socialSubtab, extra) => {
@@ -3958,7 +3973,7 @@ export default function App() {
                       optionsUnlocked={unlockedFeatures.options}
                       onLockedFeature={handleLockedFeature}
                       onSelectCoin={(id) => {
-                        playSfx('toggle');
+                        playSfx('click');
                         updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
                       }}
                       onSetMarketTab={(tab: MarketTradeTab) => {
@@ -3986,7 +4001,7 @@ export default function App() {
                         updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
                       }}
                       onSetChartStyle={(style: ChartStyle) => {
-                        playSfx('toggle');
+                        playSfx('click');
                         updateAndSave((s) => ({ ...s, chartStyle: style }));
                       }}
                       onAnalyzeNews={handleAnalyzeNews}
@@ -4394,7 +4409,7 @@ export default function App() {
             chromeHiddenKey={tourChromeKey}
             onQuickFirstBuy={handleQuickFirstBuy}
             onAdvanceTutorial={() => {
-              playSfx('toggle');
+              playSfx('click');
               if (state.tutorialStep >= TUTORIAL_STEPS - 1) {
                 updateAndSave(
                   (s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }),
@@ -4418,7 +4433,7 @@ export default function App() {
               }
             }}
             onBackTutorial={() => {
-              playSfx('toggle');
+              playSfx('click');
               const prevStep = Math.max(0, state.tutorialStep - 1);
               const prevCfg = TUTORIAL_CONTENT[prevStep];
               updateAndSave((s) => ({
@@ -4434,11 +4449,11 @@ export default function App() {
               }));
             }}
             onOpenTourHub={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setTourHubOpen(true);
             }}
             onSkipTutorial={() => {
-              playSfx('toggle');
+              playSfx('cancel');
               updateAndSave(
                 (s) => ({ ...s, tutorialDone: true, tutorialStep: TUTORIAL_STEPS }),
                 coinsRef.current,
@@ -4455,8 +4470,8 @@ export default function App() {
             initialChapter={manualStoryChapter}
             onMarkSeen={handleMarkStorySeen}
             onSkipAllStory={() => {
-              playSfx('toggle');
-              const allIds = STORY_CHAPTERS.map((ch) => ch.id);
+              playSfx('cancel');
+              const allIds = ALL_STORY_CHAPTER_IDS;
               setStoryModalOpen(false);
               setManualStoryChapter(null);
               updateAndSave(
@@ -4516,17 +4531,17 @@ export default function App() {
             sandboxMode={isTourSandbox}
             chromeHiddenKey={tourChromeKey}
             onOpenTourHub={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setTourContext(null);
               setTourHubOpen(true);
             }}
             onOpenFullHelp={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setTourContext(null);
               setHelpOpen(true);
             }}
             onCloseTour={() => {
-              playSfx('toggle');
+              playSfx('cancel');
               setTourContext(null);
             }}
           />
@@ -4543,7 +4558,7 @@ export default function App() {
             hasOnlineSession={social.sessionReady}
             nicknameChangesLeft={nicknameChangesLeft}
             onOpenChangeNickname={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setNicknameModalOpen(true);
             }}
             onClose={() => setProfileOpen(false)}
@@ -4567,14 +4582,14 @@ export default function App() {
             onShare={handleShareProfile}
             onShareCardResult={(status) => {
               if (status === 'downloaded') {
-                playSfx('win');
+                playSfx('copy');
                 notify(
                   state.lang === 'en'
                     ? 'Profile PNG card saved!'
                     : 'PNG-карточка профиля сохранена!'
                 );
               } else if (status === 'shared') {
-                playSfx('win');
+                playSfx('reward');
               } else {
                 notify(
                   state.lang === 'en'
@@ -4606,7 +4621,7 @@ export default function App() {
             isAdmin={social.sessionReady && getIsAdmin()}
             onClose={() => setSettingsOpen(false)}
             onOpenChangeNickname={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setSettingsOpen(false);
               setNicknameModalOpen(true);
             }}
@@ -4671,7 +4686,7 @@ export default function App() {
               );
             }}
             onOpenWebAuth={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setSettingsOpen(false);
               setWebAuthMode('login');
               setWebAuthOpen(true);
@@ -4679,7 +4694,7 @@ export default function App() {
             onSwitchServerRegion={handleSwitchServerRegion}
             onTransferFromPeerServer={handleTransferFromPeerServer}
             onSignOutWeb={async () => {
-              playSfx('toggle');
+              playSfx('cancel');
               if (hasSession()) {
                 await Promise.allSettled([
                   unregisterApkPushOnSignOut(),
@@ -4715,7 +4730,7 @@ export default function App() {
               );
             }}
             onOpenHelp={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setSettingsOpen(false);
               setHelpOpen(true);
             }}
@@ -4725,12 +4740,12 @@ export default function App() {
               handleToggleBlockUser({ id, nick: found?.nick || 'Player' });
             }}
             onOpenPrivacy={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setPrivacyOpen(true);
             }}
             onDeleteAccount={handleDeleteAccount}
             onReplayTutorial={() => {
-              playSfx('toggle');
+              playSfx('click');
               setSettingsOpen(false);
               updateAndSave((s) => ({
                 ...s,
@@ -4743,13 +4758,13 @@ export default function App() {
             onRateApp={() => {
               const url = getStoreReviewUrl();
               if (!url) return;
-              playSfx('win');
+              playSfx('reward');
               markStoreReviewRated();
               setSettingsOpen(false);
               void openExternalUrl(url);
             }}
             onOpenAdmin={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setSettingsOpen(false);
               setAdminOpen(true);
             }}
@@ -4769,7 +4784,7 @@ export default function App() {
               setState(savedFresh);
               setCoins(freshCoins);
               setSettingsOpen(false);
-              playSfx('win');
+              playSfx('cancel');
               notify(
                 state.lang === 'en'
                   ? 'Local save reset to Day 1'
@@ -4787,7 +4802,7 @@ export default function App() {
             serverRegion={serverRegion}
             onChangeServerRegion={handleSwitchServerRegion}
             onOpenPrivacy={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setPrivacyOpen(true);
             }}
             startParam={
@@ -4805,7 +4820,7 @@ export default function App() {
               setAuthProfileTick((v) => v + 1);
               setAuthGatePassed(true);
               setWebAuthOpen(false);
-              playSfx('win');
+              playSfx('reward');
               notify(
                 mode === 'register'
                   ? stateRef.current.lang === 'en'
@@ -4839,11 +4854,11 @@ export default function App() {
             nickname={playerName}
             canChangeNickname={social.sessionReady && nicknameChangesLeft > 0}
             onContinue={() => {
-              playSfx('toggle');
+              playSfx('click');
               dismissWelcomePlaque();
             }}
             onOpenNicknameChange={() => {
-              playSfx('toggle');
+              playSfx('nav');
               dismissWelcomePlaque();
               setNicknameModalOpen(true);
             }}
@@ -4870,12 +4885,12 @@ export default function App() {
               ).length
             }
             onClaimRewards={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setWelcomeBackReport(null);
               setDailyOpen(true);
             }}
             onContinue={() => {
-              playSfx('toggle');
+              playSfx('click');
               setWelcomeBackReport(null);
             }}
           />
@@ -4886,19 +4901,19 @@ export default function App() {
             open={storeReviewOpen}
             lang={state.lang}
             onRate={() => {
-              playSfx('win');
+              playSfx('reward');
               markStoreReviewRated();
               setStoreReviewOpen(false);
               const url = getStoreReviewUrl();
               if (url) void openExternalUrl(url);
             }}
             onLater={() => {
-              playSfx('toggle');
+              playSfx('cancel');
               markStoreReviewLater();
               setStoreReviewOpen(false);
             }}
             onNever={() => {
-              playSfx('toggle');
+              playSfx('cancel');
               markStoreReviewNever();
               setStoreReviewOpen(false);
             }}
@@ -4919,7 +4934,7 @@ export default function App() {
             }}
             onSuccess={(nextNick) => {
               setAuthProfileTick((v) => v + 1);
-              playSfx('win');
+              playSfx('equip');
               notify(
                 state.lang === 'en'
                   ? `Nickname changed to "${nextNick}"`
@@ -4936,7 +4951,7 @@ export default function App() {
             coins={coins}
             sessionReady={social.sessionReady}
             onClose={() => setSupportOpen(false)}
-            onSubmitted={() => playSfx('win')}
+            onSubmitted={() => playSfx('chat')}
           />
         )}
 
@@ -4972,7 +4987,7 @@ export default function App() {
                 }
               }
               void refreshStarsWallet();
-              playSfx('win');
+              playSfx('reward');
             }}
           />
         )}
@@ -4983,12 +4998,12 @@ export default function App() {
             lang={state.lang}
             onClose={() => setHelpOpen(false)}
             onOpenTourHub={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setHelpOpen(false);
               setTourHubOpen(true);
             }}
             onReplayTutorial={() => {
-              playSfx('toggle');
+              playSfx('click');
               setHelpOpen(false);
               updateAndSave((s) => ({
                 ...s,
@@ -5009,13 +5024,13 @@ export default function App() {
             unlockedFeatures={unlockedFeatures}
             onClose={() => setTourHubOpen(false)}
             onExplainCurrentPage={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setTourHubOpen(false);
               launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
             }}
             onSelectSection={handleSelectTourSection}
             onReplayTutorial={() => {
-              playSfx('toggle');
+              playSfx('click');
               setTourHubOpen(false);
               setTourContext(null);
               updateAndSave((s) => ({
@@ -5028,7 +5043,7 @@ export default function App() {
             }}
             onOpenMarketGuide={handleOpenMarketGuideFromHub}
             onOpenFullHelp={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setTourHubOpen(false);
               setHelpOpen(true);
             }}

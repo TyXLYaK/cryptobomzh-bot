@@ -200,9 +200,19 @@ export type CommandSfx =
   | 'click'
   | 'nav'
   | 'toggle'
+  | 'cancel'
+  | 'error'
   | 'loss'
   | 'trade'
   | 'cash'
+  | 'pay'
+  | 'consume'
+  | 'equip'
+  | 'upgrade'
+  | 'home_unlock'
+  | 'car_buy'
+  | 'reward'
+  | 'friend_add'
   | 'work'
   | 'win'
   | 'sleep';
@@ -245,7 +255,7 @@ const clampStress = (state: GameState, n: number) =>
   Math.max(0, Math.min(getMaxStress(state), Math.round(n)));
 const isAtMaxStress = (state: GameState) => state.stress <= 0;
 
-function fail(state: GameState, error: CommandError, msg?: LocalizedText, sfx: CommandSfx = 'loss'): CommandResult {
+function fail(state: GameState, error: CommandError, msg?: LocalizedText, sfx: CommandSfx = 'error'): CommandResult {
   return { ok: false, state, error, msg, sfx };
 }
 
@@ -345,7 +355,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const text = `${item.icon} ⚡ +${gainFocus} · 🧠 ${displayCalm > 0 ? `+${displayCalm}` : displayCalm}`;
       return {
         ok: true,
-        sfx: 'cash',
+        sfx: 'consume',
         msg: { ru: text, en: text },
         state: {
           ...state,
@@ -359,11 +369,11 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
     case 'buyUpgrade': {
       const upg = UPGRADES.find((u) => u.id === cmd.id);
       if (!upg) return fail(state, 'invalid');
-      if (state.upgrades[cmd.id]) return fail(state, 'already', undefined, 'click');
+      if (state.upgrades[cmd.id]) return fail(state, 'already', undefined, 'error');
       if (state.balance < upg.price) return fail(state, 'noMoney', noMoneyMsg);
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'upgrade',
         msg: { ru: `${upg.icon} ${upg.ruName}`, en: `${upg.icon} ${upg.enName}` },
         state: {
           ...state,
@@ -402,7 +412,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       nextState.stress = clampStress(nextState, nextState.stress);
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'home_unlock',
         msg: { ru: `${home.icon} ${home.ruName}`, en: `${home.icon} ${home.enName}` },
         state: nextState,
       };
@@ -413,7 +423,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (targetIdx < 0) return fail(state, 'invalid');
       const car = CARS[targetIdx];
       const gate = getStoryPurchaseGate(state, 'car', cmd.id);
-      if (gate.status === 'owned') return fail(state, 'already', undefined, 'click');
+      if (gate.status === 'owned') return fail(state, 'already', undefined, 'error');
       if (!gate.allowed) {
         if (gate.status === 'blocked_by_other_category') {
           const isCloth = gate.redirectCategory === 'clothing';
@@ -437,7 +447,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       nextState.stress = clampStress(nextState, nextState.stress);
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'car_buy',
         msg: { ru: `${car.icon} ${car.ruName}`, en: `${car.icon} ${car.enName}` },
         state: nextState,
       };
@@ -449,7 +459,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const item = CLOTHES[targetIdx];
       const gate = getStoryPurchaseGate(state, 'clothing', cmd.id);
       if (!gate.allowed) {
-        if (gate.status === 'owned') return fail(state, 'already', undefined, 'click');
+        if (gate.status === 'owned') return fail(state, 'already', undefined, 'error');
         if (gate.status === 'blocked_by_other_category') {
           const catLabelRu = gate.redirectCategory === 'cars' ? 'транспорт' : 'жильё';
           const catLabelEn = gate.redirectCategory === 'cars' ? 'ride' : 'housing';
@@ -478,7 +488,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       nextState.stress = clampStress(nextState, nextState.stress);
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'equip',
         msg: { ru: `${item.icon} ${item.ruName}`, en: `${item.icon} ${item.enName}` },
         state: nextState,
       };
@@ -499,7 +509,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (state.clothingId === item.id) return fail(state, 'already', undefined, 'click');
       return {
         ok: true,
-        sfx: 'toggle',
+        sfx: 'equip',
         msg: { ru: `Надето: ${item.ruName}`, en: `Equipped: ${item.enName}` },
         state: {
           ...state,
@@ -564,7 +574,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const earnsRelief = nextDebt === 0 && pay >= 20;
       return {
         ok: true,
-        sfx: 'cash',
+        sfx: earnsRelief ? 'reward' : 'pay',
         msg: { ru: `-${usd(pay, 0)}`, en: `-${usd(pay, 0)}` },
         state: {
           ...state,
@@ -692,7 +702,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
       return {
         ok: true,
-        sfx: 'cash',
+        sfx: allCompleted ? 'win' : 'reward',
         msg: allCompleted
           ? {
               ru: `Все ежедневные задания выполнены! +$${totalCash} (вкл. бонус +$${bonusCash})${vaultSuffixRu}`,
@@ -747,7 +757,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const vaultSuffixEn = vaultNoteEn.length > 0 ? ` · ${vaultNoteEn.join(' ')} to Vault` : '';
       return {
         ok: true,
-        sfx: 'win',
+        sfx: allCompleted ? 'win' : 'reward',
         msg: allCompleted
           ? {
               ru: `Недельный контракт закрыт полностью! +$${totalCash} · +${totalSeasonPts} очков сезона${vaultSuffixRu}`,
@@ -839,7 +849,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const hasVaultStored = dep.storedEnergy > 0 || dep.storedStress > 0 || dep.storedTickets > 0;
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'reward',
         msg: {
           ru: `Пропуск · Уровень ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsRu.join(' · ')}${hasVaultStored ? ' (бусты на складе)' : ''}`,
           en: `Pass Tier ${tierDef.tier} (${cmd.track === 'pro' ? 'PRO' : 'Free'}): ${partsEn.join(' · ')}${hasVaultStored ? ' (saved in Vault)' : ''}`,
@@ -957,7 +967,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const savedToVault = totalFocus > 0 || totalStress < 0 || totalStoredTickets > 0;
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'reward',
         msg: {
           ru: `Сезонный пропуск (${claimedCount}): ${partsRu.join(' · ')}${savedToVault ? ' → на склад' : ''}`,
           en: `Season Pass (${claimedCount}): ${partsEn.join(' · ')}${savedToVault ? ' → to Vault' : ''}`,
@@ -1010,7 +1020,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       };
       return {
         ok: true,
-        sfx: 'cash',
+        sfx: 'consume',
         msg: {
           ru: `Склад: +${amount}⚡ энергии (осталось ${nextVault.energyPool}⚡)`,
           en: `Vault: +${amount}⚡ energy (${nextVault.energyPool}⚡ left)`,
@@ -1056,7 +1066,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       };
       return {
         ok: true,
-        sfx: 'cash',
+        sfx: 'consume',
         msg: {
           ru: `Склад: +${amount}🧠 спокойствия (осталось ${nextVault.antistressPool}🧠)`,
           en: `Vault: +${amount}🧠 calm (${nextVault.antistressPool}🧠 left)`,
@@ -1099,7 +1109,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'reward',
         msg: {
           ru: `Активирован «${def.ruTitle}» (+${def.hours}ч)`,
           en: `Activated "${def.enTitle}" (+${def.hours}h)`,
@@ -1399,7 +1409,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!ord) return fail(state, 'invalid');
       return {
         ok: true,
-        sfx: 'toggle',
+        sfx: 'cancel',
         msg: { ru: 'Лимитный ордер отменён', en: 'Limit order cancelled' },
         state: {
           ...state,
@@ -1771,7 +1781,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!ord) return fail(state, 'invalid');
       return {
         ok: true,
-        sfx: 'toggle',
+        sfx: 'cancel',
         msg: { ru: 'Ордер отменён, средства возвращены', en: 'Order cancelled & refunded' },
         state: {
           ...state,
@@ -1795,7 +1805,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       return {
         ok: true,
-        sfx: 'click',
+        sfx: 'cancel',
         msg: {
           ru: 'Ты вышел из клана. Вступить в новый можно через 24 часа.',
           en: 'Left the clan. You can join a new one in 24 hours.',
@@ -1846,7 +1856,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const motto = clanData.motto?.trim().slice(0, 120);
       return {
         ok: true,
-        sfx: 'trade',
+        sfx: 'friend_add',
         msg: {
           ru: `Вступил в [${tag}] ${name}`,
           en: `Joined [${tag}] ${name}`,
@@ -1915,7 +1925,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (state.balance < 50) return fail(state, 'noMoney', noMoneyMsg);
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'home_unlock',
         msg: {
           ru: `Клан [${tag}] ${name} создан!`,
           en: `Founded [${tag}] ${name}!`,
@@ -1971,7 +1981,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const gainedSeasonPts = Math.max(2, Math.round(amt * 0.2));
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'pay',
         msg: {
           ru: `Взнос $${amt} в казну (+${gainedXp} XP клану)`,
           en: `Donated $${amt} to treasury (+${gainedXp} Clan XP)`,
@@ -2037,7 +2047,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'upgrade',
         msg: { ru: `${upg.icon} ${upg.ruName} изучено!`, en: `${upg.icon} ${upg.enName} researched!` },
         state: {
           ...state,
@@ -2063,7 +2073,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       );
       return {
         ok: true,
-        sfx: 'click',
+        sfx: 'cancel',
         msg: {
           ru: `🔄 Древо сброшено (+$${refund} возвращено в казну)`,
           en: `🔄 Research tree reset (+$${refund} refunded to treasury)`,
@@ -2081,7 +2091,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const def = COSMETICS.find((c) => c.id === cmd.cosmeticId);
       return {
         ok: true,
-        sfx: 'toggle',
+        sfx: 'equip',
         msg: def ? { ru: `${def.icon} ${def.ruTitle}`, en: `${def.icon} ${def.enTitle}` } : undefined,
         state: { ...state, equippedCosmeticId: cmd.cosmeticId },
       };
@@ -2095,7 +2105,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!owned) return fail(state, 'locked');
       return {
         ok: true,
-        sfx: 'toggle',
+        sfx: 'equip',
         msg: { ru: `${def.icon} ${def.ruTitle}`, en: `${def.icon} ${def.enTitle}` },
         state: { ...state, equippedMessageFrameId: targetId },
       };
@@ -2109,7 +2119,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         if (!state.unlockedAvatars.includes(premium.id)) return fail(state, 'locked');
         return {
           ok: true,
-          sfx: 'toggle',
+          sfx: 'equip',
           msg: {
             ru: `${premium.emoji} Аватар «${premium.ruTitle}» надет`,
             en: `${premium.emoji} Equipped "${premium.enTitle}"`,
@@ -2120,7 +2130,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       if (!AVATARS.includes(target)) return fail(state, 'invalid');
       return {
         ok: true,
-        sfx: 'toggle',
+        sfx: 'equip',
         state: { ...state, avatar: target },
       };
     }
@@ -2137,7 +2147,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state.lastStreakClaimDate === yesterdayKey ? Math.max(1, state.loginStreak) + 1 : 1;
       return {
         ok: true,
-        sfx: 'cash',
+        sfx: 'reward',
         msg: {
           ru: `Стрик входа (${nextStreakCount} дн.)! +$${reward.cash}`,
           en: `Login streak (Day ${nextStreakCount})! +$${reward.cash}`,
@@ -2276,7 +2286,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           if (pickA && state.balance >= fine) {
             balance -= fine;
             stress += 2;
-            sfx = 'trade';
+            sfx = 'pay';
             msg = { ru: `Вопрос решён (-$${fine})`, en: `Settled quietly (-$${fine})` };
           } else {
             focus -= 16;
@@ -2292,7 +2302,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             balance += reward;
             focus -= 18;
             stress -= 8;
-            sfx = 'win';
+            sfx = 'cash';
             msg = { ru: `VIP-доставка выполнена! +$${reward}`, en: `VIP delivery done! +$${reward}` };
           } else {
             focus += 2;
@@ -2310,7 +2320,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             avgEntryPrices[coin.id] = getUpdatedAvgEntry(prevQty, avgEntryPrices[coin.id], gotQty, unitPrice);
             holdings[coin.id] = Number((prevQty + gotQty).toFixed(6));
             balance -= cost;
-            sfx = 'win';
+            sfx = 'trade';
             const text = `+${formatCoinQty(gotQty, coin.id)} ${coin.name} (-16% OTC)`;
             msg = { ru: text, en: text };
           } else {
@@ -2345,7 +2355,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           if (pickA && state.balance >= proxyCost) {
             balance -= proxyCost;
             stress += 8;
-            sfx = 'trade';
+            sfx = 'pay';
             msg = { ru: `Прокси включён (-$${proxyCost}, +8 🧠)`, en: `eSIM proxy active (-$${proxyCost}, +8 🧠)` };
           } else if (rng.next() < 0.3) {
             const lost = Math.min(balance, breachLoss);
@@ -2354,7 +2364,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             sfx = 'loss';
             msg = { ru: `Слили сессию! -$${lost.toFixed(0)}`, en: `Session drained! -$${lost.toFixed(0)}` };
           } else {
-            sfx = 'win';
+            sfx = 'consume';
             msg = { ru: 'Обошлось без потерь!', en: 'No breach — safe!' };
           }
           break;
@@ -2408,7 +2418,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'friend_add',
         msg: {
           ru: `Код ${norm} привязан! Выполни условия квалификации для бонуса +$${REFERRAL_CONFIG.inviteeRewardCash}`,
           en: `Code ${norm} bound! Complete qualification to claim +$${REFERRAL_CONFIG.inviteeRewardCash}`,
@@ -2447,7 +2457,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'reward',
         msg: {
           ru: `Бонус за приглашение получен: +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии`,
           en: `Referral bonus claimed: +$${REFERRAL_CONFIG.inviteeRewardCash} & +${REFERRAL_CONFIG.inviteeRewardFocus} energy`,
@@ -2498,7 +2508,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'reward',
         msg: {
           ru: `Награда за ${invitee.nick}: +$${REFERRAL_CONFIG.inviterPerFriendCash} и +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts`,
           en: `Reward for ${invitee.nick}: +$${REFERRAL_CONFIG.inviterPerFriendCash} & +${REFERRAL_CONFIG.inviterPerFriendSeasonPts} pts`,
@@ -2544,7 +2554,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const dep = depositRewardToBoostVault(state.boostVault, { focus: milestone.rewardFocus });
       return {
         ok: true,
-        sfx: 'win',
+        sfx: 'reward',
         msg: {
           ru: `Веха «${milestone.ruTitle}»: +$${milestone.rewardCash} · +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (на склад)' : ''}`,
           en: `Milestone "${milestone.enTitle}": +$${milestone.rewardCash} · +${milestone.rewardFocus}⚡${dep.storedEnergy > 0 ? ' (to Vault)' : ''}`,
@@ -2586,7 +2596,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         }
         return {
           ok: true,
-          sfx: 'win',
+          sfx: 'equip',
           msg: {
             ru: `Открыта аватарка «${sku.ruTitle}»!`,
             en: `Unlocked "${sku.enTitle}" avatar!`,
@@ -2613,7 +2623,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         }
         return {
           ok: true,
-          sfx: 'win',
+          sfx: 'equip',
           msg: {
             ru: `Открыта рамка сообщений «${sku.ruTitle}»!`,
             en: `Unlocked "${sku.enTitle}" message frame!`,
@@ -2640,7 +2650,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         }
         return {
           ok: true,
-          sfx: 'win',
+          sfx: 'equip',
           msg: {
             ru: `Открыта рамка «${sku.ruTitle}»!`,
             en: `Unlocked "${sku.enTitle}" frame!`,
@@ -2663,7 +2673,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         const nextUntil = currentUntil + sku.durationHours * 60 * 60 * 1000;
         return {
           ok: true,
-          sfx: 'win',
+          sfx: 'upgrade',
           msg: {
             ru: `Активирован буст «${sku.ruTitle}»!`,
             en: `Activated "${sku.enTitle}"!`,
@@ -2693,7 +2703,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         }
         return {
           ok: true,
-          sfx: 'win',
+          sfx: 'cash',
           msg: {
             ru: `Зачислено +$${sku.cashAmount.toLocaleString('en-US')}!`,
             en: `Credited +$${sku.cashAmount.toLocaleString('en-US')}!`,
@@ -2722,7 +2732,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         }
         return {
           ok: true,
-          sfx: 'win',
+          sfx: 'reward',
           msg: {
             ru: `Активирован «${sku.ruTitle}» на Сезон #${curSeason}!`,
             en: `Activated "${sku.enTitle}" for Season #${curSeason}!`,
@@ -2744,7 +2754,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         const prevStarsBalance = Math.max(0, Math.floor(Number(state.donate.starsBalance) || 0));
         return {
           ok: true,
-          sfx: 'win',
+          sfx: 'reward',
           msg: {
             ru: `Начислено +${sku.starsCredit} ⭐ на баланс!`,
             en: `Credited +${sku.starsCredit} ⭐ to your balance!`,
@@ -3086,7 +3096,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
 
       return {
         ok: true,
-        sfx: outcome === 'win' ? 'win' : outcome === 'tie' ? 'toggle' : 'loss',
+        sfx: outcome === 'win' ? 'win' : outcome === 'tie' ? 'click' : 'loss',
         msg,
         state: {
           ...state,

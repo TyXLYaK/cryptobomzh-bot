@@ -1314,18 +1314,31 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(cssSrc.includes('.skeleton-shimmer')).toBe(true);
 
     // 7. Universal SwipeSheet bottom-sheet gesture across mobile modals + Market mobile decluttering
-    const [swipeSheetSrc, modalsSrc, playerProfileSrc, supportSrc, marketSrc] = await Promise.all([
+    const [
+      swipeSheetSrc,
+      modalsSrc,
+      chatModalSrc,
+      playerActionModalSrc,
+      tasksRoadmapModalsSrc,
+      playerProfileSrc,
+      supportSrc,
+      marketSrc,
+    ] = await Promise.all([
       readFile(new URL('../src/components/SwipeSheet.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/PlayerActionModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/TasksRoadmapModals.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SupportModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
     ]);
 
+    const allModalsSrc = `${modalsSrc}\n${chatModalSrc}\n${playerActionModalSrc}\n${tasksRoadmapModalsSrc}`;
     expect(swipeSheetSrc.includes('export const SwipeSheet')).toBe(true);
     expect(swipeSheetSrc.includes('canStartDragFromTarget')).toBe(true);
     expect(modalsSrc.includes("import { SwipeSheet } from './SwipeSheet'")).toBe(true);
-    expect(modalsSrc.split('<SwipeSheet').length - 1).toBeGreaterThanOrEqual(8);
+    expect(allModalsSrc.split('<SwipeSheet').length - 1).toBeGreaterThanOrEqual(11);
     expect(playerProfileSrc.includes('<SwipeSheet')).toBe(true);
     expect(supportSrc.includes('<SwipeSheet')).toBe(true);
     expect(marketSrc.includes('<SwipeSheet')).toBe(true);
@@ -1399,6 +1412,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       playerProfileSrc,
       webAuthSrc,
       modalsSrc,
+      chatModalSrc,
       appSrc,
     ] = await Promise.all([
       readFile(new URL('../public/privacy.html', import.meta.url), 'utf8'),
@@ -1413,6 +1427,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/WebAuthModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
     ]);
 
@@ -1439,8 +1454,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(moderationSrc.includes('writeBlockedPlayers')).toBe(true);
     expect(playerProfileSrc.includes('onToggleBlock')).toBe(true);
     expect(playerProfileSrc.includes('onReportPlayer')).toBe(true);
-    expect(modalsSrc.includes('onToggleBlockUser')).toBe(true);
-    expect(modalsSrc.includes('onReportUser')).toBe(true);
+    expect(chatModalSrc.includes('onToggleBlockUser')).toBe(true);
+    expect(chatModalSrc.includes('onReportUser')).toBe(true);
     expect(modalsSrc.includes('onDeleteAccount')).toBe(true);
     expect(modalsSrc.includes('export const PrivacyPolicyModal')).toBe(true);
     expect(webAuthSrc.includes('onOpenPrivacy')).toBe(true);
@@ -1570,7 +1585,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       apiSrc,
       appSrc,
       navMenusSrc,
-      modalsSrc,
+      chatModalSrc,
+      playerActionModalSrc,
       profileModalSrc,
       socialPanelSrc,
       friendsTabSrc,
@@ -1586,7 +1602,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/PlayerActionModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/FriendsTab.tsx', import.meta.url), 'utf8'),
@@ -1622,11 +1639,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(friendsTabSrc.includes('searchFriends')).toBe(true);
     expect(friendsTabSrc.includes('listFilter')).toBe(true);
     expect(inviteModalSrc.includes('inviteFriendsToRoomRemote')).toBe(true);
-    expect(modalsSrc.includes('parseRaceInviteChatText')).toBe(true);
-    expect(modalsSrc.includes('parseAnyRoomInvite')).toBe(true);
-    expect(modalsSrc.includes('onJoinRaceCodeFromChat')).toBe(true);
-    expect(modalsSrc.includes('ArrowRight')).toBe(true);
-    expect(modalsSrc.includes('targetInClan')).toBe(true);
+    expect(chatModalSrc.includes('parseRaceInviteChatText')).toBe(true);
+    expect(chatModalSrc.includes('parseAnyRoomInvite')).toBe(true);
+    expect(chatModalSrc.includes('onJoinRaceCodeFromChat')).toBe(true);
+    expect(chatModalSrc.includes('ArrowRight')).toBe(true);
+    expect(playerActionModalSrc.includes('targetInClan')).toBe(true);
     expect(profileModalSrc.includes('targetInClan')).toBe(true);
     expect(mafiaSrc.includes('InviteFriendsModal')).toBe(true);
     expect(bsSrc.includes('InviteFriendsModal')).toBe(true);

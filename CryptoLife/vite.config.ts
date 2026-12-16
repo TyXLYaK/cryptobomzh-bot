@@ -29,10 +29,9 @@ export default defineConfig(() => {
               }
             }
           }
-          const publicDownloads = path.resolve(import.meta.dirname, 'public/downloads');
           const distDownloads = path.resolve(distDir, 'downloads');
-          if (fs.existsSync(distDir) && fs.existsSync(publicDownloads)) {
-            fs.cpSync(publicDownloads, distDownloads, {recursive: true, force: true});
+          if (fs.existsSync(distDownloads)) {
+            fs.rmSync(distDownloads, {recursive: true, force: true});
           }
         },
       },
@@ -135,12 +134,27 @@ export default defineConfig(() => {
               {
                 name: 'story-data',
                 test: /src[\\/]data[\\/]story(Data|Portraits)\.ts$/,
-                priority: 12,
+                priority: 18,
               },
               {
                 name: 'game-data',
                 test: /src[\\/]data[\\/]gameData\.ts$/,
+                priority: 14,
+              },
+              {
+                name: 'core-engine',
+                test: /src[\\/](core[\\/]|utils[\\/]gameEngine\.ts$)/,
+                priority: 12,
+              },
+              {
+                name: 'api-client',
+                test: /src[\\/]utils[\\/](api|wsClient)\.ts$/,
                 priority: 11,
+              },
+              {
+                name: 'home-scene',
+                test: /src[\\/]components[\\/]HomeScene\.tsx$/,
+                priority: 9,
               },
             ],
           },

@@ -31,6 +31,12 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  acquireWsTopics,
+  isWsConnected,
+  onWsEvent,
+  onWsStatusChange,
+} from '../utils/wsClient';
+import {
   applyBattleshipSalvo,
   applyBattleshipShot,
   applyBattleshipSonar,
@@ -93,7 +99,7 @@ export interface BattleshipPanelProps {
   onPostChatInvite: (channel: 'global' | 'clan', text: string) => void;
   onShareInvite: (text: string) => void;
   notify: (msg: string) => void;
-  playSfx: (kind: SoundKind) => void;
+  playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
 }
 
 interface BotMatchState {
@@ -285,9 +291,15 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
   const [sendingChat, setSendingChat] = useState(false);
   const [inviteCooldownUntil, setInviteCooldownUntil] = useState<number>(0);
   const [nowSecTick, setNowSecTick] = useState<number>(() => Date.now());
+  const [wsLive, setWsLive] = useState<boolean>(() => isWsConnected());
+
+  useEffect(() => onWsStatusChange(setWsLive), []);
 
   const chatFeedRef = useRef<HTMLDivElement | null>(null);
   const prevStatusKeyRef = useRef<string | null>(null);
+  const prevIncomingCountRef = useRef<number>(0);
+  const prevMyShipsRemRef = useRef<number>(10);
+  const prevTurnMineRef = useRef<boolean>(false);
   const autoJoinedOnceRef = useRef(false);
   const recordedMatchesRef = useRef<Set<string>>(new Set());
 
@@ -312,43 +324,76 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     [hasOnlineSession, room, botMatch, pendingRoomCode]
   );
 
-  // Poll public rooms in browser mode
+  // Poll public rooms in browser mode (WS live + slow fallback)
   useEffect(() => {
     if (!hasOnlineSession || room || botMatch) return;
     void loadRoomsList(false);
+    const release = acquireWsTopics(['rooms:battleship']);
+    const offEvt = onWsEvent((evt) => {
+      if (evt.type === 'rooms_dirty' && evt.game === 'battleship') {
+        void loadRoomsList(true);
+      }
+    });
     const id = window.setInterval(() => {
       void loadRoomsList(true);
-    }, 6000);
-    return () => window.clearInterval(id);
-  }, [hasOnlineSession, room, botMatch, loadRoomsList]);
+    }, wsLive ? 25_000 : 6000);
+    return () => {
+      release();
+      offEvt();
+      window.clearInterval(id);
+    };
+  }, [hasOnlineSession, room, botMatch, wsLive, loadRoomsList]);
 
-  // Poll active online room every 1.8s
+  // Active online room WS pushes + fallback polling (10s if WS live, 1.8s otherwise)
   useEffect(() => {
     if (!hasOnlineSession || !room?.code) return;
     const code = room.code;
     let alive = true;
+    let inFlight = false;
+    let queued = false;
     const poll = async () => {
-      const res = await fetchBattleshipRoom(code);
-      if (!alive) return;
-      if (res.ok && res.room) {
-        setRoom(res.room);
-        setDisplaySecLeft(res.room.secLeft);
-        if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
-      } else if (res.error === 'not_in_room' || res.error === 'room_not_found' || res.error === 'not_found') {
-        setRoom(null);
-        setMyRoomCode(null);
-        notify(mapBsError(res.error, isEn));
-        void loadRoomsList(true);
+      if (inFlight) {
+        queued = true;
+        return;
+      }
+      inFlight = true;
+      try {
+        const res = await fetchBattleshipRoom(code);
+        if (!alive) return;
+        if (res.ok && res.room) {
+          setRoom(res.room);
+          setDisplaySecLeft(res.room.secLeft);
+          if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
+        } else if (res.error === 'not_in_room' || res.error === 'room_not_found' || res.error === 'not_found') {
+          setRoom(null);
+          setMyRoomCode(null);
+          notify(mapBsError(res.error, isEn));
+          void loadRoomsList(true);
+        }
+      } finally {
+        inFlight = false;
+        if (queued && alive) {
+          queued = false;
+          void poll();
+        }
       }
     };
+    const release = acquireWsTopics([`battleship:${code}`]);
+    const offEvt = onWsEvent((evt) => {
+      if (evt.type === 'room_dirty' && evt.game === 'battleship' && evt.code === code) {
+        void poll();
+      }
+    });
     const id = window.setInterval(() => {
       void poll();
-    }, 1800);
+    }, wsLive ? 10_000 : 1800);
     return () => {
       alive = false;
+      release();
+      offEvt();
       window.clearInterval(id);
     };
-  }, [hasOnlineSession, room?.code, isEn, notify, loadRoomsList]);
+  }, [hasOnlineSession, room?.code, wsLive, isEn, notify, loadRoomsList]);
 
   // Smooth local 1s countdown ticker
   useEffect(() => {
@@ -359,29 +404,58 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  // Track online phase changes & record PvP win/loss once
+  // Track online phase changes, enemy salvos, turn changes & record PvP win/loss once
   useEffect(() => {
     if (!room) {
       prevStatusKeyRef.current = null;
+      prevIncomingCountRef.current = 0;
+      prevMyShipsRemRef.current = 10;
+      prevTurnMineRef.current = false;
       return;
     }
     const key = `${room.code}:${room.status}:${room.turnUserId ?? ''}`;
+    const incomingLen = room.me.incomingShots.length;
+    const myShipsRem = room.me.myShipsRemaining;
+
     if (prevStatusKeyRef.current && prevStatusKeyRef.current !== key) {
       if (room.status === 'finished') {
         const iWon = room.winnerUserId === room.me.userId;
         playSfx(iWon ? 'win' : 'loss');
-        const matchKey = `pvp:${room.code}:${room.winnerUserId ?? 0}:${room.me.myShots.length}:${room.me.incomingShots.length}`;
+        const matchKey = `pvp:${room.code}:${room.winnerUserId ?? 0}:${room.me.myShots.length}:${incomingLen}`;
         if (!recordedMatchesRef.current.has(matchKey)) {
           recordedMatchesRef.current.add(matchKey);
           onMatchFinished?.('pvp', iWon);
         }
       } else if (room.status === 'placing' && !room.me.myReady && room.me.myShips.length === 0) {
         setDraftShips(generateRandomFleet());
-      } else if (room.status === 'playing' && room.me.isMyTurn) {
-        playSfx('nav');
+      } else if (room.status === 'playing') {
+        if (myShipsRem < prevMyShipsRemRef.current) {
+          playSfx('ship_sunk');
+        } else if (incomingLen > prevIncomingCountRef.current) {
+          const newest = room.me.incomingShots[incomingLen - 1];
+          if (newest?.kind === 'sunk') playSfx('ship_sunk');
+          else if (newest?.kind === 'hit') playSfx('explosion');
+          else playSfx('splash');
+        }
+        if (room.me.isMyTurn && !prevTurnMineRef.current) {
+          playSfx('turn_mine');
+        }
+      }
+    } else if (room.status === 'playing' && incomingLen > prevIncomingCountRef.current) {
+      if (myShipsRem < prevMyShipsRemRef.current) {
+        playSfx('ship_sunk');
+      } else {
+        const newest = room.me.incomingShots[incomingLen - 1];
+        if (newest?.kind === 'sunk') playSfx('ship_sunk');
+        else if (newest?.kind === 'hit') playSfx('explosion');
+        else playSfx('splash');
       }
     }
+
     prevStatusKeyRef.current = key;
+    prevIncomingCountRef.current = incomingLen;
+    prevMyShipsRemRef.current = myShipsRem;
+    prevTurnMineRef.current = room.status === 'playing' && room.me.isMyTurn;
   }, [
     room?.code,
     room?.status,
@@ -393,6 +467,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     room?.me.isMyTurn,
     room?.me.myShots.length,
     room?.me.incomingShots.length,
+    room?.me.myShipsRemaining,
     playSfx,
     onMatchFinished,
   ]);
@@ -464,7 +539,14 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             };
           }
 
-          playSfx(salvoRes.hitCount > 0 ? 'explosion' : 'splash');
+          playSfx(
+            salvoRes.sunkShips.length > 0
+              ? 'ship_sunk'
+              : salvoRes.hitCount > 0
+                ? 'explosion'
+                : 'splash'
+          );
+          if (!salvoRes.keepTurn) playSfx('turn_mine');
           return {
             ...prev,
             turn: salvoRes.keepTurn ? 'bot' : 'player',
@@ -507,7 +589,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         }
 
         if (res.outcome === 'sunk') {
-          playSfx('explosion');
+          playSfx('ship_sunk');
           return {
             ...prev,
             turn: 'bot',
@@ -528,6 +610,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         }
 
         playSfx('splash');
+        playSfx('turn_mine');
         return {
           ...prev,
           turn: 'player',
@@ -572,6 +655,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           setDraftShips(generateRandomFleet());
         }
       } else if (res.error === 'wrong_password') {
+        playSfx('error');
         setJoinCode(clean);
         notify(
           isEn
@@ -579,6 +663,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             : `Комната ${clean} под паролем.`
         );
       } else {
+        playSfx('error');
         setJoinCode(clean);
         notify(mapBsError(res.error, isEn));
       }
@@ -612,7 +697,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
   // Solo Bot handlers
   const handleStartBotMatch = () => {
-    playSfx('work');
+    playSfx('ship_place');
     setCreateOpen(false);
     setDraftShips(generateRandomFleet());
     setSelectedLen(4);
@@ -639,7 +724,8 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
   const handleLockBotFleet = () => {
     if (!botMatch || draftShips.length !== BS_FLEET_LENGTHS.length) return;
-    playSfx('work');
+    playSfx('ship_place');
+    playSfx('turn_mine');
     setActiveTool('shot');
     setBotMatch((prev) =>
       prev
@@ -685,6 +771,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           y
         );
         if (!sRes.ok) {
+          playSfx('error');
           notify(mapBsError(sRes.error, isEn));
           return;
         }
@@ -709,9 +796,11 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
       const salvoRes = applyBattleshipSalvo(botMatch.botShips, botMatch.playerShots, skillId, x, y);
       if (!salvoRes.ok) {
+        playSfx('error');
         notify(mapBsError(salvoRes.error, isEn));
         return;
       }
+      playSfx('torpedo');
       const nextSkills = { ...botMatch.playerSkills, [chargeKey]: 0 };
       const labelRu = skillId === 'cross' ? 'Залп «Крест»' : 'Торпеда 1×3';
       const labelEn = skillId === 'cross' ? 'Cross Salvo' : 'Torpedo 1×3';
@@ -737,7 +826,13 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         return;
       }
 
-      playSfx(salvoRes.outcome === 'miss' ? 'splash' : 'explosion');
+      playSfx(
+        salvoRes.sunkShips.length > 0
+          ? 'ship_sunk'
+          : salvoRes.hitCount > 0
+            ? 'explosion'
+            : 'splash'
+      );
       setBotMatch({
         ...botMatch,
         turn: salvoRes.keepTurn ? 'player' : 'bot',
@@ -781,7 +876,13 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       return;
     }
 
-    playSfx(res.outcome === 'miss' ? 'splash' : 'explosion');
+    playSfx(
+      res.outcome === 'sunk'
+        ? 'ship_sunk'
+        : res.outcome === 'hit'
+          ? 'explosion'
+          : 'splash'
+    );
     setBotMatch({
       ...botMatch,
       turn: res.outcome === 'miss' ? 'bot' : 'player',
@@ -815,7 +916,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     });
     setSubmittingCreate(false);
     if (res.ok && res.room) {
-      playSfx('work');
+      playSfx('ship_place');
       if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       setBotMatch(null);
       setRoom(res.room);
@@ -826,6 +927,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
       setDraftShips(generateRandomFleet());
       notify(isEn ? `Table ${res.room.code} created!` : `Стол ${res.room.code} создан!`);
     } else {
+      playSfx('error');
       notify(mapBsError(res.error, isEn));
     }
   };
@@ -833,6 +935,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
   const handleJoinRoom = async (codeRaw: string, passRaw = '') => {
     const code = sanitizeBattleshipRoomCode(codeRaw);
     if (!code || code.length < 4) {
+      playSfx('error');
       notify(isEn ? 'Enter a valid code.' : 'Введите код комнаты.');
       return;
     }
@@ -854,6 +957,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         setDraftShips(generateRandomFleet());
       }
     } else {
+      playSfx('error');
       notify(mapBsError(res.error, isEn));
     }
   };
@@ -917,7 +1021,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         turnSec: 35,
       });
       if (res.ok && res.room) {
-        playSfx('work');
+        playSfx('ship_place');
         setBotMatch(null);
         setRoom(res.room);
         setDisplaySecLeft(res.room.secLeft);
@@ -929,6 +1033,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             : `Открытых дуэлей не было — создан публичный стол [${res.room.code}]!`
         );
       } else {
+        playSfx('error');
         notify(mapBsError(res.error, isEn));
       }
     } finally {
@@ -942,7 +1047,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     setActionBusy(true);
     await leaveBattleshipRoomRemote(room.code);
     setActionBusy(false);
-    playSfx('toggle');
+    playSfx('cancel');
     setRoom(null);
     setMyRoomCode(null);
     void loadRoomsList(false);
@@ -955,7 +1060,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     );
     if (existingIdx >= 0) {
       const removed = draftShips[existingIdx];
-      playSfx('toggle');
+      playSfx('cancel');
       setDraftShips((prev) => prev.filter((_, i) => i !== existingIdx));
       setSelectedLen(removed.len);
       return;
@@ -964,9 +1069,10 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
 
     const candidate: BattleshipShip = { x, y, len: selectedLen, dir: placeDir };
     if (canPlaceShipOnDraft(draftShips, candidate)) {
-      playSfx('toggle');
+      playSfx('ship_place');
       setDraftShips((prev) => [...prev, candidate]);
     } else {
+      playSfx('error');
       notify(
         isEn
           ? 'Cannot place here (edge or touching ship).'
@@ -981,10 +1087,11 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const res = await placeBattleshipFleetRemote(room.code, draftShips);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('work');
+      playSfx('ship_place');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
+      playSfx('error');
       notify(mapBsError(res.error, isEn));
     }
   };
@@ -1008,12 +1115,20 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               : `📡 Сонар (${coord}): в зоне 3×3 найдено палуб — ${res.sonarCount}`
           );
         } else {
-          playSfx(res.outcome === 'miss' ? 'splash' : 'explosion');
+          playSfx('torpedo');
+          playSfx(
+            res.outcome === 'sunk'
+              ? 'ship_sunk'
+              : res.outcome === 'miss'
+                ? 'splash'
+                : 'explosion'
+          );
         }
         setRoom(res.room);
         setDisplaySecLeft(res.room.secLeft);
         if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
       } else {
+        playSfx('error');
         notify(mapBsError(res.error, isEn));
       }
       return;
@@ -1024,11 +1139,18 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const res = await fireBattleshipShotRemote(room.code, x, y);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx(res.outcome === 'miss' ? 'splash' : 'explosion');
+      playSfx(
+        res.outcome === 'sunk'
+          ? 'ship_sunk'
+          : res.outcome === 'miss'
+            ? 'splash'
+            : 'explosion'
+      );
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
     } else {
+      playSfx('error');
       notify(mapBsError(res.error, isEn));
     }
   };
@@ -1039,7 +1161,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const res = await rematchBattleshipRemote(room.code);
     setActionBusy(false);
     if (res.ok && res.room) {
-      playSfx('toggle');
+      playSfx('ship_place');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
       if (res.myEconomy) onSyncCashEconomy?.(res.myEconomy);
@@ -1047,6 +1169,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         setDraftShips(generateRandomFleet());
       }
     } else {
+      playSfx('error');
       notify(mapBsError(res.error, isEn));
     }
   };
@@ -1060,10 +1183,12 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
     const res = await sendBattleshipChatRemote(room.code, text);
     setSendingChat(false);
     if (res.ok && res.room) {
+      playSfx('chat');
       setChatInput('');
       setRoom(res.room);
       setDisplaySecLeft(res.room.secLeft);
     } else {
+      playSfx('error');
       notify(mapBsError(res.error, isEn));
     }
   };
@@ -1071,7 +1196,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      playSfx('toggle');
+      playSfx('copy');
       notify(isEn ? `Code ${code} copied!` : `Код ${code} скопирован!`);
     } catch {
       notify(isEn ? `Code: ${code}` : `Код: ${code}`);
@@ -1219,7 +1344,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('ship_place');
                   setDraftShips(generateRandomFleet());
                 }}
                 className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 text-[11px] font-bold flex items-center gap-1"
@@ -1230,7 +1355,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('click');
                   setPlaceDir((d) => (d === 'H' ? 'V' : 'H'));
                 }}
                 className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
@@ -1241,7 +1366,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('cancel');
                   setDraftShips([]);
                   setSelectedLen(4);
                 }}
@@ -1415,7 +1540,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                 type="button"
                 disabled={!params.isMyTurn || params.busy}
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('click');
                   setActiveTool('shot');
                 }}
                 className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
@@ -1435,7 +1560,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                 type="button"
                 disabled={!params.isMyTurn || params.busy || params.mySkills.sonar <= 0}
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('click');
                   setActiveTool((t) => (t === 'sonar' ? 'shot' : 'sonar'));
                 }}
                 className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
@@ -1459,7 +1584,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                 type="button"
                 disabled={!params.isMyTurn || params.busy || params.mySkills.torpedo <= 0}
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('click');
                   if (activeTool === 'torpedo') {
                     setTorpedoDir((d) => (d === 'H' ? 'V' : 'H'));
                   } else {
@@ -1487,7 +1612,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                 type="button"
                 disabled={!params.isMyTurn || params.busy || params.mySkills.cross <= 0}
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('click');
                   setActiveTool((t) => (t === 'cross' ? 'shot' : 'cross'));
                 }}
                 className={`min-h-[40px] px-1.5 py-1 rounded-xl border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition ${
@@ -1515,7 +1640,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      playSfx('toggle');
+                      playSfx('click');
                       setTorpedoDir((d) => (d === 'H' ? 'V' : 'H'));
                     }}
                     className="h-7 px-2 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-100 text-[10px] font-bold flex items-center gap-1 shrink-0"
@@ -1760,7 +1885,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('nav');
                   setHelpOpen(true);
                 }}
                 aria-label={isEn ? 'Rules' : 'Правила'}
@@ -1771,7 +1896,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('cancel');
                   setBotMatch(null);
                 }}
                 className="h-8 px-2.5 rounded-xl bg-slate-900 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/45 text-slate-300 hover:text-rose-200 text-[11px] font-bold flex items-center gap-1"
@@ -1909,7 +2034,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('nav');
                   setHelpOpen(true);
                 }}
                 aria-label={isEn ? 'Rules' : 'Правила'}
@@ -2022,7 +2147,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  playSfx('toggle');
+                  playSfx('nav');
                   setInviteFriendsOpen(true);
                 }}
                 className="h-8 px-2.5 rounded-xl bg-indigo-500/18 hover:bg-indigo-500/28 border border-indigo-400/45 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
@@ -2206,6 +2331,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           friends={friends}
           onRefreshFriends={onRefreshFriends}
           notify={notify}
+          playSfx={playSfx}
           onClose={() => setInviteFriendsOpen(false)}
         />
         {helpOverlay}
@@ -2246,7 +2372,10 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setCreateOpen(false)}
+            onClick={() => {
+              playSfx('cancel');
+              setCreateOpen(false);
+            }}
             aria-label={isEn ? 'Close' : 'Закрыть'}
             className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition"
           >
@@ -2279,7 +2408,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                     type="button"
                     disabled={!canAfford}
                     onClick={() => {
-                      playSfx('toggle');
+                      playSfx('click');
                       setCreateEntryFee(fee);
                     }}
                     className={`min-h-[48px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] disabled:opacity-40 ${
@@ -2335,7 +2464,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                     key={s}
                     type="button"
                     onClick={() => {
-                      playSfx('toggle');
+                      playSfx('click');
                       setCreateTurnSec(s);
                     }}
                     className={`min-h-[48px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.98] ${
@@ -2359,7 +2488,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx('toggle');
+                playSfx('nav');
                 setCreateAdvancedOpen((v) => !v);
               }}
               className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition"
@@ -2385,7 +2514,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      playSfx('toggle');
+                      playSfx('click');
                       setCreateIsPublic(true);
                     }}
                     className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-center transition active:scale-[0.98] ${
@@ -2399,7 +2528,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      playSfx('toggle');
+                      playSfx('click');
                       setCreateIsPublic(false);
                     }}
                     className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-center transition active:scale-[0.98] ${
@@ -2440,7 +2569,10 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
         <div className="px-4 py-3 bg-[#070a12] border-t border-slate-800 flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setCreateOpen(false)}
+            onClick={() => {
+              playSfx('cancel');
+              setCreateOpen(false);
+            }}
             className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
           >
             {isEn ? 'Cancel' : 'Отмена'}
@@ -2483,7 +2615,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                playSfx('toggle');
+                playSfx('nav');
                 setHelpOpen(true);
               }}
               aria-label={isEn ? 'Rules' : 'Правила'}
@@ -2518,7 +2650,7 @@ export const BattleshipPanel: React.FC<BattleshipPanelProps> = ({
             type="button"
             disabled={!hasOnlineSession}
             onClick={() => {
-              playSfx('toggle');
+              playSfx('nav');
               setCreateOpen(true);
             }}
             className="h-10 px-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
