@@ -47,8 +47,10 @@ import {
   Globe2,
   Smartphone,
   ArrowRightLeft,
+  ArrowRight,
   RefreshCw,
   Clock,
+  UserCheck,
   Zap,
   Package,
   BookOpen,
@@ -98,6 +100,7 @@ import { SIDE_JOB_META } from '../core/balance';
 import { FEATURE_UNLOCKS } from '../core/unlocks';
 import { parseMafiaInviteChatText } from '../core/mafia';
 import { parseBattleshipInviteChatText } from '../core/battleship';
+import { parseRaceInviteChatText } from '../core/race';
 import type { BoostVaultTicketId, CitySubtab, Coin, FeatureUnlockId, GameState, Lang, MarketTradeTab, SocialSubtab, TabId } from '../types/game';
 import type { ShopCategory } from './ShopPanel';
 import {
@@ -3307,7 +3310,10 @@ interface PlayerActionModalProps {
   target: PlayerActionTarget | null;
   canInviteToClan?: boolean;
   isBlocked?: boolean;
+  friendStatus?: 'none' | 'friend' | 'incoming' | 'outgoing';
   onInviteToClan?: () => void;
+  onAddFriend?: () => void;
+  onRespondFriend?: (accept: boolean) => void;
   onOpenProfile: () => void;
   onOpenDm: () => void;
   onToggleBlock?: () => void;
@@ -3321,7 +3327,10 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
   target,
   canInviteToClan = false,
   isBlocked = false,
+  friendStatus = 'none',
   onInviteToClan,
+  onAddFriend,
+  onRespondFriend,
   onOpenProfile,
   onOpenDm,
   onToggleBlock,
@@ -3331,7 +3340,8 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
   if (!open || !target) return null;
   const isEn = lang === 'en';
   const canDm = /^\d+$/.test(target.id);
-  const showInvite = Boolean(canInviteToClan && canDm && !target.tag && onInviteToClan);
+  const showInvite = Boolean(canInviteToClan && canDm && onInviteToClan);
+  const targetInClan = Boolean(target.tag);
 
   return (
     <div
@@ -3418,17 +3428,73 @@ export const PlayerActionModal: React.FC<PlayerActionModalProps> = ({
             <ChevronRight className="w-4 h-4 text-indigo-300/70 shrink-0" />
           </button>
 
+          {canDm && friendStatus === 'incoming' && onRespondFriend ? (
+            <button
+              type="button"
+              onClick={() => onRespondFriend(true)}
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.99]"
+            >
+              <span className="flex items-center gap-2.5">
+                <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span>{isEn ? 'Accept Friend Request' : 'Принять в друзья'}</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-emerald-300/70 shrink-0" />
+            </button>
+          ) : canDm && friendStatus === 'friend' ? (
+            <div className="w-full min-h-[40px] px-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-xs font-bold flex items-center gap-2.5">
+              <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span>{isEn ? 'In your Friends' : 'В друзьях'}</span>
+            </div>
+          ) : canDm && friendStatus === 'outgoing' ? (
+            <div className="w-full min-h-[40px] px-3.5 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-300 text-xs font-bold flex items-center gap-2.5">
+              <Clock className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{isEn ? 'Friend Request Sent' : 'Заявка в друзья отправлена'}</span>
+            </div>
+          ) : canDm && onAddFriend ? (
+            <button
+              type="button"
+              onClick={onAddFriend}
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-100 text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.99]"
+            >
+              <span className="flex items-center gap-2.5">
+                <UserPlus className="w-4 h-4 text-sky-300 shrink-0" />
+                <span>{isEn ? 'Add Friend' : 'Добавить в друзья'}</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-sky-300/70 shrink-0" />
+            </button>
+          ) : null}
+
           {showInvite && (
             <button
               type="button"
-              onClick={onInviteToClan}
-              className="w-full min-h-[46px] px-3.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/45 text-emerald-100 text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.99]"
+              disabled={targetInClan}
+              onClick={() => {
+                if (targetInClan) return;
+                onInviteToClan?.();
+              }}
+              className={`w-full min-h-[46px] px-3.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition ${
+                targetInClan
+                  ? 'bg-slate-800/75 border-slate-700/80 text-slate-500 cursor-not-allowed'
+                  : 'bg-emerald-600/20 hover:bg-emerald-600/30 border-emerald-400/45 text-emerald-100 active:scale-[0.99]'
+              }`}
             >
               <span className="flex items-center gap-2.5">
-                <UserPlus className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span>{isEn ? 'Invite to Clan' : 'Пригласить в клан'}</span>
+                <UserPlus
+                  className={`w-4 h-4 shrink-0 ${
+                    targetInClan ? 'text-slate-500' : 'text-emerald-300'
+                  }`}
+                />
+                <span>
+                  {targetInClan
+                    ? isEn
+                      ? 'Invite to Clan (Already in Clan)'
+                      : 'Пригласить в клан (уже в клане)'
+                    : isEn
+                      ? 'Invite to Clan'
+                      : 'Пригласить в клан'}
+                </span>
               </span>
-              <ChevronRight className="w-4 h-4 text-emerald-300/70 shrink-0" />
+              {!targetInClan && <ChevronRight className="w-4 h-4 text-emerald-300/70 shrink-0" />}
             </button>
           )}
 
@@ -3488,6 +3554,18 @@ function formatDmClock(iso: string): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+function parseAnyRoomInvite(
+  text: string
+): { game: 'mafia' | 'battleship' | 'race'; code: string; body: string } | null {
+  const mafia = parseMafiaInviteChatText(text);
+  if (mafia) return { game: 'mafia', code: mafia.code, body: mafia.body };
+  const bs = parseBattleshipInviteChatText(text);
+  if (bs) return { game: 'battleship', code: bs.code, body: bs.body };
+  const race = parseRaceInviteChatText(text);
+  if (race) return { game: 'race', code: race.code, body: race.body };
+  return null;
+}
+
 interface ChatModalProps {
   open: boolean;
   state: GameState;
@@ -3505,13 +3583,18 @@ interface ChatModalProps {
   onJoinClanTagFromChat?: (tag: string) => void;
   onJoinMafiaCodeFromChat?: (code: string) => void;
   onJoinBattleshipCodeFromChat?: (code: string) => void;
+  onJoinRaceCodeFromChat?: (code: string) => void;
   onInspectPlayer?: (player: {
     id: string;
     nick: string;
     avatar: string;
     isPlayer: boolean;
     isOnline?: boolean;
+    tag?: string;
   }) => void;
+  dmFriendStatus?: 'none' | 'friend' | 'incoming' | 'outgoing';
+  onAddDmFriend?: (peer: DmPeer) => void;
+  onRespondDmFriend?: (peer: DmPeer, accept: boolean) => void;
   blockedUserIds?: string[];
   onToggleBlockUser?: (player: { id: string; nick: string }) => void;
   onReportUser?: (player: {
@@ -3545,7 +3628,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onJoinClanTagFromChat,
   onJoinMafiaCodeFromChat,
   onJoinBattleshipCodeFromChat,
+  onJoinRaceCodeFromChat,
   onInspectPlayer,
+  dmFriendStatus = 'none',
+  onAddDmFriend,
+  onRespondDmFriend,
   blockedUserIds = [],
   onToggleBlockUser,
   onReportUser,
@@ -3940,6 +4027,28 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {dmFriendStatus === 'incoming' && onRespondDmFriend && (
+                <button
+                  type="button"
+                  title={isEn ? 'Accept Friend Request' : 'Принять в друзья'}
+                  aria-label={isEn ? 'Accept Friend Request' : 'Принять в друзья'}
+                  onClick={() => onRespondDmFriend(activeDmPeer, true)}
+                  className="w-8 h-8 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-300 flex items-center justify-center transition"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {dmFriendStatus === 'none' && onAddDmFriend && (
+                <button
+                  type="button"
+                  title={isEn ? 'Add Friend' : 'Добавить в друзья'}
+                  aria-label={isEn ? 'Add Friend' : 'Добавить в друзья'}
+                  onClick={() => onAddDmFriend(activeDmPeer)}
+                  className="w-8 h-8 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 flex items-center justify-center transition"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                </button>
+              )}
               {onReportUser && (
                 <button
                   type="button"
@@ -4136,22 +4245,82 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               dmMessages.map((dm) => {
                 const frame = getMessageFrameDef(dm.messageFrameId);
                 const hasCustomFrame = frame.id !== 'msg_default';
-                const bubbleTone = hasCustomFrame
-                  ? `${dm.isSelf ? frame.selfBubbleClass : frame.bubbleClass} text-slate-100`
-                  : dm.isSelf
-                    ? 'bg-indigo-600/20 border-indigo-400/40 text-slate-100'
-                    : 'bg-[#070a12] border-slate-800/90 text-slate-200';
+                const roomInvite = parseAnyRoomInvite(dm.text);
+                const inviteJoinHandler =
+                  roomInvite?.game === 'mafia'
+                    ? onJoinMafiaCodeFromChat
+                    : roomInvite?.game === 'battleship'
+                      ? onJoinBattleshipCodeFromChat
+                      : roomInvite?.game === 'race'
+                        ? onJoinRaceCodeFromChat
+                        : undefined;
+                const inviteMeta =
+                  roomInvite?.game === 'mafia'
+                    ? {
+                        icon: '🎭',
+                        label: isEn ? `Join #${roomInvite.code}` : `В Мафию #${roomInvite.code}`,
+                        box: 'border-rose-400/50 bg-gradient-to-r from-rose-950/45 via-[#0b101d] to-purple-950/35',
+                        btn: 'bg-rose-500/25 hover:bg-rose-500/40 border-rose-400/55 text-rose-100',
+                        fallback: isEn ? 'Crypto Mafia invite!' : 'Приглашение в Крипто-Мафию!',
+                      }
+                    : roomInvite?.game === 'battleship'
+                      ? {
+                          icon: '⚓',
+                          label: isEn ? `Fight #${roomInvite.code}` : `В Морской бой #${roomInvite.code}`,
+                          box: 'border-sky-400/50 bg-gradient-to-r from-sky-950/45 via-[#0b101d] to-indigo-950/35',
+                          btn: 'bg-sky-500/25 hover:bg-sky-500/40 border-sky-400/55 text-sky-100',
+                          fallback: isEn ? 'Battleship 1v1 challenge!' : 'Вызов на Морской бой 1 на 1!',
+                        }
+                      : {
+                          icon: '🏎️',
+                          label: isEn ? `Grid #${roomInvite?.code || ''}` : `В заезд #${roomInvite?.code || ''}`,
+                          box: 'border-emerald-400/50 bg-gradient-to-r from-emerald-950/45 via-[#0b101d] to-teal-950/35',
+                          btn: 'bg-emerald-500/25 hover:bg-emerald-500/40 border-emerald-400/55 text-emerald-100',
+                          fallback: isEn ? 'Grand Prix race invite!' : 'Приглашение на гонку Гран-При!',
+                        };
+                const bubbleTone = roomInvite
+                  ? `${inviteMeta.box} text-slate-100`
+                  : hasCustomFrame
+                    ? `${dm.isSelf ? frame.selfBubbleClass : frame.bubbleClass} text-slate-100`
+                    : dm.isSelf
+                      ? 'bg-indigo-600/20 border-indigo-400/40 text-slate-100'
+                      : 'bg-[#070a12] border-slate-800/90 text-slate-200';
                 return (
                   <div
                     key={dm.id}
                     className={`flex ${dm.isSelf ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
-                      className={`max-w-[82%] rounded-2xl px-3 py-2 border space-y-1 ${bubbleTone} ${
+                      className={`max-w-[85%] rounded-2xl px-3 py-2 border space-y-1.5 ${bubbleTone} ${
                         dm.isSelf ? 'rounded-br-sm' : 'rounded-bl-sm'
                       }`}
                     >
-                      <div className="break-words leading-relaxed">{dm.text}</div>
+                      {roomInvite ? (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold font-mono-num text-slate-300">
+                            <span>{inviteMeta.icon}</span>
+                            <span>#{roomInvite.code}</span>
+                          </div>
+                          <div className="text-xs break-words leading-snug text-white">
+                            {roomInvite.body || inviteMeta.fallback}
+                          </div>
+                          {inviteJoinHandler && !activeJob && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                inviteJoinHandler(roomInvite.code);
+                              }}
+                              className={`w-full h-8 px-3 rounded-lg border text-[11px] font-extrabold flex items-center justify-between gap-2 transition active:scale-95 ${inviteMeta.btn}`}
+                            >
+                              <span className="truncate">{inviteMeta.label}</span>
+                              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="break-words leading-relaxed">{dm.text}</div>
+                      )}
                       <div className="flex items-center justify-end gap-1 text-[10px] font-mono-num text-slate-400">
                         {hasCustomFrame && frame.badge && <span className="text-[10px]">{frame.badge}</span>}
                         <span>{formatDmClock(dm.createdAt)}</span>
@@ -4211,6 +4380,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               const mafiaInvite = !adClanTag ? parseMafiaInviteChatText(m.text) : null;
               const battleshipInvite =
                 !adClanTag && !mafiaInvite ? parseBattleshipInviteChatText(m.text) : null;
+              const raceInvite =
+                !adClanTag && !mafiaInvite && !battleshipInvite
+                  ? parseRaceInviteChatText(m.text)
+                  : null;
 
               const headerRow = (
                 <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 gap-2">
@@ -4240,6 +4413,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                     {hasCustomFrame && frame.badge && (
                       <span className="text-[11px] shrink-0">{frame.badge}</span>
                     )}
+                    {m.tag && !adClanTag && (
+                      <span className="text-[10px] font-bold font-mono-num text-sky-300/90 shrink-0">
+                        [{m.tag}]
+                      </span>
+                    )}
                     {m.role && (
                       <span className="text-[10px] font-semibold text-sky-300 shrink-0">
                         · {m.role}
@@ -4260,6 +4438,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                         ⚓ #{battleshipInvite.code}
                       </span>
                     )}
+                    {raceInvite && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold font-mono-num shrink-0">
+                        🏎️ #{raceInvite.code}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <span className="font-mono-num">{m.time}</span>
@@ -4268,18 +4451,41 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 </div>
               );
 
+              const handleInspectSender = () =>
+                onInspectPlayer?.({
+                  id: m.userId || 'player',
+                  nick: m.sender,
+                  avatar: m.avatar,
+                  isPlayer: Boolean(m.isSelf),
+                  ...(m.tag || adClanTag ? { tag: m.tag || adClanTag || undefined } : {}),
+                  ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
+                });
+
               if (mafiaInvite) {
                 return (
                   <div
                     key={m.id}
                     className="rounded-xl border border-rose-500/45 bg-gradient-to-r from-rose-950/40 via-[#070a12] to-purple-950/35 p-2.5 space-y-2"
                   >
-                    <div>
-                      {headerRow}
-                      <div className="text-rose-50/95 break-words leading-snug">
-                        {mafiaInvite.body || (isEn ? 'Crypto Mafia room invite!' : 'Приглашение в комнату Крипто-Мафии!')}
+                    {canInspect ? (
+                      <button
+                        type="button"
+                        onClick={handleInspectSender}
+                        className="w-full text-left"
+                      >
+                        {headerRow}
+                        <div className="text-rose-50/95 break-words leading-snug">
+                          {mafiaInvite.body || (isEn ? 'Crypto Mafia room invite!' : 'Приглашение в комнату Крипто-Мафии!')}
+                        </div>
+                      </button>
+                    ) : (
+                      <div>
+                        {headerRow}
+                        <div className="text-rose-50/95 break-words leading-snug">
+                          {mafiaInvite.body || (isEn ? 'Crypto Mafia room invite!' : 'Приглашение в комнату Крипто-Мафии!')}
+                        </div>
                       </div>
-                    </div>
+                    )}
                     {onJoinMafiaCodeFromChat && !activeJob && (
                       <div className="flex justify-end">
                         <button
@@ -4294,6 +4500,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                           <span>
                             {isEn ? `Join #${mafiaInvite.code}` : `Зайти #${mafiaInvite.code}`}
                           </span>
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                         </button>
                       </div>
                     )}
@@ -4307,12 +4514,25 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                     key={m.id}
                     className="rounded-xl border border-sky-500/45 bg-gradient-to-r from-sky-950/40 via-[#070a12] to-indigo-950/35 p-2.5 space-y-2"
                   >
-                    <div>
-                      {headerRow}
-                      <div className="text-sky-50/95 break-words leading-snug">
-                        {battleshipInvite.body || (isEn ? 'Battleship 1v1 duel invite!' : 'Вызов на Морской бой 1 на 1!')}
+                    {canInspect ? (
+                      <button
+                        type="button"
+                        onClick={handleInspectSender}
+                        className="w-full text-left"
+                      >
+                        {headerRow}
+                        <div className="text-sky-50/95 break-words leading-snug">
+                          {battleshipInvite.body || (isEn ? 'Battleship 1v1 duel invite!' : 'Вызов на Морской бой 1 на 1!')}
+                        </div>
+                      </button>
+                    ) : (
+                      <div>
+                        {headerRow}
+                        <div className="text-sky-50/95 break-words leading-snug">
+                          {battleshipInvite.body || (isEn ? 'Battleship 1v1 duel invite!' : 'Вызов на Морской бой 1 на 1!')}
+                        </div>
                       </div>
-                    </div>
+                    )}
                     {onJoinBattleshipCodeFromChat && !activeJob && (
                       <div className="flex justify-end">
                         <button
@@ -4327,6 +4547,54 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                           <span>
                             {isEn ? `Fight #${battleshipInvite.code}` : `В бой #${battleshipInvite.code}`}
                           </span>
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              if (raceInvite) {
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-xl border border-emerald-500/45 bg-gradient-to-r from-emerald-950/40 via-[#070a12] to-teal-950/35 p-2.5 space-y-2"
+                  >
+                    {canInspect ? (
+                      <button
+                        type="button"
+                        onClick={handleInspectSender}
+                        className="w-full text-left"
+                      >
+                        {headerRow}
+                        <div className="text-emerald-50/95 break-words leading-snug">
+                          {raceInvite.body || (isEn ? 'Grand Prix race invite!' : 'Приглашение на гонку Гран-При!')}
+                        </div>
+                      </button>
+                    ) : (
+                      <div>
+                        {headerRow}
+                        <div className="text-emerald-50/95 break-words leading-snug">
+                          {raceInvite.body || (isEn ? 'Grand Prix race invite!' : 'Приглашение на гонку Гран-При!')}
+                        </div>
+                      </div>
+                    )}
+                    {onJoinRaceCodeFromChat && !activeJob && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onJoinRaceCodeFromChat(raceInvite.code);
+                          }}
+                          className="h-7 px-3 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-emerald-100 text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95"
+                        >
+                          <span>🏎️</span>
+                          <span>
+                            {isEn ? `Grid #${raceInvite.code}` : `В заезд #${raceInvite.code}`}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                         </button>
                       </div>
                     )}
@@ -4343,15 +4611,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                     {canInspect ? (
                       <button
                         type="button"
-                        onClick={() =>
-                          onInspectPlayer?.({
-                            id: m.userId || 'player',
-                            nick: m.sender,
-                            avatar: m.avatar,
-                            isPlayer: Boolean(m.isSelf),
-                            ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
-                          })
-                        }
+                        onClick={handleInspectSender}
                         className="w-full text-left"
                       >
                         {headerRow}
@@ -4395,15 +4655,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() =>
-                    onInspectPlayer?.({
-                      id: m.userId || 'player',
-                      nick: m.sender,
-                      avatar: m.avatar,
-                      isPlayer: Boolean(m.isSelf),
-                      ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
-                    })
-                  }
+                  onClick={handleInspectSender}
                   className={`w-full text-left rounded-xl border p-2.5 transition active:scale-[0.99] ${boxClass}`}
                 >
                   {cardContent}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -22,6 +23,7 @@ import {
   Sun,
   Timer,
   Trophy,
+  UserPlus,
   WifiOff,
   Wrench,
   X,
@@ -76,12 +78,14 @@ import {
   sendRaceChatRemote,
   setupRaceRemote,
   startRaceRemote,
+  type FriendEntry,
   type RaceEconomySnapshot,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
+import { InviteFriendsModal } from './InviteFriendsModal';
 import { VehicleCardIcon } from './VehicleArt';
 
 export interface RacePanelProps {
@@ -89,6 +93,8 @@ export interface RacePanelProps {
   hasOnlineSession: boolean;
   hasClan: boolean;
   pendingRoomCode?: string | null;
+  friends?: FriendEntry[];
+  onRefreshFriends?: () => void;
   onClearPendingCode?: () => void;
   onSyncEconomy?: (eco: RaceEconomySnapshot) => void;
   onMatchFinished?: (won: boolean) => void;
@@ -302,6 +308,8 @@ export const RacePanel: React.FC<RacePanelProps> = ({
   hasOnlineSession,
   hasClan,
   pendingRoomCode,
+  friends = [],
+  onRefreshFriends,
   onClearPendingCode,
   onSyncEconomy,
   onMatchFinished,
@@ -346,12 +354,14 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
   // Join by code / password prompt
   const [joinCode, setJoinCode] = useState('');
+  const [joinPassword, setJoinPassword] = useState('');
   const [pwPromptCode, setPwPromptCode] = useState<string | null>(null);
   const [pwPromptInput, setPwPromptInput] = useState('');
 
   // Room chat & dialogs
   const [chatInput, setChatInput] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [inviteFriendsOpen, setInviteFriendsOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const animDistRef = useRef<Record<number, number>>({});
@@ -512,6 +522,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
     onClearPendingCode?.();
     if (!clean) return;
     setSubtab('race');
+    if (room && room.code === clean) return;
     setJoinCode(clean);
     void (async () => {
       const res = await joinRaceRoomRemote(clean);
@@ -870,6 +881,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         setPwPromptCode(null);
         setPwPromptInput('');
         setJoinCode('');
+        setJoinPassword('');
         playSfx('nav');
       } else if (res.error === 'wrong_password' && !pw) {
         setPwPromptCode(clean);
@@ -1282,13 +1294,13 @@ export const RacePanel: React.FC<RacePanelProps> = ({
       {/* ========================= SUBTAB: RACE / ROOM ========================= */}
       {subtab === 'race' && !room && (
         <div className="space-y-2.5">
-          {/* Action bar: Create + Join by code */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
+          {/* Action bar: Quick Match + Create + Compact Code Entry */}
+          <div className="rounded-2xl bg-[#0c101b] border border-emerald-500/35 p-3 space-y-2.5">
             <button
               type="button"
               disabled={busy}
               onClick={() => void handleQuickMatch()}
-              className="w-full min-h-[42px] px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-emerald-950/50 transition active:scale-[0.98]"
+              className="w-full h-10 px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-emerald-950/50 transition active:scale-[0.98]"
             >
               <Zap className="w-4 h-4 shrink-0" />
               <span>{isEn ? 'Quick Match (Auto-Join or Create)' : 'Быстрый подбор'}</span>
@@ -1298,7 +1310,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setCreateOpen((v) => !v)}
-                className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                className="flex-1 h-9 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>{isEn ? 'Create Grand Prix' : 'Создать заезд'}</span>
@@ -1307,31 +1319,45 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                 type="button"
                 onClick={() => void loadLobby()}
                 disabled={loading}
-                className="min-h-[40px] px-3 rounded-xl bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
+                aria-label={isEn ? 'Refresh' : 'Обновить'}
+                className="w-9 h-9 rounded-xl bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                <span>{isEn ? 'Refresh' : 'Обновить'}</span>
               </button>
             </div>
 
-            <div className="flex gap-1.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleJoinRoom(joinCode, joinPassword);
+              }}
+              className="pt-2 border-t border-slate-800/80 flex items-center gap-1.5"
+            >
               <input
                 type="text"
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder={isEn ? 'Room code (e.g. A7K9P2)' : 'Код комнаты (напр. A7K9P2)'}
+                placeholder={isEn ? 'CODE' : 'КОД'}
                 maxLength={8}
-                className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl bg-[#070a12] border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400/60"
+                className="w-24 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-emerald-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500"
+              />
+              <input
+                type="text"
+                value={joinPassword}
+                onChange={(e) => setJoinPassword(e.target.value)}
+                placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
+                maxLength={24}
+                className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-emerald-400 outline-none text-xs text-white placeholder:text-slate-500"
               />
               <button
-                type="button"
-                onClick={() => void handleJoinRoom(joinCode)}
+                type="submit"
                 disabled={!joinCode.trim() || busy}
-                className="min-h-[40px] px-3.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 text-xs font-extrabold disabled:opacity-45"
+                className="h-9 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 disabled:bg-slate-800 border border-emerald-400/45 disabled:border-slate-700 text-emerald-100 disabled:text-slate-500 text-xs font-extrabold flex items-center gap-1 shrink-0 transition active:scale-95"
               >
-                {isEn ? 'Join' : 'Войти'}
+                <span>{isEn ? 'Join' : 'Войти'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
-            </div>
+            </form>
 
             {createOpen && (() => {
               const selTrack = RACE_TRACKS[createTrack] || RACE_TRACKS.avenue;
@@ -1756,40 +1782,50 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             })()}
           </div>
 
-          {/* Open Races List */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
-            <div className="flex items-center justify-between">
+          {/* Compact Open Races List */}
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between px-1">
               <h3 className="text-xs font-extrabold text-white">
                 {isEn ? 'Open Starting Grids' : 'Открытые заезды'}
               </h3>
-              <span className="text-[11px] text-slate-400 font-mono-num">{rooms.length}</span>
+              <span className="text-[11px] text-slate-400 font-mono-num font-bold">{rooms.length}</span>
             </div>
 
             {rooms.length === 0 ? (
-              <div className="py-5 text-center text-xs text-slate-400">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 py-4 px-3 text-center text-xs text-slate-400 font-semibold">
                 {isEn
                   ? 'No active grids yet. Create a Ranked or Practice race above!'
-                  : 'Пока нет открытых заездов. Создайте свой заезд сверху или позовите игроков в чат!'}
+                  : 'Пока нет открытых заездов. Создайте заезд выше!'}
               </div>
             ) : (
               <div className="space-y-1.5">
                 {rooms.map((rm) => {
                   const tr = RACE_TRACKS[rm.trackId] || RACE_TRACKS.avenue;
+                  const isWaiting = rm.status === 'waiting';
                   return (
                     <div
                       key={rm.code}
-                      className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-between gap-2"
+                      className="px-2.5 py-2 rounded-xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700/90 flex items-center justify-between gap-2 transition"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            title={isWaiting ? (isEn ? 'Waiting' : 'Набор') : isEn ? 'Racing' : 'В заезде'}
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isWaiting ? 'bg-emerald-400' : 'bg-amber-400'
+                            }`}
+                          />
                           <span className="text-xs font-extrabold text-white truncate">{rm.title}</span>
                           {rm.hasPassword && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
+                          <span className="text-[10px] font-mono-num text-slate-500 shrink-0">#{rm.code}</span>
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono-num mt-0.5 flex flex-wrap gap-x-2">
-                          <span>{isEn ? tr.enName : tr.ruName}</span>
+                        <div className="text-[11px] text-slate-400 font-mono-num flex flex-wrap items-center gap-1.5 leading-tight">
+                          <span className="text-slate-300 font-sans font-semibold truncate max-w-[125px]">
+                            {isEn ? tr.enName : tr.ruName}
+                          </span>
                           {rm.weatherPreset && rm.weatherPreset !== 'auto' && (
                             <>
-                              <span aria-hidden="true">·</span>
+                              <span className="text-slate-600" aria-hidden="true">·</span>
                               <span className="text-sky-300">
                                 {WEATHER_PRESET_META[rm.weatherPreset].icon}{' '}
                                 {isEn
@@ -1798,30 +1834,36 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                               </span>
                             </>
                           )}
-                          <span aria-hidden="true">·</span>
-                          <span>
+                          <span className="text-slate-600" aria-hidden="true">·</span>
+                          <span className={rm.mode === 'ranked' ? 'text-amber-300 font-bold' : ''}>
                             {rm.mode === 'ranked'
                               ? isEn
-                                ? `Ranked · $${rm.entryFeeUsd}`
-                                : `Рейтинг · $${rm.entryFeeUsd}`
+                                ? `Ranked $${rm.entryFeeUsd}`
+                                : `Рейтинг $${rm.entryFeeUsd}`
                               : isEn
-                                ? 'Practice $0'
+                                ? 'Free $0'
                                 : 'Тренировка $0'}
                           </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {rm.humanCount}/{rm.maxPlayers} {isEn ? 'racers' : 'гонщиков'}
-                          </span>
+                          <span className="text-slate-600" aria-hidden="true">·</span>
+                          <span>{rm.humanCount}/{rm.maxPlayers}</span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busy || (rm.status !== 'waiting' && !rm.isJoined)}
-                        onClick={() => void handleJoinRoom(rm.code)}
-                        className="min-h-[38px] px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-xs font-extrabold shrink-0 disabled:opacity-45"
-                      >
-                        {rm.isJoined ? (isEn ? 'Enter' : 'Открыть') : isEn ? 'Join' : 'Войти'}
-                      </button>
+
+                      {isWaiting || rm.isJoined ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleJoinRoom(rm.code)}
+                          className="h-8 px-2.5 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/32 border border-emerald-400/45 text-emerald-100 text-[11px] font-extrabold flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
+                        >
+                          <span>{rm.isJoined ? (isEn ? 'Enter' : 'Открыть') : isEn ? 'Join' : 'Войти'}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <span className="text-[10px] font-bold text-amber-300/90 px-1.5 shrink-0 whitespace-nowrap">
+                          {isEn ? 'Racing' : 'В пути'}
+                        </span>
+                      )}
                     </div>
                   );
                 })}
@@ -1877,7 +1919,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
             {/* Invites in Waiting phase */}
             {room.status === 'waiting' && (
-              <div className="flex items-center gap-1.5 pt-1">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -1886,7 +1928,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     setTimeout(() => setCopiedCode(false), 1800);
                   }}
                   title={isEn ? 'Copy room code' : 'Скопировать код комнаты'}
-                  className="min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold font-mono-num text-slate-200 flex items-center gap-1 shrink-0 whitespace-nowrap"
+                  className="h-8 px-2 rounded-lg bg-[#070a12] border border-slate-800 text-[11px] font-bold font-mono-num text-slate-200 flex items-center gap-1 shrink-0 whitespace-nowrap"
                 >
                   {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                   <span>{room.code}</span>
@@ -1896,26 +1938,37 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   onClick={() => {
                     onPostChatInvite(
                       'global',
-                      `🏎️ Гонка «${room.title}» (${isEn ? activeTrack.enName : activeTrack.ruName})! Код: ${room.code}`
+                      `[RACE_INVITE:${room.code}] 🏎️ Гонка «${room.title}» (${isEn ? activeTrack.enName : activeTrack.ruName})!`
                     );
                     notify(isEn ? 'Invite sent to global chat' : 'Приглашение отправлено в чат');
                   }}
-                  className="flex-1 min-w-0 min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-bold text-sky-200 flex items-center justify-center gap-1 transition active:scale-95"
+                  className="flex-1 min-w-[78px] h-8 px-2 sm:px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-bold text-sky-200 flex items-center justify-center gap-1 transition active:scale-95"
                 >
                   <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">
-                    <span className="sm:hidden">{isEn ? 'Chat' : 'В чат'}</span>
-                    <span className="hidden sm:inline">{isEn ? 'Global Chat' : 'В общий чат'}</span>
-                  </span>
+                  <span className="truncate">{isEn ? 'Chat' : 'В чат'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('toggle');
+                    setInviteFriendsOpen(true);
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-[11px] font-bold text-emerald-100 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>{isEn ? 'Friends' : 'Друзьям'}</span>
                 </button>
                 {hasClan && (
                   <button
                     type="button"
                     onClick={() => {
-                      onPostChatInvite('clan', `🏎️ Клан-заезд «${room.title}»! Код: ${room.code}`);
+                      onPostChatInvite(
+                        'clan',
+                        `[RACE_INVITE:${room.code}] 🏎️ Клан-заезд «${room.title}» (${isEn ? activeTrack.enName : activeTrack.ruName})!`
+                      );
                       notify(isEn ? 'Invite sent to clan chat' : 'Отправлено в клан');
                     }}
-                    className="min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
+                    className="h-8 px-2 sm:px-2.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
                   >
                     <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                     <span>{isEn ? 'Clan' : 'Клан'}</span>
@@ -1936,10 +1989,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     onShareInvite(text);
                   }}
                   title={isEn ? 'Share in Telegram' : 'Поделиться в Telegram'}
-                  className="min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
+                  className="h-8 px-2 sm:px-2.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/40 text-[11px] font-bold text-teal-200 flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
                 >
                   <Share2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden xs:inline sm:inline">{isEn ? 'Share' : 'ТГ'}</span>
+                  <span>{isEn ? 'Share' : 'ТГ'}</span>
                 </button>
               </div>
             )}
@@ -2217,20 +2270,24 @@ export const RacePanel: React.FC<RacePanelProps> = ({
             const ersPct = myRacer ? Math.max(0, Math.min(100, Math.round(myRacer.ers))) : 0;
 
             return (
-            <div className="space-y-2">
-              {/* Unified 1-Screen Cockpit: Slim Header + Telemetry + Live 2D Circuit + Non-Bulky Pit-Wall Controls */}
+            <div className="space-y-1.5">
+              {/* Unified 1-Screen Cockpit: Slim Header + Locked Telemetry + Forecast + Live 2D Circuit + Stable Controls */}
               <div
-                className={`rounded-2xl bg-[#0c101b] border p-2.5 space-y-1.5 ${
-                  isSc ? 'border-amber-400/60' : 'border-slate-800/90'
+                className={`rounded-2xl bg-[#0c101b] border p-2 space-y-1.5 ${
+                  isSc
+                    ? 'border-amber-400/60'
+                    : room.me?.punctured && room.status === 'racing'
+                      ? 'border-rose-400/65'
+                      : 'border-slate-800/90'
                 }`}
               >
-                {/* Row 0: Slim 1-Line Race Bar */}
+                {/* Row 0: Clean Track & Lap Header (no weather/DRS clutter) */}
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                     <span className="font-extrabold text-white font-mono-num shrink-0">
                       {room.status === 'finished'
                         ? isEn
-                          ? 'CHECKERED FLAG'
+                          ? 'FINISH'
                           : 'ФИНИШ'
                         : `${isEn ? 'LAP' : 'КРУГ'} ${Math.min(
                             activeTrack.totalLaps,
@@ -2240,106 +2297,59 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                     <span className="text-slate-600 shrink-0" aria-hidden="true">
                       ·
                     </span>
-                    <span className="text-[11px] font-semibold text-slate-300 truncate">
+                    <span className="text-[11px] font-semibold text-slate-300">
                       {isEn ? activeTrack.enName : activeTrack.ruName}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[11px] font-bold flex items-center gap-1">
-                      {room.weather === 'rain' ? (
-                        <span className="text-sky-300 flex items-center gap-0.5">
-                          <CloudRain className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Wet' : 'Дождь'}</span>
-                        </span>
-                      ) : room.weather === 'cloudy' ? (
-                        <span className="text-slate-300 flex items-center gap-0.5">
-                          <Snowflake className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Cloud' : 'Обл.'}</span>
-                        </span>
-                      ) : (
-                        <span className="text-amber-300 flex items-center gap-0.5">
-                          <Sun className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Dry' : 'Сухо'}</span>
-                        </span>
-                      )}
-                    </span>
-                    {room.status === 'racing' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playSfx('toggle');
-                            setRulesOpen(true);
-                          }}
-                          aria-label={isEn ? 'Rules' : 'Правила'}
-                          className="w-7 h-7 rounded-lg bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center"
-                        >
-                          <HelpCircle className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLeaveConfirmOpen(true)}
-                          aria-label={isEn ? 'Leave race' : 'Выйти'}
-                          className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 flex items-center justify-center"
-                        >
-                          <LogOut className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  {room.status === 'racing' && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSfx('toggle');
+                          setRulesOpen(true);
+                        }}
+                        aria-label={isEn ? 'Rules' : 'Правила'}
+                        className="w-7 h-7 rounded-lg bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center"
+                      >
+                        <HelpCircle className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLeaveConfirmOpen(true)}
+                        aria-label={isEn ? 'Leave race' : 'Выйти'}
+                        className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 flex items-center justify-center"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {/* Slim Safety Car Yellow-Flag Strip */}
-                {isSc && (
-                  <div className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/50 flex items-center justify-between gap-2 text-[11px] font-bold text-amber-200">
-                    <span className="truncate">
-                      🟡 SC · {scReasonText} ·{' '}
-                      {isEn ? 'Cheap pit window!' : 'Выгодный пит-стоп!'}
-                    </span>
-                    <span className="font-mono-num text-amber-300 shrink-0">{scSec}s</span>
-                  </div>
-                )}
-
-                {/* Unboxed 1-Line Telemetry Strip */}
+                {/* Row 1: Locked 1-Line Telemetry Strip (fixed height — never wraps or shifts layout) */}
                 {myRacer && myTireMeta && myTempMeta && (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num text-slate-300">
-                    <span className="font-extrabold text-emerald-300">
-                      {isEn ? `P${myRacer.position}` : `${myRacer.position} место`}
-                    </span>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
-                    <span className={`font-bold ${myTireMeta.color}`}>
-                      {isEn ? myTireMeta.enShort : myTireMeta.ruShort} {Math.round(myRacer.tireWear)}%
-                    </span>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
-                    <span className={myTempMeta.cls}>{Math.round(myRacer.tireTemp)}°</span>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
-                    <span className="text-amber-300 font-bold">⚡{ersPct}%</span>
+                  <div className="min-h-[18px] flex items-center justify-between gap-2 text-[11px] font-mono-num text-slate-300 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-extrabold text-emerald-300">
+                        {isEn ? `P${myRacer.position}` : `${myRacer.position} место`}
+                      </span>
+                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className={`font-bold ${myTireMeta.color}`}>
+                        {isEn ? myTireMeta.enShort : myTireMeta.ruShort} {Math.round(myRacer.tireWear)}%
+                      </span>
+                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className={myTempMeta.cls}>{Math.round(myRacer.tireTemp)}°</span>
+                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-amber-300 font-bold">⚡{ersPct}%</span>
+                    </div>
                     {myRacer.bestLapMs != null && (
-                      <>
-                        <span className="text-slate-600" aria-hidden="true">·</span>
-                        <span className="text-slate-200">⏱️{formatLapTimeMs(myRacer.bestLapMs)}</span>
-                      </>
-                    )}
-                    {myRacer.punctured && (
-                      <span className="text-rose-400 font-extrabold">
-                        💥{isEn ? 'PUNCTURE' : 'ПРОКОЛ'}
-                      </span>
-                    )}
-                    {(myRacer.ersDefendTicks || 0) > 0 && !myRacer.punctured && (
-                      <span className="text-sky-300 font-extrabold">
-                        🛡️{isEn ? 'DEFEND' : 'ЗАЩИТА'}
-                      </span>
-                    )}
-                    {myRacer.inSlipstream && !myRacer.punctured && !isSc && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/55 text-cyan-200 font-extrabold animate-pulse">
-                        💨 {isEn ? 'DRS · DRAFT' : 'DRS · СЛИПСТРИМ'}
-                      </span>
+                      <span className="text-slate-300 shrink-0">⏱️{formatLapTimeMs(myRacer.bestLapMs)}</span>
                     )}
                   </div>
                 )}
 
-                {/* Live Weather Forecast Lap Strip (3 proportional segments with active lap highlight) */}
+                {/* Row 2: Compact Unclipped Weather Forecast Lap Strip */}
                 {room.status === 'racing' && room.forecast && room.forecast.length > 0 && (() => {
                   const curLap = Math.min(
                     activeTrack.totalLaps,
@@ -2367,7 +2377,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                           <div
                             key={`${seg.fromLap}-${seg.toLap}-${idx}`}
                             style={{ flexGrow: span }}
-                            className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-mono-num font-bold flex items-center justify-center gap-1 whitespace-nowrap truncate transition ${tone}`}
+                            className={`min-w-fit px-1.5 py-0.5 rounded-md border text-[10.5px] font-mono-num font-bold flex items-center justify-center gap-1 whitespace-nowrap transition ${tone}`}
                           >
                             <span aria-hidden="true">{icon}</span>
                             <span>
@@ -2381,14 +2391,78 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   );
                 })()}
 
-                {/* Live 2D SVG Track Map (60 FPS requestAnimationFrame direct DOM interpolation) */}
+                {/* Live 2D SVG Track Map + Single In-Window HUD Overlays (0 layout shift) */}
                 <div className="relative rounded-xl bg-[#070a12] border border-slate-800/80 overflow-hidden">
-                  {myRacer?.inSlipstream && !myRacer.punctured && !isSc && room.status === 'racing' && (
-                    <div className="pointer-events-none absolute top-1.5 left-2 z-10 px-2 py-0.5 rounded-md bg-cyan-500/25 border border-cyan-400/60 text-[10px] font-extrabold font-mono-num text-cyan-100 backdrop-blur-xs">
-                      💨 DRS ACTIVE
+                  {room.status === 'racing' && (
+                    <div className="pointer-events-none absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1.5">
+                      <div>
+                        {isSc ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/65 text-[10px] font-extrabold font-mono-num text-amber-100 backdrop-blur-xs whitespace-nowrap">
+                            🟡 SC · {scReasonText} · {scSec}s
+                          </span>
+                        ) : myRacer?.inSlipstream && !myRacer.punctured ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/25 border border-cyan-400/65 text-[10px] font-extrabold font-mono-num text-cyan-100 backdrop-blur-xs animate-pulse whitespace-nowrap">
+                            💨 DRS
+                          </span>
+                        ) : (myRacer?.ersDefendTicks || 0) > 0 && !myRacer?.punctured ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/25 border border-sky-400/65 text-[10px] font-extrabold font-mono-num text-sky-100 backdrop-blur-xs whitespace-nowrap">
+                            🛡️ {isEn ? 'DEFEND' : 'ОБОРОНА'}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold backdrop-blur-xs whitespace-nowrap ${
+                          room.weather === 'rain'
+                            ? 'bg-sky-950/85 border-sky-400/60 text-sky-200'
+                            : room.weather === 'cloudy'
+                              ? 'bg-slate-900/85 border-slate-600/60 text-slate-200'
+                              : 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                        }`}
+                      >
+                        {room.weather === 'rain' ? (
+                          <>
+                            <CloudRain className="w-3 h-3 shrink-0" />
+                            <span>{isEn ? 'Rain' : 'Дождь'}</span>
+                          </>
+                        ) : room.weather === 'cloudy' ? (
+                          <>
+                            <Snowflake className="w-3 h-3 shrink-0" />
+                            <span>{isEn ? 'Cloudy' : 'Облачно'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sun className="w-3 h-3 shrink-0" />
+                            <span>{isEn ? 'Dry' : 'Сухо'}</span>
+                          </>
+                        )}
+                      </span>
                     </div>
                   )}
-                  <svg viewBox="0 0 320 150" className="w-full h-[116px] sm:h-[144px]">
+
+                  {room.status === 'racing' && (room.me?.punctured || room.me?.pitQueuedCompound) && (
+                    <div className="pointer-events-none absolute bottom-1.5 inset-x-1.5 z-10 flex items-center justify-between gap-1.5">
+                      <div>
+                        {room.me?.punctured && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-950/90 border border-rose-400/80 text-[10px] font-extrabold text-rose-100 backdrop-blur-xs animate-pulse whitespace-nowrap">
+                            {isEn
+                              ? '💥 Puncture — pick pit tyres'
+                              : '💥 Прокол — выберите шины на пит'}
+                          </span>
+                        )}
+                      </div>
+                      {room.me?.pitQueuedCompound && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/90 border border-amber-400/65 text-[10px] font-extrabold font-mono-num text-amber-200 backdrop-blur-xs whitespace-nowrap">
+                          🔧{' '}
+                          {isEn
+                            ? `Pit → ${TIRE_META[room.me.pitQueuedCompound].enShort}`
+                            : `Пит → ${TIRE_META[room.me.pitQueuedCompound].ruShort}`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <svg viewBox="0 0 320 150" className="w-full h-[112px] sm:h-[138px]">
                     {/* Track Outer Curb / Shoulder */}
                     <polygon
                       points={activeTrack.svgPoints.map((p) => `${p[0]},${p[1]}`).join(' ')}
@@ -2599,18 +2673,10 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                   </svg>
                 </div>
 
-                {/* Compact Non-Bulky Pit-Wall Controls RIGHT BELOW Track Map */}
+                {/* Compact Fixed-Geometry Pit-Wall Controls (NEVER shifts height on puncture / SC / pit) */}
                 {room.status === 'racing' && room.me && (
-                  <div className="space-y-1.5 pt-0.5">
-                    {room.me.punctured && (
-                      <div className="px-2 py-1 rounded-lg bg-rose-500/20 border border-rose-400/60 text-rose-100 text-[11px] font-bold">
-                        {isEn
-                          ? '💥 Tyre puncture! Pick fresh tyres below to pit now.'
-                          : '💥 Прокол шины! Выберите новую резину ниже на пит-стоп.'}
-                      </div>
-                    )}
-
-                    {/* Row 1: Pace Mode (3 compact buttons) */}
+                  <div className="space-y-1.5">
+                    {/* Row 1: Pace Mode (3 crisp unclipped buttons) */}
                     <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
@@ -2626,7 +2692,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                             key={pm.id}
                             type="button"
                             onClick={() => void handleRaceControl({ pace: pm.id })}
-                            className={`min-h-[38px] px-2 rounded-xl border text-[11.5px] font-extrabold flex items-center justify-center gap-1 transition active:scale-[0.98] ${
+                            className={`min-h-[35px] px-2 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition active:scale-[0.98] ${
                               active
                                 ? pm.id === 'push'
                                   ? 'bg-rose-500/22 border-rose-400 text-rose-100'
@@ -2643,7 +2709,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                       })}
                     </div>
 
-                    {/* Row 2: ERS Attack (-25%) + Defense (-20%) with subtle charge bar */}
+                    {/* Row 2: ERS Boost & Defend (concise unclipped labels + inner charge bar) */}
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
@@ -2656,7 +2722,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                           Boolean(room.me.punctured)
                         }
                         onClick={() => void handleRaceControl({ activateErs: true })}
-                        className={`relative overflow-hidden min-h-[38px] px-2.5 rounded-xl border text-[11.5px] font-extrabold flex items-center justify-between gap-1 transition active:scale-[0.98] ${
+                        className={`relative overflow-hidden min-h-[35px] px-2 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-[0.98] ${
                           room.me.ersBoostTicks > 0
                             ? 'bg-amber-500/25 border-amber-400 text-amber-100'
                             : !isSc &&
@@ -2664,26 +2730,28 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                                 !room.me.punctured &&
                                 room.me.ers >= RACE_ERS_BOOST_COST
                               ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950'
-                              : 'bg-[#070a12] border-slate-800 text-slate-500'
+                              : 'bg-[#070a12] border-slate-800 text-slate-400'
                         }`}
                       >
-                        <span className="flex items-center gap-1 min-w-0 truncate relative z-10">
-                          <Zap className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
-                            {isSc
+                        <Zap className="w-3.5 h-3.5 shrink-0 relative z-10" />
+                        <span className="relative z-10">
+                          {isSc
+                            ? isEn
+                              ? 'SC Locked'
+                              : 'SC · Стоп'
+                            : room.me.ersBoostTicks > 0
                               ? isEn
-                                ? 'SC · Locked'
-                                : 'SC · Закрыт'
-                              : room.me.ersBoostTicks > 0
-                                ? isEn
-                                  ? 'BOOSTING'
-                                  : 'УСКОРЕНИЕ'
-                                : isEn
-                                  ? `Boost -${RACE_ERS_BOOST_COST}%`
-                                  : `Ускорение -${RACE_ERS_BOOST_COST}%`}
-                          </span>
+                                ? 'BOOSTING'
+                                : 'РЫВОК!'
+                              : isEn
+                                ? `Boost -${RACE_ERS_BOOST_COST}%`
+                                : `Рывок -${RACE_ERS_BOOST_COST}%`}
                         </span>
-                        <span className="font-mono-num shrink-0 relative z-10">{ersPct}%</span>
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-0 left-0 h-[2px] bg-amber-400/80 transition-all"
+                          style={{ width: `${ersPct}%` }}
+                        />
                       </button>
 
                       <button
@@ -2697,7 +2765,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                           Boolean(room.me.punctured)
                         }
                         onClick={() => void handleRaceControl({ activateDefend: true })}
-                        className={`relative overflow-hidden min-h-[38px] px-2.5 rounded-xl border text-[11.5px] font-extrabold flex items-center justify-between gap-1 transition active:scale-[0.98] ${
+                        className={`relative overflow-hidden min-h-[35px] px-2 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-[0.98] ${
                           (room.me.ersDefendTicks || 0) > 0
                             ? 'bg-sky-500/25 border-sky-400 text-sky-100'
                             : !isSc &&
@@ -2705,38 +2773,52 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                                 !room.me.punctured &&
                                 room.me.ers >= RACE_ERS_DEFEND_COST
                               ? 'bg-sky-500 hover:bg-sky-400 border-sky-400 text-slate-950'
-                              : 'bg-[#070a12] border-slate-800 text-slate-500'
+                              : 'bg-[#070a12] border-slate-800 text-slate-400'
                         }`}
                       >
-                        <span className="flex items-center gap-1 min-w-0 truncate relative z-10">
-                          <Shield className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
-                            {isSc
+                        <Shield className="w-3.5 h-3.5 shrink-0 relative z-10" />
+                        <span className="relative z-10">
+                          {isSc
+                            ? isEn
+                              ? 'SC Locked'
+                              : 'SC · Стоп'
+                            : (room.me.ersDefendTicks || 0) > 0
                               ? isEn
-                                ? 'SC · Locked'
-                                : 'SC · Закрыт'
-                              : (room.me.ersDefendTicks || 0) > 0
-                                ? isEn
-                                  ? 'DEFENDING'
-                                  : 'ОБОРОНА'
-                                : isEn
-                                  ? `Defend -${RACE_ERS_DEFEND_COST}%`
-                                  : `Защита -${RACE_ERS_DEFEND_COST}%`}
-                          </span>
+                                ? 'DEFENDING'
+                                : 'ОБОРОНА!'
+                              : isEn
+                                ? `Defend -${RACE_ERS_DEFEND_COST}%`
+                                : `Защита -${RACE_ERS_DEFEND_COST}%`}
                         </span>
-                        <span className="font-mono-num shrink-0 relative z-10">{ersPct}%</span>
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-0 left-0 h-[2px] bg-sky-400/80 transition-all"
+                          style={{ width: `${ersPct}%` }}
+                        />
                       </button>
                     </div>
 
-                    {/* Row 3: Pit-Stop Tires */}
-                    <div className="flex items-center gap-1">
+                    {/* Row 3: Pit-Stop Tires (fixed-border wrapper highlights on puncture with 0px shift) */}
+                    <div
+                      className={`flex items-center gap-1 p-0.5 rounded-xl border transition-colors ${
+                        room.me.punctured
+                          ? 'bg-rose-500/15 border-rose-400/80'
+                          : isSc
+                            ? 'bg-amber-500/10 border-amber-400/45'
+                            : 'border-transparent'
+                      }`}
+                    >
                       <span
-                        className={`text-[10.5px] font-extrabold shrink-0 mr-0.5 flex items-center gap-1 ${
-                          isSc ? 'text-amber-300' : 'text-slate-400'
+                        className={`text-[10.5px] font-extrabold shrink-0 px-1 flex items-center gap-1 whitespace-nowrap ${
+                          room.me.punctured
+                            ? 'text-rose-200'
+                            : isSc
+                              ? 'text-amber-300'
+                              : 'text-slate-400'
                         }`}
                       >
-                        <Wrench className="w-3.5 h-3.5" />
-                        <span>{isSc ? (isEn ? 'SC Pit' : 'SC Пит') : isEn ? 'Pit' : 'Пит'}</span>
+                        <Wrench className="w-3 h-3 shrink-0" />
+                        <span>{isEn ? 'Pit' : 'Пит'}</span>
                       </span>
                       {(['soft', 'medium', 'hard', 'wet'] as RaceTireCompound[]).map((c) => {
                         const queued = room.me?.pitQueuedCompound === c;
@@ -2748,12 +2830,14 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                             onClick={() =>
                               void handleRaceControl({ pitCompound: queued ? null : c })
                             }
-                            className={`flex-1 min-h-[36px] px-1 rounded-xl border text-[10.5px] sm:text-[11px] font-extrabold whitespace-nowrap transition active:scale-[0.98] ${
+                            className={`flex-1 min-w-0 min-h-[34px] px-1 rounded-lg border text-[10.5px] sm:text-[11px] font-extrabold whitespace-nowrap transition active:scale-[0.98] ${
                               queued
                                 ? `${tm.bg} ${tm.color} ring-1 ring-white/40`
-                                : isSc
-                                  ? 'bg-[#070a12] border-amber-500/35 text-slate-200 hover:border-amber-400'
-                                  : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-600'
+                                : room.me?.punctured
+                                  ? 'bg-[#070a12] border-rose-400/45 text-white hover:border-rose-300'
+                                  : isSc
+                                    ? 'bg-[#070a12] border-amber-500/35 text-slate-200 hover:border-amber-400'
+                                    : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-600'
                             }`}
                           >
                             {isEn ? tm.enShort : tm.ruShort}
@@ -2761,25 +2845,6 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                         );
                       })}
                     </div>
-                  </div>
-                )}
-
-                {/* Slim 1-Line Forecast + Queued Pit Footer */}
-                {room.status === 'racing' && (
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] text-slate-400 font-mono-num">
-                    <span className="truncate">
-                      {isEn ? 'Rain' : 'Прогноз'}:{' '}
-                      {room.forecast
-                        .map((w) => `${w.fromLap}–${w.toLap}:${w.rainChancePct}%🌧️`)
-                        .join(' · ')}
-                    </span>
-                    {room.me?.pitQueuedCompound && (
-                      <span className="text-amber-300 font-bold shrink-0">
-                        {isEn
-                          ? `Pit → ${TIRE_META[room.me.pitQueuedCompound].enShort}`
-                          : `Пит → ${TIRE_META[room.me.pitQueuedCompound].ruShort}`}
-                      </span>
-                    )}
                   </div>
                 )}
               </div>
@@ -3501,6 +3566,20 @@ export const RacePanel: React.FC<RacePanelProps> = ({
         onCancel={() => setLeaveConfirmOpen(false)}
         onConfirm={() => void handleLeaveRoom()}
       />
+
+      {room && (
+        <InviteFriendsModal
+          open={inviteFriendsOpen}
+          lang={state.lang}
+          game="race"
+          roomCode={room.code}
+          roomTitle={room.title}
+          friends={friends}
+          onRefreshFriends={onRefreshFriends}
+          notify={notify}
+          onClose={() => setInviteFriendsOpen(false)}
+        />
+      )}
 
       {pwPromptCode && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">

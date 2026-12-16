@@ -223,6 +223,9 @@ const ReferralPanel = lazyRetry(() =>
 const SocialPanel = lazyRetry(() =>
   import('./components/SocialPanel').then((m) => ({ default: m.SocialPanel }))
 );
+const FriendsTab = lazyRetry(() =>
+  import('./components/FriendsTab').then((m) => ({ default: m.FriendsTab }))
+);
 const SeasonPassPanel = lazyRetry(() =>
   import('./components/SeasonPassPanel').then((m) => ({ default: m.SeasonPassPanel }))
 );
@@ -332,6 +335,7 @@ function resolveTourContext(s: GameState, activeMinigame: MinigameId = 'mafia'):
     if (s.socialSubtab === 'medals') return 'social:medals';
     return 'social:top';
   }
+  if (s.activeTab === 'friends') return 'social:top';
   if (s.activeTab === 'pass') return 'social:season';
   if (s.activeTab === 'clans') return 'clans';
   if (s.activeTab === 'minigames') return activeMinigame === 'battleship' ? 'battleship' : activeMinigame === 'race' ? 'race' : 'mafia';
@@ -3116,6 +3120,7 @@ export default function App() {
     claimableReferralCount,
     pendingClanInvitesCount: social.clanInvites.length,
     waitingMinigamesCount: minigamesSummary.totalWaiting,
+    incomingFriendsCount: social.incomingFriendRequests.length,
     starsBalance: starsWalletBalance,
     setOpenNavMenu,
     setMoreMenuOpen,
@@ -4157,6 +4162,23 @@ export default function App() {
                 />
               )}
 
+              {state.activeTab === 'friends' && (
+                <FriendsTab
+                  lang={state.lang}
+                  hasOnlineSession={social.sessionReady}
+                  friends={social.friends}
+                  incoming={social.incomingFriendRequests}
+                  outgoing={social.outgoingFriendRequests}
+                  loading={social.friendsLoading}
+                  onRefresh={() => void social.refreshFriends(true)}
+                  onSendRequest={social.handleSendFriendRequest}
+                  onRespondRequest={social.handleRespondFriendRequest}
+                  onRemoveFriend={social.handleRemoveFriend}
+                  onMessageFriend={social.handleOpenDmWithPeer}
+                  onInspectPlayer={social.handleInspectPlayer}
+                />
+              )}
+
               {state.activeTab === 'social' && (
                 <SocialPanel
                   state={state}
@@ -4245,6 +4267,8 @@ export default function App() {
                   pendingMafiaCode={pendingMafiaCode}
                   pendingBattleshipCode={pendingBattleshipCode}
                   pendingRaceCode={pendingRaceCode}
+                  friends={social.friends}
+                  onRefreshFriends={() => void social.refreshFriends(false)}
                   onSelectGame={setActiveMinigame}
                   onClearPendingMafiaCode={() => setPendingMafiaCode(null)}
                   onClearPendingBattleshipCode={() => setPendingBattleshipCode(null)}
@@ -5137,7 +5161,29 @@ export default function App() {
               setPendingBattleshipCode(code);
               handleSwitchTab('minigames');
             }}
+            onJoinRaceCodeFromChat={(code) => {
+              if (state.activeSideJob) return;
+              setActiveMinigame('race');
+              setPendingRaceCode(code);
+              handleSwitchTab('minigames');
+            }}
             onInspectPlayer={social.handleInspectPlayer}
+            dmFriendStatus={(() => {
+              const peerId = social.activeDmPeer?.id;
+              if (!peerId) return 'none';
+              if (social.friends.some((f) => f.id === peerId)) return 'friend';
+              if (social.incomingFriendRequests.some((r) => r.id === peerId)) return 'incoming';
+              if (social.outgoingFriendRequests.some((r) => r.id === peerId)) return 'outgoing';
+              return 'none';
+            })()}
+            onAddDmFriend={(peer) => {
+              void social.handleSendFriendRequest({ id: peer.id, nick: peer.nick });
+            }}
+            onRespondDmFriend={(peer, accept) => {
+              const req = social.incomingFriendRequests.find((r) => r.id === peer.id);
+              if (!req) return;
+              void social.handleRespondFriendRequest(req.friendshipId, accept, peer.nick);
+            }}
             blockedUserIds={blockedUserIds}
             onToggleBlockUser={handleToggleBlockUser}
             onReportUser={(player) => void handleReportPlayer(player)}
@@ -5153,32 +5199,59 @@ export default function App() {
           />
         )}
 
-        {social.actionSheetTarget && (
-          <PlayerActionModal
-            open={Boolean(social.actionSheetTarget)}
-            lang={state.lang}
-            target={social.actionSheetTarget}
-            canInviteToClan={canInviteToClan && !social.actionSheetTarget.tag}
-            isBlocked={blockedUserIds.includes(social.actionSheetTarget.id)}
-            onInviteToClan={() => {
-              const target = social.actionSheetTarget;
-              social.setActionSheetTarget(null);
-              if (target) void social.handleInviteToClan({ id: target.id, nick: target.nick });
-            }}
-            onOpenProfile={social.handleActionOpenProfile}
-            onOpenDm={social.handleActionOpenDm}
-            onToggleBlock={() => {
-              const target = social.actionSheetTarget;
-              if (target) handleToggleBlockUser({ id: target.id, nick: target.nick });
-            }}
-            onReportPlayer={() => {
-              const target = social.actionSheetTarget;
-              social.setActionSheetTarget(null);
-              if (target) void handleReportPlayer({ id: target.id, nick: target.nick });
-            }}
-            onClose={() => social.setActionSheetTarget(null)}
-          />
-        )}
+        {social.actionSheetTarget && (() => {
+          const actionTarget = social.actionSheetTarget;
+          const resolvedTag =
+            actionTarget.tag ||
+            social.friends.find((f) => f.id === actionTarget.id)?.tag ||
+            social.liveTop?.find((r) => r.id === actionTarget.id)?.tag ||
+            social.liveAllTimeTop?.find((r) => r.id === actionTarget.id)?.tag ||
+            social.dmThreads.find((d) => d.peerId === actionTarget.id)?.tag;
+          const resolvedTarget =
+            resolvedTag && !actionTarget.tag ? { ...actionTarget, tag: resolvedTag } : actionTarget;
+          const incomingReq = social.incomingFriendRequests.find((r) => r.id === actionTarget.id);
+          const actionFriendStatus: 'none' | 'friend' | 'incoming' | 'outgoing' =
+            social.friends.some((f) => f.id === actionTarget.id)
+              ? 'friend'
+              : incomingReq
+                ? 'incoming'
+                : social.outgoingFriendRequests.some((r) => r.id === actionTarget.id)
+                  ? 'outgoing'
+                  : 'none';
+          return (
+            <PlayerActionModal
+              open={Boolean(actionTarget)}
+              lang={state.lang}
+              target={resolvedTarget}
+              canInviteToClan={canInviteToClan}
+              isBlocked={blockedUserIds.includes(actionTarget.id)}
+              friendStatus={actionFriendStatus}
+              onAddFriend={() => {
+                social.setActionSheetTarget(null);
+                void social.handleSendFriendRequest({ id: actionTarget.id, nick: actionTarget.nick });
+              }}
+              onRespondFriend={(accept) => {
+                if (!incomingReq) return;
+                social.setActionSheetTarget(null);
+                void social.handleRespondFriendRequest(incomingReq.friendshipId, accept, actionTarget.nick);
+              }}
+              onInviteToClan={() => {
+                social.setActionSheetTarget(null);
+                void social.handleInviteToClan({ id: actionTarget.id, nick: actionTarget.nick });
+              }}
+              onOpenProfile={social.handleActionOpenProfile}
+              onOpenDm={social.handleActionOpenDm}
+              onToggleBlock={() => {
+                handleToggleBlockUser({ id: actionTarget.id, nick: actionTarget.nick });
+              }}
+              onReportPlayer={() => {
+                social.setActionSheetTarget(null);
+                void handleReportPlayer({ id: actionTarget.id, nick: actionTarget.nick });
+              }}
+              onClose={() => social.setActionSheetTarget(null)}
+            />
+          );
+        })()}
 
         {social.inspectedTarget && (
           <PlayerProfileModal
@@ -5195,6 +5268,15 @@ export default function App() {
             )}
             onInviteToClan={(player) => {
               void social.handleInviteToClan(player);
+            }}
+            onAddFriend={(player) => {
+              void social.handleSendFriendRequest(player);
+            }}
+            onRespondFriend={(friendshipId, accept, nick) => {
+              void social.handleRespondFriendRequest(friendshipId, accept, nick);
+            }}
+            onRemoveFriend={(friendUserId, nick) => {
+              void social.handleRemoveFriend(friendUserId, nick);
             }}
             onMessagePlayer={social.handleOpenDmWithPeer}
             onToggleBlock={handleToggleBlockUser}

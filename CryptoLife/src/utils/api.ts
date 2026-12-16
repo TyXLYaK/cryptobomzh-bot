@@ -2035,6 +2035,7 @@ export interface RemoteChatMessage {
   sender: string;
   avatar: string;
   role?: string;
+  tag?: string;
   text: string;
   createdAt: string;
   isSelf?: boolean;
@@ -2130,6 +2131,8 @@ export interface PublicPlayerProfile {
   raceMmr?: number;
   seasonMedals: PublicPlayerMedal[];
   joinedAt: string | null;
+  friendStatus?: FriendRelation;
+  friendshipId?: string | null;
 }
 
 /** Fetches another player's public profile and real-time online status from the server. */
@@ -3726,5 +3729,130 @@ export async function deleteMyAccount(): Promise<{ ok: boolean; error?: string }
   } catch {
     return { ok: false, error: 'network_error' };
   }
+}
+
+export type FriendRelation = 'none' | 'friend' | 'incoming' | 'outgoing';
+
+export interface FriendEntry {
+  friendshipId: string;
+  id: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  netWorth: number;
+  seasonPoints: number;
+  isOnline: boolean;
+  sinceAt: string;
+}
+
+export interface FriendRequestEntry {
+  friendshipId: string;
+  id: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  seasonPoints: number;
+  isOnline: boolean;
+  createdAt: string;
+}
+
+export interface FriendSearchPlayer {
+  id: string;
+  nick: string;
+  avatar: string;
+  tag: string;
+  seasonPoints: number;
+  isOnline: boolean;
+  relation: FriendRelation;
+  friendshipId: string | null;
+}
+
+export interface FriendsSnapshot {
+  friends: FriendEntry[];
+  incoming: FriendRequestEntry[];
+  outgoing: FriendRequestEntry[];
+}
+
+export async function fetchFriends(): Promise<FriendsSnapshot | null> {
+  if (!token) return null;
+  const res = await request('/friends', { method: 'GET' });
+  if (!res || !Array.isArray(res.friends)) return null;
+  return {
+    friends: res.friends as FriendEntry[],
+    incoming: Array.isArray(res.incoming) ? (res.incoming as FriendRequestEntry[]) : [],
+    outgoing: Array.isArray(res.outgoing) ? (res.outgoing as FriendRequestEntry[]) : [],
+  };
+}
+
+export async function searchFriends(query: string): Promise<FriendSearchPlayer[]> {
+  if (!token) return [];
+  const q = query.trim().slice(0, 32);
+  if (!q) return [];
+  const res = await request(`/friends/search?q=${encodeURIComponent(q)}`, { method: 'GET' });
+  return Array.isArray(res?.players) ? (res.players as FriendSearchPlayer[]) : [];
+}
+
+export async function sendFriendRequestRemote(targetUserId: string): Promise<{
+  ok: boolean;
+  status?: 'pending' | 'accepted';
+  autoAccepted?: boolean;
+  friendshipId?: string;
+  error?: string;
+}> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  const res = await request('/friends/request', {
+    method: 'POST',
+    body: JSON.stringify({ targetUserId }),
+  });
+  if (res?.ok) {
+    return {
+      ok: true,
+      status: res.status === 'accepted' ? 'accepted' : 'pending',
+      autoAccepted: Boolean(res.autoAccepted),
+      friendshipId: typeof res.friendshipId === 'string' ? res.friendshipId : undefined,
+    };
+  }
+  return { ok: false, error: typeof res?.error === 'string' ? res.error : 'request_failed' };
+}
+
+export async function respondFriendRequestRemote(
+  friendshipId: string,
+  accept: boolean
+): Promise<{ ok: boolean; status?: 'accepted' | 'declined'; error?: string }> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  const res = await request('/friends/respond', {
+    method: 'POST',
+    body: JSON.stringify({ friendshipId, accept }),
+  });
+  if (res?.ok) {
+    return { ok: true, status: res.status === 'accepted' ? 'accepted' : 'declined' };
+  }
+  return { ok: false, error: typeof res?.error === 'string' ? res.error : 'respond_failed' };
+}
+
+export async function removeFriendRemote(friendUserId: string): Promise<boolean> {
+  if (!token) return false;
+  const res = await request('/friends/remove', {
+    method: 'POST',
+    body: JSON.stringify({ friendUserId }),
+  });
+  return Boolean(res?.ok);
+}
+
+export async function inviteFriendsToRoomRemote(params: {
+  recipientIds: string[];
+  game: 'mafia' | 'battleship' | 'race';
+  code: string;
+  roomTitle?: string;
+}): Promise<{ ok: boolean; sentCount?: number; error?: string }> {
+  if (!token) return { ok: false, error: 'unauthorized' };
+  const res = await request('/friends/invite-room', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  if (res?.ok) {
+    return { ok: true, sentCount: Math.max(0, Number(res.sentCount) || 0) };
+  }
+  return { ok: false, error: typeof res?.error === 'string' ? res.error : 'invite_failed' };
 }
 

@@ -10,6 +10,7 @@ import {
   interpolateTrackPoint,
   interpolateTrackPose,
   normalizeRaceUpgrades,
+  parseRaceInviteChatText,
   pickAllowedCarForPlayer,
   populateBotsAndStartRace,
   RACE_CAR_SPECS,
@@ -440,5 +441,18 @@ describe('Crypto Grand Prix racing engine', () => {
       }
     }
     expect(triggeredStorm).toBe(true);
+  });
+
+  test('parseRaceInviteChatText parses race room invite tags cleanly', () => {
+    expect(parseRaceInviteChatText('[RACE_INVITE:A7K9P2] 🏎️ Залетай в заезд!')).toEqual({
+      code: 'A7K9P2',
+      body: '🏎️ Залетай в заезд!',
+    });
+    expect(parseRaceInviteChatText('[RACE_INVITE:ABCD]')).toEqual({
+      code: 'ABCD',
+      body: '',
+    });
+    expect(parseRaceInviteChatText('Обычное сообщение #A7K9P2')).toBeNull();
+    expect(parseRaceInviteChatText('[MAFIA_INVITE:A7K9P2] Мафия')).toBeNull();
   });
 });

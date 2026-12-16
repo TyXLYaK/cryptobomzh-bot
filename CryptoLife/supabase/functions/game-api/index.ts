@@ -8922,9 +8922,10 @@ Deno.serve(async (request) => {
         new Set((rows || []).map((r) => Number(r.user_id)).filter((n) => Number.isSafeInteger(n) && n > 0))
       );
       const authorOnlineMap = new Map<string, boolean>();
+      const authorTagMap = new Map<string, string>();
       if (authorIds.length > 0) {
         const [{ data: authorPlayers }, { data: authorSaves }] = await Promise.all([
-          db.from('players').select('user_id, updated_at').in('user_id', authorIds),
+          db.from('players').select('user_id, updated_at, syndicate_tag').in('user_id', authorIds),
           db.from('saves').select('user_id, state').in('user_id', authorIds),
         ]);
         const hiddenSet = new Set<string>();
@@ -8940,6 +8941,11 @@ Deno.serve(async (request) => {
           const isSelfAuthor = uidStr === String(userId);
           const hidden = hiddenSet.has(uidStr) && !isSelfAuthor;
           authorOnlineMap.set(uidStr, !hidden && isWithinOnlineWindow(p.updated_at, nowMs));
+          const cleanTag =
+            typeof p.syndicate_tag === 'string' ? p.syndicate_tag.trim().toUpperCase().slice(0, 6) : '';
+          if (cleanTag && !hidden) {
+            authorTagMap.set(uidStr, cleanTag);
+          }
         }
       }
 
@@ -8949,6 +8955,7 @@ Deno.serve(async (request) => {
         sender: row.sender_name || 'CryptoBum',
         avatar: row.avatar || '👤',
         role: row.role || undefined,
+        tag: authorTagMap.get(String(row.user_id)) || undefined,
         text: row.text,
         messageFrameId:
           typeof row.message_frame_id === 'string' && ALLOWED_MESSAGE_FRAME_SET.has(row.message_frame_id)
@@ -9055,6 +9062,8 @@ Deno.serve(async (request) => {
 
       await touchPlayerPresence(userId);
 
+      const selfTag =
+        typeof me?.syndicate_tag === 'string' ? me.syndicate_tag.trim().toUpperCase().slice(0, 6) : '';
       return json(
         {
           ok: true,
@@ -9064,6 +9073,7 @@ Deno.serve(async (request) => {
             sender: inserted.sender_name || 'CryptoBum',
             avatar: inserted.avatar || '👤',
             role: inserted.role || undefined,
+            tag: selfTag || undefined,
             text: inserted.text,
             messageFrameId: inserted.message_frame_id || 'msg_default',
             createdAt: inserted.created_at,
@@ -9114,6 +9124,27 @@ Deno.serve(async (request) => {
           : null;
 
       const isSelf = String(player.user_id) === String(userId);
+      let friendStatus: 'none' | 'friend' | 'incoming' | 'outgoing' = 'none';
+      let friendshipId: string | null = null;
+      if (!isSelf) {
+        const { data: frRow } = await db
+          .from('friendships')
+          .select('id, requester_user_id, status')
+          .or(
+            `and(requester_user_id.eq.${userId},addressee_user_id.eq.${targetId}),and(requester_user_id.eq.${targetId},addressee_user_id.eq.${userId})`
+          )
+          .limit(1)
+          .maybeSingle();
+        if (frRow) {
+          friendshipId = String(frRow.id);
+          friendStatus =
+            frRow.status === 'accepted'
+              ? 'friend'
+              : String(frRow.requester_user_id) === String(userId)
+                ? 'outgoing'
+                : 'incoming';
+        }
+      }
       const isHidden = Boolean(snap?.profileHidden) && !isSelf;
 
       if (isHidden) {
@@ -9129,6 +9160,8 @@ Deno.serve(async (request) => {
               cosmeticId: 'cos_none',
               isSelf: false,
               hidden: true,
+              friendStatus,
+              friendshipId,
               isOnline: false,
               lastSeenAt: null,
               seasonPoints: Number(player.season_points || 0),
@@ -9249,6 +9282,8 @@ Deno.serve(async (request) => {
             raceMmr: Math.max(600, Math.trunc(Number(player.race_mmr) || Number(statsObj.raceMmr) || 1000)),
             seasonMedals,
             joinedAt: player.created_at || null,
+            friendStatus,
+            friendshipId,
           },
         },
         200,
@@ -11263,6 +11298,417 @@ Deno.serve(async (request) => {
             readAt: inserted.read_at,
             isSelf: true,
           },
+        },
+        200,
+        origin
+      );
+    }
+
+    // --- Friends System & Batch DM Room Invites ---------------------------
+    if (action === 'friends' && request.method === 'GET') {
+      const { data: frRows, error: frErr } = await db
+        .from('friendships')
+        .select('id, requester_user_id, addressee_user_id, status, created_at, updated_at')
+        .or(`requester_user_id.eq.${userId},addressee_user_id.eq.${userId}`)
+        .order('updated_at', { ascending: false })
+        .limit(200);
+      if (frErr) {
+        return json({ friends: [], incoming: [], outgoing: [] }, 200, origin);
+      }
+
+      const otherIds = Array.from(
+        new Set(
+          (frRows || [])
+            .map((r) =>
+              Number(String(r.requester_user_id) === String(userId) ? r.addressee_user_id : r.requester_user_id)
+            )
+            .filter((n) => Number.isSafeInteger(n) && n > 0)
+        )
+      );
+      const peerMap = new Map<
+        string,
+        { nick: string; avatar: string; tag: string; netWorth: number; seasonPoints: number; isOnline: boolean }
+      >();
+      if (otherIds.length > 0) {
+        const { data: pRows } = await db
+          .from('players')
+          .select('user_id, display_name, avatar, syndicate_tag, net_worth, season_points, updated_at')
+          .in('user_id', otherIds)
+          .eq('is_banned', false);
+        const nowMs = Date.now();
+        for (const p of pRows || []) {
+          peerMap.set(String(p.user_id), {
+            nick: p.display_name || 'CryptoBum',
+            avatar: p.avatar || '👤',
+            tag: p.syndicate_tag || '',
+            netWorth: Math.max(0, Number(p.net_worth) || 0),
+            seasonPoints: Math.max(0, Math.trunc(Number(p.season_points) || 0)),
+            isOnline: isWithinOnlineWindow(p.updated_at, nowMs),
+          });
+        }
+      }
+
+      const friends: Array<{
+        friendshipId: string;
+        id: string;
+        nick: string;
+        avatar: string;
+        tag: string;
+        netWorth: number;
+        seasonPoints: number;
+        isOnline: boolean;
+        sinceAt: string;
+      }> = [];
+      const incoming: Array<{
+        friendshipId: string;
+        id: string;
+        nick: string;
+        avatar: string;
+        tag: string;
+        seasonPoints: number;
+        isOnline: boolean;
+        createdAt: string;
+      }> = [];
+      const outgoing: Array<{
+        friendshipId: string;
+        id: string;
+        nick: string;
+        avatar: string;
+        tag: string;
+        seasonPoints: number;
+        isOnline: boolean;
+        createdAt: string;
+      }> = [];
+
+      for (const r of frRows || []) {
+        const isReq = String(r.requester_user_id) === String(userId);
+        const otherId = isReq ? String(r.addressee_user_id) : String(r.requester_user_id);
+        const info = peerMap.get(otherId);
+        if (!info) continue;
+        if (r.status === 'accepted') {
+          friends.push({
+            friendshipId: String(r.id),
+            id: otherId,
+            nick: info.nick,
+            avatar: info.avatar,
+            tag: info.tag,
+            netWorth: info.netWorth,
+            seasonPoints: info.seasonPoints,
+            isOnline: info.isOnline,
+            sinceAt: String(r.updated_at || r.created_at || ''),
+          });
+        } else if (isReq) {
+          outgoing.push({
+            friendshipId: String(r.id),
+            id: otherId,
+            nick: info.nick,
+            avatar: info.avatar,
+            tag: info.tag,
+            seasonPoints: info.seasonPoints,
+            isOnline: info.isOnline,
+            createdAt: String(r.created_at || ''),
+          });
+        } else {
+          incoming.push({
+            friendshipId: String(r.id),
+            id: otherId,
+            nick: info.nick,
+            avatar: info.avatar,
+            tag: info.tag,
+            seasonPoints: info.seasonPoints,
+            isOnline: info.isOnline,
+            createdAt: String(r.created_at || ''),
+          });
+        }
+      }
+
+      friends.sort((a, b) => Number(b.isOnline) - Number(a.isOnline) || b.seasonPoints - a.seasonPoints);
+      return json({ friends, incoming, outgoing }, 200, origin);
+    }
+
+    if (action === 'friends/search' && request.method === 'GET') {
+      const rawQ = (url.searchParams.get('q') || '').trim().slice(0, 32);
+      const numericId = /^\d{1,19}$/.test(rawQ) ? Number(rawQ) : 0;
+      if (!numericId && rawQ.length < 2) {
+        return json({ players: [] }, 200, origin);
+      }
+
+      const escaped = rawQ.replace(/[\\%_,()]/g, '');
+      let pQuery = db
+        .from('players')
+        .select('user_id, display_name, avatar, syndicate_tag, season_points, updated_at')
+        .eq('is_banned', false)
+        .neq('user_id', userId)
+        .order('updated_at', { ascending: false })
+        .limit(20);
+      if (Number.isSafeInteger(numericId) && numericId > 0) {
+        pQuery = pQuery.eq('user_id', numericId);
+      } else {
+        if (escaped.length < 2) return json({ players: [] }, 200, origin);
+        pQuery = pQuery.ilike('display_name', `%${escaped}%`);
+      }
+
+      const { data: pRows, error: pErr } = await pQuery;
+      if (pErr) throw pErr;
+
+      const foundIds = (pRows || [])
+        .map((p) => Number(p.user_id))
+        .filter((n) => Number.isSafeInteger(n) && n > 0);
+      const relMap = new Map<string, { relation: 'friend' | 'incoming' | 'outgoing'; friendshipId: string }>();
+      if (foundIds.length > 0) {
+        const listCsv = foundIds.join(',');
+        const { data: frRows } = await db
+          .from('friendships')
+          .select('id, requester_user_id, addressee_user_id, status')
+          .or(
+            `and(requester_user_id.eq.${userId},addressee_user_id.in.(${listCsv})),and(addressee_user_id.eq.${userId},requester_user_id.in.(${listCsv}))`
+          );
+        for (const fr of frRows || []) {
+          const isReq = String(fr.requester_user_id) === String(userId);
+          const otherId = isReq ? String(fr.addressee_user_id) : String(fr.requester_user_id);
+          relMap.set(otherId, {
+            relation: fr.status === 'accepted' ? 'friend' : isReq ? 'outgoing' : 'incoming',
+            friendshipId: String(fr.id),
+          });
+        }
+      }
+
+      const nowMs = Date.now();
+      return json(
+        {
+          players: (pRows || []).map((p) => {
+            const rel = relMap.get(String(p.user_id));
+            return {
+              id: String(p.user_id),
+              nick: p.display_name || 'CryptoBum',
+              avatar: p.avatar || '👤',
+              tag: p.syndicate_tag || '',
+              seasonPoints: Math.max(0, Math.trunc(Number(p.season_points) || 0)),
+              isOnline: isWithinOnlineWindow(p.updated_at, nowMs),
+              relation: rel?.relation || 'none',
+              friendshipId: rel?.friendshipId || null,
+            };
+          }),
+        },
+        200,
+        origin
+      );
+    }
+
+    if (action === 'friends/request' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const targetId = Number(body?.targetUserId || 0);
+      if (!Number.isSafeInteger(targetId) || targetId <= 0 || targetId === userId) {
+        return json({ ok: false, error: 'invalid_player_id' }, 400, origin);
+      }
+
+      const [{ data: senderRow }, { data: targetRow }] = await Promise.all([
+        db.from('players').select('is_banned').eq('user_id', userId).maybeSingle(),
+        db.from('players').select('user_id, is_banned').eq('user_id', targetId).maybeSingle(),
+      ]);
+      if (senderRow?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+      if (!targetRow || targetRow.is_banned) return json({ ok: false, error: 'player_not_found' }, 404, origin);
+
+      const { data: existing } = await db
+        .from('friendships')
+        .select('id, requester_user_id, status')
+        .or(
+          `and(requester_user_id.eq.${userId},addressee_user_id.eq.${targetId}),and(requester_user_id.eq.${targetId},addressee_user_id.eq.${userId})`
+        )
+        .limit(1)
+        .maybeSingle();
+
+      if (existing) {
+        if (existing.status === 'accepted') {
+          return json({ ok: true, status: 'accepted', friendshipId: String(existing.id) }, 200, origin);
+        }
+        if (String(existing.requester_user_id) !== String(userId)) {
+          await db
+            .from('friendships')
+            .update({ status: 'accepted', updated_at: new Date().toISOString() })
+            .eq('id', existing.id);
+          return json(
+            { ok: true, status: 'accepted', autoAccepted: true, friendshipId: String(existing.id) },
+            200,
+            origin
+          );
+        }
+        return json({ ok: true, status: 'pending', friendshipId: String(existing.id) }, 200, origin);
+      }
+
+      const { count } = await db
+        .from('friendships')
+        .select('id', { count: 'exact', head: true })
+        .or(`requester_user_id.eq.${userId},addressee_user_id.eq.${userId}`);
+      if ((count || 0) >= 120) {
+        return json({ ok: false, error: 'friends_limit_reached' }, 400, origin);
+      }
+
+      const { data: insRow, error: insErr } = await db
+        .from('friendships')
+        .insert({
+          requester_user_id: userId,
+          addressee_user_id: targetId,
+          status: 'pending',
+        })
+        .select('id')
+        .single();
+      if (insErr) throw insErr;
+
+      await touchPlayerPresence(userId);
+      return json({ ok: true, status: 'pending', friendshipId: String(insRow.id) }, 200, origin);
+    }
+
+    if (action === 'friends/respond' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const friendshipId = Number(body?.friendshipId || 0);
+      const accept = Boolean(body?.accept);
+      if (!Number.isSafeInteger(friendshipId) || friendshipId <= 0) {
+        return json({ ok: false, error: 'invalid_friendship_id' }, 400, origin);
+      }
+
+      const { data: row } = await db
+        .from('friendships')
+        .select('id, requester_user_id, addressee_user_id, status')
+        .eq('id', friendshipId)
+        .maybeSingle();
+      if (!row) return json({ ok: false, error: 'request_not_found' }, 404, origin);
+
+      const isAddressee = String(row.addressee_user_id) === String(userId);
+      const isRequester = String(row.requester_user_id) === String(userId);
+      if (!isAddressee && !isRequester) return json({ ok: false, error: 'forbidden' }, 403, origin);
+
+      if (accept) {
+        if (!isAddressee) return json({ ok: false, error: 'forbidden' }, 403, origin);
+        await db
+          .from('friendships')
+          .update({ status: 'accepted', updated_at: new Date().toISOString() })
+          .eq('id', row.id);
+        await touchPlayerPresence(userId);
+        return json({ ok: true, status: 'accepted' }, 200, origin);
+      }
+
+      await db.from('friendships').delete().eq('id', row.id).eq('status', 'pending');
+      return json({ ok: true, status: 'declined' }, 200, origin);
+    }
+
+    if (action === 'friends/remove' && request.method === 'POST') {
+      const body = await readBody(request, 1_024);
+      const friendUserId = Number(body?.friendUserId || 0);
+      if (!Number.isSafeInteger(friendUserId) || friendUserId <= 0 || friendUserId === userId) {
+        return json({ ok: false, error: 'invalid_player_id' }, 400, origin);
+      }
+
+      await db
+        .from('friendships')
+        .delete()
+        .or(
+          `and(requester_user_id.eq.${userId},addressee_user_id.eq.${friendUserId}),and(requester_user_id.eq.${friendUserId},addressee_user_id.eq.${userId})`
+        );
+      return json({ ok: true }, 200, origin);
+    }
+
+    if (action === 'friends/invite-room' && request.method === 'POST') {
+      const body = await readBody(request, 4_096);
+      if (!body) return json({ ok: false, error: 'invalid_request' }, 400, origin);
+
+      const game = body.game === 'mafia' || body.game === 'battleship' || body.game === 'race' ? body.game : null;
+      if (!game) return json({ ok: false, error: 'invalid_game' }, 400, origin);
+
+      const cleanCode = String(body.code || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+        .slice(0, 8);
+      if (cleanCode.length < 4) return json({ ok: false, error: 'invalid_code' }, 400, origin);
+
+      const rawRecipients = Array.isArray(body.recipientIds) ? body.recipientIds : [];
+      const targetIds = Array.from(
+        new Set(
+          rawRecipients
+            .map((v) => Number(v))
+            .filter((n) => Number.isSafeInteger(n) && n > 0 && n !== userId)
+        )
+      ).slice(0, 20);
+      if (targetIds.length === 0) return json({ ok: false, error: 'no_recipients' }, 400, origin);
+
+      const { data: senderRow } = await db
+        .from('players')
+        .select('is_banned')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (senderRow?.is_banned) return json({ ok: false, error: 'account_banned' }, 403, origin);
+
+      const { data: latestDm } = await db
+        .from('direct_messages')
+        .select('created_at')
+        .eq('sender_user_id', userId)
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestDm?.created_at && Date.now() - Date.parse(latestDm.created_at) < 3_000) {
+        return json({ ok: false, error: 'rate_limited' }, 429, origin);
+      }
+
+      const listCsv = targetIds.join(',');
+      const { data: frRows, error: frErr } = await db
+        .from('friendships')
+        .select('requester_user_id, addressee_user_id')
+        .eq('status', 'accepted')
+        .or(
+          `and(requester_user_id.eq.${userId},addressee_user_id.in.(${listCsv})),and(addressee_user_id.eq.${userId},requester_user_id.in.(${listCsv}))`
+        );
+      if (frErr) throw frErr;
+
+      const validFriendIds = Array.from(
+        new Set(
+          (frRows || []).map((r) =>
+            Number(String(r.requester_user_id) === String(userId) ? r.addressee_user_id : r.requester_user_id)
+          )
+        )
+      );
+      if (validFriendIds.length === 0) {
+        return json({ ok: false, error: 'no_valid_friends' }, 400, origin);
+      }
+
+      const rawTitle = typeof body.roomTitle === 'string' ? body.roomTitle : '';
+      const cleanTitle = rawTitle
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 36);
+      const marker =
+        game === 'mafia'
+          ? `[MAFIA_INVITE:${cleanCode}] 🎭 Приглашаю в Крипто-Мафию${cleanTitle ? ` «${cleanTitle}»` : ''}!`
+          : game === 'battleship'
+            ? `[BS_INVITE:${cleanCode}] ⚓ Вызов на Морской бой${cleanTitle ? ` «${cleanTitle}»` : ''}!`
+            : `[RACE_INVITE:${cleanCode}] 🏎️ Зову в Крипто Гран-При${cleanTitle ? ` «${cleanTitle}»` : ''}!`;
+      const cleanText = marker.slice(0, 280);
+
+      const { data: saveRow } = await db
+        .from('saves')
+        .select('state')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const messageFrameId = resolveVerifiedMessageFrameId(
+        saveRow?.state && typeof saveRow.state === 'object' ? (saveRow.state as Record<string, unknown>) : null
+      );
+
+      const rowsToInsert = validFriendIds.map((rid) => ({
+        sender_user_id: userId,
+        recipient_user_id: rid,
+        text: cleanText,
+        message_frame_id: messageFrameId,
+      }));
+      const { error: insErr } = await db.from('direct_messages').insert(rowsToInsert);
+      if (insErr) throw insErr;
+
+      await touchPlayerPresence(userId);
+      return json(
+        {
+          ok: true,
+          sentCount: validFriendIds.length,
+          skippedCount: Math.max(0, targetIds.length - validFriendIds.length),
         },
         200,
         origin

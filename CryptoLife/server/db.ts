@@ -257,6 +257,24 @@ const SCHEMA_DIRECT_MESSAGES = `
   );
 `;
 
+const SCHEMA_FRIENDSHIPS = `
+  create table if not exists friendships (
+    id                bigserial primary key,
+    requester_user_id bigint not null references players(user_id) on delete cascade,
+    addressee_user_id bigint not null references players(user_id) on delete cascade,
+    status            text not null default 'pending' check (status in ('pending', 'accepted')),
+    created_at        timestamptz not null default now(),
+    updated_at        timestamptz not null default now(),
+    constraint friendships_no_self check (requester_user_id <> addressee_user_id)
+  );
+  create unique index if not exists friendships_pair_uidx
+    on friendships (least(requester_user_id, addressee_user_id), greatest(requester_user_id, addressee_user_id));
+  create index if not exists friendships_requester_idx
+    on friendships (requester_user_id, status, updated_at desc);
+  create index if not exists friendships_addressee_idx
+    on friendships (addressee_user_id, status, updated_at desc);
+`;
+
 const SCHEMA_CLAN_INVITES = `
   create table if not exists clan_invites (
     id              serial primary key,
@@ -662,6 +680,7 @@ export async function initSchema(): Promise<void> {
   `);
   await db.exec(SCHEMA_DIRECT_MESSAGES);
   await db.exec(`alter table direct_messages add column if not exists message_frame_id text not null default 'msg_default';`);
+  await db.exec(SCHEMA_FRIENDSHIPS);
   await db.exec(SCHEMA_CLAN_INVITES);
   await db.exec(SCHEMA_SUPPORT_TICKETS);
   await db.exec(SCHEMA_P2P_ORDERS);

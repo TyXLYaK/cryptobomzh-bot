@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react';
 import type { GameState, MinigameId } from '../types/game';
-import type { MinigameCashSync, RaceEconomySnapshot } from '../utils/api';
+import type { FriendEntry, MinigameCashSync, RaceEconomySnapshot } from '../utils/api';
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import type { SoundKind } from '../utils/soundFx';
 import { MinigameTabIcon } from './ShopItemArt';
@@ -26,6 +26,8 @@ export interface MinigamesHubProps {
   pendingMafiaCode?: string | null;
   pendingBattleshipCode?: string | null;
   pendingRaceCode?: string | null;
+  friends?: FriendEntry[];
+  onRefreshFriends?: () => void;
   onSelectGame: (game: MinigameId) => void;
   onClearPendingMafiaCode?: () => void;
   onClearPendingBattleshipCode?: () => void;
@@ -50,6 +52,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   pendingMafiaCode,
   pendingBattleshipCode,
   pendingRaceCode,
+  friends = [],
+  onRefreshFriends,
   onSelectGame,
   onClearPendingMafiaCode,
   onClearPendingBattleshipCode,
@@ -211,6 +215,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               hasOnlineSession={hasOnlineSession}
               hasClan={hasClan}
               pendingRoomCode={pendingMafiaCode}
+              friends={friends}
+              onRefreshFriends={onRefreshFriends}
               onClearPendingCode={onClearPendingMafiaCode}
               onMatchFinished={(won) => onRecordMinigameResult?.('mafia', won)}
               onSyncCashEconomy={onSyncCashEconomy}
@@ -225,6 +231,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               hasOnlineSession={hasOnlineSession}
               hasClan={hasClan}
               pendingRoomCode={pendingBattleshipCode}
+              friends={friends}
+              onRefreshFriends={onRefreshFriends}
               onClearPendingCode={onClearPendingBattleshipCode}
               onMatchFinished={(mode, won) =>
                 onRecordMinigameResult?.(mode === 'bot' ? 'battleship_bot' : 'battleship', won)
@@ -241,6 +249,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               hasOnlineSession={hasOnlineSession}
               hasClan={hasClan}
               pendingRoomCode={pendingRaceCode}
+              friends={friends}
+              onRefreshFriends={onRefreshFriends}
               onClearPendingCode={onClearPendingRaceCode}
               onSyncEconomy={onSyncRaceEconomy}
               onMatchFinished={(won) => onRecordMinigameResult?.('race', won)}

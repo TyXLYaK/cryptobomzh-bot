@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -25,6 +26,7 @@ import {
   Skull,
   Sun,
   UserMinus,
+  UserPlus,
   Users,
   Vote,
   WifiOff,
@@ -60,18 +62,22 @@ import {
   submitMafiaNightActionRemote,
   submitMafiaVoteRemote,
   toggleMafiaReadyRemote,
+  type FriendEntry,
   type MinigameCashSync,
 } from '../utils/api';
 import type { SoundKind } from '../utils/soundFx';
 import { buildTelegramMiniAppLink } from '../utils/telegram';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
+import { InviteFriendsModal } from './InviteFriendsModal';
 
 export interface MafiaPanelProps {
   state: GameState;
   hasOnlineSession: boolean;
   hasClan: boolean;
   pendingRoomCode?: string | null;
+  friends?: FriendEntry[];
+  onRefreshFriends?: () => void;
   onClearPendingCode?: () => void;
   onMatchFinished?: (won: boolean) => void;
   onSyncCashEconomy?: (eco: MinigameCashSync) => void;
@@ -192,6 +198,8 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
   hasOnlineSession,
   hasClan,
   pendingRoomCode = null,
+  friends = [],
+  onRefreshFriends,
   onClearPendingCode,
   onMatchFinished,
   onSyncCashEconomy,
@@ -210,6 +218,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
   const [helpTab, setHelpTab] = useState<'roles' | 'rules'>('roles');
   const [createOpen, setCreateOpen] = useState(false);
   const [createAdvancedOpen, setCreateAdvancedOpen] = useState(false);
+  const [inviteFriendsOpen, setInviteFriendsOpen] = useState(false);
 
   // Create room form state
   const [createTitle, setCreateTitle] = useState(isEn ? 'Crypto Mafia' : 'Крипто-Мафия');
@@ -1010,21 +1019,32 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
 
           {/* Invite Buttons Strip (Lobby) */}
           {room.status === 'lobby' && (
-            <div className="pt-2 border-t border-slate-800/80 flex items-center gap-1.5">
+            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={inviteCooldownLeft > 0}
                 onClick={() => handleBroadcastInvite('global')}
-                className="flex-1 min-w-0 h-8 px-2 sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
+                className="flex-1 min-w-[92px] h-8 px-2 sm:px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
               >
                 <Megaphone className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
                 <span className="truncate">
                   {inviteCooldownLeft > 0
                     ? `${isEn ? 'Wait' : 'Ждать'} ${inviteCooldownLeft}s`
                     : isEn
-                      ? 'Invite in Chat'
-                      : 'В общий чат'}
+                      ? 'Chat'
+                      : 'В чат'}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('toggle');
+                  setInviteFriendsOpen(true);
+                }}
+                className="h-8 px-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-100 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                <span>{isEn ? 'Friends' : 'Друзьям'}</span>
               </button>
               {hasClan && (
                 <button
@@ -1790,6 +1810,17 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
           onConfirm={() => void executeLeaveRoom()}
           onCancel={() => setLeaveConfirmOpen(false)}
         />
+        <InviteFriendsModal
+          open={inviteFriendsOpen}
+          lang={state.lang}
+          game="mafia"
+          roomCode={room.code}
+          roomTitle={room.title}
+          friends={friends}
+          onRefreshFriends={onRefreshFriends}
+          notify={notify}
+          onClose={() => setInviteFriendsOpen(false)}
+        />
         {mafiaHelpOverlay}
       </div>
     );
@@ -2190,12 +2221,12 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
 
   return (
     <div className="space-y-2.5" data-tour="mafia-lobby">
-      {/* Compact Top Control Bar */}
+      {/* Unified Compact Control + Code-Entry Card */}
       <div className="rounded-2xl bg-[#0c101b] border border-rose-500/35 p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-lg leading-none shrink-0">🎭</span>
-            <h2 className="text-sm font-extrabold text-white tracking-tight">
+            <h2 className="text-sm font-extrabold text-white tracking-tight truncate">
               {isEn ? 'Crypto Mafia' : 'Крипто-Мафия'}
             </h2>
             <span className="text-[11px] font-mono-num text-rose-300/85 font-bold shrink-0">5–10</span>
@@ -2209,7 +2240,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                 setHelpOpen(true);
               }}
               aria-label={isEn ? 'Roles & Rules' : 'Роли и правила'}
-              className="w-9 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
+              className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
             >
               <HelpCircle className="w-4 h-4" />
             </button>
@@ -2218,7 +2249,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
               disabled={loadingRooms || !hasOnlineSession}
               onClick={() => void loadRoomsList(false)}
               title={isEn ? 'Refresh rooms' : 'Обновить список'}
-              className="w-9 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
+              className="w-8 h-8 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center transition"
             >
               <RefreshCw className={`w-4 h-4 ${loadingRooms ? 'animate-spin' : ''}`} />
             </button>
@@ -2253,15 +2284,50 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
           <button
             type="button"
             onClick={() => void handleJoinRoom(myRoomCode)}
-            className="w-full h-10 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+            className="w-full h-9 px-3 rounded-xl bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-400/50 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
           >
             <span>
               {isEn
-                ? `Return to table [${myRoomCode}]`
-                : `Вернуться за стол [${myRoomCode}]`}
+                ? `Return to table #${myRoomCode}`
+                : `Вернуться за стол #${myRoomCode}`}
             </span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         )}
+
+        {/* Inline Join by Code Bar */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleJoinRoom(joinCode, joinPassword);
+          }}
+          className="pt-2 border-t border-slate-800/80 flex items-center gap-1.5"
+        >
+          <input
+            type="text"
+            maxLength={8}
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+            placeholder={isEn ? 'CODE' : 'КОД'}
+            className="w-24 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-rose-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500"
+          />
+          <input
+            type="text"
+            maxLength={24}
+            value={joinPassword}
+            onChange={(e) => setJoinPassword(e.target.value)}
+            placeholder={isEn ? 'Password (opt.)' : 'Пароль (необяз.)'}
+            className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-rose-400 outline-none text-xs text-white placeholder:text-slate-500"
+          />
+          <button
+            type="submit"
+            disabled={!hasOnlineSession || !joinCode.trim() || joiningCode !== null}
+            className="h-9 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 disabled:bg-slate-800 border border-rose-400/45 disabled:border-slate-700 text-rose-100 disabled:text-slate-500 text-xs font-extrabold flex items-center gap-1 shrink-0 transition active:scale-95"
+          >
+            <span>{joiningCode ? '...' : isEn ? 'Join' : 'Войти'}</span>
+            {!joiningCode && <ArrowRight className="w-3.5 h-3.5" />}
+          </button>
+        </form>
       </div>
 
       {/* Offline Notice */}
@@ -2274,58 +2340,21 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
         </div>
       )}
 
-      {/* Join by Code Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleJoinRoom(joinCode, joinPassword);
-        }}
-        className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2"
-      >
-        <div className="text-[11px] font-bold text-slate-300">
-          {isEn ? 'Join by table code' : 'Войти по коду стола'}
-        </div>
-        <div className="grid grid-cols-12 gap-1.5">
-          <input
-            type="text"
-            maxLength={8}
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-            placeholder={isEn ? 'CODE' : 'КОД'}
-            className="col-span-4 h-10 px-2.5 rounded-xl bg-[#070a12] border border-slate-700 focus:border-indigo-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500"
-          />
-          <input
-            type="text"
-            maxLength={24}
-            value={joinPassword}
-            onChange={(e) => setJoinPassword(e.target.value)}
-            placeholder={isEn ? 'Password' : 'Пароль'}
-            className="col-span-5 h-10 px-2.5 rounded-xl bg-[#070a12] border border-slate-700 focus:border-indigo-400 outline-none text-xs text-white placeholder:text-slate-500"
-          />
-          <button
-            type="submit"
-            disabled={!hasOnlineSession || !joinCode.trim() || joiningCode !== null}
-            className="col-span-3 h-10 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold transition"
-          >
-            {joiningCode ? '...' : isEn ? 'Join' : 'Войти'}
-          </button>
-        </div>
-      </form>
-
-      {/* Open Public Rooms List */}
-      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2 px-0.5">
+      {/* Compact Open Public Rooms List */}
+      <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-2.5 space-y-1.5">
+        <div className="flex items-center justify-between gap-2 px-1">
           <span className="text-xs font-extrabold text-white">
-            {isEn ? `Tables (${rooms.length})` : `Столы (${rooms.length})`}
+            {isEn ? 'Open Tables' : 'Открытые столы'}
           </span>
+          <span className="text-[11px] font-mono-num text-slate-400 font-bold">{rooms.length}</span>
         </div>
 
         {rooms.length === 0 ? (
-          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 py-5 px-3 text-center text-xs font-semibold text-slate-400">
+          <div className="rounded-xl bg-[#070a12] border border-slate-800/80 py-4 px-3 text-center text-xs font-semibold text-slate-400">
             {isEn ? 'No open tables yet.' : 'Открытых столов пока нет.'}
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {rooms.map((rm) => {
               const isLobby = rm.status === 'lobby';
               const isPrompting = passwordPromptRoomCode === rm.code;
@@ -2333,66 +2362,57 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
               return (
                 <div
                   key={rm.code}
-                  className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2"
+                  className="rounded-xl bg-[#070a12] border border-slate-800/90 hover:border-slate-700/90 px-2.5 py-2 space-y-1.5 transition"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          title={isLobby ? (isEn ? 'Open' : 'Набор') : isEn ? 'Playing' : 'В игре'}
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isLobby ? 'bg-emerald-400' : 'bg-amber-400'
+                          }`}
+                        />
                         <span className="text-xs font-extrabold text-white truncate">
                           {rm.title}
                         </span>
                         {rm.hasPassword && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
-                        <span className="text-[10px] font-mono-num text-slate-500 shrink-0">#{rm.code}</span>
+                        <span className="text-[10px] font-mono-num text-slate-500 shrink-0">
+                          #{rm.code}
+                        </span>
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
-                        <span>
-                          {isEn ? 'Host:' : 'Хост:'} <b className="text-slate-200">{rm.hostNick}</b>
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-num flex-wrap leading-tight">
+                        <span className="text-slate-300 font-sans font-semibold truncate max-w-[115px]">
+                          {rm.hostNick}
                         </span>
-                        <span className="font-mono-num">
-                          👥 {rm.playerCount}/{rm.maxPlayers}
-                        </span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span>{rm.playerCount}/{rm.maxPlayers}</span>
                         {(rm.entryFeeUsd || 0) > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200 font-mono-num font-extrabold">
-                            💵 ${rm.entryFeeUsd}
-                          </span>
+                          <>
+                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-amber-300 font-extrabold">${rm.entryFeeUsd}</span>
+                          </>
                         )}
-                        <span className="font-mono-num">
-                          ⏱ {rm.discussSec}{secUnit}/{rm.nightSec}{secUnit}
-                        </span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span>{rm.discussSec}{secUnit}/{rm.nightSec}{secUnit}</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
-                          isLobby
-                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                            : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
-                        }`}
+                    {(isLobby || rm.isJoined) ? (
+                      <button
+                        type="button"
+                        disabled={joiningCode !== null}
+                        onClick={() => {
+                          if (rm.hasPassword && !rm.isJoined) {
+                            setPasswordPromptRoomCode(isPrompting ? null : rm.code);
+                            setPromptPasswordValue('');
+                          } else {
+                            void handleJoinRoom(rm.code);
+                          }
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-rose-500/18 hover:bg-rose-500/32 border border-rose-400/45 text-rose-100 text-[11px] font-extrabold flex items-center gap-1 shrink-0 whitespace-nowrap transition active:scale-95"
                       >
-                        {isLobby
-                          ? isEn
-                            ? 'Open'
-                            : 'Набор'
-                          : isEn
-                            ? 'Playing'
-                            : 'В игре'}
-                      </span>
-
-                      {(isLobby || rm.isJoined) && (
-                        <button
-                          type="button"
-                          disabled={joiningCode !== null}
-                          onClick={() => {
-                            if (rm.hasPassword && !rm.isJoined) {
-                              setPasswordPromptRoomCode(isPrompting ? null : rm.code);
-                              setPromptPasswordValue('');
-                            } else {
-                              void handleJoinRoom(rm.code);
-                            }
-                          }}
-                          className="h-8 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/45 text-rose-100 text-[11px] font-bold transition whitespace-nowrap"
-                        >
+                        <span>
                           {rm.isJoined
                             ? isEn
                               ? 'Return'
@@ -2400,9 +2420,14 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                             : isEn
                               ? 'Join'
                               : 'Войти'}
-                        </button>
-                      )}
-                    </div>
+                        </span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    ) : (
+                      <span className="text-[10px] font-bold text-amber-300/90 px-1.5 shrink-0 whitespace-nowrap">
+                        {isEn ? 'Playing' : 'Идёт'}
+                      </span>
+                    )}
                   </div>
 
                   {isPrompting && (
@@ -2411,7 +2436,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                         e.preventDefault();
                         void handleJoinRoom(rm.code, promptPasswordValue);
                       }}
-                      className="pt-2 border-t border-slate-800/80 flex items-center gap-2"
+                      className="pt-1.5 border-t border-slate-800/80 flex items-center gap-1.5"
                     >
                       <input
                         type="text"
@@ -2419,13 +2444,13 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
                         autoFocus
                         value={promptPasswordValue}
                         onChange={(e) => setPromptPasswordValue(e.target.value)}
-                        placeholder={isEn ? 'Enter table password...' : 'Введите пароль стола...'}
-                        className="flex-1 h-9 px-2.5 rounded-lg bg-[#0c101b] border border-amber-500/45 outline-none text-xs text-white"
+                        placeholder={isEn ? 'Table password...' : 'Пароль стола...'}
+                        className="flex-1 h-8 px-2.5 rounded-lg bg-[#0c101b] border border-amber-500/45 outline-none text-xs text-white"
                       />
                       <button
                         type="submit"
                         disabled={!promptPasswordValue.trim() || joiningCode !== null}
-                        className="h-9 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
+                        className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold"
                       >
                         {isEn ? 'Enter' : 'ОК'}
                       </button>

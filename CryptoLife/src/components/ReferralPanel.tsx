@@ -37,6 +37,7 @@ interface ReferralPanelProps {
     avatar: string;
     isPlayer: boolean;
     isOnline?: boolean;
+    tag?: string;
   }) => void;
 }
 

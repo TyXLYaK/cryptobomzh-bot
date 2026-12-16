@@ -1903,3 +1903,10 @@ export function interpolateTrackPoint(
     y: Number(pose.y.toFixed(2)),
   };
 }
+
+/** Parses "[RACE_INVITE:CODE]" invite marker in global/clan/DM chat messages. */
+export function parseRaceInviteChatText(text: string): { code: string; body: string } | null {
+  const m = /^\[RACE_INVITE:([A-Z0-9]{4,8})\]\s*(.*)$/s.exec(text.trim());
+  if (!m) return null;
+  return { code: m[1], body: m[2].trim() };
+}

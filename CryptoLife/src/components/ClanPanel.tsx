@@ -112,6 +112,7 @@ interface ClanPanelProps {
     avatar: string;
     isPlayer: boolean;
     isOnline?: boolean;
+    tag?: string;
   }) => void;
   onRespondClanInvite?: (inviteId: string, accept: boolean) => Promise<void> | void;
   onUpdateClanMotto?: (motto: string) => Promise<boolean>;
@@ -1928,6 +1929,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                           nick: m.nick,
                           avatar: m.avatar,
                           isPlayer: m.isPlayer,
+                          ...(state.customSyndicate?.tag ? { tag: state.customSyndicate.tag } : {}),
                           ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
                         })
                       }

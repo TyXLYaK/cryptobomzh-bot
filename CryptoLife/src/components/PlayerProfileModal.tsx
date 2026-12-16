@@ -1,5 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { X, User, Trophy, EyeOff, Calendar, MessageSquare, UserPlus, Gamepad2, Flag, Ban } from 'lucide-react';
+import {
+  X,
+  User,
+  Trophy,
+  EyeOff,
+  Calendar,
+  MessageSquare,
+  UserPlus,
+  UserCheck,
+  UserMinus,
+  Clock,
+  Gamepad2,
+  Flag,
+  Ban,
+} from 'lucide-react';
 import { ACHIEVEMENTS, CARS, HOUSING, I18N } from '../data/gameData';
 import type { Lang } from '../types/game';
 import type { PublicPlayerProfile } from '../utils/api';
@@ -23,6 +37,9 @@ interface PlayerProfileModalProps {
   canInviteToClan?: boolean;
   isBlocked?: boolean;
   onInviteToClan?: (player: { id: string; nick: string }) => void;
+  onAddFriend?: (player: { id: string; nick: string }) => void;
+  onRespondFriend?: (friendshipId: string, accept: boolean, nick?: string) => void;
+  onRemoveFriend?: (friendUserId: string, nick?: string) => void;
   onMessagePlayer?: (player: { id: string; nick: string; avatar: string; tag?: string }) => void;
   onToggleBlock?: (player: { id: string; nick: string }) => void;
   onReportPlayer?: (player: { id: string; nick: string }) => void;
@@ -86,6 +103,9 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   canInviteToClan = false,
   isBlocked = false,
   onInviteToClan,
+  onAddFriend,
+  onRespondFriend,
+  onRemoveFriend,
   onMessagePlayer,
   onToggleBlock,
   onReportPlayer,
@@ -456,21 +476,74 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             <div className="space-y-2">
               {canInviteToClan &&
                 !profile.hidden &&
-                !profile.tag &&
-                !profile.customSyndicate &&
-                onInviteToClan && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onInviteToClan({ id: profile.id, nick: profile.nick });
-                      onClose();
-                    }}
-                    className="w-full min-h-[44px] rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>{isEn ? 'Invite to Clan' : 'Пригласить в клан'}</span>
-                  </button>
-                )}
+                onInviteToClan && (() => {
+                  const targetInClan = Boolean(profile.tag || profile.customSyndicate);
+                  return (
+                    <button
+                      type="button"
+                      disabled={targetInClan}
+                      onClick={() => {
+                        if (targetInClan) return;
+                        onInviteToClan({ id: profile.id, nick: profile.nick });
+                        onClose();
+                      }}
+                      className={`w-full min-h-[44px] rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 transition ${
+                        targetInClan
+                          ? 'bg-slate-800/75 border-slate-700/80 text-slate-500 cursor-not-allowed'
+                          : 'bg-emerald-600/25 hover:bg-emerald-600/35 border-emerald-400/50 text-emerald-100 active:scale-[0.99]'
+                      }`}
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>
+                        {targetInClan
+                          ? isEn
+                            ? 'Invite to Clan (Already in Clan)'
+                            : 'Пригласить в клан (уже в клане)'
+                          : isEn
+                            ? 'Invite to Clan'
+                            : 'Пригласить в клан'}
+                      </span>
+                    </button>
+                  );
+                })()}
+
+              {profile.friendStatus === 'friend' && onRemoveFriend ? (
+                <button
+                  type="button"
+                  onClick={() => onRemoveFriend(profile.id, profile.nick)}
+                  className="w-full min-h-[42px] rounded-xl bg-emerald-500/15 hover:bg-rose-500/15 border border-emerald-400/40 hover:border-rose-400/45 text-emerald-100 hover:text-rose-200 text-xs font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99] group"
+                >
+                  <UserCheck className="w-4 h-4 group-hover:hidden" />
+                  <UserMinus className="w-4 h-4 hidden group-hover:block" />
+                  <span className="group-hover:hidden">{isEn ? 'In Friends' : 'В друзьях'}</span>
+                  <span className="hidden group-hover:inline">
+                    {isEn ? 'Remove Friend' : 'Удалить из друзей'}
+                  </span>
+                </button>
+              ) : profile.friendStatus === 'incoming' && profile.friendshipId && onRespondFriend ? (
+                <button
+                  type="button"
+                  onClick={() => onRespondFriend(profile.friendshipId!, true, profile.nick)}
+                  className="w-full min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>{isEn ? 'Accept Friend Request' : 'Принять в друзья'}</span>
+                </button>
+              ) : profile.friendStatus === 'outgoing' ? (
+                <div className="w-full min-h-[40px] rounded-xl bg-slate-900 border border-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center gap-2">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <span>{isEn ? 'Friend Request Sent' : 'Заявка в друзья отправлена'}</span>
+                </div>
+              ) : onAddFriend ? (
+                <button
+                  type="button"
+                  onClick={() => onAddFriend({ id: profile.id, nick: profile.nick })}
+                  className="w-full min-h-[42px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-xs font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>{isEn ? 'Add Friend' : 'Добавить в друзья'}</span>
+                </button>
+              ) : null}
 
               {onMessagePlayer && (
                 <button

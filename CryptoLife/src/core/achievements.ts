@@ -48,6 +48,7 @@ export function formatRemoteChatMessage(m: RemoteChatMessage): ChatMessage {
     sender: m.sender,
     avatar: m.avatar,
     role: m.role,
+    ...(m.tag ? { tag: m.tag } : {}),
     text: m.text,
     time: `${hh}:${mm}`,
     isSelf: m.isSelf,

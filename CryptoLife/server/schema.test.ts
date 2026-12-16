@@ -1560,6 +1560,79 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(socialSyncSrc.includes('handleClaimClanContract')).toBe(true);
     expect(clanPanelSrc.includes('CLAN_WEEKLY_CONTRACTS')).toBe(true);
   });
+
+  test('friends system, multi-friend room invites, and clickable chat/DM room arrows maintain RU/EU/Client parity', async () => {
+    const [
+      migrationSql,
+      dbSrc,
+      serverSrc,
+      edgeSrc,
+      apiSrc,
+      appSrc,
+      navMenusSrc,
+      modalsSrc,
+      profileModalSrc,
+      socialPanelSrc,
+      friendsTabSrc,
+      inviteModalSrc,
+      mafiaSrc,
+      bsSrc,
+      raceSrc,
+    ] = await Promise.all([
+      readFile(new URL('../supabase/migrations/202612150025_friends.sql', import.meta.url), 'utf8'),
+      readFile(new URL('./db.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/FriendsTab.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/InviteFriendsModal.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/MafiaPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/BattleshipPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/RacePanel.tsx', import.meta.url), 'utf8'),
+    ]);
+
+    // 1. SQL schema parity (Supabase migration + Moscow Postgres)
+    expect(migrationSql.toLowerCase().includes('create table if not exists public.friendships')).toBe(true);
+    expect(migrationSql.includes('friendships_pair_uidx')).toBe(true);
+    expect(dbSrc.toLowerCase().includes('create table if not exists friendships')).toBe(true);
+    expect(dbSrc.includes('friendships_pair_uidx')).toBe(true);
+
+    // 2. RU + EU API endpoints & client wrappers
+    for (const path of ['/api/friends', '/api/friends/search', '/api/friends/request', '/api/friends/respond', '/api/friends/remove', '/api/friends/invite-room']) {
+      expect(serverSrc.includes(path)).toBe(true);
+    }
+    for (const action of ["'friends'", "'friends/search'", "'friends/request'", "'friends/respond'", "'friends/remove'", "'friends/invite-room'"]) {
+      expect(edgeSrc.includes(action)).toBe(true);
+    }
+    expect(serverSrc.includes('tagMap')).toBe(true);
+    expect(edgeSrc.includes('authorTagMap')).toBe(true);
+    expect(apiSrc.includes('export async function fetchFriends')).toBe(true);
+    expect(apiSrc.includes('export async function inviteFriendsToRoomRemote')).toBe(true);
+
+    // 3. UI Friends tab in More menu (not SocialPanel), All/Online subtabs, chat friend action, disabled clan invite
+    expect(appSrc.includes('FriendsTab')).toBe(true);
+    expect(navMenusSrc.includes("onSwitchTab('friends')")).toBe(true);
+    expect(socialPanelSrc.includes('FriendsTab')).toBe(false);
+    expect(socialPanelSrc.includes('friends_list')).toBe(false);
+    expect(friendsTabSrc.includes('searchFriends')).toBe(true);
+    expect(friendsTabSrc.includes('listFilter')).toBe(true);
+    expect(inviteModalSrc.includes('inviteFriendsToRoomRemote')).toBe(true);
+    expect(modalsSrc.includes('parseRaceInviteChatText')).toBe(true);
+    expect(modalsSrc.includes('parseAnyRoomInvite')).toBe(true);
+    expect(modalsSrc.includes('onJoinRaceCodeFromChat')).toBe(true);
+    expect(modalsSrc.includes('ArrowRight')).toBe(true);
+    expect(modalsSrc.includes('targetInClan')).toBe(true);
+    expect(profileModalSrc.includes('targetInClan')).toBe(true);
+    expect(mafiaSrc.includes('InviteFriendsModal')).toBe(true);
+    expect(bsSrc.includes('InviteFriendsModal')).toBe(true);
+    expect(raceSrc.includes('InviteFriendsModal')).toBe(true);
+    expect(raceSrc.includes('[RACE_INVITE:')).toBe(true);
+  });
 });
 
 

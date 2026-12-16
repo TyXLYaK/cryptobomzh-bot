@@ -35,6 +35,7 @@ import {
   fetchCopyTraders,
   fetchDmMessages,
   fetchDmThreads,
+  fetchFriends,
   fetchLeaderboardSnapshot,
   fetchPlayerProfile,
   fetchReferralStatus,
@@ -53,10 +54,13 @@ import {
   leaveClanRemote,
   pingPresence,
   queueSync,
+  removeFriendRemote,
   researchClanRemote,
   respondClanInviteRemote,
+  respondFriendRequestRemote,
   sendChatMessage,
   sendDirectMessage,
+  sendFriendRequestRemote,
   setClanMemberRoleRemote,
   setLocalSaveOwnerUserId,
   setSyncViolationHandler,
@@ -68,6 +72,8 @@ import {
   type SyncViolationInfo,
   type DmPeer,
   type DmThread,
+  type FriendEntry,
+  type FriendRequestEntry,
   type LeaderboardSnapshot,
   type LeaderRow,
   type PublicPlayerProfile,
@@ -81,6 +87,7 @@ import {
   getMaxFocus,
   getMaxStress,
   getPlayerClanRole,
+  getPlayerSyndicateInfo,
   getSeasonClockState,
   hasClan,
 } from '../utils/gameEngine';
@@ -182,6 +189,10 @@ export function useSocialSync({
   const [inspectedProfile, setInspectedProfile] = useState<PublicPlayerProfile | null>(null);
   const [inspectedLoading, setInspectedLoading] = useState(false);
   const [inspectedError, setInspectedError] = useState(false);
+  const [friends, setFriends] = useState<FriendEntry[]>([]);
+  const [incomingFriendRequests, setIncomingFriendRequests] = useState<FriendRequestEntry[]>([]);
+  const [outgoingFriendRequests, setOutgoingFriendRequests] = useState<FriendRequestEntry[]>([]);
+  const [friendsLoading, setFriendsLoading] = useState(false);
 
   const onTelegramBackRef = useRef(onTelegramBack);
   onTelegramBackRef.current = onTelegramBack;
@@ -528,6 +539,9 @@ export function useSocialSync({
     setDmUnreadCount(0);
     setActiveDmPeer(null);
     setDmMessages([]);
+    setFriends([]);
+    setIncomingFriendRequests([]);
+    setOutgoingFriendRequests([]);
   }, []);
 
   const cloudLoadPromiseRef = useRef<Promise<void>>(Promise.resolve());
@@ -1560,8 +1574,155 @@ export function useSocialSync({
     };
   }, [inspectedTarget]);
 
+  const prevIncomingFriendIdsRef = useRef<Set<string> | null>(null);
+  const refreshFriends = useCallback(async (showSpinner = false) => {
+    if (!hasSession()) return;
+    if (showSpinner) setFriendsLoading(true);
+    const snap = await fetchFriends();
+    if (showSpinner) setFriendsLoading(false);
+    if (!snap) return;
+
+    const prevSet = prevIncomingFriendIdsRef.current;
+    if (prevSet !== null) {
+      const newlyArrived = snap.incoming.find((req) => !prevSet.has(req.id));
+      if (newlyArrived) {
+        playSfx('dm_notify');
+        notify(
+          stateRef.current.lang === 'en'
+            ? `🤝 Friend request from ${newlyArrived.nick}`
+            : `🤝 Заявка в друзья от ${newlyArrived.nick}`
+        );
+      }
+    }
+    prevIncomingFriendIdsRef.current = new Set(snap.incoming.map((r) => r.id));
+    setFriends(snap.friends);
+    setIncomingFriendRequests(snap.incoming);
+    setOutgoingFriendRequests(snap.outgoing);
+  }, [notify, playSfx, stateRef]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    const isViewingFriends = state.activeTab === 'friends' || state.activeTab === 'minigames';
+    void refreshFriends(isViewingFriends && friends.length === 0);
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refreshFriends(false);
+    }, isViewingFriends ? 12_000 : 25_000);
+    return () => window.clearInterval(id);
+  }, [sessionReady, state.activeTab, refreshFriends]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSendFriendRequest = useCallback(
+    async (target: { id: string; nick: string }): Promise<boolean> => {
+      if (!hasSession()) return false;
+      const isEn = stateRef.current.lang === 'en';
+      const res = await sendFriendRequestRemote(target.id);
+      if (!res.ok) {
+        playSfx('loss');
+        notify(
+          res.error === 'friends_limit_reached'
+            ? isEn
+              ? 'Friends list limit reached.'
+              : 'Достигнут лимит списка друзей.'
+            : isEn
+              ? 'Could not send friend request.'
+              : 'Не удалось отправить заявку в друзья.'
+        );
+        return false;
+      }
+      playSfx('win');
+      if (res.status === 'accepted') {
+        notify(
+          isEn
+            ? `${target.nick} is now in your friends!`
+            : `${target.nick} теперь у тебя в друзьях!`
+        );
+      } else {
+        notify(
+          isEn
+            ? `Friend request sent to ${target.nick}.`
+            : `Заявка в друзья отправлена: ${target.nick}.`
+        );
+      }
+      setInspectedProfile((prev) =>
+        prev && prev.id === target.id
+          ? {
+              ...prev,
+              friendStatus: res.status === 'accepted' ? 'friend' : 'outgoing',
+              ...(res.friendshipId ? { friendshipId: res.friendshipId } : {}),
+            }
+          : prev
+      );
+      void refreshFriends(false);
+      return true;
+    },
+    [notify, playSfx, refreshFriends, stateRef]
+  );
+
+  const handleRespondFriendRequest = useCallback(
+    async (friendshipId: string, accept: boolean, peerNick?: string): Promise<boolean> => {
+      if (!hasSession()) return false;
+      const isEn = stateRef.current.lang === 'en';
+      const res = await respondFriendRequestRemote(friendshipId, accept);
+      if (!res.ok) {
+        playSfx('loss');
+        notify(isEn ? 'Request is no longer active.' : 'Заявка больше не активна.');
+        void refreshFriends(false);
+        return false;
+      }
+      playSfx(accept ? 'win' : 'toggle');
+      notify(
+        accept
+          ? isEn
+            ? `${peerNick || 'Player'} added to friends!`
+            : `${peerNick || 'Игрок'} добавлен в друзья!`
+          : isEn
+            ? 'Request removed.'
+            : 'Заявка убрана.'
+      );
+      setInspectedProfile((prev) =>
+        prev && prev.friendshipId === friendshipId
+          ? { ...prev, friendStatus: accept ? 'friend' : 'none', friendshipId: accept ? friendshipId : null }
+          : prev
+      );
+      void refreshFriends(false);
+      return true;
+    },
+    [notify, playSfx, refreshFriends, stateRef]
+  );
+
+  const handleRemoveFriend = useCallback(
+    async (friendUserId: string, peerNick?: string): Promise<boolean> => {
+      if (!hasSession()) return false;
+      const isEn = stateRef.current.lang === 'en';
+      const ok = await removeFriendRemote(friendUserId);
+      if (!ok) {
+        playSfx('loss');
+        return false;
+      }
+      playSfx('toggle');
+      notify(
+        isEn
+          ? `${peerNick || 'Player'} removed from friends.`
+          : `${peerNick || 'Игрок'} удалён из друзей.`
+      );
+      setInspectedProfile((prev) =>
+        prev && prev.id === friendUserId ? { ...prev, friendStatus: 'none', friendshipId: null } : prev
+      );
+      void refreshFriends(false);
+      return true;
+    },
+    [notify, playSfx, refreshFriends, stateRef]
+  );
+
   const handleInspectPlayer = useCallback(
-    (player: { id: string; nick: string; avatar: string; isPlayer: boolean; isOnline?: boolean }) => {
+    (player: {
+      id: string;
+      nick: string;
+      avatar: string;
+      isPlayer: boolean;
+      isOnline?: boolean;
+      tag?: string;
+    }) => {
       playSfx('toggle');
       if (player.isPlayer) {
         setProfileOpen(true);
@@ -1571,6 +1732,7 @@ export function useSocialSync({
         id: player.id,
         nick: player.nick,
         avatar: player.avatar,
+        ...(player.tag ? { tag: player.tag } : {}),
         ...(typeof player.isOnline === 'boolean' ? { isOnline: player.isOnline } : {}),
       });
     },
@@ -1727,10 +1889,12 @@ export function useSocialSync({
           : undefined;
       playSfx('chat');
 
+      const curSynTag = getPlayerSyndicateInfo(stateRef.current)?.tag;
       const optimisticMsg: ChatMessage = {
         id: tempId,
         sender: playerName,
         avatar: stateRef.current.avatar,
+        ...(curSynTag ? { tag: curSynTag } : {}),
         ...(role ? { role } : {}),
         text: trimmed,
         time: `${hh}:${mm}`,
@@ -2712,6 +2876,14 @@ export function useSocialSync({
     inspectedProfile,
     inspectedLoading,
     inspectedError,
+    friends,
+    incomingFriendRequests,
+    outgoingFriendRequests,
+    friendsLoading,
+    refreshFriends,
+    handleSendFriendRequest,
+    handleRespondFriendRequest,
+    handleRemoveFriend,
     handleInspectPlayer,
     handleOpenDmWithPeer,
     handleActionOpenProfile,

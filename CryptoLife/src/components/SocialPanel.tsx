@@ -44,7 +44,11 @@ import {
   getSyndicateLeaderboard,
   hasClan,
 } from '../utils/gameEngine';
-import type { LeaderboardSnapshot, LeaderRow, RemoteClan } from '../utils/api';
+import type {
+  LeaderboardSnapshot,
+  LeaderRow,
+  RemoteClan,
+} from '../utils/api';
 import { AvatarDisplay } from './AvatarDisplay';
 import { InfoNotePopover } from './InfoNotePopover';
 
@@ -68,6 +72,7 @@ interface SocialPanelProps {
     avatar: string;
     isPlayer: boolean;
     isOnline?: boolean;
+    tag?: string;
   }) => void;
   onOpenSeasonPass?: () => void;
 }
@@ -328,6 +333,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
             nick: r.nick,
             avatar: r.avatar,
             isPlayer: r.isPlayer,
+            ...(r.tag ? { tag: r.tag } : {}),
             ...(typeof r.isOnline === 'boolean' ? { isOnline: r.isOnline } : {}),
           })
         }
@@ -479,7 +485,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
     <div className="screen-enter space-y-3">
       {/* 3-Tab Segmented Navigation: Рейтинг, Сезон, Медали */}
       <div
-        className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-3 gap-1.5"
+        className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-1.5 grid grid-cols-3 gap-1"
         data-tour="social-tabs"
       >
         <button
@@ -666,6 +672,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
                             nick: r.nick,
                             avatar: r.avatar,
                             isPlayer: r.isPlayer,
+                            ...(r.tag ? { tag: r.tag } : {}),
                             ...(typeof r.isOnline === 'boolean' ? { isOnline: r.isOnline } : {}),
                           })
                         }
