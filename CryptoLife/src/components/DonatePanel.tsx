@@ -4,16 +4,18 @@ import {
   Check,
   Clock,
   Eye,
+  FileText,
   Gift,
   LogIn,
   MessageSquare,
   PlayCircle,
+  RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
   Ticket,
   UserCircle2,
-  Zap,
+  X,
 } from 'lucide-react';
 import { MESSAGE_FRAMES } from '../data/gameData';
 import type { AvatarRarity, DonateTab, GameState } from '../types/game';
@@ -29,6 +31,8 @@ import {
 } from '../core/donate';
 import { AD_REWARD_CONFIG, getSkuRubPrice, getSkuTgStarsPrice } from '../core/promosAndAds';
 import { isRewardedAdsEnabled, type StoreChannel } from '../utils/ads';
+import { openExternalUrl } from '../utils/appUpdate';
+import type { PendingYooKassaPayment } from '../hooks/useBillingActions';
 import {
   formatDurationHhMmSs,
   formatUsd,
@@ -55,12 +59,16 @@ interface DonatePanelProps {
   adBusy: boolean;
   promoBusy: boolean;
   rubPaymentsEnabled: boolean;
+  pendingYookassaPayment?: PendingYooKassaPayment | null;
+  checkingPendingPayment?: boolean;
   sessionReady?: boolean;
   communityUrl?: string;
   onRequestAuth?: () => void;
   onOpenCommunity?: () => void;
   onWatchRewardedAd: () => void;
   onOpenTopUp?: (forSku?: DonateSkuDef | null) => void;
+  onRecheckPendingPayment?: () => void;
+  onDismissPendingPayment?: () => void;
   onRedeemPromo: (code: string) => Promise<boolean>;
   onBuySku: (sku: DonateSkuDef) => void;
   onEquipCosmetic: (cosmeticId: string) => void;
@@ -98,12 +106,16 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
   adBusy,
   promoBusy,
   rubPaymentsEnabled,
+  pendingYookassaPayment = null,
+  checkingPendingPayment = false,
   sessionReady = true,
   communityUrl = '',
   onRequestAuth,
   onOpenCommunity,
   onWatchRewardedAd,
   onOpenTopUp,
+  onRecheckPendingPayment,
+  onDismissPendingPayment,
   onRedeemPromo,
   onBuySku,
   onEquipCosmetic,
@@ -154,8 +166,12 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
     () => DONATE_CATALOG.filter((item) => item.category === 'cosmetics' && Boolean(item.messageFrameId)),
     []
   );
+  const starterPackSku = useMemo(
+    () => DONATE_CATALOG.find((item) => Boolean(item.starterBundle)) || null,
+    []
+  );
   const boostSkus = useMemo(
-    () => DONATE_CATALOG.filter((item) => item.category === 'boosts'),
+    () => DONATE_CATALOG.filter((item) => item.category === 'boosts' && !item.starterBundle),
     []
   );
   const cashSkus = useMemo(
@@ -206,7 +222,7 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
     {
       id: 'boosts',
       label: isEn ? 'Boosts' : 'Бусты',
-      icon: <Zap className="w-3.5 h-3.5 shrink-0" />,
+      icon: <EnergyIcon className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'cash',
@@ -415,6 +431,44 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
           </div>
         )}
 
+        {pendingYookassaPayment && onRecheckPendingPayment && (
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/40 px-2.5 py-2 flex items-center justify-between gap-2 text-xs">
+            <div className="min-w-0">
+              <div className="font-extrabold text-emerald-200 truncate">
+                {isEn
+                  ? `Checking payment: ${pendingYookassaPayment.skuTitleEn}`
+                  : `Ожидаем оплату: ${pendingYookassaPayment.skuTitleRu}`}
+              </div>
+              <div className="text-[10.5px] text-emerald-100/80 truncate">
+                {isEn
+                  ? 'Paid in YooKassa? Tap Check to credit immediately.'
+                  : 'Уже оплатили в ЮKassa? Нажмите «Проверить».'}
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={checkingPendingPayment}
+                onClick={onRecheckPendingPayment}
+                className="min-h-[32px] px-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-[11px] flex items-center gap-1 transition disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingPendingPayment ? 'animate-spin' : ''}`} />
+                <span>{isEn ? 'Check' : 'Проверить'}</span>
+              </button>
+              {onDismissPendingPayment && (
+                <button
+                  type="button"
+                  onClick={onDismissPendingPayment}
+                  aria-label={isEn ? 'Dismiss' : 'Скрыть'}
+                  className="w-7 h-8 rounded-lg bg-slate-900/80 text-slate-400 hover:text-white flex items-center justify-center"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Collapsible Promo Code Input */}
         {promoOpen && (
           <form
@@ -451,6 +505,51 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
           </form>
         )}
       </div>
+
+      {/* One-Time Starter Pack Bundle (Featured until claimed) */}
+      {starterPackSku && !state.donate.starterPackClaimed && (
+        <div className="rounded-2xl bg-gradient-to-r from-amber-950/65 via-[#0c101b] to-emerald-950/55 border border-amber-400/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-[0_8px_24px_rgba(245,158,11,0.12)]">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-base leading-none" aria-hidden="true">{starterPackSku.icon}</span>
+              <span className="text-xs sm:text-sm font-extrabold text-amber-100">
+                {isEn ? starterPackSku.enTitle : starterPackSku.ruTitle}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-[9.5px] font-extrabold uppercase tracking-wide text-amber-200">
+                {isEn ? starterPackSku.enTag : starterPackSku.ruTag}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-snug">
+              {isEn ? starterPackSku.enDesc : starterPackSku.ruDesc}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-num font-bold">
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-300">
+                +$1,000
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200">
+                24h VIP
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200 inline-flex items-center gap-1">
+                <span>24h</span>
+                <EnergyIcon className="w-3 h-3 shrink-0" />
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={busySkuId === starterPackSku.id}
+            onClick={() => onBuySku(starterPackSku)}
+            className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 text-xs font-extrabold font-mono-num shrink-0 transition disabled:opacity-50 whitespace-nowrap"
+          >
+            {busySkuId === starterPackSku.id
+              ? isEn
+                ? 'Processing...'
+                : 'Покупка...'
+              : formatBuyButtonLabel(starterPackSku)}
+          </button>
+        </div>
+      )}
 
       {/* 4-Tab Segmented Switcher */}
       <div
@@ -1034,6 +1133,19 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {!isGooglePlay && (
+        <div className="pt-1 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => void openExternalUrl('https://cryptohobo.ru/offer.html')}
+            className="text-[11px] text-slate-400 hover:text-emerald-300 underline-offset-2 hover:underline inline-flex items-center gap-1 transition"
+          >
+            <FileText className="w-3 h-3" />
+            <span>{isEn ? 'Public Offer & Digital Goods Terms' : 'Публичная оферта и условия покупок'}</span>
+          </button>
         </div>
       )}
     </div>

@@ -283,6 +283,36 @@ export async function createYooKassaPayment(skuId: string): Promise<YooKassaChec
   }
 }
 
+export interface YooKassaCheckResponse {
+  ok: boolean;
+  status?: string;
+  paid?: boolean;
+  credited?: boolean;
+  state?: Record<string, unknown>;
+  starsBalance?: number;
+  error?: string;
+}
+
+/** Verifies a pending YooKassa payment directly via server -> YooKassa API and credits the account idempotently. */
+export async function checkYooKassaPayment(paymentId: string): Promise<YooKassaCheckResponse> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/yookassa/check-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionState.token}`,
+      },
+      body: JSON.stringify({ paymentId }),
+    });
+    const data = (await res.json().catch(() => null)) as YooKassaCheckResponse | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || 'check_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
 export interface PaddleCheckoutResponse {
   ok: boolean;
   transactionId?: string;

@@ -41,9 +41,13 @@ export interface DonateSkuDef {
   /** Soft boosts */
   boostId?: DonateBoostId;
   durationHours?: number;
+  extraBoostId?: DonateBoostId;
+  extraBoostHours?: number;
   /** Cash packs */
   cashAmount?: number;
   bonusPct?: number;
+  /** One-time Starter Pack bundle */
+  starterBundle?: boolean;
   /** Season Pass PRO */
   seasonPass?: boolean;
   /** Stars Top-Up Packs */
@@ -678,6 +682,24 @@ const RAW_DONATE_CATALOG: RawDonateSkuDef[] = [
     enTag: '7d',
     boostId: 'boost_vip_7d',
     durationHours: 168,
+  },
+  {
+    id: 'sku_starter_pack',
+    category: 'boosts',
+    stars: 50,
+    icon: '🎒',
+    ruTitle: 'Стартовый набор',
+    enTitle: 'Starter Bundle',
+    ruDesc: '+$1,000 кэша · VIP-комфорт 24ч · Энерго-резерв 24ч (1 раз на аккаунт).',
+    enDesc: '+$1,000 cash · 24h VIP Comfort · 24h Energy Reserve (once per account).',
+    ruTag: '1 раз',
+    enTag: '1-Time',
+    starterBundle: true,
+    cashAmount: 1000,
+    boostId: 'boost_vip_7d',
+    durationHours: 24,
+    extraBoostId: 'boost_energy_24h',
+    extraBoostHours: 24,
   },
 
   // --- TAB 4: CASH PACKS (Fair-play daily limit) ---

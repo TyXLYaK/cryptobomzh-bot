@@ -25,12 +25,16 @@ import {
   ShieldCheck,
   Bell,
   BellRing,
+  MessageSquare,
+  Shield,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { PriceAlert } from '../utils/priceAlerts';
-import { getFuturesTriggerPrices, resolveChartYBounds } from '../utils/marketChartHelpers';
+import { drawMarketChart, type MarketChartScale } from './market/marketChartDraw';
 import { getGlossaryBody, I18N, NEWS_ITEMS } from '../data/gameData';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CoinIcon } from './CoinIcon';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 import { InfoNotePopover } from './InfoNotePopover';
 import { SwipeSheet } from './SwipeSheet';
 import { CoinPickerSheet } from './market/CoinPickerSheet';
@@ -102,6 +106,7 @@ interface MarketPanelProps {
   onSetChartStyle: (style: ChartStyle) => void;
   onAnalyzeNews: () => void;
   onOpenFutures: (side: 'long' | 'short', margin: number, tpPct: number | null, slPct: number | null) => void;
+  onUpdateFuturesTpSl?: (tpPct: number | null, slPct: number | null, breakeven?: boolean) => void;
   onCloseFutures: () => void;
   onSetLeverage: (lev: number) => void;
   onSpotTrade: (side: SpotSide, qty: number) => void;
@@ -110,7 +115,8 @@ interface MarketPanelProps {
   onOpenOption: (coinId: CoinId, direction: OptionDirection, durationSec: OptionDurationSec, stake: number) => void;
   onSetOptionStake: (stake: number) => void;
   onSetOptionDuration: (dur: OptionDurationSec) => void;
-  onShareTrade: (entry: TradeHistoryEntry) => void;
+  onShareTrade: (entry: TradeHistoryEntry, target?: 'external' | 'global' | 'clan') => void;
+  hasClan?: boolean;
   requestedSpotMode?: { mode: SpotOrderMode; seq: number } | null;
   requestedTpSl?: { open: boolean; seq: number } | null;
   requestedMarketGuide?: { open: boolean; seq: number } | null;
@@ -137,6 +143,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   onSetChartStyle,
   onAnalyzeNews,
   onOpenFutures,
+  onUpdateFuturesTpSl,
   onCloseFutures,
   onSetLeverage,
   onSpotTrade,
@@ -146,6 +153,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   onSetOptionStake,
   onSetOptionDuration,
   onShareTrade,
+  hasClan = false,
   requestedSpotMode,
   requestedTpSl,
   requestedMarketGuide,
@@ -159,7 +167,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const t = I18N[state.lang];
   const whale = getWhaleWaveState(nowMs);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartScaleRef = useRef<{ key: string; min: number; max: number } | null>(null);
+  const chartScaleRef = useRef<MarketChartScale | null>(null);
   const fallbackBucketAnchorsRef = useRef<Record<string, number>>({});
   const prevSignalByTfRef = useRef<
     Record<string, { rsiZone: RsiZone; trendKind: MarketTrendSignalKind }>
@@ -219,6 +227,9 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const [tfLoading, setTfLoading] = useState(false);
   const [showTradeHistory, setShowTradeHistory] = useState(false);
   const [showTpSl, setShowTpSl] = useState(false);
+  const [editPosTpSlOpen, setEditPosTpSlOpen] = useState(false);
+  const [editPosTp, setEditPosTp] = useState('');
+  const [editPosSl, setEditPosSl] = useState('');
   const [futMargin, setFutMargin] = useState<number>(() => Math.min(50, Math.max(0, state.balance)));
   const [tpInput, setTpInput] = useState('');
   const [slInput, setSlInput] = useState('');
@@ -540,367 +551,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !canvas.parentElement) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.parentElement.clientWidth;
-    const h = canvas.parentElement.clientHeight;
-    if (w <= 0 || h <= 0) return;
-    const targetW = Math.floor(w * dpr);
-    const targetH = Math.floor(h * dpr);
-    if (canvas.width !== targetW) canvas.width = targetW;
-    if (canvas.height !== targetH) canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, w, h);
-
-    const series = displayLineSeries.length > 1 ? displayLineSeries : [activeCoin.price * 0.98, activeCoin.price];
-    const candles = state.chartStyle === 'candles' ? displayCandles : [];
-    const emaPeriod =
-      state.chartStyle !== 'candles' && timeframe === '2m' && displayCandles.length >= 15
-        ? Math.max(7, Math.round(7 * (series.length / Math.max(1, indicatorCloses.length))))
-        : 7;
-    const emaPlot = showEma
-      ? computeEma(
-          state.chartStyle === 'candles' ? candles.map((c) => c.close) : series,
-          emaPeriod
-        )
-      : [];
-
-    const refPrices: number[] = [];
-    const activeFutTriggers =
-      state.futuresPos && state.futuresPos.coinId === activeCoin.id
-        ? getFuturesTriggerPrices(state.futuresPos)
-        : null;
-    const isNearPrice = (p: number, maxRatio = 0.22) =>
-      p > 0 && Math.abs(p - activeCoin.price) / Math.max(1e-9, activeCoin.price) <= maxRatio;
-
-    if (state.futuresPos && state.futuresPos.coinId === activeCoin.id) {
-      refPrices.push(state.futuresPos.entryPrice);
-      if (activeFutTriggers?.tpPrice && isNearPrice(activeFutTriggers.tpPrice, 0.25)) {
-        refPrices.push(activeFutTriggers.tpPrice);
-      }
-      if (activeFutTriggers?.slPrice && isNearPrice(activeFutTriggers.slPrice, 0.25)) {
-        refPrices.push(activeFutTriggers.slPrice);
-      }
-      if (activeFutTriggers?.liqPrice && isNearPrice(activeFutTriggers.liqPrice, 0.18)) {
-        refPrices.push(activeFutTriggers.liqPrice);
-      }
-    }
-    if (state.activeOption && state.activeOption.coinId === activeCoin.id) {
-      refPrices.push(state.activeOption.strikePrice);
-    }
-    if (
-      heldQty > 0 &&
-      avgEntry &&
-      avgEntry > 0 &&
-      Math.abs(avgEntry - activeCoin.price) / Math.max(1e-9, activeCoin.price) <= 0.28
-    ) {
-      refPrices.push(avgEntry);
-    }
-    activeCoinLimits.forEach((o) => refPrices.push(o.targetPrice));
-    const activeCoinAlerts = priceAlerts.filter((a) => a.coinId === activeCoin.id);
-    activeCoinAlerts.forEach((al) => {
-      if (isNearPrice(al.targetPrice, 0.2)) refPrices.push(al.targetPrice);
-    });
-
-    let rawMin = Number.POSITIVE_INFINITY;
-    let rawMax = Number.NEGATIVE_INFINITY;
-    if (state.chartStyle === 'candles' && candles.length > 0) {
-      for (let i = 0; i < candles.length; i++) {
-        if (candles[i].low < rawMin) rawMin = candles[i].low;
-        if (candles[i].high > rawMax) rawMax = candles[i].high;
-      }
-    } else {
-      for (let i = 0; i < series.length; i++) {
-        if (series[i] < rawMin) rawMin = series[i];
-        if (series[i] > rawMax) rawMax = series[i];
-      }
-    }
-    for (let i = 0; i < emaPlot.length; i++) {
-      if (emaPlot[i] < rawMin) rawMin = emaPlot[i];
-      if (emaPlot[i] > rawMax) rawMax = emaPlot[i];
-    }
-    for (let i = 0; i < refPrices.length; i++) {
-      if (refPrices[i] < rawMin) rawMin = refPrices[i];
-      if (refPrices[i] > rawMax) rawMax = refPrices[i];
-    }
-    if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) {
-      rawMin = activeCoin.price * 0.98;
-      rawMax = activeCoin.price * 1.02;
-    }
-    const rawSpan = Math.max(0, rawMax - rawMin);
-    const mid = (rawMax + rawMin) / 2 || activeCoin.price;
-
-    // Keep a modest floor scaled to PRICE_STEP_SCALE so live candles and line charts
-    // fill the plot comfortably with readable bodies and wicks instead of flattening out.
-    const minFloorSpan = Math.max(
-      mid * Math.max(0.0008, activeCoin.vol * 0.09),
-      activeCoin.price < 0.001 ? 0.000001 : activeCoin.price < 0.01 ? 0.000005 : 0.00005
-    );
-    const paddedSpan = Math.max(rawSpan, minFloorSpan) * 1.16;
-    const targetMin = mid - paddedSpan / 2;
-    const targetMax = mid + paddedSpan / 2;
-
-    // Snap immediately on timeframe/coin/data-source switches (prevents 10s slow expansion when
-    // real 15m/1h/4h candles replace fallback), and damp gently only on live 2m ticks.
-    const dataSourceTag = timeframe === '2m' ? '2m' : cachedTfEntry ? 'srv' : 'fb';
-    const scaleKey = `${activeCoin.id}:${state.chartStyle}:${timeframe}:${dataSourceTag}`;
-    const nextScale = resolveChartYBounds({
-      scaleKey,
-      timeframe,
-      rawMin,
-      rawMax,
-      targetMin,
-      targetMax,
-      prevScale: chartScaleRef.current,
-    });
-    chartScaleRef.current = nextScale;
-    const viewMin = nextScale.min;
-    const viewMax = nextScale.max;
-
-    const span = Math.max(viewMax - viewMin, minFloorSpan);
-
-    const padX = 10;
-    const padY = h < 175 ? 12 : 16;
-    const plotW = Math.max(10, w - padX * 2);
-    const plotH = Math.max(10, h - padY * 2);
-    const toY = (val: number) => padY + (1 - (val - viewMin) / span) * plotH;
-
-    // Subtle grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
-    ctx.lineWidth = 1;
-    for (let i = 1; i <= 3; i++) {
-      const y = (h / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-
-    if (state.chartStyle === 'candles') {
-      const slotCount = Math.max(16, candles.length);
-      const stepW = plotW / slotCount;
-      const bodyW = Math.max(5, Math.min(14, stepW * 0.66));
-      const startOffset = (slotCount - candles.length) * stepW;
-
-      candles.forEach((cd, idx) => {
-        const cx = Math.round(padX + startOffset + idx * stepW + stepW / 2) + 0.5;
-        const up = cd.close >= cd.open;
-        const color = up ? '#34d399' : '#fb7185';
-        const yHigh = toY(cd.high);
-        const yLow = toY(cd.low);
-        const yOpen = toY(cd.open);
-        const yClose = toY(cd.close);
-        const top = Math.min(yOpen, yClose);
-        const bodyH = Math.max(2.5, Math.abs(yClose - yOpen));
-
-        if (cd.isLive) {
-          ctx.fillStyle = up ? 'rgba(52, 211, 153, 0.12)' : 'rgba(251, 113, 133, 0.12)';
-          ctx.fillRect(cx - stepW * 0.45, padY - 4, stepW * 0.9, plotH + 8);
-        }
-
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(cx, yHigh);
-        ctx.lineTo(cx, yLow);
-        ctx.stroke();
-
-        ctx.fillStyle = color;
-        ctx.fillRect(cx - bodyW / 2, top, bodyW, bodyH);
-      });
-
-      if (showEma && emaPlot.length > 1) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
-        ctx.lineWidth = 1.6;
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        emaPlot.forEach((val, idx) => {
-          const cx = padX + startOffset + idx * stepW + stepW / 2;
-          const cy = toY(val);
-          if (idx === 0) ctx.moveTo(cx, cy);
-          else ctx.lineTo(cx, cy);
-        });
-        ctx.stroke();
-        ctx.restore();
-      }
-    } else {
-      const isUp = series[series.length - 1] >= series[0];
-      const strokeColor = isUp ? '#34d399' : '#fb7185';
-      const pts = series.map((val, idx) => ({
-        x: padX + (idx / (series.length - 1)) * plotW,
-        y: toY(val),
-      }));
-
-      const grad = ctx.createLinearGradient(0, padY, 0, h);
-      grad.addColorStop(0, isUp ? 'rgba(52, 211, 153, 0.26)' : 'rgba(251, 113, 133, 0.26)');
-      grad.addColorStop(1, 'rgba(7, 10, 18, 0)');
-
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, h);
-      pts.forEach((p) => ctx.lineTo(p.x, p.y));
-      ctx.lineTo(pts[pts.length - 1].x, h);
-      ctx.closePath();
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      ctx.beginPath();
-      pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-
-      if (showEma && emaPlot.length > 1) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.88)';
-        ctx.lineWidth = 1.6;
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        emaPlot.forEach((val, idx) => {
-          const x = padX + (idx / (emaPlot.length - 1)) * plotW;
-          const y = toY(val);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      const last = pts[pts.length - 1];
-      ctx.beginPath();
-      ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = strokeColor;
-      ctx.fill();
-    }
-
-    // Reference lines: Spot Avg Entry, Futures Entry, Limit Orders & Option Strike
-    const drawRefLine = (price: number, color: string, label: string, rightAlign = false) => {
-      const y = Math.max(padY + 6, Math.min(h - padY - 6, toY(price)));
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.moveTo(padX, y);
-      ctx.lineTo(w - padX, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.font = '600 10px "JetBrains Mono", monospace';
-      ctx.fillStyle = color;
-      const textX = rightAlign
-        ? Math.max(padX + 4, w - padX - ctx.measureText(label).width - 4)
-        : padX + 4;
-      ctx.fillText(label, textX, Math.max(12, y - 4));
-      ctx.restore();
-    };
-
-    if (heldQty > 0 && avgEntry && avgEntry > 0) {
-      const breakeven = (avgEntry * (1 + spotFeeRate)) / Math.max(0.0001, 1 - spotFeeRate);
-      const entryColor =
-        activeCoin.price >= breakeven
-          ? '#34d399'
-          : activeCoin.price >= avgEntry
-            ? '#38bdf8'
-            : '#fb7185';
-      const entryTag = `${state.lang === 'en' ? 'AVG' : 'ВХОД'} ${formatUsdUnit(avgEntry)}`;
-      drawRefLine(avgEntry, entryColor, entryTag, false);
-    }
-
-    if (state.futuresPos && state.futuresPos.coinId === activeCoin.id) {
-      drawRefLine(
-        state.futuresPos.entryPrice,
-        '#818cf8',
-        `${state.futuresPos.side.toUpperCase()} ${formatUsdUnit(state.futuresPos.entryPrice)}`,
-        Boolean(heldQty > 0 && avgEntry)
-      );
-      if (activeFutTriggers?.tpPrice) {
-        drawRefLine(
-          activeFutTriggers.tpPrice,
-          '#34d399',
-          `TP +${state.futuresPos.tpPct}% ${formatUsdUnit(activeFutTriggers.tpPrice)}`,
-          true
-        );
-      }
-      if (activeFutTriggers?.slPrice) {
-        drawRefLine(
-          activeFutTriggers.slPrice,
-          '#fb923c',
-          `SL -${state.futuresPos.slPct}% ${formatUsdUnit(activeFutTriggers.slPrice)}`,
-          true
-        );
-      }
-      if (activeFutTriggers?.liqPrice) {
-        drawRefLine(
-          activeFutTriggers.liqPrice,
-          '#f43f5e',
-          `LIQ ${formatUsdUnit(activeFutTriggers.liqPrice)}`,
-          false
-        );
-      }
-    }
-    activeCoinLimits.slice(0, 3).forEach((ord) => {
-      drawRefLine(
-        ord.targetPrice,
-        ord.side === 'buy' ? '#34d399' : '#fbbf24',
-        `${ord.side === 'buy' ? 'BUY' : 'SELL'} ${formatUsdUnit(ord.targetPrice)}`
-      );
-    });
-    activeCoinAlerts.slice(0, 3).forEach((al) => {
-      drawRefLine(
-        al.targetPrice,
-        '#facc15',
-        `${al.direction === 'above' ? '▲' : '▼'} ALERT ${formatUsdUnit(al.targetPrice)}`,
-        true
-      );
-    });
-    if (state.activeOption && state.activeOption.coinId === activeCoin.id) {
-      const opt = state.activeOption;
-      const winning =
-        opt.direction === 'up'
-          ? activeCoin.price > opt.strikePrice
-          : activeCoin.price < opt.strikePrice;
-      const color =
-        activeCoin.price === opt.strikePrice
-          ? '#fbbf24'
-          : winning
-            ? '#34d399'
-            : '#fb7185';
-      const arrow = opt.direction === 'up' ? '▲' : '▼';
-      drawRefLine(opt.strikePrice, color, `${arrow} STRIKE ${formatUsdUnit(opt.strikePrice)}`);
-    }
-
-    // Current price dashed line
-    const curY = toY(activeCoin.price);
-    ctx.save();
-    ctx.setLineDash([2, 4]);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padX, curY);
-    ctx.lineTo(w - padX, curY);
-    ctx.stroke();
-    ctx.restore();
-
-    // True visible High / Low bounds text + optional EMA7 tag + accurate timeframe span label
-    ctx.font = '600 11px "JetBrains Mono", monospace';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
-    ctx.fillText(`H ${formatUsdUnit(rawMax)}`, padX, 13);
-    ctx.fillText(`L ${formatUsdUnit(rawMin)}`, padX, h - 6);
-    if (showEma && emaPlot.length > 0) {
-      ctx.font = '600 10px "JetBrains Mono", monospace';
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.9)';
-      const emaTag = `EMA7 ${formatUsdUnit(emaPlot[emaPlot.length - 1])}`;
-      const tw = ctx.measureText(emaTag).width;
-      ctx.fillText(emaTag, Math.max(padX + 95, w - padX - tw), 13);
-    }
-    ctx.font = '600 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.62)';
+    if (!canvas) return;
     const tfSpanTag =
       state.lang === 'en'
         ? timeframe === '2m'
@@ -917,93 +568,29 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             : timeframe === '1h'
               ? '1ч · 2.5м/св'
               : '4ч · 10м/св';
-    const tfTw = ctx.measureText(tfSpanTag).width;
-    ctx.fillText(tfSpanTag, Math.max(padX + 95, w - padX - tfTw), h - 6);
-
-    // Interactive touch/mouse crosshair inspection overlay
-    if (inspectNormX !== null && Number.isFinite(inspectNormX)) {
-      const clampedX = Math.max(padX, Math.min(w - padX, inspectNormX * w));
-      let snapX = clampedX;
-      let snapPrice = activeCoin.price;
-      let badgeLine1 = formatUsdUnit(activeCoin.price);
-      let badgeLine2 = '';
-
-      if (state.chartStyle === 'candles' && candles.length > 0) {
-        const slotCount = Math.max(16, candles.length);
-        const stepW = plotW / slotCount;
-        const startOffset = (slotCount - candles.length) * stepW;
-        const rawIdx = Math.round((clampedX - padX - startOffset - stepW / 2) / stepW);
-        const idx = Math.max(0, Math.min(candles.length - 1, rawIdx));
-        const cd = candles[idx];
-        snapX = padX + startOffset + idx * stepW + stepW / 2;
-        snapPrice = cd.close;
-        const cdDelta = cd.open > 0 ? ((cd.close - cd.open) / cd.open) * 100 : 0;
-        badgeLine1 = `${formatUsdUnit(cd.close)} (${cdDelta >= 0 ? '+' : ''}${cdDelta.toFixed(2)}%)`;
-        badgeLine2 = `H ${formatUsdUnit(cd.high)} · L ${formatUsdUnit(cd.low)}`;
-      } else if (series.length > 1) {
-        const rawIdx = Math.round(((clampedX - padX) / plotW) * (series.length - 1));
-        const idx = Math.max(0, Math.min(series.length - 1, rawIdx));
-        snapX = padX + (idx / (series.length - 1)) * plotW;
-        snapPrice = series[idx];
-        const diffFromNow =
-          snapPrice > 0 ? ((activeCoin.price - snapPrice) / snapPrice) * 100 : 0;
-        badgeLine1 = formatUsdUnit(snapPrice);
-        badgeLine2 =
-          state.lang === 'en'
-            ? `vs now ${diffFromNow >= 0 ? '+' : ''}${diffFromNow.toFixed(2)}%`
-            : `к тек. ${diffFromNow >= 0 ? '+' : ''}${diffFromNow.toFixed(2)}%`;
-      }
-
-      const snapY = Math.max(padY, Math.min(h - padY, toY(snapPrice)));
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(snapX, padY - 4);
-      ctx.lineTo(snapX, h - padY + 4);
-      ctx.moveTo(padX, snapY);
-      ctx.lineTo(w - padX, snapY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.beginPath();
-      ctx.arc(snapX, snapY, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fill();
-      ctx.strokeStyle = '#070a12';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.font = '700 10px "JetBrains Mono", monospace';
-      const w1 = ctx.measureText(badgeLine1).width;
-      ctx.font = '600 9.5px "JetBrains Mono", monospace';
-      const w2 = badgeLine2 ? ctx.measureText(badgeLine2).width : 0;
-      const boxW = Math.max(w1, w2) + 14;
-      const boxH = badgeLine2 ? 30 : 18;
-      const boxX = snapX + 10 + boxW <= w - 4 ? snapX + 10 : Math.max(4, snapX - 10 - boxW);
-      const boxY = Math.max(4, Math.min(h - boxH - 4, snapY - boxH / 2));
-
-      ctx.fillStyle = 'rgba(7, 10, 18, 0.94)';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(boxX, boxY, boxW, boxH, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.font = '700 10px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillText(badgeLine1, boxX + 7, boxY + 12);
-      if (badgeLine2) {
-        ctx.font = '600 9.5px "JetBrains Mono", monospace';
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText(badgeLine2, boxX + 7, boxY + 24);
-      }
-      ctx.restore();
-    }
-
-    ctx.restore();
+    chartScaleRef.current = drawMarketChart({
+      canvas,
+      activeCoin,
+      displayCandles,
+      displayLineSeries,
+      indicatorClosesLength: indicatorCloses.length,
+      showEma,
+      timeframe,
+      chartStyle: state.chartStyle,
+      lang: state.lang,
+      futuresPos: state.futuresPos,
+      activeOption: state.activeOption,
+      activeCoinLimits,
+      priceAlerts,
+      heldQty,
+      avgEntry,
+      spotFeeRate,
+      inspectNormX,
+      hasCachedServerCandles: Boolean(cachedTfEntry),
+      prevScale: chartScaleRef.current,
+      avgEntryTagPrefix: state.lang === 'en' ? 'AVG' : 'ВХОД',
+      tfSpanTag,
+    });
   }, [
     activeCoin,
     displayCandles,
@@ -2294,39 +1881,146 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             {activePos ? (
               <div
                 data-tour="market-futures-cta"
-                className="rounded-xl bg-[#070a12] border border-indigo-500/40 px-2.5 py-1.5 flex items-center justify-between gap-2"
+                className="rounded-xl bg-[#070a12] border border-indigo-500/40 px-2.5 py-2 space-y-2"
               >
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">
-                    {activePos.side === 'long' ? '🟢 LONG' : '🔴 SHORT'} {activePos.coinId} x{activePos.leverage}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          activePos.side === 'long' ? 'bg-emerald-400' : 'bg-rose-400'
+                        }`}
+                      />
+                      <span>
+                        {activePos.side === 'long' ? 'LONG' : 'SHORT'} {activePos.coinId} x{activePos.leverage}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-mono-num truncate">
+                      ${activePos.margin} · @{formatUsdUnit(activePos.entryPrice)}
+                      {activePos.tpPct ? ` · TP +${activePos.tpPct}%` : ''}
+                      {activePos.slPct !== null && activePos.slPct !== undefined
+                        ? activePos.slPct <= 0
+                          ? ` · SL B/E +${Math.abs(activePos.slPct)}%`
+                          : ` · SL -${activePos.slPct}%`
+                        : ''}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-400 font-mono-num truncate">
-                    ${activePos.margin} · @{formatUsdUnit(activePos.entryPrice)}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div
+                      className={`text-right font-mono-num text-xs font-bold leading-tight ${
+                        activePosPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      <div>
+                        {activePosPnl >= 0 ? '+' : ''}
+                        {formatUsd(activePosPnl)}
+                      </div>
+                      <div className="text-[10px]">
+                        ({activePosRoe >= 0 ? '+' : ''}
+                        {activePosRoe.toFixed(1)}%)
+                      </div>
+                    </div>
+                    {onUpdateFuturesTpSl && (
+                      <>
+                        {activePosRoe >= 2 && (activePos.slPct === null || activePos.slPct > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx?.('click');
+                              onUpdateFuturesTpSl(activePos.tpPct ?? null, -0.5, true);
+                            }}
+                            title={
+                              state.lang === 'en'
+                                ? 'Lock SL in breakeven (+0.5% ROE net of fees)'
+                                : 'Перенести SL в безубыток (+0.5% ROE)'
+                            }
+                            className="h-8 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-extrabold whitespace-nowrap flex items-center gap-1"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                            <span>B/E</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx?.('toggle');
+                            setEditPosTp(activePos.tpPct ? String(activePos.tpPct) : '');
+                            setEditPosSl(
+                              activePos.slPct !== null && activePos.slPct > 0
+                                ? String(activePos.slPct)
+                                : ''
+                            );
+                            setEditPosTpSlOpen((v) => !v);
+                          }}
+                          title={state.lang === 'en' ? 'Edit TP / SL' : 'Изменить TP / SL'}
+                          className={`h-8 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
+                            editPosTpSlOpen
+                              ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-100'
+                              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          <SlidersHorizontal className="w-3 h-3" />
+                          <span>TP/SL</span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onCloseFutures}
+                      className="h-8 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold whitespace-nowrap"
+                    >
+                      {state.lang === 'en' ? 'Close' : 'Закрыть'}
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <div
-                    className={`text-right font-mono-num text-xs font-bold leading-tight ${
-                      activePosPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    <div>
-                      {activePosPnl >= 0 ? '+' : ''}
-                      {formatUsd(activePosPnl)}
+
+                {onUpdateFuturesTpSl && editPosTpSlOpen && (
+                  <div className="pt-1.5 border-t border-slate-800/80 grid grid-cols-12 gap-1.5 items-center">
+                    <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 h-8">
+                      <span className="text-[10px] font-bold text-emerald-400 shrink-0">TP%</span>
+                      <input
+                        type="number"
+                        min={5}
+                        max={5000}
+                        placeholder="+25"
+                        value={editPosTp}
+                        onChange={(e) => setEditPosTp(e.target.value)}
+                        className="w-full bg-transparent text-xs font-bold text-emerald-300 focus:outline-none font-mono-num"
+                      />
                     </div>
-                    <div className="text-[10px]">
-                      ({activePosRoe >= 0 ? '+' : ''}
-                      {activePosRoe.toFixed(1)}%)
+                    <div className="col-span-4 flex items-center gap-1 rounded-lg bg-[#0c101b] border border-slate-700/90 px-2 h-8">
+                      <span className="text-[10px] font-bold text-rose-400 shrink-0">SL%</span>
+                      <input
+                        type="number"
+                        min={5}
+                        max={95}
+                        placeholder="-35"
+                        value={editPosSl}
+                        onChange={(e) => setEditPosSl(e.target.value)}
+                        className="w-full bg-transparent text-xs font-bold text-rose-300 focus:outline-none font-mono-num"
+                      />
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tpNum = Number(editPosTp) > 0 ? Number(editPosTp) : null;
+                        const slNum =
+                          editPosSl.trim() === ''
+                            ? activePos.slPct !== null && activePos.slPct <= 0
+                              ? activePos.slPct
+                              : null
+                            : Number(editPosSl) > 0
+                              ? Number(editPosSl)
+                              : null;
+                        onUpdateFuturesTpSl(tpNum, slNum, false);
+                        setEditPosTpSlOpen(false);
+                      }}
+                      className="col-span-4 h-8 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-extrabold whitespace-nowrap transition"
+                    >
+                      {state.lang === 'en' ? 'Save' : 'Сохранить'}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onCloseFutures}
-                    className="h-8 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold whitespace-nowrap"
-                  >
-                    {state.lang === 'en' ? 'Close' : 'Закрыть'}
-                  </button>
-                </div>
+                )}
               </div>
             ) : (
               <div className="space-y-1" data-tour="market-futures-cta">
@@ -2363,9 +2057,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                             </span>
                           )}
                         </span>
-                        <span className="shrink-0 flex items-center gap-1 whitespace-nowrap">
-                          <span className="text-emerald-300 font-bold">⚡-{futFocusCost}</span>
-                          <span className="text-sky-300 font-bold">🧠-{m.getFuturesOpenStress(state.leverage)}</span>
+                        <span className="shrink-0 flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
+                            <EnergyIcon className="w-3 h-3 shrink-0" />
+                            <span>-{futFocusCost}</span>
+                          </span>
+                          <span className="text-sky-300 font-bold inline-flex items-center gap-0.5">
+                            <MentalIcon className="w-3 h-3 shrink-0" />
+                            <span>-{m.getFuturesOpenStress(state.leverage)}</span>
+                          </span>
                         </span>
                       </div>
 
@@ -2710,11 +2410,17 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         <strong className="text-emerald-300">{formatUsd(estPayout)}</strong>{' '}
                         <span className="text-emerald-400">(+{formatUsd(estProfit)})</span>
                       </span>
-                      <span className="shrink-0 flex items-center gap-1 font-mono-num whitespace-nowrap">
+                      <span className="shrink-0 flex items-center gap-1.5 font-mono-num whitespace-nowrap">
                         <span>{state.lang === 'en' ? 'Cap' : 'Лим.'} ${optHardCap}</span>
                         <span className="text-slate-600">·</span>
-                        <span className="text-emerald-300 font-bold">⚡-{optFocusCost}</span>
-                        <span className="text-sky-300 font-bold">🧠-{optStressGain}</span>
+                        <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
+                          <EnergyIcon className="w-3 h-3 shrink-0" />
+                          <span>-{optFocusCost}</span>
+                        </span>
+                        <span className="text-sky-300 font-bold inline-flex items-center gap-0.5">
+                          <MentalIcon className="w-3 h-3 shrink-0" />
+                          <span>-{optStressGain}</span>
+                        </span>
                       </span>
                     </div>
 
@@ -3026,9 +2732,15 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                           </span>
                         </span>
                         {spotSide === 'buy' ? (
-                          <span className="text-sky-300 font-bold shrink-0">
-                            {state.lang === 'en' ? 'B/E' : 'В плюс'} {formatUsdUnit(breakevenPrice)}
-                            {spotFocusCost > 0 ? ` · ⚡-${spotFocusCost}` : ''}
+                          <span className="text-sky-300 font-bold shrink-0 inline-flex items-center gap-1 whitespace-nowrap">
+                            <span>{state.lang === 'en' ? 'B/E' : 'В плюс'} {formatUsdUnit(breakevenPrice)}</span>
+                            {spotFocusCost > 0 && (
+                              <span className="text-emerald-300 inline-flex items-center gap-0.5">
+                                <span>·</span>
+                                <EnergyIcon className="w-3 h-3 shrink-0" />
+                                <span>-{spotFocusCost}</span>
+                              </span>
+                            )}
                           </span>
                         ) : estPnl !== null ? (
                           <span
@@ -3049,12 +2761,20 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                             {formatCoinQty(maxSpotQty, activeCoin.id)} {activeCoin.name}
                           </strong>
                         </span>
-                        <span className="shrink-0">
-                          {(spotFeeRate * 100).toFixed(2)}%
-                          {effectiveSpotMode === 'market' && totalMarketSlip > 0
-                            ? ` +${(totalMarketSlip * 100).toFixed(2)}%`
-                            : ''}
-                          {spotFocusCost > 0 ? ` · ⚡-${spotFocusCost}` : ''}
+                        <span className="shrink-0 inline-flex items-center gap-1 whitespace-nowrap">
+                          <span>
+                            {(spotFeeRate * 100).toFixed(2)}%
+                            {effectiveSpotMode === 'market' && totalMarketSlip > 0
+                              ? ` +${(totalMarketSlip * 100).toFixed(2)}%`
+                              : ''}
+                          </span>
+                          {spotFocusCost > 0 && (
+                            <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
+                              <span>·</span>
+                              <EnergyIcon className="w-3 h-3 shrink-0" />
+                              <span>-{spotFocusCost}</span>
+                            </span>
+                          )}
                         </span>
                       </>
                     )}
@@ -3455,18 +3175,38 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                               <span className="text-slate-400">{formatUsd(entry.qty * entry.price)}</span>
                             )}
                             {hasPnl && (
-                              <button
-                                type="button"
-                                onClick={() => onShareTrade(entry)}
-                                title={t.shareBtn}
-                                className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
-                                  isProfit
-                                    ? 'bg-indigo-600/20 hover:bg-indigo-600/35 border-indigo-400/40 text-indigo-200'
-                                    : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-200'
-                                }`}
-                              >
-                                <Share2 className="w-3.5 h-3.5" />
-                              </button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onShareTrade(entry, 'global')}
+                                  title={state.lang === 'en' ? 'Post to Global Chat' : 'Отправить в общий чат'}
+                                  className="w-7 h-7 rounded-lg border bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/40 text-sky-200 flex items-center justify-center transition"
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5" />
+                                </button>
+                                {hasClan && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onShareTrade(entry, 'clan')}
+                                    title={state.lang === 'en' ? 'Post to Clan Chat' : 'Отправить в чат клана'}
+                                    className="w-7 h-7 rounded-lg border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 flex items-center justify-center transition"
+                                  >
+                                    <Shield className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onShareTrade(entry, 'external')}
+                                  title={t.shareBtn}
+                                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${
+                                    isProfit
+                                      ? 'bg-indigo-600/20 hover:bg-indigo-600/35 border-indigo-400/40 text-indigo-200'
+                                      : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-200'
+                                  }`}
+                                >
+                                  <Share2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             )}
                           </div>
                         </div>

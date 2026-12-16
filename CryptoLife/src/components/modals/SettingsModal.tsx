@@ -41,7 +41,7 @@ import {
   probeTelegramServerProgress,
   type ServerRegion,
 } from '../../utils/api';
-import { isNativeApp } from '../../utils/appUpdate';
+import { isNativeApp, openExternalUrl } from '../../utils/appUpdate';
 import type { BlockedPlayerEntry } from '../../utils/moderation';
 import { soundFx } from '../../utils/soundFx';
 import { getStoreDisplayName, isStoreReviewConfigured } from '../../utils/storeReview';
@@ -1033,6 +1033,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => void openExternalUrl('https://cryptohobo.ru/offer.html')}
+                    className="w-full h-10 px-3 rounded-xl bg-[#080b14] hover:bg-slate-900 border border-slate-800 hover:border-sky-400/50 flex items-center justify-between gap-2 text-xs font-bold text-slate-200 transition active:scale-[0.99]"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <span className="truncate">
+                        {en ? 'Public Offer & Digital Goods Terms' : 'Публичная оферта (покупки)'}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                  </button>
 
                   {onRateApp && isStoreReviewConfigured() && (
                     <button

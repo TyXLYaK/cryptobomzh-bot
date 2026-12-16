@@ -1561,7 +1561,45 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(raceSrc.includes('InviteFriendsModal')).toBe(true);
     expect(raceSrc.includes('[RACE_INVITE:')).toBe(true);
   });
+
+  test('YooKassa public offer, NPD receipt gate, check-payment recovery, live futures TP/SL, and Starter Pack stay in parity', async () => {
+    const [offerHtml, serverIdxSrc, extraSrc, apiSrc, billingHookSrc, activeStripSrc, marketSrc, appSrc, donateCore] =
+      await Promise.all([
+        readFile(new URL('../public/offer.html', import.meta.url), 'utf8'),
+        readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+        readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+        readAllApiSources(),
+        readFile(new URL('../src/hooks/useBillingActions.ts', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/ActiveFuturesStrip.tsx', import.meta.url), 'utf8'),
+        readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
+        readAllAppSources(),
+        import('../src/core/donate'),
+      ]);
+
+    // 1. Public offer & NPD / 54-FZ receipt env gate
+    expect(offerHtml.includes('CryptoHobo')).toBe(true);
+    expect(offerHtml.includes('самозанятый')).toBe(true);
+    expect(serverIdxSrc.includes("path === '/offer'")).toBe(true);
+    expect(serverIdxSrc.includes("path === '/offer.html'")).toBe(true);
+    expect(serverIdxSrc.includes("path === '/api/offer'")).toBe(true);
+
+    // 2. YooKassa check-payment endpoint, idempotent credit helper, and client pending recovery
+    expect(extraSrc.includes("path === '/api/yookassa/check-payment'")).toBe(true);
+    expect(extraSrc.includes('verifyAndCreditYooKassaPayment')).toBe(true);
+    expect(extraSrc.includes('YOOKASSA_RECEIPT_ENABLED')).toBe(true);
+    expect(apiSrc.includes('export async function checkYooKassaPayment')).toBe(true);
+    expect(billingHookSrc.includes('cb_pending_yookassa_v1')).toBe(true);
+
+    // 3. Live futures TP/SL + Breakeven + Trade sharing + Starter Pack SKU
+    expect(activeStripSrc.includes('onBreakevenFutures')).toBe(true);
+    expect(marketSrc.includes('onUpdateFuturesTpSl')).toBe(true);
+    expect(marketSrc.includes("onShareTrade(entry, 'global')")).toBe(true);
+    expect(marketSrc.includes("onShareTrade(entry, 'clan')")).toBe(true);
+    expect(appSrc.includes("type: 'updateFuturesTpSl'")).toBe(true);
+    expect(donateCore.getDonateSku('sku_starter_pack')?.id).toBe('sku_starter_pack');
+  });
 });
+
 
 
 

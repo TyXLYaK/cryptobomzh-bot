@@ -1927,5 +1927,91 @@ describe('Stars top-up SKUs & wallet credit', () => {
     expect(dup.ok).toBe(false);
     expect(dup.state.donate.starsBalance).toBe(125);
   });
+
+  test('Starter Pack grants cash, 24h VIP + 24h Energy Reserve once per account', () => {
+    const coins = createInitialCoins();
+    const nowMs = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const base = { ...createInitialState(), balance: 100 };
+
+    const first = applyCommand(
+      base,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_starter_pack',
+        chargeId: 'chg_starter_1',
+        nowMs,
+      },
+      { coins }
+    );
+    expect(first.ok).toBe(true);
+    expect(first.state.balance).toBe(1100);
+    expect(first.state.donate.starterPackClaimed).toBe(true);
+    expect(first.state.donate.activeBoosts['boost_vip_7d']).toBe(nowMs + 24 * 3600 * 1000);
+    expect(first.state.donate.activeBoosts['boost_energy_24h']).toBe(nowMs + 24 * 3600 * 1000);
+
+    // Must reject a second claim even with a different chargeId
+    const second = applyCommand(
+      first.state,
+      {
+        type: 'applyVerifiedStarPurchase',
+        skuId: 'sku_starter_pack',
+        chargeId: 'chg_starter_2',
+        nowMs: nowMs + 10_000,
+      },
+      { coins }
+    );
+    expect(second.ok).toBe(false);
+    expect(second.error).toBe('already');
+  });
 });
+
+describe('live futures TP/SL edit & 1-tap Breakeven lock', () => {
+  test('updates TP/SL live, guards Breakeven when ROE < +2%, and preserves negative SL across hydrateState', () => {
+    const coins = createInitialCoins();
+    const btc = coins.find((c) => c.id === 'BTC')!;
+    const base = { ...createInitialState(), balance: 500, focus: 100, selectedCoin: 'BTC' as const };
+
+    const opened = applyCommand(
+      base,
+      { type: 'openFutures', side: 'long', margin: 100, leverage: 10, tpPct: 25, slPct: 15 },
+      { coins }
+    );
+    expect(opened.ok).toBe(true);
+    expect(opened.state.futuresPos?.slPct).toBe(15);
+
+    // Breakeven blocked when position ROE is near 0% (< +2%)
+    const earlyBe = applyCommand(
+      opened.state,
+      { type: 'updateFuturesTpSl', tpPct: 25, slPct: -0.5, breakeven: true },
+      { coins }
+    );
+    expect(earlyBe.ok).toBe(false);
+    expect(earlyBe.error).toBe('locked');
+
+    // Manual live edit succeeds without closing position
+    const edited = applyCommand(
+      opened.state,
+      { type: 'updateFuturesTpSl', tpPct: 40, slPct: 8 },
+      { coins }
+    );
+    expect(edited.ok).toBe(true);
+    expect(edited.state.futuresPos?.tpPct).toBe(40);
+    expect(edited.state.futuresPos?.slPct).toBe(8);
+
+    // Price rises +1% on x10 -> ROE +10% >= +2% -> Breakeven lock (-0.5 SL -> +0.5% ROE) succeeds
+    const upCoins = coins.map((c) => (c.id === 'BTC' ? { ...c, price: btc.price * 1.01 } : c));
+    const beLocked = applyCommand(
+      edited.state,
+      { type: 'updateFuturesTpSl', tpPct: 40, slPct: -0.5, breakeven: true },
+      { coins: upCoins }
+    );
+    expect(beLocked.ok).toBe(true);
+    expect(beLocked.state.futuresPos?.slPct).toBe(-0.5);
+
+    // hydrateState must preserve negative breakeven slPct instead of clamping to 1
+    const hydrated = hydrateState({ version: 4, state: beLocked.state, coins: upCoins });
+    expect(hydrated.state.futuresPos?.slPct).toBe(-0.5);
+  });
+});
+
 

@@ -356,11 +356,14 @@ export function useSimulationLoop({
         if (roePct <= -95) {
           closeReason = s.lang === 'en' ? 'Position liquidated!' : 'Позиция ликвидирована!';
           closeReasonCode = 'liq';
-        } else if (s.futuresPos.tpPct && roePct >= s.futuresPos.tpPct) {
+        } else if (s.futuresPos.tpPct !== null && roePct >= s.futuresPos.tpPct) {
           closeReason = `TP (+${s.futuresPos.tpPct}%)`;
           closeReasonCode = 'tp';
-        } else if (s.futuresPos.slPct && roePct <= -s.futuresPos.slPct) {
-          closeReason = `SL (-${s.futuresPos.slPct}%)`;
+        } else if (s.futuresPos.slPct !== null && roePct <= -s.futuresPos.slPct) {
+          closeReason =
+            s.futuresPos.slPct <= 0
+              ? `SL B/E (+${Math.abs(s.futuresPos.slPct)}%)`
+              : `SL (-${s.futuresPos.slPct}%)`;
           closeReasonCode = 'sl';
         }
         if (closeReason) {

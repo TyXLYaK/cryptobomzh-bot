@@ -141,6 +141,7 @@ export interface DonateState {
   dailyAdsDate?: string;
   dailyAdsCount?: number;
   seasonPassProSeason?: number;
+  starterPackClaimed?: boolean;
 }
 
 export interface SeasonMedal {

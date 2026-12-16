@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+server/.data/
+public/assets/aistudio/
+public/downloads/*.zip
+*.keystore
+*.jks
+

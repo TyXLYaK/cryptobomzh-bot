@@ -1,7 +1,9 @@
 import React from 'react';
-import { Brain, Clock, Gift, TrendingDown, TrendingUp, X, Zap } from 'lucide-react';
+import { Clock, Gift, TrendingDown, TrendingUp, X } from 'lucide-react';
 import type { OfflineRecoveryReport } from '../core/save';
 import { formatCompactDurationRuEn, formatUsd } from '../utils/gameEngine';
+import { COMMON_I18N, tr } from '../utils/i18n';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 
 interface WelcomeBackModalProps {
   open: boolean;
@@ -45,17 +47,17 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-white truncate">
-                {en ? 'Welcome Back!' : 'Пока тебя не было'}
+                {tr(lang, 'Пока тебя не было', 'Welcome Back!')}
               </h3>
               <div className="text-[11px] text-slate-400 font-mono-num">
-                {en ? `Away for ${awayLabel}` : `Отсутствовал ${awayLabel}`}
+                {tr(lang, `Отсутствовал ${awayLabel}`, `Away for ${awayLabel}`)}
               </div>
             </div>
           </div>
           <button
             type="button"
             onClick={onContinue}
-            aria-label={en ? 'Close' : 'Закрыть'}
+            aria-label={COMMON_I18N[lang].close}
             className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition shrink-0"
           >
             <X className="w-4 h-4" />
@@ -66,11 +68,11 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <Zap className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{en ? 'Energy' : 'Энергия'}</span>
+                <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{COMMON_I18N[lang].energy}</span>
               </div>
               <div className="mt-1 text-base font-extrabold font-mono-num text-emerald-300">
-                {report.focusGain > 0 ? `+${report.focusGain}` : en ? 'Full' : 'Полная'}
+                {report.focusGain > 0 ? `+${report.focusGain}` : tr(lang, 'Полная', 'Full')}
               </div>
               <div className="text-[10px] text-slate-500 font-mono-num">
                 {report.focusAfter}/{report.maxFocus}
@@ -79,11 +81,11 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
 
             <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <Brain className="w-3.5 h-3.5 text-sky-400" />
-                <span>{en ? 'Calmness' : 'Спокойствие'}</span>
+                <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{COMMON_I18N[lang].calmness}</span>
               </div>
               <div className="mt-1 text-base font-extrabold font-mono-num text-sky-300">
-                {report.stressRelief > 0 ? `+${report.stressRelief}` : en ? 'Full' : 'Полное'}
+                {report.stressRelief > 0 ? `+${report.stressRelief}` : tr(lang, 'Полное', 'Full')}
               </div>
               <div className="text-[10px] text-slate-500 font-mono-num">
                 {report.stressAfter}/{report.maxStress}

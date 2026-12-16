@@ -1053,10 +1053,14 @@ export default function App() {
     adBusy,
     promoBusy,
     rubPaymentsEnabled,
+    pendingYookassaPayment,
+    checkingPendingPayment,
     starsTopUpState,
     setStarsTopUpState,
     resetAdLimitsUi,
     refreshStarsWallet,
+    handleRecheckPendingPayment,
+    handleDismissPendingPayment,
     handleWatchRewardedAd,
     handleRedeemPromoCode,
     startExternalStarsCheckout,
@@ -2205,6 +2209,20 @@ export default function App() {
     }
     return dispatch({ type: 'closeFutures', nowMs: Date.now() });
   };
+  const handleUpdateFuturesTpSl = (
+    tpPct: number | null,
+    slPct: number | null,
+    breakeven = false
+  ) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Тестовое обновление TP/SL (реальная позиция не тронута)',
+        '🎓 Sandbox TP/SL update (real position untouched)'
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'updateFuturesTpSl', tpPct, slPct, breakeven });
+  };
   const handleOpenOption = (
     coinId: CoinId,
     direction: OptionDirection,
@@ -2387,7 +2405,10 @@ export default function App() {
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
 
-  const handleShareTrade = async (entry: TradeHistoryEntry) => {
+  const handleShareTrade = async (
+    entry: TradeHistoryEntry,
+    target: 'external' | 'global' | 'clan' = 'external'
+  ) => {
     const pnl = typeof entry.pnlUsd === 'number' ? entry.pnlUsd : 0;
     const isProfit = pnl >= 0;
     const pnlText = `${isProfit ? '+' : '-'}${formatUsd(Math.abs(pnl))}`;
@@ -2403,6 +2424,32 @@ export default function App() {
         : isProfit
           ? `🚀 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
           : `📉 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
+
+    if (target === 'global' || target === 'clan') {
+      if (!social.sessionReady) {
+        setWebAuthMode('register');
+        setWebAuthOpen(true);
+        notify(
+          state.lang === 'en'
+            ? 'Sign in to post trades to chat.'
+            : 'Войди в аккаунт, чтобы публиковать сделки в чат.'
+        );
+        return;
+      }
+      social.handleSendChat(text, target);
+      playSfx('chat');
+      notify(
+        target === 'clan'
+          ? state.lang === 'en'
+            ? 'Trade posted to Clan Chat!'
+            : 'Сделка отправлена в чат клана!'
+          : state.lang === 'en'
+            ? 'Trade posted to Global Chat!'
+            : 'Сделка отправлена в общий чат!'
+      );
+      return;
+    }
+
     const res = await telegram.shareResult(text);
     if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
   };
@@ -2987,6 +3034,9 @@ export default function App() {
                   }));
                 }}
                 onCloseFutures={handleCloseFutures}
+                onBreakevenFutures={() =>
+                  handleUpdateFuturesTpSl(state.futuresPos?.tpPct ?? null, -0.5, true)
+                }
               />
             )}
 
@@ -3432,6 +3482,7 @@ export default function App() {
                       }}
                       onAnalyzeNews={handleAnalyzeNews}
                       onOpenFutures={handleOpenFutures}
+                      onUpdateFuturesTpSl={handleUpdateFuturesTpSl}
                       onCloseFutures={handleCloseFutures}
                       onSetLeverage={handleSetLeverage}
                       onSpotTrade={handleSpotTrade}
@@ -3441,6 +3492,7 @@ export default function App() {
                       onSetOptionStake={handleSetOptionStake}
                       onSetOptionDuration={handleSetOptionDuration}
                       onShareTrade={handleShareTrade}
+                      hasClan={hasClan(state)}
                       requestedSpotMode={requestedSpotMode}
                       requestedTpSl={requestedTpSl}
                       requestedMarketGuide={requestedMarketGuide}
@@ -3564,6 +3616,8 @@ export default function App() {
                   adBusy={adBusy}
                   promoBusy={promoBusy}
                   rubPaymentsEnabled={rubPaymentsEnabled}
+                  pendingYookassaPayment={pendingYookassaPayment}
+                  checkingPendingPayment={checkingPendingPayment}
                   sessionReady={social.sessionReady}
                   communityUrl={communityChannelUrl}
                   onRequestAuth={() => {
@@ -3581,6 +3635,8 @@ export default function App() {
                       ? undefined
                       : (forSku) => setStarsTopUpState({ open: true, forSku: forSku ?? null })
                   }
+                  onRecheckPendingPayment={handleRecheckPendingPayment}
+                  onDismissPendingPayment={handleDismissPendingPayment}
                   onRedeemPromo={handleRedeemPromoCode}
                   onBuySku={handleBuyDonateSku}
                   onEquipCosmetic={handleEquipCosmetic}
@@ -4495,6 +4551,8 @@ export default function App() {
             storeChannel={storeChannel}
             starsBalance={starsWalletBalance}
             rubPaymentsEnabled={rubPaymentsEnabled}
+            pendingYookassaPayment={pendingYookassaPayment}
+            checkingPendingPayment={checkingPendingPayment}
             shortageForSku={starsTopUpState.forSku}
             busySkuId={busyDonateSkuId}
             dailyAdsUsed={dailyAdsUsed}
@@ -4505,6 +4563,8 @@ export default function App() {
             onClose={() => setStarsTopUpState({ open: false, forSku: null })}
             onBuyPack={(packSku) => void startExternalStarsCheckout(packSku)}
             onDirectBuySku={(sku) => void startExternalStarsCheckout(sku)}
+            onRecheckPendingPayment={handleRecheckPendingPayment}
+            onDismissPendingPayment={handleDismissPendingPayment}
             onWatchRewardedAd={handleWatchRewardedAd}
           />
         )}

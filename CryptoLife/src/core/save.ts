@@ -231,8 +231,9 @@ export function hydrateState(
           slPct:
             rawFutures.slPct !== null &&
             Number.isFinite(Number(rawFutures.slPct)) &&
-            Number(rawFutures.slPct) >= 5 &&
-            Number(rawFutures.slPct) <= 95
+            Number(rawFutures.slPct) >= -500 &&
+            Number(rawFutures.slPct) <= 95 &&
+            (Number(rawFutures.slPct) >= 5 || Number(rawFutures.slPct) <= -0.5)
               ? Number(rawFutures.slPct)
               : null,
         }
@@ -656,6 +657,7 @@ export function hydrateState(
       Number(parsed.state.donate?.seasonPassProSeason) > 0
         ? { seasonPassProSeason: Math.floor(Number(parsed.state.donate?.seasonPassProSeason)) }
         : {}),
+      ...(parsed.state.donate?.starterPackClaimed ? { starterPackClaimed: true } : {}),
     },
     boostVault: normalizeBoostVault(parsed.state.boostVault, nowMs),
     dailyTournamentDate: parsed.state.dailyTournamentDate || baseState.dailyTournamentDate,

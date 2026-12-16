@@ -527,21 +527,29 @@ const server = Bun.serve<WsSocketData>({
         (path === '/privacy' ||
           path === '/privacy.html' ||
           path === '/api/privacy' ||
+          path === '/offer' ||
+          path === '/offer.html' ||
+          path === '/api/offer' ||
           path === '/delete-account' ||
           path === '/delete-account.html' ||
           path === '/api/delete-account')
       ) {
         const isDeletePage = path.includes('delete-account');
+        const isOfferPage = path.includes('offer');
         const assetUrl = isDeletePage
           ? new URL('../public/delete-account.html', import.meta.url)
-          : new URL('../public/privacy.html', import.meta.url);
+          : isOfferPage
+            ? new URL('../public/offer.html', import.meta.url)
+            : new URL('../public/privacy.html', import.meta.url);
         let html = '';
         try {
           html = readFileSync(assetUrl, 'utf8');
         } catch {
           html = isDeletePage
             ? '<!doctype html><html><body><h1>CryptoHobo Account Deletion</h1><p>Open Settings -> Delete Account in the app or email support@cryptohobo.ru.</p></body></html>'
-            : '<!doctype html><html><body><h1>CryptoHobo Privacy Policy</h1><p>CryptoHobo is a virtual simulator. Contact support@cryptohobo.ru.</p></body></html>';
+            : isOfferPage
+              ? '<!doctype html><html><body><h1>CryptoHobo Public Offer</h1><p>Digital virtual goods terms. Contact support@cryptohobo.ru.</p></body></html>'
+              : '<!doctype html><html><body><h1>CryptoHobo Privacy Policy</h1><p>CryptoHobo is a virtual simulator. Contact support@cryptohobo.ru.</p></body></html>';
         }
         return new Response(html, {
           status: 200,

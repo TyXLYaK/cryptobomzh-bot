@@ -6,6 +6,7 @@ import type { Coin, GameState, SideJobId } from '../types/game';
 import { canWorkSideJob, formatUsd, getGrossAssets } from '../utils/gameEngine';
 import { SideJobArt } from './ShopItemArt';
 import { EnergyIcon, MentalIcon } from './HudIcons';
+import { tr } from '../utils/i18n';
 
 interface JobsPanelProps {
   state: GameState;
@@ -125,12 +126,14 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-extrabold text-white leading-tight">
-                    {isEn ? 'Starter shifts completed!' : 'Этап подработок пройден!'}
+                    {tr(state.lang, 'Этап подработок пройден!', 'Starter shifts completed!')}
                   </div>
                   <div className="text-[11px] text-slate-300 leading-snug mt-0.5">
-                    {isEn
-                      ? `Your capital is above $${SIDE_JOB_MAX_GROSS_ASSETS}. Trading on the Exchange now pays much more than side shifts.`
-                      : `Твой капитал уже выше $${SIDE_JOB_MAX_GROSS_ASSETS}. Торговля на Бирже теперь приносит в разы больше, чем смены.`}
+                    {tr(
+                      state.lang,
+                      `Твой капитал уже выше $${SIDE_JOB_MAX_GROSS_ASSETS}. Торговля на Бирже теперь приносит в разы больше, чем смены.`,
+                      `Your capital is above $${SIDE_JOB_MAX_GROSS_ASSETS}. Trading on the Exchange now pays much more than side shifts.`
+                    )}
                   </div>
                 </div>
               </div>
@@ -141,7 +144,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                     onClick={onGoToExchange}
                     className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
                   >
-                    <span>{isEn ? 'Go to Exchange' : 'Перейти на Биржу'}</span>
+                    <span>{tr(state.lang, 'Перейти на Биржу', 'Go to Exchange')}</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 )}
@@ -150,7 +153,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                   onClick={() => setShowLockedShifts((v) => !v)}
                   className="min-h-[40px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 text-[11px] font-bold inline-flex items-center gap-1 transition"
                 >
-                  <span>{showLockedShifts ? (isEn ? 'Hide' : 'Скрыть') : isEn ? 'Shifts' : 'Смены'}</span>
+                  <span>{showLockedShifts ? tr(state.lang, 'Скрыть', 'Hide') : tr(state.lang, 'Смены', 'Shifts')}</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showLockedShifts ? 'rotate-180' : ''}`} />
                 </button>
               </div>
@@ -211,7 +214,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
                         <span className="text-emerald-300 font-semibold flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          <span>{isEn ? 'Working' : 'В работе'}</span>
+                          <span>{tr(state.lang, 'В работе', 'Working')}</span>
                         </span>
                         <span className="text-white font-bold tabular-nums">
                           {formatLiveClock(activeLeftSec)}
@@ -242,7 +245,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                       </div>
                       {isOtherRunning && (
                         <span className="text-[10px] text-slate-500 shrink-0">
-                          {isEn ? 'Busy' : 'Занят'}
+                          {tr(state.lang, 'Занят', 'Busy')}
                         </span>
                       )}
                     </div>
