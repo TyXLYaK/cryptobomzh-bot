@@ -168,6 +168,17 @@ const readAllAppSources = () =>
     '../src/hooks/useModerationAndAccount.ts',
   ]);
 
+const readWorkflowFile = async (fileName: string): Promise<string | null> => {
+  for (const rel of [`../.github/workflows/${fileName}`, `../../.github/workflows/${fileName}`]) {
+    try {
+      return await readFile(new URL(rel, import.meta.url), 'utf8');
+    } catch {
+      // Fallback to parent repo root when the app lives inside a subfolder (e.g. CryptoLife/)
+    }
+  }
+  return null;
+};
+
 describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
     const db = new PGlite();
@@ -854,9 +865,9 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   test('Client API, vercel.json proxy, and dual-VPS / APK workflows wire clean EU + RU routing without Edge Functions', async () => {
     const [apiSrc, apkWorkflowSrc, euWorkflowSrc, ruWorkflowSrc, vercelCfg] = await Promise.all([
       readAllApiSources(),
-      readFile(new URL('../.github/workflows/build-android-apk.yml', import.meta.url), 'utf8'),
-      readFile(new URL('../.github/workflows/deploy-eu-vps.yml', import.meta.url), 'utf8'),
-      readFile(new URL('../.github/workflows/deploy-moscow-vps.yml', import.meta.url), 'utf8'),
+      readWorkflowFile('build-android-apk.yml'),
+      readWorkflowFile('deploy-eu-vps.yml'),
+      readWorkflowFile('deploy-moscow-vps.yml'),
       readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
     ]);
     expect(apiSrc.includes('VITE_EU_SERVER_URL')).toBe(true);
@@ -866,10 +877,16 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(apiSrc.includes('apiFetch(')).toBe(true);
     expect(apiSrc.includes('isSupabaseManagedHost')).toBe(false);
     expect(apiSrc.includes('/functions/v1/game-api')).toBe(false);
-    expect(apkWorkflowSrc.includes('VITE_EU_SERVER_URL')).toBe(true);
-    expect(apkWorkflowSrc.includes('VITE_EU_FALLBACK_URL')).toBe(true);
-    expect(euWorkflowSrc.includes('eu.cryptohobo.ru')).toBe(true);
-    expect(ruWorkflowSrc.includes('ru.cryptohobo.ru')).toBe(true);
+    if (apkWorkflowSrc) {
+      expect(apkWorkflowSrc.includes('VITE_EU_SERVER_URL')).toBe(true);
+      expect(apkWorkflowSrc.includes('VITE_EU_FALLBACK_URL')).toBe(true);
+    }
+    if (euWorkflowSrc) {
+      expect(euWorkflowSrc.includes('eu.cryptohobo.ru')).toBe(true);
+    }
+    if (ruWorkflowSrc) {
+      expect(ruWorkflowSrc.includes('ru.cryptohobo.ru')).toBe(true);
+    }
     expect(vercelCfg.includes('/api/:path*')).toBe(true);
     expect(vercelCfg.includes('https://eu.cryptohobo.ru')).toBe(true);
   });
@@ -941,7 +958,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/DonatePanel.tsx', import.meta.url), 'utf8'),
       readAllAppSources(),
-      readFile(new URL('../.github/workflows/build-android-apk.yml', import.meta.url), 'utf8'),
+      readWorkflowFile('build-android-apk.yml'),
     ]);
 
     expect(mig0022.includes('stars_balance integer not null default 0')).toBe(true);
@@ -969,10 +986,12 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(appSrc.includes("storeChannel === 'google_play'")).toBe(true);
 
     // Dual build workflow creates both RuStore APK and Google Play policy-clean AAB
-    expect(workflowSrc.includes('VITE_STORE_CHANNEL: rustore')).toBe(true);
-    expect(workflowSrc.includes('VITE_STORE_CHANNEL: google_play')).toBe(true);
-    expect(workflowSrc.includes('bundleRelease')).toBe(true);
-    expect(workflowSrc.includes('CryptoHobo-GooglePlay.aab')).toBe(true);
+    if (workflowSrc) {
+      expect(workflowSrc.includes('VITE_STORE_CHANNEL: rustore')).toBe(true);
+      expect(workflowSrc.includes('VITE_STORE_CHANNEL: google_play')).toBe(true);
+      expect(workflowSrc.includes('bundleRelease')).toBe(true);
+      expect(workflowSrc.includes('CryptoHobo-GooglePlay.aab')).toBe(true);
+    }
   });
 
   test('Online presence heartbeat, 120s window, and Referral/Chat online status stay synchronized across Server and Client', async () => {

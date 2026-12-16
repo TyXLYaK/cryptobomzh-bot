@@ -1,0 +1,37 @@
+name: CI Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect project root
+        id: root
+        run: |
+          if [ -f "CryptoLife/package.json" ]; then
+            echo "dir=CryptoLife" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun install
+      - name: Typecheck
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun run lint
+      - name: Run server & schema tests
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun test ./server/
+      - name: Build production frontend
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: bun run build
