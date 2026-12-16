@@ -32,100 +32,100 @@ import {
 } from './webAuthAndPaddle';
 
 const coreMigrationUrl = new URL(
-  '../supabase/migrations/202611290001_online_game_core.sql',
+  './migrations/202611290001_online_game_core.sql',
   import.meta.url
 );
 const starsRefMigrationUrl = new URL(
-  '../supabase/migrations/202611300002_telegram_stars_and_referrals.sql',
+  './migrations/202611300002_telegram_stars_and_referrals.sql',
   import.meta.url
 );
 
 const chatMigrationUrl = new URL(
-  '../supabase/migrations/202611300003_online_chat.sql',
+  './migrations/202611300003_online_chat.sql',
   import.meta.url
 );
 const clansMigrationUrl = new URL(
-  '../supabase/migrations/202611300004_player_clans.sql',
+  './migrations/202611300004_player_clans.sql',
   import.meta.url
 );
 const dmMigrationUrl = new URL(
-  '../supabase/migrations/202611300005_direct_messages.sql',
+  './migrations/202611300005_direct_messages.sql',
   import.meta.url
 );
 const clanMgmtFramesMigrationUrl = new URL(
-  '../supabase/migrations/202612010006_clan_management_and_chat_frames.sql',
+  './migrations/202612010006_clan_management_and_chat_frames.sql',
   import.meta.url
 );
 const anticheatMigrationUrl = new URL(
-  '../supabase/migrations/202612010007_anticheat_hardening.sql',
+  './migrations/202612010007_anticheat_hardening.sql',
   import.meta.url
 );
 const hotIndexesMigrationUrl = new URL(
-  '../supabase/migrations/202612020008_scalability_and_optimization.sql',
+  './migrations/202612020008_scalability_and_optimization.sql',
   import.meta.url
 );
 const playerP2pMigrationUrl = new URL(
-  '../supabase/migrations/202612020009_player_p2p_exchange.sql',
+  './migrations/202612020009_player_p2p_exchange.sql',
   import.meta.url
 );
 const supportMigrationUrl = new URL(
-  '../supabase/migrations/202612030010_support_tickets.sql',
+  './migrations/202612030010_support_tickets.sql',
   import.meta.url
 );
 const attributionMigrationUrl = new URL(
-  '../supabase/migrations/202612030011_traffic_attribution.sql',
+  './migrations/202612030011_traffic_attribution.sql',
   import.meta.url
 );
 const mafiaMigrationUrl = new URL(
-  '../supabase/migrations/202612040012_crypto_mafia_rooms.sql',
+  './migrations/202612040012_crypto_mafia_rooms.sql',
   import.meta.url
 );
 const battleshipMigrationUrl = new URL(
-  '../supabase/migrations/202612040013_battleship_rooms.sql',
+  './migrations/202612040013_battleship_rooms.sql',
   import.meta.url
 );
 const minigamesNotifMigrationUrl = new URL(
-  '../supabase/migrations/202612040014_minigames_stats_and_notifications.sql',
+  './migrations/202612040014_minigames_stats_and_notifications.sql',
   import.meta.url
 );
 const apkPaddleMigrationUrl = new URL(
-  '../supabase/migrations/202612050015_apk_auth_and_paddle.sql',
+  './migrations/202612050015_apk_auth_and_paddle.sql',
   import.meta.url
 );
 const tgAuthLinksMigrationUrl = new URL(
-  '../supabase/migrations/202612060016_telegram_auth_links.sql',
+  './migrations/202612060016_telegram_auth_links.sql',
   import.meta.url
 );
 const nicknameLimitMigrationUrl = new URL(
-  '../supabase/migrations/202612070017_nickname_change_limit.sql',
+  './migrations/202612070017_nickname_change_limit.sql',
   import.meta.url
 );
 const p2pV2MigrationUrl = new URL(
-  '../supabase/migrations/202612090018_p2p_v2_seasonal_trust.sql',
+  './migrations/202612090018_p2p_v2_seasonal_trust.sql',
   import.meta.url
 );
 const raceGrandPrixMigrationUrl = new URL(
-  '../supabase/migrations/202612090019_race_grand_prix.sql',
+  './migrations/202612090019_race_grand_prix.sql',
   import.meta.url
 );
 const clanSuccessionBankMigrationUrl = new URL(
-  '../supabase/migrations/202612090020_clan_succession_and_bank.sql',
+  './migrations/202612090020_clan_succession_and_bank.sql',
   import.meta.url
 );
 const emailOtpNotifMigrationUrl = new URL(
-  '../supabase/migrations/202612100021_email_otp_and_apk_notifications.sql',
+  './migrations/202612100021_email_otp_and_apk_notifications.sql',
   import.meta.url
 );
 const starsPromosAdsMigrationUrl = new URL(
-  '../supabase/migrations/202612100022_stars_promos_and_ads.sql',
+  './migrations/202612100022_stars_promos_and_ads.sql',
   import.meta.url
 );
 const raceLapRecordsMigrationUrl = new URL(
-  '../supabase/migrations/202612110023_race_lap_records.sql',
+  './migrations/202612110023_race_lap_records.sql',
   import.meta.url
 );
 const clanContractsMigrationUrl = new URL(
-  '../supabase/migrations/202612140024_clan_contracts.sql',
+  './migrations/202612140024_clan_contracts.sql',
   import.meta.url
 );
 
@@ -142,12 +142,30 @@ const readAllServerSources = () =>
     './extraRoutes.ts',
     './raceRoutes.ts',
     './routes/shared.ts',
+    './routes/p2pRoutes.ts',
+    './routes/billingRoutes.ts',
     './routes/socialRoutes.ts',
     './routes/clanRoutes.ts',
     './routes/friendsRoutes.ts',
     './routes/adminSupportRoutes.ts',
     './routes/mafiaRoutes.ts',
     './routes/battleshipRoutes.ts',
+  ]);
+
+const readAllExtraSources = () =>
+  readCombinedFiles(['./extraRoutes.ts', './routes/p2pRoutes.ts', './routes/billingRoutes.ts']);
+
+const readAllMarketSources = () =>
+  readCombinedFiles([
+    '../src/components/MarketPanel.tsx',
+    '../src/components/market/MarketTradeJournal.tsx',
+    '../src/components/market/MarketGuideModal.tsx',
+  ]);
+
+const readAllDonatePanelSources = () =>
+  readCombinedFiles([
+    '../src/components/DonatePanel.tsx',
+    '../src/components/donate/StarsPromoBar.tsx',
   ]);
 
 const readAllApiSources = () =>
@@ -165,6 +183,7 @@ const readAllAppSources = () =>
   readCombinedFiles([
     '../src/App.tsx',
     '../src/hooks/useBillingActions.ts',
+    '../src/hooks/useGameActionHandlers.ts',
     '../src/hooks/useModerationAndAccount.ts',
   ]);
 
@@ -580,7 +599,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   test('Unified dual-VPS backend exposes all domain routes, anti-cheat, and shared DONATE_CATALOG', async () => {
     const [allServerSrc, extraSrc] = await Promise.all([
       readAllServerSources(),
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readAllExtraSources(),
     ]);
 
     expect(allServerSrc.includes('sanitizeAndVerifySync')).toBe(true);
@@ -626,7 +645,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(allServerSrc.includes('DEFAULT_TRUSTED_ORIGINS')).toBe(true);
 
     // Server uses the single source-of-truth DONATE_CATALOG directly
-    expect(extraSrc.includes("from '../src/core/donate'")).toBe(true);
+    expect(allServerSrc.includes("/src/core/donate'")).toBe(true);
     expect(DONATE_CONFIG.maxCashPacksPerUtcDay).toBe(3);
     for (const clientSku of DONATE_CATALOG) {
       expect(getDonateSku(clientSku.id)).toEqual(clientSku);
@@ -954,9 +973,9 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(getSkuTgStarsPrice(5000)).toBe(5000);
 
     const [mig0022, extraSrc, donatePanelSrc, appSrc, workflowSrc] = await Promise.all([
-      readFile(new URL('../supabase/migrations/202612100022_stars_promos_and_ads.sql', import.meta.url), 'utf8'),
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/DonatePanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('./migrations/202612100022_stars_promos_and_ads.sql', import.meta.url), 'utf8'),
+      readAllExtraSources(),
+      readAllDonatePanelSources(),
       readAllAppSources(),
       readWorkflowFile('build-android-apk.yml'),
     ]);
@@ -1016,7 +1035,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
 
   test('Season Pass PRO, adminRevision bump, and keepalive save flushing stay synchronized', async () => {
     const [extraSrc, passPanelSrc, apiSrc, appSrc] = await Promise.all([
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readAllExtraSources(),
       readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
       readAllApiSources(),
       readAllAppSources(),
@@ -1114,7 +1133,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
         readAllApiSources(),
         readAllAppSources(),
         readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
-        readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+        readAllExtraSources(),
         readAllServerSources(),
         readFile(new URL('../src/components/RacePanel.tsx', import.meta.url), 'utf8'),
         readFile(new URL('../src/hooks/useSimulationLoop.ts', import.meta.url), 'utf8'),
@@ -1263,7 +1282,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readFile(new URL('../src/components/modals/TasksRoadmapModals.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SupportModal.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
+      readAllMarketSources(),
     ]);
 
     const allModalsSrc = `${modalsSrc}\n${settingsModalSrc}\n${chatModalSrc}\n${playerActionModalSrc}\n${tasksRoadmapModalsSrc}`;
@@ -1296,8 +1315,8 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
 
     // 9. Premium Shop non-truncated button, Buy Stars + shortage modal (hidden on Google Play), slim compact HUD timers
     const [donatePanelSrc, extraSrc] = await Promise.all([
-      readFile(new URL('../src/components/DonatePanel.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readAllDonatePanelSources(),
+      readAllExtraSources(),
     ]);
 
     expect(navSrc.includes('whitespace-nowrap')).toBe(true);
@@ -1420,7 +1439,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/ClanPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
+      readAllMarketSources(),
       readFile(new URL('../src/components/EnergyDepletionModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/MinigamesHub.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/core/antiCheat.ts', import.meta.url), 'utf8'),
@@ -1511,7 +1530,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
       bsSrc,
       raceSrc,
     ] = await Promise.all([
-      readFile(new URL('../supabase/migrations/202612150025_friends.sql', import.meta.url), 'utf8'),
+      readFile(new URL('./migrations/202612150025_friends.sql', import.meta.url), 'utf8'),
       readFile(new URL('./db.ts', import.meta.url), 'utf8'),
       readAllServerSources(),
       readAllApiSources(),
@@ -1561,7 +1580,108 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(raceSrc.includes('InviteFriendsModal')).toBe(true);
     expect(raceSrc.includes('[RACE_INVITE:')).toBe(true);
   });
+
+  test('YooKassa public offer, NPD receipt gate, check-payment recovery, APK pay-return, beginner Market gating, and modular splits stay in parity', async () => {
+    const [
+      offerHtml,
+      payReturnHtml,
+      serverIdxSrc,
+      extraSrc,
+      billingRoutesSrc,
+      apiSrc,
+      billingHookSrc,
+      appUpdateSrc,
+      activeStripSrc,
+      marketSrc,
+      marketRawSrc,
+      settingsRegSrc,
+      appSrc,
+      adminSupportSrc,
+      rateLimitSrc,
+      errorReporterSrc,
+      mainTsxSrc,
+      lazyRetrySrc,
+      soundFxSrc,
+      indexHtml,
+      p2pPanelSrc,
+      donateCore,
+    ] = await Promise.all([
+      readFile(new URL('../public/offer.html', import.meta.url), 'utf8'),
+      readFile(new URL('../public/pay-return.html', import.meta.url), 'utf8'),
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readAllExtraSources(),
+      readFile(new URL('./routes/billingRoutes.ts', import.meta.url), 'utf8'),
+      readAllApiSources(),
+      readFile(new URL('../src/hooks/useBillingActions.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/appUpdate.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/ActiveFuturesStrip.tsx', import.meta.url), 'utf8'),
+      readAllMarketSources(),
+      readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/SettingsRegionAccountPanel.tsx', import.meta.url), 'utf8'),
+      readAllAppSources(),
+      readFile(new URL('./routes/adminSupportRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./rateLimit.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/errorReporter.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/lazyRetry.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/soundFx.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../index.html', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/P2PPanel.tsx', import.meta.url), 'utf8'),
+      import('../src/core/donate'),
+    ]);
+
+    // 1. Public offer & NPD / 54-FZ receipt env gate
+    expect(offerHtml.includes('CryptoHobo')).toBe(true);
+    expect(offerHtml.includes('самозанятый')).toBe(true);
+    expect(serverIdxSrc.includes("path === '/offer'")).toBe(true);
+    expect(serverIdxSrc.includes("path === '/offer.html'")).toBe(true);
+    expect(serverIdxSrc.includes("path === '/api/offer'")).toBe(true);
+
+    // 2. YooKassa check-payment endpoint, idempotent credit helper, and client pending recovery
+    expect(extraSrc.includes("path === '/api/yookassa/check-payment'")).toBe(true);
+    expect(extraSrc.includes('verifyAndCreditYooKassaPayment')).toBe(true);
+    expect(extraSrc.includes('YOOKASSA_RECEIPT_ENABLED')).toBe(true);
+    expect(apiSrc.includes('export async function checkYooKassaPayment')).toBe(true);
+    expect(billingHookSrc.includes('cb_pending_yookassa_v1')).toBe(true);
+
+    // 3. Seamless YooKassa return into APK (/pay-return -> deep link -> Browser.close -> recheck)
+    expect(payReturnHtml.includes('com.cryptobomzh.game://auth-callback?yk_pay=1')).toBe(true);
+    expect(serverIdxSrc.includes("path === '/pay-return'")).toBe(true);
+    expect(billingRoutesSrc.includes('returnToApp')).toBe(true);
+    expect(billingRoutesSrc.includes('/pay-return?yk_pay=1')).toBe(true);
+    expect(appUpdateSrc.includes('export function subscribeNativePaymentReturn')).toBe(true);
+    expect(appSrc.includes('subscribeNativePaymentReturn')).toBe(true);
+
+    // 4. Cleaner beginner Market screen & modular component extraction
+    expect(appSrc.includes('unlockedFeatures.p2p || unlockedFeatures.listing || unlockedFeatures.copy')).toBe(true);
+    expect(marketRawSrc.includes('!isRookieMarket')).toBe(true);
+    expect(marketRawSrc.includes('futuresUnlocked || optionsUnlocked')).toBe(true);
+    expect(marketRawSrc.includes('MarketTradeJournal')).toBe(true);
+    expect(marketRawSrc.includes('MarketGuideModal')).toBe(true);
+    expect(settingsRegSrc.includes('SettingsRegionAccountPanel')).toBe(true);
+    expect(p2pPanelSrc.includes('P2PModals')).toBe(true);
+
+    // 5. Live futures TP/SL + Breakeven + Trade sharing + Starter Pack SKU
+    expect(activeStripSrc.includes('onBreakevenFutures')).toBe(true);
+    expect(marketSrc.includes('onUpdateFuturesTpSl')).toBe(true);
+    expect(marketSrc.includes("onShareTrade(entry, 'global')")).toBe(true);
+    expect(marketSrc.includes("onShareTrade(entry, 'clan')")).toBe(true);
+    expect(appSrc.includes("type: 'updateFuturesTpSl'")).toBe(true);
+    expect(donateCore.getDonateSku('sku_starter_pack')?.id).toBe('sku_starter_pack');
+
+    // 6. Client fatal error reporting, Moscow TZ ad stats, lazy audio & accessibility zoom
+    expect(adminSupportSrc.includes("path === '/api/client-error'")).toBe(true);
+    expect(rateLimitSrc.includes("path === '/api/client-error'")).toBe(true);
+    expect(errorReporterSrc.includes('/api/client-error')).toBe(true);
+    expect(mainTsxSrc.includes('installClientErrorReporter')).toBe(true);
+    expect(lazyRetrySrc.includes('reportClientError')).toBe(true);
+    expect(adminSupportSrc.includes('todayMsk')).toBe(true);
+    expect(adminSupportSrc.includes('todayUtc')).toBe(true);
+    expect(soundFxSrc.includes('./soundFxEngine')).toBe(true);
+    expect(indexHtml.includes('user-scalable=no')).toBe(false);
+  });
 });
+
 
 
 

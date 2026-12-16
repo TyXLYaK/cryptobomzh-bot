@@ -1,4 +1,5 @@
 import React, { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+import { reportClientError } from './errorReporter';
 
 const RELOAD_STAMP_KEY = 'cb_chunk_reload_at';
 const RELOAD_COOLDOWN_MS = 15_000;
@@ -79,6 +80,10 @@ export class LazyErrorBoundary extends React.Component<
 
   static getDerivedStateFromError(): LazyErrorBoundaryState {
     return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    reportClientError(error, { source: 'LazyErrorBoundary' });
   }
 
   componentDidUpdate(prevProps: LazyErrorBoundaryProps) {

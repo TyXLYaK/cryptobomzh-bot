@@ -2337,10 +2337,10 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
             type="button"
             disabled={!hasOnlineSession || submittingCreate || joiningCode !== null}
             onClick={() => void handleQuickMatch()}
-            className="h-10 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+            className="h-10 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98] min-w-0"
           >
             <Zap className="w-4 h-4 shrink-0" />
-            <span>{isEn ? 'Quick Match' : 'Быстрый подбор'}</span>
+            <span className="truncate">{isEn ? 'Quick Match' : 'Быстрый подбор'}</span>
           </button>
           <button
             type="button"
@@ -2349,10 +2349,10 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
               playSfx('nav');
               setCreateOpen(true);
             }}
-            className="h-10 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-purple-600 hover:from-rose-400 hover:to-purple-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+            className="h-10 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-rose-500 to-purple-600 hover:from-rose-400 hover:to-purple-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition active:scale-[0.98] min-w-0"
           >
             <Plus className="w-4 h-4 shrink-0" />
-            <span>{isEn ? 'Create Table' : 'Создать стол'}</span>
+            <span className="truncate">{isEn ? 'Create Table' : 'Создать стол'}</span>
           </button>
         </div>
 
@@ -2385,7 +2385,7 @@ export const MafiaPanel: React.FC<MafiaPanelProps> = ({
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
             placeholder={isEn ? 'CODE' : 'КОД'}
-            className="w-24 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-rose-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500"
+            className="w-20 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-rose-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500 shrink-0"
           />
           <input
             type="text"

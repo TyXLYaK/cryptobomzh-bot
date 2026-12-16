@@ -20,7 +20,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Skull,
-  ThumbsDown,
   ThumbsUp,
   X,
 } from 'lucide-react';
@@ -61,6 +60,7 @@ import { formatCoinQty, formatUsd, formatUsdUnit } from '../utils/gameEngine';
 import { MentalIcon } from './HudIcons';
 import type { SoundKind } from '../utils/soundFx';
 import { InfoNotePopover } from './InfoNotePopover';
+import { P2PModals } from './p2p/P2PModals';
 
 export type P2PSubtab = 'deals' | 'active' | 'trust';
 
@@ -71,11 +71,6 @@ const PAYMENT_METHODS = [
   'Наличные / Курьер',
   'TON Wallet',
 ] as const;
-
-const QUICK_REVIEW_TAGS = {
-  ru: ['Быстро ⚡', 'Чётко 🤝', 'Вежливый 👌', 'Долго отвечал 🐢'],
-  en: ['Fast ⚡', 'Smooth 🤝', 'Polite 👌', 'Slow reply 🐢'],
-} as const;
 
 interface P2PPanelProps {
   state: GameState;
@@ -832,21 +827,21 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
           <div className="space-y-2 pt-0.5">
             {/* Limits strip */}
             <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">{en ? 'Max / deal' : 'Лимит / сделка'}</div>
-                <div className="font-mono-num font-extrabold text-white">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 sm:px-2.5 py-1.5 min-w-0">
+                <div className="text-[10px] text-slate-400 truncate">{en ? 'Max / deal' : 'Лимит / сделка'}</div>
+                <div className="font-mono-num font-extrabold text-white truncate">
                   ${myProfile.maxDealUsd.toLocaleString('en-US')}
                 </div>
               </div>
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">{en ? 'Today' : 'Лимит / день'}</div>
-                <div className="font-mono-num font-extrabold text-white">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 sm:px-2.5 py-1.5 min-w-0">
+                <div className="text-[10px] text-slate-400 truncate">{en ? 'Today' : 'Лимит / день'}</div>
+                <div className="font-mono-num font-extrabold text-white truncate">
                   {currentTrust.dealsToday} / {myProfile.maxDealsPerDay}
                 </div>
               </div>
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">{en ? 'P2P fee' : 'Комиссия P2P'}</div>
-                <div className="font-mono-num font-extrabold text-emerald-300">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/80 px-2 sm:px-2.5 py-1.5 min-w-0">
+                <div className="text-[10px] text-slate-400 truncate">{en ? 'P2P fee' : 'Комиссия P2P'}</div>
+                <div className="font-mono-num font-extrabold text-emerald-300 truncate">
                   {(myProfile.p2pFeeRate * 100).toFixed(1)}%
                 </div>
               </div>
@@ -987,29 +982,29 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
           <button
             type="button"
             onClick={() => onSetSubtab('deals')}
-            className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight ${
+            className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight min-w-0 ${
               subtab === 'deals'
                 ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Handshake className="w-3.5 h-3.5 shrink-0" />
-            <span>{en ? 'Orders' : 'Биржа'}</span>
-            {board && <span className="text-[10px] opacity-75">({board.orders.length})</span>}
+            <span className="truncate">{en ? 'Orders' : 'Биржа'}</span>
+            {board && <span className="text-[10px] opacity-75 shrink-0">({board.orders.length})</span>}
           </button>
           <button
             type="button"
             onClick={() => onSetSubtab('active')}
-            className={`relative min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight ${
+            className={`relative min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight min-w-0 ${
               subtab === 'active'
                 ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-            <span>{en ? 'Deals & Chat' : 'Сделки'}</span>
+            <span className="truncate">{en ? 'Deals' : 'Сделки'}</span>
             {openDeals.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+              <span className="min-w-[16px] h-4 px-1 inline-flex items-center justify-center rounded-full bg-amber-500 text-slate-950 text-[10px] font-black leading-none shrink-0">
                 {openDeals.length}
               </span>
             )}
@@ -1017,14 +1012,14 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
           <button
             type="button"
             onClick={() => onSetSubtab('trust')}
-            className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight ${
+            className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition leading-tight min-w-0 ${
               subtab === 'trust'
                 ? 'bg-sky-500/20 text-sky-200 border border-sky-400/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Award className="w-3.5 h-3.5 shrink-0" />
-            <span>{en ? 'Trust' : 'Рейтинг'}</span>
+            <span className="truncate">{en ? 'Trust' : 'Рейтинг'}</span>
           </button>
         </div>
       </div>
@@ -1396,7 +1391,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                         <div className="min-w-0">
                           <div className="text-xs font-extrabold text-white flex items-center gap-1.5 truncate">
                             {order.makerTag && (
-                              <span className="text-[10px] px-1 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-bold">
+                              <span className="text-[10px] px-1 py-0.5 leading-none rounded bg-indigo-500/20 text-indigo-300 font-bold">
                                 [{order.makerTag}]
                               </span>
                             )}
@@ -1407,13 +1402,13 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                               </span>
                             )}
                             {order.isOwn && order.makerSleeping && (
-                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold shrink-0">
+                              <span className="text-[10px] px-1.5 py-0.5 leading-none rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold shrink-0">
                                 😴 {en ? 'Paused' : 'Пауза'}
                               </span>
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                            <span className={`px-1.5 py-0.2 rounded border text-[10px] font-bold ${badge.cls}`}>
+                            <span className={`px-1.5 py-0.5 leading-none rounded border text-[10px] font-bold ${badge.cls}`}>
                               {badge.text}
                             </span>
                             {order.makerAvgResponseSec !== null && order.makerAvgResponseSec !== undefined && (
@@ -1424,7 +1419,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => void openReviewsForUser(order.makerUserId)}
-                              className="text-[10px] px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 hover:border-sky-400/50 text-slate-300 font-bold transition"
+                              className="text-[10px] px-1.5 py-0.5 leading-none rounded bg-slate-900 border border-slate-800 hover:border-sky-400/50 text-slate-300 font-bold transition"
                               title={en ? 'View player reviews' : 'Смотреть отзывы'}
                             >
                               👍{order.makerLikes ?? 0} 👎{order.makerDislikes ?? 0}
@@ -1853,7 +1848,7 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                           <div className="text-xs font-extrabold text-white truncate">
                             #{deal.id} · {deal.counterpartyNick}
                           </div>
-                          <span className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-bold ${cpBadge.cls}`}>
+                          <span className={`inline-block px-1.5 py-0.5 leading-none rounded border text-[10px] font-bold ${cpBadge.cls}`}>
                             {cpBadge.text}
                           </span>
                         </div>
@@ -2095,186 +2090,22 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
         </div>
       )}
 
-      {/* COSMETIC POST-DEAL WRITTEN REVIEW MODAL (👍 / 👎, ZERO RATING IMPACT) */}
-      {reviewDeal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-sky-400/45 p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-sm font-black text-white flex items-center gap-1.5">
-                <MessageSquare className="w-4 h-4 text-sky-400" />
-                <span>{en ? 'Leave Counterparty Review' : 'Отзыв о контрагенте'}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  dismissedReviewIdsRef.current.add(reviewDeal.id);
-                  setReviewDeal(null);
-                }}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-xl bg-[#070a12] border border-slate-800 p-2.5 text-xs">
-              <div className="font-bold text-white">
-                {reviewDeal.counterpartyAvatar} {reviewDeal.counterpartyNick}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
-                {en ? `Deal #${reviewDeal.id}` : `Сделка #${reviewDeal.id}`} ·{' '}
-                {formatCoinQty(reviewDeal.qty, reviewDeal.coinId)} {reviewDeal.coinId} ({formatUsd(reviewDeal.usdTotal)})
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-sky-500/10 border border-sky-400/25 px-2.5 py-1.5 text-[11px] text-sky-200">
-              {en
-                ? 'Saved on player profile for others to read. Does NOT affect rating, limits, or buffs.'
-                : 'Сохраняется в профиле игрока для чтения. Не влияет на рейтинг, лимиты и бафы.'}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setReviewSentiment('like')}
-                className={`py-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition ${
-                  reviewSentiment === 'like'
-                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400'
-                }`}
-              >
-                <ThumbsUp className="w-4 h-4" />
-                <span>{en ? 'Like' : 'Лайк'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setReviewSentiment('dislike')}
-                className={`py-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition ${
-                  reviewSentiment === 'dislike'
-                    ? 'bg-rose-500/20 border-rose-400 text-rose-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400'
-                }`}
-              >
-                <ThumbsDown className="w-4 h-4" />
-                <span>{en ? 'Dislike' : 'Дизлайк'}</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {(en ? QUICK_REVIEW_TAGS.en : QUICK_REVIEW_TAGS.ru).map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() =>
-                    setReviewComment((prev) => {
-                      const next = prev ? `${prev} · ${tag}` : tag;
-                      return next.slice(0, 120);
-                    })
-                  }
-                  className="px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800 hover:border-sky-400/50 text-[10px] font-bold text-slate-300"
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-
-            <input
-              type="text"
-              value={reviewComment}
-              onChange={(e) => setReviewComment(e.target.value)}
-              maxLength={120}
-              placeholder={en ? 'Short note (optional, up to 120 chars)...' : 'Короткий комментарий (до 120 симв.)...'}
-              className="w-full rounded-xl bg-[#070a12] border border-slate-800 px-3 py-2 text-xs text-white placeholder:text-slate-500"
-            />
-
-            <button
-              type="button"
-              disabled={busyAction === `review_${reviewDeal.id}`}
-              onClick={() => void handleSubmitReview()}
-              className="w-full py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 font-black text-xs"
-            >
-              {en ? 'Save Review' : 'Сохранить отзыв'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* PLAYER REVIEWS VIEWER MODAL */}
-      {reviewsModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#0d1220] border border-slate-700 p-4 space-y-3 shadow-2xl max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between gap-2 shrink-0">
-              <div className="text-sm font-black text-white flex items-center gap-1.5 truncate">
-                <span>{reviewsModal.data?.avatar || '🥷'}</span>
-                <span className="truncate">
-                  {reviewsModal.data?.nick || (en ? 'Player Reviews' : 'Отзывы игрока')}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReviewsModal(null)}
-                className="text-slate-400 hover:text-white shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {reviewsModal.loading ? (
-              <div className="py-8 text-center text-xs text-slate-400">
-                {en ? 'Loading reviews...' : 'Загружаем отзывы...'}
-              </div>
-            ) : !reviewsModal.data ? (
-              <div className="py-6 text-center text-xs text-slate-400">
-                {en ? 'Failed to load reviews' : 'Не удалось загрузить отзывы'}
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between rounded-xl bg-[#070a12] border border-slate-800 px-3 py-2 text-xs shrink-0">
-                  <div className="flex items-center gap-3 font-bold">
-                    <span className="text-emerald-300">👍 {reviewsModal.data.likesCount}</span>
-                    <span className="text-rose-300">👎 {reviewsModal.data.dislikesCount}</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400">
-                    {en ? 'Informational only' : 'Не влияет на рейтинг'}
-                  </span>
-                </div>
-
-                <div className="overflow-y-auto space-y-1.5 pr-0.5">
-                  {reviewsModal.data.reviews.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-slate-500">
-                      {en ? 'No written reviews yet' : 'Письменных отзывов пока нет'}
-                    </div>
-                  ) : (
-                    reviewsModal.data.reviews.map((rev) => (
-                      <div
-                        key={rev.id}
-                        className="rounded-xl bg-[#070a12] border border-slate-800/90 p-2.5 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <div className="font-bold text-slate-200 truncate">
-                            {rev.reviewerAvatar} {rev.reviewerNick}
-                          </div>
-                          <span
-                            className={`px-1.5 py-0.2 rounded text-[10px] font-black shrink-0 ${
-                              rev.sentiment === 'like'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-rose-500/15 text-rose-300'
-                            }`}
-                          >
-                            {rev.sentiment === 'like' ? '👍' : '👎'}
-                          </span>
-                        </div>
-                        {rev.comment && (
-                          <div className="text-xs text-slate-300 break-words">{rev.comment}</div>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      <P2PModals
+        en={en}
+        reviewDeal={reviewDeal}
+        reviewSentiment={reviewSentiment}
+        reviewComment={reviewComment}
+        busyAction={busyAction}
+        reviewsModal={reviewsModal}
+        onDismissReviewDeal={(dealId) => {
+          dismissedReviewIdsRef.current.add(dealId);
+          setReviewDeal(null);
+        }}
+        onSetReviewSentiment={setReviewSentiment}
+        onSetReviewComment={setReviewComment}
+        onSubmitReview={() => void handleSubmitReview()}
+        onCloseReviewsModal={() => setReviewsModal(null)}
+      />
     </div>
   );
 };

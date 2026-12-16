@@ -149,6 +149,7 @@ export type GameCommand =
   | { type: 'cancelLimitOrder'; orderId: string }
   | { type: 'setLeverage'; leverage: number }
   | { type: 'openFutures'; side: 'long' | 'short'; margin: number; tpPct: number | null; slPct: number | null }
+  | { type: 'updateFuturesTpSl'; tpPct: number | null; slPct: number | null; breakeven?: boolean }
   | { type: 'closeFutures'; nowMs: number }
   | { type: 'buyEscrowP2P'; sellerId: string; amountUsd: number }
   | { type: 'createUserP2pOrder'; side: 'buy' | 'sell'; coinId: CoinId; qty: number; rate: number; method: string; nowMs: number }
@@ -1531,6 +1532,92 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       };
     }
 
+    case 'updateFuturesTpSl': {
+      const pos = state.futuresPos;
+      if (!pos) {
+        return fail(state, 'invalid', {
+          ru: 'Нет открытой фьючерсной позиции',
+          en: 'No active futures position',
+        });
+      }
+      const pnl = getFuturesPnl(pos, ctx.coins);
+      const roePct = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
+
+      if (cmd.breakeven) {
+        if (roePct < 2) {
+          return fail(state, 'locked', {
+            ru: 'Нужно минимум +2% ROE, чтобы переставить SL в безубыток',
+            en: 'Need at least +2% ROE to move SL to breakeven',
+          });
+        }
+        const nextTp =
+          cmd.tpPct !== undefined
+            ? cmd.tpPct
+            : pos.tpPct;
+        if (nextTp !== null && (!Number.isFinite(nextTp) || nextTp < 5 || nextTp > 5000)) {
+          return fail(state, 'invalid', {
+            ru: 'Take Profit должен быть от 5% до 5000%',
+            en: 'Take Profit must be between 5% and 5000%',
+          });
+        }
+        return {
+          ok: true,
+          sfx: 'toggle',
+          msg: {
+            ru: 'Stop Loss перенесён в безубыток (+0.5% ROE)',
+            en: 'Stop Loss moved to breakeven (+0.5% ROE)',
+          },
+          state: {
+            ...state,
+            futuresPos: {
+              ...pos,
+              tpPct: nextTp,
+              slPct: -0.5,
+            },
+          },
+        };
+      }
+
+      if (cmd.tpPct !== null && (!Number.isFinite(cmd.tpPct) || cmd.tpPct < 5 || cmd.tpPct > 5000)) {
+        return fail(state, 'invalid', {
+          ru: 'Take Profit должен быть от 5% до 5000%',
+          en: 'Take Profit must be between 5% and 5000%',
+        });
+      }
+      if (cmd.slPct !== null) {
+        const isNormalSl = Number.isFinite(cmd.slPct) && cmd.slPct >= 5 && cmd.slPct <= 95;
+        const isBreakevenLock = Number.isFinite(cmd.slPct) && cmd.slPct === -0.5 && roePct >= 2;
+        if (!isNormalSl && !isBreakevenLock) {
+          return fail(state, 'invalid', {
+            ru: 'Stop Loss должен быть от 5% до 95%',
+            en: 'Stop Loss must be between 5% and 95%',
+          });
+        }
+      }
+      if (cmd.tpPct !== null && cmd.slPct !== null && cmd.slPct < 0 && cmd.tpPct <= Math.abs(cmd.slPct)) {
+        return fail(state, 'invalid', {
+          ru: 'Take Profit должен быть выше уровня безубытка',
+          en: 'Take Profit must be higher than breakeven stop',
+        });
+      }
+      return {
+        ok: true,
+        sfx: 'toggle',
+        msg: {
+          ru: 'TP/SL обновлён',
+          en: 'TP/SL updated',
+        },
+        state: {
+          ...state,
+          futuresPos: {
+            ...pos,
+            tpPct: cmd.tpPct,
+            slPct: cmd.slPct,
+          },
+        },
+      };
+    }
+
     case 'closeFutures': {
       const pos = state.futuresPos;
       if (!pos) return fail(state, 'invalid');
@@ -2664,6 +2751,44 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             equippedCosmeticId: sku.cosmeticId,
             donate: {
               ...state.donate,
+              totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
+              claimedChargeIds: nextChargeIds,
+            },
+          },
+        };
+      }
+
+      if (sku.starterBundle) {
+        if (state.donate.starterPackClaimed) {
+          return fail(state, 'already', {
+            ru: 'Стартовый набор уже получен на этот аккаунт',
+            en: 'Starter Bundle already claimed on this account',
+          });
+        }
+        const nextActiveBoosts = { ...state.donate.activeBoosts };
+        if (sku.boostId && sku.durationHours) {
+          const until = Math.max(nowMs, nextActiveBoosts[sku.boostId] ?? 0) + sku.durationHours * 3_600_000;
+          nextActiveBoosts[sku.boostId] = until;
+        }
+        if (sku.extraBoostId && sku.extraBoostHours) {
+          const until = Math.max(nowMs, nextActiveBoosts[sku.extraBoostId] ?? 0) + sku.extraBoostHours * 3_600_000;
+          nextActiveBoosts[sku.extraBoostId] = until;
+        }
+        const cashBonus = Math.max(0, Number(sku.cashAmount) || 0);
+        return {
+          ok: true,
+          sfx: 'reward',
+          msg: {
+            ru: `Стартовый набор открыт: +$${cashBonus.toLocaleString('en-US')}, VIP 24ч и Энерго-резерв 24ч!`,
+            en: `Starter Bundle unlocked: +$${cashBonus.toLocaleString('en-US')}, 24h VIP & 24h Energy Reserve!`,
+          },
+          state: {
+            ...state,
+            balance: round2(state.balance + cashBonus),
+            donate: {
+              ...state.donate,
+              starterPackClaimed: true,
+              activeBoosts: nextActiveBoosts,
               totalStarsSpent: state.donate.totalStarsSpent + sku.stars,
               claimedChargeIds: nextChargeIds,
             },

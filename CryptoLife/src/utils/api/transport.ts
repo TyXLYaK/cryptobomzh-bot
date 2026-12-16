@@ -382,6 +382,10 @@ export const sessionState = {
   syncViolationHandler: null as ((info: SyncViolationInfo) => void) | null,
 };
 
+export function getSessionToken(): string | null {
+  return sessionState.token;
+}
+
 export function normalizeRemoteSave(raw: unknown): RemoteSave | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Partial<RemoteSave>;

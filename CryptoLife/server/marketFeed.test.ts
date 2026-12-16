@@ -307,11 +307,14 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
     const st = buildClientCoinStats('BTC', 0.04, 82000, nowMs);
     expect(st.high24h).toBeGreaterThanOrEqual(st.low24h);
 
-    const marketPanelSrc = await Bun.file(new URL('../src/components/MarketPanel.tsx', import.meta.url)).text();
+    const [marketPanelSrc, marketChartDrawSrc] = await Promise.all([
+      Bun.file(new URL('../src/components/MarketPanel.tsx', import.meta.url)).text(),
+      Bun.file(new URL('../src/components/market/marketChartDraw.ts', import.meta.url)).text(),
+    ]);
     expect(marketPanelSrc.includes('if (displayCandles.length >= 15) return displayCandles.map')).toBe(true);
     expect(marketPanelSrc.includes('prevSignalByTfRef')).toBe(true);
     expect(marketPanelSrc.includes('tfBadgeLabel')).toBe(true);
     expect(marketPanelSrc.includes('isMeaningfulSpotPos')).toBe(true);
-    expect(marketPanelSrc.includes('emaPeriod')).toBe(true);
+    expect((marketPanelSrc + '\n' + marketChartDrawSrc).includes('emaPeriod')).toBe(true);
   });
 });

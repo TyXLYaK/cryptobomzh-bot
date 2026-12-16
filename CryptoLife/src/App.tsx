@@ -9,16 +9,13 @@ import {
   getUnlockedFeatures,
 } from './core/unlocks';
 import {
-  buildReferralLink,
   canBindReferralCode,
   extractIncomingReferralCode,
   getClaimableReferralCount,
-  REFERRAL_CONFIG,
 } from './core/referral';
 import { getListingRoundState } from './core/listing';
 import { extractIncomingTrafficSource } from './core/attribution';
 import { buildSyncPayload, evaluateAchievements } from './core/achievements';
-import { getDonateSku } from './core/donate';
 import { BOOST_VAULT_CAPS, normalizeBoostVault } from './core/boostVault';
 import {
   buildBundle,
@@ -33,31 +30,25 @@ import {
   CLOUD_KEY,
   DAILY_TASKS,
   I18N,
-  NEWS_ITEMS,
   TUTORIAL_CONTENT,
   TUTORIAL_STEPS,
   WEEKLY_TASKS,
   type TourContextId,
 } from './data/gameData';
 import type {
-  BoostVaultTicketId,
   ChartStyle,
   CitySubtab,
   Coin,
   CoinId,
-  CopyTraderProfile,
   FeatureUnlockId,
   GameState,
   MarketTradeTab,
   MinigameId,
-  OptionDirection,
-  OptionDurationSec,
   SideJobId,
   SocialSubtab,
   SpotOrderMode,
   SpotSide,
   TabId,
-  TradeHistoryEntry,
 } from './types/game';
 import {
   canClaimStreakToday,
@@ -65,7 +56,6 @@ import {
   createInitialState,
   formatUsd,
   formatUsdUnit,
-  getCareerProgress,
   getClanRoleDef,
   getNetWorth,
   getPlayerClanRoleId,
@@ -92,7 +82,6 @@ import { soundFx, type SoundKind } from './utils/soundFx';
 import { telegram } from './utils/telegram';
 import {
   auth as apiAuth,
-  bindReferralRemote,
   discardPendingSync,
   fetchMinigamesSummary,
   flushPendingSync,
@@ -120,7 +109,6 @@ import {
   transferProgressFromPeerServer,
   updateTgNotificationsRemote,
   type MinigamesSummaryResponse,
-  type P2PMutationResponse,
   type ServerRegion,
 } from './utils/api';
 import {
@@ -129,6 +117,7 @@ import {
   isNativeAndroidApk,
   openExternalUrl,
   subscribeNativeOAuthCallback,
+  subscribeNativePaymentReturn,
   type ApkUpdateInfo,
 } from './utils/appUpdate';
 import {
@@ -144,9 +133,9 @@ import {
   readBlockedPlayers,
   type BlockedPlayerEntry,
 } from './utils/moderation';
-import type { P2PTrustSummary } from './core/p2pTrust';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { useBillingActions } from './hooks/useBillingActions';
+import { useGameActionHandlers } from './hooks/useGameActionHandlers';
 import { useModerationAndAccount } from './hooks/useModerationAndAccount';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
@@ -1053,10 +1042,14 @@ export default function App() {
     adBusy,
     promoBusy,
     rubPaymentsEnabled,
+    pendingYookassaPayment,
+    checkingPendingPayment,
     starsTopUpState,
     setStarsTopUpState,
     resetAdLimitsUi,
     refreshStarsWallet,
+    handleRecheckPendingPayment,
+    handleDismissPendingPayment,
     handleWatchRewardedAd,
     handleRedeemPromoCode,
     startExternalStarsCheckout,
@@ -1075,6 +1068,12 @@ export default function App() {
     notify,
     playSfx,
   });
+
+  useEffect(() => {
+    return subscribeNativePaymentReturn(() => {
+      handleRecheckPendingPayment();
+    });
+  }, [handleRecheckPendingPayment]);
 
   const {
     handleToggleBlockUser,
@@ -2024,444 +2023,86 @@ export default function App() {
     }
   };
 
-  const handleSwitchTab = (tab: TabId, citySubtab?: CitySubtab, socialSubtab?: SocialSubtab) => {
-    if (tab === 'p2p') {
-      if (!unlockedFeatures.p2p) {
-        handleLockedFeature('p2p');
-        return;
-      }
-      if (state.activeTab !== 'market' || state.marketTradeTab !== 'p2p') playSfx('nav');
-      setMoreMenuOpen(false);
-      setOpenNavMenu(null);
-      updateAndSave((s) => ({
-        ...s,
-        activeTab: 'market',
-        marketTradeTab: 'p2p',
-      }));
-      return;
-    }
-    if (tab === 'social' && !unlockedFeatures.social) {
-      handleLockedFeature('social');
-      return;
-    }
-    if (tab === 'clans' && !unlockedFeatures.clans) {
-      handleLockedFeature('clans');
-      return;
-    }
-    if (tab === 'city' && citySubtab === 'money' && !unlockedFeatures.bank) {
-      handleLockedFeature('bank');
-      return;
-    }
-    if (state.activeTab !== tab || (citySubtab && state.citySubtab !== citySubtab)) {
-      playSfx('nav');
-    }
-    setMoreMenuOpen(false);
-    setOpenNavMenu(null);
-    updateAndSave((s) => ({
-      ...s,
-      activeTab: tab,
-      ...(citySubtab ? { citySubtab } : {}),
-      ...(socialSubtab ? { socialSubtab } : tab === 'social' ? { socialSubtab: 'top' } : {}),
-    }));
-  };
-
-  const notifySandbox = (ruText: string, enText: string) => {
-    playSfx('reward');
-    telegram.haptic('light');
-    notify(stateRef.current.lang === 'en' ? enText : ruText);
-  };
-
-  // Market & trading handlers (when isTourSandbox is active, financial actions use virtual test funds only)
-  const handleSetListingStake = (amount: number) =>
-    updateAndSave((s) => ({ ...s, listingStakeAmount: Math.max(0, amount) }));
-  const handleEnterListing = (amount: number) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовая заявка на листинг ($${Math.round(amount)} учебного счёта) — баланс не тронут`,
-        `🎓 Sandbox launchpad entry ($${Math.round(amount)} test funds) — balance untouched`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'enterListing', stake: amount, nowMs: Date.now() });
-  };
-  const handleSellListing = () => {
-    if (isTourSandbox) {
-      notifySandbox(
-        '🎓 Тестовая фиксация листинга выполнена (баланс не тронут)',
-        '🎓 Sandbox launchpad sell complete (balance untouched)'
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'sellListing', nowMs: Date.now() });
-  };
-  const handleSetCopyStake = (amount: number) =>
-    updateAndSave((s) => ({ ...s, copyStakeAmount: Math.max(0, amount) }));
-  const handleSetCopyStopLoss = (slPct: number) => {
-    playSfx('click');
-    updateAndSave((s) => ({ ...s, copyStopLossPct: slPct }));
-  };
-  const handleStartCopyTrade = (trader: CopyTraderProfile, stake: number, stopLossPct: number) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовый запуск копитрейда за ${trader.nick} ($${Math.round(stake)} учебных) — баланс не тронут`,
-        `🎓 Sandbox copy-trade launch on ${trader.nick} ($${Math.round(stake)} test cash) — balance untouched`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'startCopyTrade', trader, stake, stopLossPct, nowMs: Date.now() });
-  };
-  const handleStopCopyTrade = () => {
-    if (isTourSandbox) {
-      notifySandbox(
-        '🎓 Тестовая остановка копитрейда (реальные средства не затронуты)',
-        '🎓 Sandbox copy-trade stopped (real funds untouched)'
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'stopCopyTrade', nowMs: Date.now() });
-  };
-  const handleAnalyzeNews = () => {
-    if (isTourSandbox) {
-      const nextNews = NEWS_ITEMS[stateRef.current.newsIndex % NEWS_ITEMS.length];
-      notifySandbox(
-        `🎓 Учебный разбор ($15 тестовых): ${nextNews?.impactRu || 'реальный баланс сохранён'}`,
-        `🎓 Sandbox news intel ($15 test cash): ${nextNews?.impactEn || 'real balance untouched'}`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'analyzeNews' });
-  };
-  const handleSpotTrade = (side: SpotSide, qty: number) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Учебная сделка: ${side === 'buy' ? 'покупка' : 'продажа'} ${qty} ${stateRef.current.selectedCoin} (на тестовые деньги)`,
-        `🎓 Sandbox trade: ${side === 'buy' ? 'bought' : 'sold'} ${qty} ${stateRef.current.selectedCoin} (test funds only)`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'spotTrade', side, qty, nowMs: Date.now() });
-  };
-  const handleQuickFirstBuy = () => {
-    const curCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
-    if (!curCoin || curCoin.price <= 0) return;
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовая покупка ${curCoin.name} на учебные $25 выполнена! Реальный баланс не тронут.`,
-        `🎓 Sandbox test buy: $25 of ${curCoin.name} executed with test funds!`
-      );
-      return;
-    }
-    if (state.balance < 5) return;
-    const spend = Math.max(5, Math.floor(state.balance * 0.25 * 100) / 100);
-    const estBuyUnit = curCoin.price * 1.005;
-    const qty = Number((spend / estBuyUnit).toFixed(6));
-    if (qty > 0) {
-      dispatch({ type: 'spotTrade', side: 'buy', qty, nowMs: Date.now() });
-    }
-  };
-  const handleCreateLimitOrder = (side: SpotSide, qty: number, targetPrice: number) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовая лимитка ${side === 'buy' ? 'BUY' : 'SELL'} @ $${targetPrice} создана на учебный счёт!`,
-        `🎓 Sandbox limit order ${side === 'buy' ? 'BUY' : 'SELL'} @ $${targetPrice} placed (test funds)!`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'createLimitOrder', side, qty, targetPrice, nowMs: Date.now() });
-  };
-  const handleCancelLimitOrder = (orderId: string) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        '🎓 Тестовая отмена лимитки (учебный режим)',
-        '🎓 Sandbox limit cancel (training mode)'
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'cancelLimitOrder', orderId });
-  };
-  const handleSetLeverage = (lev: number) => dispatch({ type: 'setLeverage', leverage: lev });
-  const handleOpenFutures = (
-    side: 'long' | 'short',
-    margin: number,
-    tpPct: number | null,
-    slPct: number | null
-  ) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовый фьючерс ${side.toUpperCase()} x${stateRef.current.leverage} ($${Math.round(margin)} учебного залога) — баланс не тронут!`,
-        `🎓 Sandbox ${side.toUpperCase()} x${stateRef.current.leverage} ($${Math.round(margin)} test margin) — real cash untouched!`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'openFutures', side, margin, tpPct, slPct });
-  };
-  const handleCloseFutures = () => {
-    if (isTourSandbox) {
-      notifySandbox(
-        '🎓 Тестовое закрытие фьючерса (реальные средства не тронуты)',
-        '🎓 Sandbox futures close (real funds untouched)'
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'closeFutures', nowMs: Date.now() });
-  };
-  const handleOpenOption = (
-    coinId: CoinId,
-    direction: OptionDirection,
-    durationSec: OptionDurationSec,
-    stake: number
-  ) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовый опцион ${direction === 'up' ? '▲ ВЫШЕ' : '▼ НИЖЕ'} (${durationSec}s · $${Math.round(stake)} учебных) — баланс не тронут!`,
-        `🎓 Sandbox option ${direction === 'up' ? '▲ HIGHER' : '▼ LOWER'} (${durationSec}s · $${Math.round(stake)} test cash) — balance untouched!`
-      );
-      return { ok: true, state: stateRef.current };
-    }
-    return dispatch({ type: 'openOption', coinId, direction, durationSec, stake, nowMs: Date.now() });
-  };
-  const handleSetOptionStake = (amount: number) =>
-    updateAndSave((s) => ({ ...s, optionStakeAmount: Math.max(0, amount) }));
-  const handleSetOptionDuration = (dur: OptionDurationSec) => {
-    playSfx('click');
-    updateAndSave((s) => ({ ...s, optionDurationSec: dur }));
-  };
-
-  // Real-player P2P server delta & trust sync handlers
-  const handleApplyP2PServerDelta = useCallback(
-    (res: P2PMutationResponse, logText?: string) => {
-      updateAndSave((s) => {
-        const nextHoldings = { ...s.holdings };
-        let computedP2pDeltaUsd = Number(res.balanceDelta) || 0;
-        for (const [cid, delta] of Object.entries(res.coinDeltas || {})) {
-          if (cid in nextHoldings) {
-            const key = cid as CoinId;
-            const dNum = Number(delta) || 0;
-            nextHoldings[key] = Math.max(0, Number(((nextHoldings[key] || 0) + dNum).toFixed(6)));
-            const coinPx = coinsRef.current.find((c) => c.id === key)?.price || 0;
-            computedP2pDeltaUsd += dNum * coinPx;
-          }
-        }
-        const balDelta = Number(res.balanceDelta) || 0;
-        const dealsDelta = Math.max(0, Math.floor(Number(res.dealsCountDelta) || 0));
-        const curAdminRev = Math.max(0, Math.floor(Number(s.adminRevision) || 0));
-        const nextAdminRev =
-          typeof res.adminRevision === 'number' && Number.isFinite(res.adminRevision)
-            ? Math.max(curAdminRev, Math.floor(res.adminRevision))
-            : curAdminRev;
-        const revDelta = Math.max(0, nextAdminRev - curAdminRev);
-        const alignedSaveSeq = Math.max(0, Math.floor(Number(s.saveSeq) || 0)) + revDelta;
-        const nextSeasonP2pProfit =
-          typeof res.seasonP2pProfit === 'number' && Number.isFinite(res.seasonP2pProfit)
-            ? Number(res.seasonP2pProfit.toFixed(2))
-            : Number(((Number(s.seasonP2pProfit) || 0) + computedP2pDeltaUsd).toFixed(2));
-        return {
-          ...s,
-          balance: Math.max(0, Number((s.balance + balDelta).toFixed(2))),
-          holdings: nextHoldings,
-          seasonP2pProfit: nextSeasonP2pProfit,
-          adminRevision: nextAdminRev,
-          saveSeq: alignedSaveSeq,
-          stats: dealsDelta > 0 ? { ...s.stats, p2pDealsCount: s.stats.p2pDealsCount + dealsDelta } : s.stats,
-          dailyStats:
-            dealsDelta > 0
-              ? { ...s.dailyStats, p2pDealsToday: s.dailyStats.p2pDealsToday + dealsDelta }
-              : s.dailyStats,
-          p2pActivityLog: logText
-            ? [{ day: s.day, text: logText }, ...s.p2pActivityLog].slice(0, 20)
-            : s.p2pActivityLog,
-        };
-      });
-    },
-    [updateAndSave]
-  );
-
-  const handleUpdateP2PTrust = useCallback(
-    (trust: P2PTrustSummary) => {
-      updateAndSave((s) => {
-        const prev = s.p2pTrust;
-        if (
-          prev &&
-          prev.ratingPct === trust.ratingPct &&
-          prev.ratedDeals === trust.ratedDeals &&
-          prev.scamStrikes === trust.scamStrikes &&
-          prev.dealsToday === trust.dealsToday
-        ) {
-          return s;
-        }
-        return { ...s, p2pTrust: trust };
-      });
-    },
-    [updateAndSave]
-  );
-
-  const sandboxShopNotify = () =>
-    notifySandbox(
-      '🎓 Тестовая покупка в Магазине выполнена на учебные деньги — реальный баланс не тронут!',
-      '🎓 Sandbox Shop purchase complete with test funds — real balance untouched!'
-    );
-
-  const handleBuyConsumable = (id: string) =>
-    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyConsumable', id });
-  const handleBuyUpgrade = (id: string) =>
-    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyUpgrade', id });
-  const handleBuyHousing = (id: string) =>
-    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyHousing', id });
-  const handleBuyCar = (id: string) =>
-    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyCar', id });
-  const handleBuyClothing = (id: string) =>
-    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'buyClothing', id });
-  const handleEquipClothing = (id: string) =>
-    isTourSandbox ? sandboxShopNotify() : dispatch({ type: 'equipClothing', id });
-  const handleMarkStorySeen = (storyId: string) => dispatch({ type: 'markStorySeen', storyId });
-  const handleBorrow = (amt: number) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        `🎓 Тестовый кредит $${Math.round(amt)} оформлен в учебном режиме — реальный долг не начислен!`,
-        `🎓 Sandbox loan $${Math.round(amt)} previewed — no real debt added!`
-      );
-      return;
-    }
-    dispatch({ type: 'borrow', amount: amt });
-  };
-  const handleRepay = (amt: number) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        '🎓 Тестовое погашение кредита проверено (реальный баланс не тронут)',
-        '🎓 Sandbox debt repayment previewed (real balance untouched)'
-      );
-      return;
-    }
-    dispatch({ type: 'repay', amount: amt });
-  };
-  const handleSideJob = (type: SideJobId) => {
-    if (isTourSandbox) {
-      notifySandbox(
-        '🎓 Тестовая смена подработки проверена — энергия и время не потрачены!',
-        '🎓 Sandbox side-job shift checked — zero energy or time spent!'
-      );
-      return;
-    }
-    dispatch({ type: 'sideJob', job: type, nowMs: Date.now() });
-  };
-  const handleSleep = () => dispatch({ type: 'sleep' });
-  const handleClaimTask = (taskId: string) => dispatch({ type: 'claimTask', taskId });
-  const handleClaimWeeklyTask = (taskId: string) => dispatch({ type: 'claimWeeklyTask', taskId });
-  const handleClaimSeasonPassTier = (tier: number, track: 'free' | 'pro') =>
-    dispatch({ type: 'claimSeasonPassTier', tier, track, nowMs: Date.now() });
-  const handleClaimAllSeasonPass = () =>
-    dispatch({ type: 'claimAllSeasonPass', nowMs: Date.now() });
-  const handleUseVaultEnergy = () =>
-    dispatch({ type: 'useVaultEnergy', nowMs: Date.now() });
-  const handleUseVaultAntistress = () =>
-    dispatch({ type: 'useVaultAntistress', nowMs: Date.now() });
-  const handleUseVaultTicket = (ticketId: BoostVaultTicketId) =>
-    dispatch({ type: 'useVaultTicket', ticketId, nowMs: Date.now() });
-  const handleOpenBoostVault = () => {
-    playSfx('nav');
-    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
-      setSidebarPortfolioTabReq((prev) => ({ tab: 'vault', seq: (prev?.seq ?? 0) + 1 }));
-    } else {
-      setPortfolioInitialTab('vault');
-      setPortfolioOpen(true);
-    }
-  };
-  const handleBuySeasonPassPro = () => {
-    const sku = getDonateSku('sku_season_pass');
-    if (sku) void handleBuyDonateSku(sku);
-  };
-  const handleClaimStreak = () => dispatch({ type: 'claimStreak', nowMs: Date.now() });
-  const handleResolveStreetEvent = (choiceId: 'a' | 'b') =>
-    dispatch({ type: 'resolveStreetEvent', choice: choiceId });
-
-  // Sharing handlers
-  const handleShareProfile = async () => {
-    const nw = getNetWorth(state, coins);
-    const career = getCareerProgress(nw);
-    const title = state.lang === 'en' ? career.current.enTitle : career.current.ruTitle;
-    const text =
-      state.lang === 'en'
-        ? `${career.current.icon} CryptoHobo · Rank: ${title}\nDay ${state.day} · Net Worth: ${formatUsd(nw, 0)} (Peak: ${formatUsd(state.peakNetWorth, 0)})`
-        : `${career.current.icon} CryptoHobo · Статус: ${title}\nДень ${state.day} · Капитал: ${formatUsd(nw, 0)} (Пик: ${formatUsd(state.peakNetWorth, 0)})`;
-    const res = await telegram.shareResult(text);
-    if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
-  };
-
-  const handleShareTrade = async (entry: TradeHistoryEntry) => {
-    const pnl = typeof entry.pnlUsd === 'number' ? entry.pnlUsd : 0;
-    const isProfit = pnl >= 0;
-    const pnlText = `${isProfit ? '+' : '-'}${formatUsd(Math.abs(pnl))}`;
-    const label =
-      entry.kind === 'futures'
-        ? `${entry.side.toUpperCase()} ${entry.coinId} x${entry.leverage ?? 1}`
-        : `${entry.kind === 'limit' ? 'LIMIT ' : ''}${entry.side.toUpperCase()} ${entry.coinId}`;
-    const text =
-      state.lang === 'en'
-        ? isProfit
-          ? `🚀 CryptoHobo · Closed ${label} at ${formatUsdUnit(entry.price)} for ${pnlText}!`
-          : `📉 CryptoHobo · Took a hit on ${label} at ${formatUsdUnit(entry.price)}: ${pnlText} — rebounding next trade!`
-        : isProfit
-          ? `🚀 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в плюс ${pnlText}!`
-          : `📉 CryptoHobo · Закрыл ${label} по ${formatUsdUnit(entry.price)} в минус ${pnlText} — рынок не пощадил!`;
-    const res = await telegram.shareResult(text);
-    if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
-  };
-
-  // Referral handlers
-  const handleBindReferralCode = (code: string) => {
-    const res = dispatch({ type: 'bindReferralCode', code, nowMs: Date.now() });
-    if (res.ok && hasSession()) {
-      void bindReferralRemote(code);
-    }
-  };
-  const handleClaimInviteeBonus = () =>
-    dispatch({ type: 'claimInviteeBonus', nowMs: Date.now() });
-  const handleClaimInviterReward = (inviteeId: string) =>
-    dispatch({ type: 'claimInviterReward', inviteeId, nowMs: Date.now() });
-  const handleClaimReferralMilestone = (milestoneId: string) =>
-    dispatch({ type: 'claimReferralMilestone', milestoneId });
-
-  const handleCopyReferralLink = async () => {
-    const link = buildReferralLink(state.referral.myCode);
-    try {
-      await navigator.clipboard?.writeText(link);
-      playSfx('copy');
-      notify(
-        state.lang === 'en'
-          ? `Referral link copied (${state.referral.myCode})`
-          : `Реферальная ссылка скопирована (${state.referral.myCode})`
-      );
-    } catch {
-      notify(link);
-    }
-  };
-
-  const handleShareReferralLink = async () => {
-    const link = buildReferralLink(state.referral.myCode);
-    const text =
-      state.lang === 'en'
-        ? `Join me in CryptoHobo! Use code ${state.referral.myCode} to get +$${REFERRAL_CONFIG.inviteeRewardCash} & +${REFERRAL_CONFIG.inviteeRewardFocus} energy after activation:\n${link}`
-        : `Залетай в CryptoHobo! Вводи мой код ${state.referral.myCode} и забирай +$${REFERRAL_CONFIG.inviteeRewardCash} и +${REFERRAL_CONFIG.inviteeRewardFocus} энергии после активации:\n${link}`;
-    const res = await telegram.shareResult(text);
-    if (res === 'copied') notify(I18N[state.lang].shareCopiedMsg);
-  };
-
-  // Donate cosmetic handlers
-  const handleEquipCosmetic = (cosmeticId: string) =>
-    dispatch({ type: 'equipCosmetic', cosmeticId });
-  const handleEquipMessageFrame = (frameId: string) =>
-    dispatch({ type: 'equipMessageFrame', frameId });
-  const handleSelectAvatar = (avatar: string) => dispatch({ type: 'equipAvatar', avatar });
-
-  const handleJumpToWhale = (coinId: CoinId) => {
-    playSfx('nav');
-    updateAndSave((s) => ({
-      ...s,
-      activeTab: 'market',
-      selectedCoin: coinId,
-      spotQty: 0,
-    }));
-  };
+  const {
+    handleSwitchTab,
+    handleSetListingStake,
+    handleEnterListing,
+    handleSellListing,
+    handleSetCopyStake,
+    handleSetCopyStopLoss,
+    handleStartCopyTrade,
+    handleStopCopyTrade,
+    handleAnalyzeNews,
+    handleSpotTrade,
+    handleQuickFirstBuy,
+    handleCreateLimitOrder,
+    handleCancelLimitOrder,
+    handleSetLeverage,
+    handleOpenFutures,
+    handleCloseFutures,
+    handleUpdateFuturesTpSl,
+    handleOpenOption,
+    handleSetOptionStake,
+    handleSetOptionDuration,
+    handleApplyP2PServerDelta,
+    handleUpdateP2PTrust,
+    handleBuyConsumable,
+    handleBuyUpgrade,
+    handleBuyHousing,
+    handleBuyCar,
+    handleBuyClothing,
+    handleEquipClothing,
+    handleMarkStorySeen,
+    handleBorrow,
+    handleRepay,
+    handleSideJob,
+    handleSleep,
+    handleClaimTask,
+    handleClaimWeeklyTask,
+    handleClaimSeasonPassTier,
+    handleClaimAllSeasonPass,
+    handleUseVaultEnergy,
+    handleUseVaultAntistress,
+    handleUseVaultTicket,
+    handleOpenBoostVault,
+    handleBuySeasonPassPro,
+    handleClaimStreak,
+    handleResolveStreetEvent,
+    handleShareProfile,
+    handleShareTrade,
+    handleBindReferralCode,
+    handleClaimInviteeBonus,
+    handleClaimInviterReward,
+    handleClaimReferralMilestone,
+    handleCopyReferralLink,
+    handleShareReferralLink,
+    handleEquipCosmetic,
+    handleEquipMessageFrame,
+    handleSelectAvatar,
+    handleJumpToWhale,
+  } = useGameActionHandlers({
+    state,
+    coins,
+    stateRef,
+    coinsRef,
+    unlockedFeatures,
+    isTourSandbox,
+    sessionReady: social.sessionReady,
+    dispatch,
+    updateAndSave,
+    notify,
+    playSfx,
+    handleLockedFeature,
+    handleBuyDonateSku,
+    handleSendChat: social.handleSendChat,
+    setMoreMenuOpen,
+    setOpenNavMenu,
+    setSidebarPortfolioTabReq,
+    setPortfolioInitialTab,
+    setPortfolioOpen,
+    setWebAuthMode,
+    setWebAuthOpen,
+  });
 
   const handleRestartGame = () => {
     const freshState: GameState = {
@@ -2987,6 +2628,9 @@ export default function App() {
                   }));
                 }}
                 onCloseFutures={handleCloseFutures}
+                onBreakevenFutures={() =>
+                  handleUpdateFuturesTpSl(state.futuresPos?.tpPct ?? null, -0.5, true)
+                }
               />
             )}
 
@@ -3263,7 +2907,8 @@ export default function App() {
 
               {state.activeTab === 'market' && (
                 <div className="space-y-1.5 sm:space-y-2.5">
-                  {/* 1-tap Market Mode Switcher */}
+                  {/* 1-tap Market Mode Switcher (shown once P2P, Listing or CopyTrade is unlocked) */}
+                  {(unlockedFeatures.p2p || unlockedFeatures.listing || unlockedFeatures.copy) && (
                   <div className="grid grid-cols-4 gap-1 rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 p-1 sm:p-1.5">
                     {([
                       {
@@ -3347,6 +2992,7 @@ export default function App() {
                       </button>
                     ))}
                   </div>
+                  )}
 
                   {state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (
                     <P2PPanel
@@ -3432,6 +3078,7 @@ export default function App() {
                       }}
                       onAnalyzeNews={handleAnalyzeNews}
                       onOpenFutures={handleOpenFutures}
+                      onUpdateFuturesTpSl={handleUpdateFuturesTpSl}
                       onCloseFutures={handleCloseFutures}
                       onSetLeverage={handleSetLeverage}
                       onSpotTrade={handleSpotTrade}
@@ -3441,6 +3088,7 @@ export default function App() {
                       onSetOptionStake={handleSetOptionStake}
                       onSetOptionDuration={handleSetOptionDuration}
                       onShareTrade={handleShareTrade}
+                      hasClan={hasClan(state)}
                       requestedSpotMode={requestedSpotMode}
                       requestedTpSl={requestedTpSl}
                       requestedMarketGuide={requestedMarketGuide}
@@ -3564,6 +3212,8 @@ export default function App() {
                   adBusy={adBusy}
                   promoBusy={promoBusy}
                   rubPaymentsEnabled={rubPaymentsEnabled}
+                  pendingYookassaPayment={pendingYookassaPayment}
+                  checkingPendingPayment={checkingPendingPayment}
                   sessionReady={social.sessionReady}
                   communityUrl={communityChannelUrl}
                   onRequestAuth={() => {
@@ -3581,6 +3231,8 @@ export default function App() {
                       ? undefined
                       : (forSku) => setStarsTopUpState({ open: true, forSku: forSku ?? null })
                   }
+                  onRecheckPendingPayment={handleRecheckPendingPayment}
+                  onDismissPendingPayment={handleDismissPendingPayment}
                   onRedeemPromo={handleRedeemPromoCode}
                   onBuySku={handleBuyDonateSku}
                   onEquipCosmetic={handleEquipCosmetic}
@@ -4495,6 +4147,8 @@ export default function App() {
             storeChannel={storeChannel}
             starsBalance={starsWalletBalance}
             rubPaymentsEnabled={rubPaymentsEnabled}
+            pendingYookassaPayment={pendingYookassaPayment}
+            checkingPendingPayment={checkingPendingPayment}
             shortageForSku={starsTopUpState.forSku}
             busySkuId={busyDonateSkuId}
             dailyAdsUsed={dailyAdsUsed}
@@ -4505,6 +4159,8 @@ export default function App() {
             onClose={() => setStarsTopUpState({ open: false, forSku: null })}
             onBuyPack={(packSku) => void startExternalStarsCheckout(packSku)}
             onDirectBuySku={(sku) => void startExternalStarsCheckout(sku)}
+            onRecheckPendingPayment={handleRecheckPendingPayment}
+            onDismissPendingPayment={handleDismissPendingPayment}
             onWatchRewardedAd={handleWatchRewardedAd}
           />
         )}

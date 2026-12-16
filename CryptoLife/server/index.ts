@@ -527,27 +527,43 @@ const server = Bun.serve<WsSocketData>({
         (path === '/privacy' ||
           path === '/privacy.html' ||
           path === '/api/privacy' ||
+          path === '/offer' ||
+          path === '/offer.html' ||
+          path === '/api/offer' ||
           path === '/delete-account' ||
           path === '/delete-account.html' ||
-          path === '/api/delete-account')
+          path === '/api/delete-account' ||
+          path === '/pay-return' ||
+          path === '/pay-return.html' ||
+          path === '/api/pay-return')
       ) {
         const isDeletePage = path.includes('delete-account');
+        const isOfferPage = path.includes('offer');
+        const isPayReturnPage = path.includes('pay-return');
         const assetUrl = isDeletePage
           ? new URL('../public/delete-account.html', import.meta.url)
-          : new URL('../public/privacy.html', import.meta.url);
+          : isOfferPage
+            ? new URL('../public/offer.html', import.meta.url)
+            : isPayReturnPage
+              ? new URL('../public/pay-return.html', import.meta.url)
+              : new URL('../public/privacy.html', import.meta.url);
         let html = '';
         try {
           html = readFileSync(assetUrl, 'utf8');
         } catch {
           html = isDeletePage
             ? '<!doctype html><html><body><h1>CryptoHobo Account Deletion</h1><p>Open Settings -> Delete Account in the app or email support@cryptohobo.ru.</p></body></html>'
-            : '<!doctype html><html><body><h1>CryptoHobo Privacy Policy</h1><p>CryptoHobo is a virtual simulator. Contact support@cryptohobo.ru.</p></body></html>';
+            : isOfferPage
+              ? '<!doctype html><html><body><h1>CryptoHobo Public Offer</h1><p>Digital virtual goods terms. Contact support@cryptohobo.ru.</p></body></html>'
+              : isPayReturnPage
+                ? '<!doctype html><html><body><h1>CryptoHobo</h1><p><a href="com.cryptobomzh.game://auth-callback?yk_pay=1">Open CryptoHobo / Открыть игру</a></p><script>window.location.replace("com.cryptobomzh.game://auth-callback?yk_pay=1");</script></body></html>'
+                : '<!doctype html><html><body><h1>CryptoHobo Privacy Policy</h1><p>CryptoHobo is a virtual simulator. Contact support@cryptohobo.ru.</p></body></html>';
         }
         return new Response(html, {
           status: 200,
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'public, max-age=300',
+            'Cache-Control': isPayReturnPage ? 'no-store' : 'public, max-age=300',
           },
         });
       }
@@ -2387,6 +2403,7 @@ const server = Bun.serve<WsSocketData>({
         supportWebhookUrl: SUPPORT_WEBHOOK_URL,
         supportWebhookSecret: SUPPORT_WEBHOOK_SECRET,
         runOfflineRetentionSweep,
+        notifyAdminsError: notifyAdminsServerError,
       };
       for (const handler of [
         handleSocialRoutes,

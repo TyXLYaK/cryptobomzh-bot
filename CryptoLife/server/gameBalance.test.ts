@@ -1000,7 +1000,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
       stressReliefSec: 75,
       stressReliefAmount: 3,
     });
-    expect(DONATE_CATALOG.filter((s) => s.category === 'boosts').length).toBe(5);
+    expect(DONATE_CATALOG.filter((s) => s.category === 'boosts').length).toBe(6);
   });
 
   test('season rollover awards exclusive Top-10 personal and clan frames, medals, cash, and clan XP', () => {

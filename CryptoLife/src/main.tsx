@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import './utils/uiPrefs';
 import { isChunkLoadError, reloadOnceForChunkError } from './utils/lazyRetry';
+import { installClientErrorReporter, reportClientError } from './utils/errorReporter';
 
 // Recover cleanly when Vite serves new chunk hashes after an update or dev restart
 window.addEventListener('vite:preloadError', (event) => {
@@ -128,6 +129,7 @@ function registerWebServiceWorker() {
   }
 }
 
+installClientErrorReporter();
 loadFontsAsync();
 registerWebServiceWorker();
 void ensureTelegramSdkIfMiniApp().then(async () => {
@@ -140,6 +142,7 @@ void ensureTelegramSdkIfMiniApp().then(async () => {
     if (isChunkLoadError(err) && reloadOnceForChunkError()) {
       return;
     }
+    reportClientError(err, { source: 'bootstrap' });
     createRoot(rootEl).render(
       <div className="min-h-screen bg-[#070a12] text-slate-100 flex items-center justify-center p-4">
         <div className="max-w-xs w-full rounded-2xl bg-[#0c101b] border border-slate-800 p-5 text-center space-y-3">

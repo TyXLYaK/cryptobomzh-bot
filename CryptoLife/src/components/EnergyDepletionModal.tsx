@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Package, Zap } from 'lucide-react';
+import { AlertTriangle, Package } from 'lucide-react';
 import { BALANCE } from '../core/balance';
 import { BOOST_VAULT_CAPS, normalizeBoostVault } from '../core/boostVault';
 import { CONSUMABLES } from '../data/gameData';
@@ -11,6 +11,7 @@ import {
   getShopBonuses,
   getStatusModifiers,
 } from '../utils/gameEngine';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 
 interface EnergyDepletionModalProps {
   state: GameState;
@@ -123,15 +124,18 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
                 <Package className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-100 truncate">
-                  {isEn ? 'Boost Vault' : 'Склад бустов'}{' '}
-                  <span className="font-mono-num text-emerald-300">({vault.energyPool}⚡)</span>
+                <div className="text-xs font-bold text-slate-100 truncate flex items-center gap-1">
+                  <span>{isEn ? 'Boost Vault' : 'Склад бустов'}</span>
+                  <span className="font-mono-num text-emerald-300 inline-flex items-center gap-0.5">
+                    ({vault.energyPool}
+                    <EnergyIcon className="w-3 h-3 shrink-0" />)
+                  </span>
                 </div>
                 <div className="text-[10px] text-slate-400 font-mono-num truncate">
                   {vaultCapLeft > 0
                     ? isEn
-                      ? `Free today: ${vaultCapLeft}⚡ left`
-                      : `Бесплатно · лимит сегодня ${vaultCapLeft}⚡`
+                      ? `Free today: ${vaultCapLeft} energy left`
+                      : `Бесплатно · лимит сегодня ${vaultCapLeft}`
                     : isEn
                       ? 'Daily vault limit reached'
                       : 'Дневной лимит склада исчерпан'}
@@ -143,9 +147,10 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
               type="button"
               disabled={!canUseVault}
               onClick={() => onUseVaultEnergy?.()}
-              className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 border border-emerald-400/60 disabled:border-slate-700 text-white text-xs font-extrabold font-mono-num whitespace-nowrap shrink-0 transition active:scale-95"
+              className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 border border-emerald-400/60 disabled:border-slate-700 text-white text-xs font-extrabold font-mono-num whitespace-nowrap shrink-0 transition active:scale-95 inline-flex items-center gap-1"
             >
-              +{vaultStep > 0 ? vaultStep : BOOST_VAULT_CAPS.energyUseStep}⚡
+              <span>+{vaultStep > 0 ? vaultStep : BOOST_VAULT_CAPS.energyUseStep}</span>
+              <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
         )}
@@ -183,17 +188,21 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
                     <div className="text-xs font-bold text-slate-100 truncate">
                       {item.icon} {isEn ? item.enName : item.ruName}
                     </div>
-                    <div className="text-[10px] font-mono-num text-slate-400 whitespace-nowrap">
-                      <span className="text-emerald-300 font-bold">+{actualFocus}⚡</span>
-                      {' · '}
-                      <span className={calmDelta >= 0 ? 'text-sky-300 font-bold' : 'text-rose-400 font-bold'}>
-                        {calmDelta > 0 ? `+${calmDelta}` : calmDelta}🧠
+                    <div className="text-[10px] font-mono-num text-slate-400 whitespace-nowrap flex items-center gap-1.5 mt-0.5">
+                      <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
+                        <span>+{actualFocus}</span>
+                        <EnergyIcon className="w-3 h-3 shrink-0" />
+                      </span>
+                      <span>·</span>
+                      <span className={`font-bold inline-flex items-center gap-0.5 ${calmDelta >= 0 ? 'text-sky-300' : 'text-rose-400'}`}>
+                        <span>{calmDelta > 0 ? `+${calmDelta}` : calmDelta}</span>
+                        <MentalIcon className="w-3 h-3 shrink-0" />
                       </span>
                     </div>
                   </div>
-                  <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px] font-extrabold font-mono-num shrink-0 flex items-center gap-0.5 whitespace-nowrap">
-                    <Zap className="w-3 h-3" />
-                    ${item.price}
+                  <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px] font-extrabold font-mono-num shrink-0 flex items-center gap-1 whitespace-nowrap">
+                    <EnergyIcon className="w-3 h-3 shrink-0" />
+                    <span>${item.price}</span>
                   </span>
                 </button>
               );

@@ -129,6 +129,30 @@ export function subscribeNativeOAuthCallback(
   };
 }
 
+export function subscribeNativePaymentReturn(onPaymentReturn: () => void): () => void {
+  if (!isNativeApp()) return () => {};
+  let removed = false;
+  let listenerHandle: { remove: () => Promise<void> } | null = null;
+  void App.addListener('appUrlOpen', ({ url }) => {
+    const raw = String(url || '');
+    if (!raw.includes('yk_pay=') && !raw.includes('pay-return')) return;
+    void Browser.close().catch(() => {});
+    onPaymentReturn();
+  }).then((handle) => {
+    if (removed) {
+      void handle.remove();
+    } else {
+      listenerHandle = handle;
+    }
+  });
+  return () => {
+    removed = true;
+    if (listenerHandle) {
+      void listenerHandle.remove();
+    }
+  };
+}
+
 export async function checkForApkUpdate(): Promise<ApkUpdateInfo | null> {
   if (!isNativeApp()) return null;
   const storeChannel = String(import.meta.env.VITE_STORE_CHANNEL || '')

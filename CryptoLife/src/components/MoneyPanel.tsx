@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, Landmark } from 'lucide-react';
 import { I18N } from '../data/gameData';
 import type { GameState } from '../types/game';
+import { tr, COMMON_I18N } from '../utils/i18n';
 import {
   formatUsd,
   getAvailableBankLoan,
@@ -46,7 +47,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
             <span>{t.loanTitle}</span>
           </div>
           <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
-            {state.lang === 'en' ? '+5% / day' : '+5% / день'}
+            {tr(state.lang, '+5% / день', '+5% / day')}
           </span>
         </div>
 
@@ -55,7 +56,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
           <div className="grid grid-cols-3 gap-2 font-mono-num text-center">
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400">
-                {state.lang === 'en' ? 'Current debt' : 'Текущий долг'}
+                {tr(state.lang, 'Текущий долг', 'Current debt')}
               </div>
               <div
                 className={`text-sm font-extrabold tabular-nums mt-0.5 ${
@@ -67,7 +68,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400">
-                {state.lang === 'en' ? 'Credit limit' : 'Лимит'}
+                {tr(state.lang, 'Лимит', 'Credit limit')}
               </div>
               <div className="text-sm font-extrabold text-slate-100 tabular-nums mt-0.5">
                 ${loanCap.toLocaleString('en-US')}
@@ -75,7 +76,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400">
-                {state.lang === 'en' ? 'Bankruptcy' : 'Банкротство'}
+                {tr(state.lang, 'Банкротство', 'Bankruptcy')}
               </div>
               <div className="text-sm font-extrabold text-rose-300 tabular-nums mt-0.5">
                 $1,800
@@ -96,7 +97,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-slate-300 font-semibold">{t.loanBorrowLabel}</span>
             <span className="text-amber-300 font-bold font-mono-num">
-              {state.lang === 'en' ? 'Available:' : 'Доступно:'} {formatUsd(availLoan, 0)}
+              {tr(state.lang, 'Доступно:', 'Available:')} {formatUsd(availLoan, 0)}
             </span>
           </div>
           <div className="flex items-center gap-2 min-w-0">
@@ -158,7 +159,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
             <span className="inline-flex items-center gap-2 text-emerald-300 font-bold min-w-0">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span className="truncate">
-                {state.lang === 'en' ? 'Debt-free — nothing to repay' : 'Долгов нет — погашать нечего'}
+                {tr(state.lang, 'Долгов нет — погашать нечего', 'Debt-free — nothing to repay')}
               </span>
             </span>
             <span className="text-[11px] font-mono-num text-emerald-300/80 font-bold shrink-0">
@@ -173,7 +174,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-300 font-semibold">{t.loanRepayLabel}</span>
               <span className="text-emerald-300 font-bold font-mono-num">
-                {state.lang === 'en' ? 'Max:' : 'Макс:'} {formatUsd(maxRepay, maxRepay > 0 && maxRepay < 10 ? 2 : 0)}
+                {COMMON_I18N[state.lang].maxLabel}: {formatUsd(maxRepay, maxRepay > 0 && maxRepay < 10 ? 2 : 0)}
               </span>
             </div>
             <div className="flex items-center gap-2 min-w-0">
@@ -222,9 +223,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
                 className="min-h-[38px] rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 disabled:opacity-45 truncate px-1"
               >
                 {state.debt > 0 && state.balance >= state.debt
-                  ? state.lang === 'en'
-                    ? 'Pay All'
-                    : 'Погасить всё'
+                  ? tr(state.lang, 'Погасить всё', 'Pay All')
                   : 'MAX'}
               </button>
             </div>

@@ -21,8 +21,6 @@ import {
   Shield,
   Snowflake,
   Sun,
-  Timer,
-  Trophy,
   UserPlus,
   WifiOff,
   Wrench,
@@ -39,7 +37,6 @@ import {
   formatLapTimeMs,
   getRaceRankTitle,
   getUnlockedRaceCarIds,
-  interpolateTrackPose,
   isCarAllowedInClass,
   RACE_CAR_ORDER,
   RACE_CAR_SPECS,
@@ -53,7 +50,6 @@ import {
   RACE_TICK_MS,
   RACE_TRACK_ORDER,
   RACE_TRACKS,
-  RACE_UPGRADES,
   sanitizeRaceRoomCode,
   type RaceCarClassFilter,
   type RaceLapRecordEntry,
@@ -93,6 +89,16 @@ import { AvatarDisplay } from './AvatarDisplay';
 import { ConfirmDialog } from './ConfirmDialog';
 import { InviteFriendsModal } from './InviteFriendsModal';
 import { VehicleCardIcon } from './VehicleArt';
+import {
+  computeRacerSvgCoords,
+  computeSafetyCarSvgCoords,
+  getTempMeta,
+  mapRaceError,
+  SLOT_COLORS,
+  TIRE_META,
+  WEATHER_PRESET_META,
+} from './race/raceConstants';
+import { RaceGarageTab, RaceLeaderboardTab } from './race/RaceGarageAndLeaderboard';
 
 export interface RacePanelProps {
   state: GameState;
@@ -111,203 +117,6 @@ export interface RacePanelProps {
 }
 
 type RaceSubtab = 'race' | 'garage' | 'leaderboard';
-
-const TIRE_META: Record<
-  RaceTireCompound,
-  {
-    ruShort: string;
-    enShort: string;
-    ru: string;
-    en: string;
-    color: string;
-    bg: string;
-    dot: string;
-  }
-> = {
-  soft: {
-    ruShort: 'Софт',
-    enShort: 'Soft',
-    ru: 'Софт',
-    en: 'Soft',
-    color: 'text-rose-300',
-    bg: 'bg-rose-500/20 border-rose-400/55',
-    dot: '#f43f5e',
-  },
-  medium: {
-    ruShort: 'Медиум',
-    enShort: 'Med',
-    ru: 'Медиум',
-    en: 'Medium',
-    color: 'text-amber-300',
-    bg: 'bg-amber-500/20 border-amber-400/55',
-    dot: '#f59e0b',
-  },
-  hard: {
-    ruShort: 'Хард',
-    enShort: 'Hard',
-    ru: 'Хард',
-    en: 'Hard',
-    color: 'text-slate-200',
-    bg: 'bg-slate-600/35 border-slate-400/55',
-    dot: '#cbd5e1',
-  },
-  wet: {
-    ruShort: 'Дождь',
-    enShort: 'Wet',
-    ru: 'Дождь',
-    en: 'Wet',
-    color: 'text-sky-300',
-    bg: 'bg-sky-500/20 border-sky-400/55',
-    dot: '#38bdf8',
-  },
-};
-
-const WEATHER_PRESET_META: Record<
-  RaceWeatherPreset,
-  { icon: string; ru: string; en: string; ruHint: string; enHint: string; activeCls: string }
-> = {
-  auto: {
-    icon: '🎲',
-    ru: 'Авто',
-    en: 'Auto',
-    ruHint: 'По трассе',
-    enHint: 'Track default',
-    activeCls: 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100',
-  },
-  dry: {
-    icon: '☀️',
-    ru: 'Сухо',
-    en: 'Dry',
-    ruHint: 'Без дождя',
-    enHint: 'Always dry',
-    activeCls: 'bg-amber-500/20 border-amber-400/60 text-amber-100',
-  },
-  mixed: {
-    icon: '🌦️',
-    ru: 'Дождь ±',
-    en: 'Mixed',
-    ruHint: 'Смена погоды',
-    enHint: 'Mid-race rain',
-    activeCls: 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100',
-  },
-  wet: {
-    icon: '🌧️',
-    ru: 'Ливень',
-    en: 'Storm',
-    ruHint: 'Мокрый старт',
-    enHint: 'Full wet race',
-    activeCls: 'bg-sky-500/22 border-sky-400/65 text-sky-100',
-  },
-};
-
-const SLOT_COLORS = ['#10b981', '#38bdf8', '#f59e0b', '#f43f5e'] as const;
-const SLOT_LANE_OFFSET = [-2.4, -0.8, 0.8, 2.4] as const;
-
-function computeRacerSvgCoords(
-  r: RaceRoomView['racers'][number],
-  totalM: number,
-  track: (typeof RACE_TRACKS)[RaceTrackId]
-): { x: number; y: number; angleDeg: number } {
-  const lapDist = r.finished
-    ? 0
-    : r.pitRemainingTicks > 0
-      ? r.lapDistanceM
-      : ((totalM % track.lapLengthM) + track.lapLengthM) % track.lapLengthM;
-  const pct = r.finished ? 0 : Math.max(0, Math.min(0.9995, lapDist / track.lapLengthM));
-  const pose = interpolateTrackPose(track.svgPoints, pct);
-  const laneShift =
-    r.pitRemainingTicks > 0
-      ? -4.4
-      : SLOT_LANE_OFFSET[r.slot % SLOT_LANE_OFFSET.length];
-  return {
-    x: pose.x + pose.nx * laneShift,
-    y: pose.y + pose.ny * laneShift,
-    angleDeg: pose.angleDeg,
-  };
-}
-
-function computeSafetyCarSvgCoords(
-  leaderTotalM: number,
-  track: (typeof RACE_TRACKS)[RaceTrackId]
-): { x: number; y: number; angleDeg: number } {
-  const scTotalM = leaderTotalM + 34;
-  const lapDist = ((scTotalM % track.lapLengthM) + track.lapLengthM) % track.lapLengthM;
-  const pct = Math.max(0, Math.min(0.9995, lapDist / track.lapLengthM));
-  const pose = interpolateTrackPose(track.svgPoints, pct);
-  return {
-    x: pose.x,
-    y: pose.y,
-    angleDeg: pose.angleDeg,
-  };
-}
-
-function mapRaceError(code: string | undefined, isEn: boolean): string {
-  switch (code) {
-    case 'offline':
-      return isEn ? 'Online connection required.' : 'Нужна связь с сервером.';
-    case 'insufficient_balance':
-      return isEn ? 'Not enough cash.' : 'Недостаточно наличных.';
-    case 'insufficient_balance_for_rematch':
-      return isEn
-        ? 'One of the drivers lacks cash for the rematch entry fee.'
-        : 'У одного из гонщиков не хватает денег на взнос за реванш.';
-    case 'already_in_room':
-      return isEn ? 'You are already in an active race room.' : 'Вы уже находитесь в активном заезде.';
-    case 'room_not_found':
-    case 'not_found':
-      return isEn ? 'Race room not found.' : 'Комната заезда не найдена.';
-    case 'wrong_password':
-      return isEn ? 'Wrong room password.' : 'Неверный пароль комнаты.';
-    case 'room_full':
-      return isEn ? 'Grid is already full (4 drivers).' : 'Стартовая решётка уже заполнена (4/4).';
-    case 'already_started':
-      return isEn ? 'This race has already started.' : 'Этот заезд уже стартовал.';
-    case 'need_2_humans_for_ranked':
-      return isEn
-        ? 'Ranked races require at least 2 real players (or create a Practice race with bots).'
-        : 'Для рейтингового заезда нужно минимум 2 живых игрока (для соло с ботами выберите «Тренировку»).';
-    case 'only_host_can_start':
-      return isEn ? 'Only the room host can launch the race.' : 'Запустить заезд может только хост.';
-    case 'max_level_reached':
-      return isEn ? 'Maximum upgrade level reached.' : 'Достигнут максимальный уровень улучшения.';
-    case 'not_in_room':
-      return isEn ? 'You are not in this race room.' : 'Вы вышли из этой комнаты.';
-    case 'wrong_phase':
-      return isEn ? 'Action is not available in this race phase.' : 'Действие недоступно на текущем этапе заезда.';
-    case 'invalid_upgrade':
-      return isEn ? 'Invalid upgrade selected.' : 'Некорректное улучшение.';
-    case 'chat_rate_limited':
-      return isEn ? 'Slow down — wait a moment before sending another message.' : 'Не так быстро — подождите секунду перед следующим сообщением.';
-    case 'network_error':
-      return isEn ? 'Network error. Please retry.' : 'Ошибка сети. Повторите попытку.';
-    case 'internal_error':
-    case 'create_room_failed':
-    case 'upgrade_save_failed':
-    case 'save_update_failed':
-      return isEn ? 'Server error while saving race state.' : 'Ошибка сервера при сохранении (проверьте обновление сервера и SQL).';
-    default:
-      return isEn ? `Race action failed (${code || 'error'}).` : `Не удалось выполнить действие (${code || 'ошибка'}).`;
-  }
-}
-
-function getTempMeta(temp: number, isEn: boolean): { text: string; cls: string } {
-  if (temp > 92) {
-    return {
-      text: isEn ? `${Math.round(temp)}° Overheat` : `${Math.round(temp)}° Перегрев`,
-      cls: 'text-rose-300',
-    };
-  }
-  if (temp < 42) {
-    return {
-      text: isEn ? `${Math.round(temp)}° Cold` : `${Math.round(temp)}° Холод`,
-      cls: 'text-sky-300',
-    };
-  }
-  return {
-    text: isEn ? `${Math.round(temp)}° Optimal` : `${Math.round(temp)}° Норма`,
-    cls: 'text-emerald-300',
-  };
-}
 
 export const RacePanel: React.FC<RacePanelProps> = ({
   state,
@@ -1509,7 +1318,7 @@ export const RacePanel: React.FC<RacePanelProps> = ({
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder={isEn ? 'CODE' : 'КОД'}
                 maxLength={8}
-                className="w-24 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-emerald-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500"
+                className="w-20 sm:w-28 h-9 px-2.5 rounded-xl bg-[#070a12] border border-slate-700/90 focus:border-emerald-400 outline-none text-xs font-mono-num font-bold text-white uppercase placeholder:text-slate-500 shrink-0"
               />
               <input
                 type="text"
@@ -2508,8 +2317,8 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
                 {/* Row 1: Locked 1-Line Telemetry Strip (fixed height — never wraps or shifts layout) */}
                 {myRacer && myTireMeta && myTempMeta && (
-                  <div className="min-h-[18px] flex items-center justify-between gap-2 text-[11px] font-mono-num text-slate-300 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
+                  <div className="min-h-[18px] flex items-center justify-between gap-2 text-[10.5px] sm:text-[11px] font-mono-num text-slate-300 whitespace-nowrap overflow-hidden">
+                    <div className="flex items-center gap-1.5 min-w-0 truncate">
                       <span className="font-extrabold text-emerald-300">
                         {isEn ? `P${myRacer.position}` : `${myRacer.position} место`}
                       </span>
@@ -3351,343 +3160,32 @@ export const RacePanel: React.FC<RacePanelProps> = ({
 
       {/* ========================= SUBTAB: GARAGE & TUNING ========================= */}
       {subtab === 'garage' && (
-        <div className="space-y-3">
-          {/* Racing Upgrades Shop */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-extrabold text-white">
-                {isEn ? 'Motorsport Tuning Lab' : 'Гоночный тюнинг (навсегда)'}
-              </h3>
-              <span className="text-xs font-mono-num font-bold text-emerald-300">
-                ${(economy?.balance ?? state.balance).toLocaleString('en-US', { maximumFractionDigits: 2 })}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {RACE_UPGRADES.map((upg) => {
-                const lvl = myUpgrades[upg.id] || 0;
-                const isMax = lvl >= upg.maxLevel;
-                const price = isMax ? 0 : upg.prices[lvl];
-                const canAfford = (economy?.balance ?? state.balance) >= price;
-                return (
-                  <div
-                    key={upg.id}
-                    className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex flex-col justify-between gap-2"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-extrabold text-white">
-                          {upg.icon} {isEn ? upg.enName : upg.ruName}
-                        </div>
-                        <span className="text-[11px] font-mono-num font-bold text-sky-300">
-                          {lvl}/{upg.maxLevel}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        {isEn ? upg.enDesc : upg.ruDesc}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isMax || !canAfford || busy}
-                      onClick={() => void handleBuyUpgrade(upg.id)}
-                      className={`min-h-[38px] w-full rounded-lg text-xs font-extrabold font-mono-num transition ${
-                        isMax
-                          ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200'
-                          : canAfford
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                            : 'bg-slate-800/70 text-slate-500'
-                      }`}
-                    >
-                      {isMax
-                        ? isEn
-                          ? 'MAXED'
-                          : 'МАКС. УРОВЕНЬ'
-                        : isEn
-                          ? `Upgrade $${price.toLocaleString('en-US')}`
-                          : `Прокачать $${price.toLocaleString('en-US')}`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Player's Unlocked Car Garage */}
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-            <div>
-              <h3 className="text-xs font-extrabold text-white">
-                {isEn ? 'Your Racing Fleet' : 'Ваш автопарк в гонках'}
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {isEn
-                  ? 'Buy cars in the City Shop to unlock new classes. In Mixed races (BoP), every car stays competitive.'
-                  : 'Покупайте машины в Городском магазине — каждая тачка имеет свои сильные стороны.'}
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {RACE_CAR_ORDER.map((cid) => {
-                const spec = RACE_CAR_SPECS[cid];
-                const unlocked = unlockedCarIds.includes(cid);
-                return (
-                  <div
-                    key={cid}
-                    className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${
-                      unlocked
-                        ? 'bg-[#070a12] border-slate-800'
-                        : 'bg-[#070a12] border-slate-900 opacity-55'
-                    }`}
-                  >
-                    <div className="w-20 h-12 shrink-0 flex items-center justify-center relative">
-                      <VehicleCardIcon carId={cid} className="w-full h-full" />
-                      {!unlocked && <Lock className="w-3.5 h-3.5 text-slate-400 absolute top-0 right-0" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-extrabold text-white truncate">
-                          {isEn ? spec.enName : spec.ruName}
-                        </span>
-                        <span className="text-[10px] font-mono-num text-amber-300 font-bold shrink-0">
-                          {spec.carClass}
-                        </span>
-                      </div>
-                      <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                        {isEn ? spec.enTrait : spec.ruTrait}
-                      </div>
-                      <div className="text-[10px] font-mono-num text-slate-300 mt-1">
-                        ⚡{spec.topSpeed} · 🎯{spec.cornering} · 🛡️{spec.defense} · 🛞{spec.tireSave} · 🌧️{spec.wetGrip}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <RaceGarageTab
+          lang={state.lang}
+          balanceUsd={economy?.balance ?? state.balance}
+          myUpgrades={myUpgrades}
+          unlockedCarIds={unlockedCarIds}
+          busy={busy}
+          onBuyUpgrade={(id) => void handleBuyUpgrade(id)}
+        />
       )}
 
       {/* ========================= SUBTAB: LEADERBOARD ========================= */}
       {subtab === 'leaderboard' && (
-        <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              {lbTab === 'mmr' ? (
-                <Trophy className="w-4 h-4 text-amber-300" />
-              ) : (
-                <Timer className="w-4 h-4 text-sky-300" />
-              )}
-              <h3 className="text-xs font-extrabold text-white">
-                {lbTab === 'mmr'
-                  ? isEn
-                    ? 'Global Driver Standings'
-                    : 'Общий рейтинг гонщиков'
-                  : isEn
-                    ? 'Track Best Lap Records'
-                    : 'Рекорды лучшего круга'}
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                lbTab === 'mmr'
-                  ? void loadLeaderboard()
-                  : void loadLapRecords(lbTrack, lbClass)
-              }
-              className="min-h-[34px] min-w-[34px] text-xs text-slate-400 hover:text-white flex items-center justify-center"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('nav');
-                setLbTab('mmr');
-              }}
-              className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition ${
-                lbTab === 'mmr'
-                  ? 'bg-amber-500/20 border border-amber-400/50 text-amber-100'
-                  : 'text-slate-400 hover:text-white border border-transparent'
-              }`}
-            >
-              {isEn ? '🏆 Global MMR' : '🏆 Общий MMR'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playSfx('nav');
-                setLbTab('laps');
-              }}
-              className={`min-h-[38px] rounded-lg text-[11px] font-extrabold transition ${
-                lbTab === 'laps'
-                  ? 'bg-sky-500/20 border border-sky-400/50 text-sky-100'
-                  : 'text-slate-400 hover:text-white border border-transparent'
-              }`}
-            >
-              {isEn ? '⏱️ Best Laps' : '⏱️ Лучшие круги'}
-            </button>
-          </div>
-
-          {lbTab === 'mmr' &&
-            (leaderboard.length === 0 ? (
-              <div className="py-6 text-center text-xs text-slate-400">
-                {isEn
-                  ? 'No ranked races finished yet. Be the first on the podium!'
-                  : 'Рейтинговых заездов пока не было — станьте первым в таблице!'}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {leaderboard.map((row) => {
-                  const fav = RACE_CAR_SPECS[row.favoriteCarId] || RACE_CAR_SPECS.car_none;
-                  return (
-                    <div
-                      key={row.userId}
-                      className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-between gap-2"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 text-center text-xs font-extrabold font-mono-num text-amber-300 shrink-0">
-                          #{row.rank}
-                        </span>
-                        <AvatarDisplay avatar={row.avatar} sizeClass="w-8 h-8 rounded-full shrink-0" emojiClassName="text-base" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-white truncate">
-                            {row.displayName}{' '}
-                            {row.syndicateTag && (
-                              <span className="text-slate-400 font-normal">[{row.syndicateTag}]</span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate">
-                            {isEn ? row.rankTitleEn : row.rankTitleRu} ·{' '}
-                            {isEn ? fav.enName : fav.ruName}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right font-mono-num shrink-0">
-                        <div className="text-xs font-extrabold text-emerald-300">
-                          {isEn ? `${row.mmr} MMR` : `${row.mmr} очков`}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          🏆{row.wins} · 🥇🥉{row.podiums} · {row.winRatePct}%
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-
-          {lbTab === 'laps' && (
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[188px] overflow-y-auto custom-scroll pr-0.5">
-                {RACE_TRACK_ORDER.map((tid) => {
-                  const tr = RACE_TRACKS[tid];
-                  const active = lbTrack === tid;
-                  return (
-                    <button
-                      key={tid}
-                      type="button"
-                      onClick={() => {
-                        playSfx('click');
-                        setLbTrack(tid);
-                      }}
-                      className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-left transition ${
-                        active
-                          ? 'bg-sky-500/20 border-sky-400/60 text-white'
-                          : 'bg-[#070a12] border-slate-800 text-slate-300 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="text-[11px] font-extrabold truncate">
-                        {isEn ? tr.enName : tr.ruName}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-mono-num">
-                        {tr.totalLaps} {isEn ? 'laps' : 'кр.'}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070a12] border border-slate-800/90">
-                {(
-                  [
-                    { id: 'all', ru: 'Все', en: 'All' },
-                    { id: 'D', ru: 'Класс D', en: 'Class D' },
-                    { id: 'B', ru: 'Класс B', en: 'Class B' },
-                    { id: 'S', ru: 'Класс S', en: 'Class S' },
-                  ] as const
-                ).map((cls) => (
-                  <button
-                    key={cls.id}
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      setLbClass(cls.id);
-                    }}
-                    className={`min-h-[36px] rounded-lg text-[11px] font-extrabold transition ${
-                      lbClass === cls.id
-                        ? 'bg-indigo-500/25 border border-indigo-400/50 text-indigo-100'
-                        : 'text-slate-400 hover:text-white border border-transparent'
-                    }`}
-                  >
-                    {isEn ? cls.en : cls.ru}
-                  </button>
-                ))}
-              </div>
-
-              {lapRecords.length === 0 ? (
-                <div className="py-6 text-center text-xs text-slate-400">
-                  {isEn
-                    ? 'No lap records set on this track and class yet.'
-                    : 'Рекордов круга для этой трассы и класса пока нет — установите первый!'}
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {lapRecords.map((row) => {
-                    const car = RACE_CAR_SPECS[row.carId] || RACE_CAR_SPECS.car_none;
-                    return (
-                      <div
-                        key={`${row.userId}-${row.carClass}`}
-                        className="p-2.5 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-between gap-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 text-center text-xs font-extrabold font-mono-num text-sky-300 shrink-0">
-                            #{row.rank}
-                          </span>
-                          <AvatarDisplay avatar={row.avatar} sizeClass="w-8 h-8 rounded-full shrink-0" emojiClassName="text-base" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-extrabold text-white truncate">
-                              {row.displayName}{' '}
-                              {row.syndicateTag && (
-                                <span className="text-slate-400 font-normal">[{row.syndicateTag}]</span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-slate-400 truncate">
-                              {isEn ? car.enName : car.ruName} · {row.carClass} ·{' '}
-                              {row.mode === 'ranked'
-                                ? isEn
-                                  ? 'Ranked'
-                                  : 'Рейтинг'
-                                : isEn
-                                  ? 'Bots'
-                                  : 'Боты'}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-right font-mono-num shrink-0">
-                          <div className="text-xs font-extrabold text-amber-300">
-                            ⚡ {formatLapTimeMs(row.bestLapMs)}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+        <RaceLeaderboardTab
+          lang={state.lang}
+          loading={loading}
+          lbTab={lbTab}
+          setLbTab={setLbTab}
+          lbTrack={lbTrack}
+          setLbTrack={setLbTrack}
+          lbClass={lbClass}
+          setLbClass={setLbClass}
+          leaderboard={leaderboard}
+          lapRecords={lapRecords}
+          onRefresh={() => (lbTab === 'mmr' ? void loadLeaderboard() : void loadLapRecords(lbTrack, lbClass))}
+          playSfx={playSfx}
+        />
       )}
 
       {/* Rules Modal */}

@@ -40,6 +40,7 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
     supportWebhookUrl: SUPPORT_WEBHOOK_URL,
     supportWebhookSecret: SUPPORT_WEBHOOK_SECRET,
     runOfflineRetentionSweep,
+    notifyAdminsError,
   } = ctx;
 
   if (path === '/api/admin/players' && req.method === 'GET') {
@@ -700,6 +701,7 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
 
     const nowMs = Date.now();
     const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+    const todayMsk = new Date(nowMs + 3 * 3600 * 1000).toISOString().slice(0, 10);
     const curSeason =
       Math.floor(Math.max(0, nowMs - SEASON_EPOCH_MS) / (SEASON_DAYS * 86_400_000)) + 1;
 
@@ -788,7 +790,8 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
           }
         }
       }
-      if (String(r.daily_ads_date || '') === todayUtc) {
+      const adDate = String(r.daily_ads_date || '');
+      if (adDate === todayMsk || adDate === todayUtc) {
         adsTodayCount += Math.max(0, Math.trunc(Number(r.daily_ads_count) || 0));
       }
 
@@ -853,6 +856,30 @@ export async function handleAdminSupportRoutes(ctx: ServerRouteContext): Promise
     }
     const sweep = await runOfflineRetentionSweep(Date.now());
     return sendJson(sweep);
+  }
+
+  if (path === '/api/client-error' && req.method === 'POST') {
+    const uid = authUserId(req);
+    const body = await readJson(req, 4_000);
+    if (!body) return sendJson({ ok: false, error: 'invalid_request' }, 400);
+
+    const clean = (v: unknown, max: number) =>
+      String(v ?? '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .trim()
+        .slice(0, max);
+    const message = clean(body.message, 220);
+    if (!message) return sendJson({ ok: false, error: 'empty_message' }, 400);
+
+    const source = clean(body.source, 90) || 'window';
+    const stack = clean(body.stack, 180);
+    const channel = clean(body.channel, 24) || 'web';
+    const release = clean(body.release, 32) || 'web';
+    const label = `CLIENT:${channel}:${release}${uid ? `:u${uid}` : ''}`;
+    const detail = `${message}${source ? ` @ ${source}` : ''}${stack ? ` | ${stack}` : ''}`;
+
+    void notifyAdminsError(label, detail);
+    return sendJson({ ok: true });
   }
 
   return null;

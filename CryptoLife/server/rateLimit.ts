@@ -108,6 +108,9 @@ export function resolveApiRateLimitRule(method: string, path: string): RateLimit
   ) {
     return { bucket: 'auth', limit: 20, windowMs: 60_000, keyBy: 'ip' };
   }
+  if (path === '/api/client-error') {
+    return { bucket: 'client_error', limit: 8, windowMs: 60_000, keyBy: 'ip' };
+  }
   if (path === '/api/chat' || path === '/api/dm') {
     return { bucket: 'chat', limit: 30, windowMs: 60_000, keyBy: 'user_or_ip' };
   }

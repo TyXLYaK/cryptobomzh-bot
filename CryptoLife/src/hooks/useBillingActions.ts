@@ -6,6 +6,7 @@ import type { Coin, GameState } from '../types/game';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 import {
+  checkYooKassaPayment,
   claimAdReward,
   createStarsInvoice,
   createYooKassaPayment,
@@ -17,8 +18,69 @@ import {
   redeemPromoCode,
   spendInGameStars,
 } from '../utils/api';
-import { openExternalUrl } from '../utils/appUpdate';
+import { isNativeApp, openExternalUrl } from '../utils/appUpdate';
 import { isRewardedAdsEnabled, runRewardedAd, type StoreChannel } from '../utils/ads';
+
+const PENDING_YOOKASSA_KEY = 'cb_pending_yookassa_v1';
+const PENDING_YOOKASSA_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface PendingYooKassaPayment {
+  paymentId: string;
+  skuId: string;
+  skuTitleRu: string;
+  skuTitleEn: string;
+  starsCredit: number;
+  prevSpent: number;
+  prevBal: number;
+  createdAtMs: number;
+}
+
+function readPendingYooKassaPayment(): PendingYooKassaPayment | null {
+  try {
+    const raw = localStorage.getItem(PENDING_YOOKASSA_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingYooKassaPayment> | null;
+    if (
+      !parsed ||
+      typeof parsed.paymentId !== 'string' ||
+      !/^[A-Za-z0-9_-]{8,80}$/.test(parsed.paymentId) ||
+      typeof parsed.skuId !== 'string' ||
+      !parsed.skuId
+    ) {
+      localStorage.removeItem(PENDING_YOOKASSA_KEY);
+      return null;
+    }
+    const createdAtMs = Number(parsed.createdAtMs) || 0;
+    if (createdAtMs <= 0 || Date.now() - createdAtMs > PENDING_YOOKASSA_TTL_MS) {
+      localStorage.removeItem(PENDING_YOOKASSA_KEY);
+      return null;
+    }
+    return {
+      paymentId: parsed.paymentId,
+      skuId: parsed.skuId,
+      skuTitleRu: String(parsed.skuTitleRu || parsed.skuId),
+      skuTitleEn: String(parsed.skuTitleEn || parsed.skuId),
+      starsCredit: Math.max(0, Math.floor(Number(parsed.starsCredit) || 0)),
+      prevSpent: Math.max(0, Number(parsed.prevSpent) || 0),
+      prevBal: Math.max(0, Number(parsed.prevBal) || 0),
+      createdAtMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePendingYooKassaPayment(pending: PendingYooKassaPayment | null): void {
+  try {
+    if (!pending) {
+      localStorage.removeItem(PENDING_YOOKASSA_KEY);
+    } else {
+      localStorage.setItem(PENDING_YOOKASSA_KEY, JSON.stringify(pending));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export interface UseBillingActionsParams {
   state: GameState;
@@ -61,90 +123,15 @@ export function useBillingActions({
   const [adBusy, setAdBusy] = useState<boolean>(false);
   const [promoBusy, setPromoBusy] = useState<boolean>(false);
   const [rubPaymentsEnabled, setRubPaymentsEnabled] = useState<boolean>(false);
+  const [pendingYookassaPayment, setPendingYookassaPayment] = useState<PendingYooKassaPayment | null>(
+    () => readPendingYooKassaPayment()
+  );
+  const [checkingPendingPayment, setCheckingPendingPayment] = useState<boolean>(false);
+  const checkingPendingRef = useRef<boolean>(false);
   const [starsTopUpState, setStarsTopUpState] = useState<{ open: boolean; forSku: DonateSkuDef | null }>({
     open: false,
     forSku: null,
   });
-
-  const pollRemotePurchaseDelivery = useCallback(
-    async (
-      prevSpent: number,
-      prevWalletBalance: number,
-      successEn: string,
-      successRu: string
-    ): Promise<boolean> => {
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const remote = await fetchSavedState();
-        const remoteDonate = (
-          remote?.state as { donate?: { totalStarsSpent?: number; starsBalance?: number } } | undefined
-        )?.donate;
-        const nextSpent = Number(remoteDonate?.totalStarsSpent || 0);
-        const nextStarsBal = Number(remoteDonate?.starsBalance || 0);
-        if (remote?.state && (nextSpent > prevSpent || nextStarsBal > prevWalletBalance)) {
-          const hydrated = hydrateState({
-            state: remote.state as Partial<GameState>,
-            coins: remote.coins,
-          });
-          stateRef.current = hydrated.state;
-          coinsRef.current = hydrated.coins;
-          setState(hydrated.state);
-          setCoins(hydrated.coins);
-          if (Number.isFinite(nextStarsBal) && nextStarsBal > prevWalletBalance) {
-            setStarsWalletBalance(Math.max(0, Math.floor(nextStarsBal)));
-          }
-          persistLocalOnly(hydrated.state, hydrated.coins);
-          playSfx('reward');
-          notify(stateRef.current.lang === 'en' ? successEn : successRu);
-          return true;
-        }
-        await new Promise((r) => window.setTimeout(r, 1200));
-      }
-      return false;
-    },
-    [coinsRef, notify, persistLocalOnly, playSfx, setCoins, setState, stateRef]
-  );
-
-  const resetAdLimitsUi = useCallback(() => {
-    setDailyAdsUsed(0);
-    adCooldownTargetMsRef.current = 0;
-    setAdCooldownSec(0);
-  }, []);
-
-  const refreshStarsWallet = useCallback(async () => {
-    if (!sessionReady) return;
-    const wallet = await fetchStarsWallet();
-    if (!wallet || !wallet.ok) return;
-    setStarsWalletBalance(wallet.starsBalance);
-    setDailyAdsUsed(wallet.dailyAdsUsed);
-    setDailyAdsLimit(wallet.dailyAdsLimit);
-    const sec = Math.max(0, Number(wallet.cooldownRemainingSec) || 0);
-    adCooldownTargetMsRef.current = sec > 0 ? Date.now() + sec * 1000 : 0;
-    setAdCooldownSec(sec);
-    setRubPaymentsEnabled(wallet.rubPaymentsEnabled);
-  }, [sessionReady]);
-
-  useEffect(() => {
-    if (!sessionReady) return;
-    void refreshStarsWallet();
-  }, [refreshStarsWallet, sessionReady, state.activeTab]);
-
-  useEffect(() => {
-    if (adCooldownSec <= 0) return;
-    const syncRemaining = () => {
-      const rem = Math.max(0, Math.ceil((adCooldownTargetMsRef.current - Date.now()) / 1000));
-      setAdCooldownSec(rem);
-    };
-    syncRemaining();
-    const id = window.setInterval(syncRemaining, 1000);
-    const onWake = () => syncRemaining();
-    document.addEventListener('visibilitychange', onWake);
-    window.addEventListener('focus', onWake);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onWake);
-      window.removeEventListener('focus', onWake);
-    };
-  }, [adCooldownSec]);
 
   const applyServerMutatedState = useCallback(
     (rawState: Record<string, unknown> | undefined, nextStars?: number) => {
@@ -175,6 +162,242 @@ export function useBillingActions({
     },
     [coinsRef, persistLocalOnly, setState, stateRef]
   );
+
+  const pollRemotePurchaseDelivery = useCallback(
+    async (
+      prevSpent: number,
+      prevWalletBalance: number,
+      successEn: string,
+      successRu: string
+    ): Promise<boolean> => {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const remote = await fetchSavedState();
+        const remoteDonate = (
+          remote?.state as { donate?: { totalStarsSpent?: number; starsBalance?: number } } | undefined
+        )?.donate;
+        const nextSpent = Number(remoteDonate?.totalStarsSpent || 0);
+        const nextStarsBal = Number(remoteDonate?.starsBalance || 0);
+        if (remote?.state && (nextSpent > prevSpent || nextStarsBal > prevWalletBalance)) {
+          applyServerMutatedState(remote.state, Number.isFinite(nextStarsBal) ? nextStarsBal : undefined);
+          if (Array.isArray(remote.coins) && remote.coins.length > 0) {
+            const hydrated = hydrateState({
+              state: stateRef.current,
+              coins: remote.coins,
+            });
+            coinsRef.current = hydrated.coins;
+            setCoins(hydrated.coins);
+            persistLocalOnly(stateRef.current, hydrated.coins);
+          }
+          playSfx('reward');
+          notify(stateRef.current.lang === 'en' ? successEn : successRu);
+          return true;
+        }
+        await new Promise((r) => window.setTimeout(r, 1200));
+      }
+      return false;
+    },
+    [applyServerMutatedState, coinsRef, notify, persistLocalOnly, playSfx, setCoins, stateRef]
+  );
+
+  const resetAdLimitsUi = useCallback(() => {
+    setDailyAdsUsed(0);
+    adCooldownTargetMsRef.current = 0;
+    setAdCooldownSec(0);
+  }, []);
+
+  const refreshStarsWallet = useCallback(async () => {
+    if (!sessionReady) return;
+    const wallet = await fetchStarsWallet();
+    if (!wallet || !wallet.ok) return;
+    setStarsWalletBalance(wallet.starsBalance);
+    setDailyAdsUsed(wallet.dailyAdsUsed);
+    setDailyAdsLimit(wallet.dailyAdsLimit);
+    const sec = Math.max(0, Number(wallet.cooldownRemainingSec) || 0);
+    adCooldownTargetMsRef.current = sec > 0 ? Date.now() + sec * 1000 : 0;
+    setAdCooldownSec(sec);
+    setRubPaymentsEnabled(wallet.rubPaymentsEnabled);
+  }, [sessionReady]);
+
+  const setPendingPayment = useCallback((next: PendingYooKassaPayment | null) => {
+    writePendingYooKassaPayment(next);
+    setPendingYookassaPayment(next);
+  }, []);
+
+  const verifyPendingYooKassaPayment = useCallback(
+    async (silent = true): Promise<boolean> => {
+      const pending = readPendingYooKassaPayment();
+      if (!pending || !sessionReady || checkingPendingRef.current) return false;
+      checkingPendingRef.current = true;
+      setCheckingPendingPayment(true);
+      try {
+        const res = await checkYooKassaPayment(pending.paymentId);
+        if (res.ok && res.paid && res.credited) {
+          if (res.state) {
+            applyServerMutatedState(res.state, res.starsBalance);
+          } else {
+            await pollRemotePurchaseDelivery(
+              pending.prevSpent,
+              pending.prevBal,
+              pending.starsCredit > 0
+                ? `Payment confirmed! +${pending.starsCredit} ⭐ credited.`
+                : 'Payment confirmed! Item credited.',
+              pending.starsCredit > 0
+                ? `Оплата подтверждена! +${pending.starsCredit} ⭐ начислено на баланс.`
+                : 'Оплата подтверждена! Покупка начислена на аккаунт.'
+            );
+          }
+          setPendingPayment(null);
+          setStarsTopUpState({ open: false, forSku: null });
+          void refreshStarsWallet();
+          if (res.state) {
+            playSfx('reward');
+            notify(
+              stateRef.current.lang === 'en'
+                ? pending.starsCredit > 0
+                  ? `Payment confirmed! +${pending.starsCredit} ⭐ credited.`
+                  : 'Payment confirmed! Item credited.'
+                : pending.starsCredit > 0
+                  ? `Оплата подтверждена! +${pending.starsCredit} ⭐ начислено на баланс.`
+                  : 'Оплата подтверждена! Покупка начислена на аккаунт.'
+            );
+          }
+          return true;
+        }
+
+        if (res.ok && res.status === 'canceled') {
+          setPendingPayment(null);
+          if (!silent) {
+            notify(
+              stateRef.current.lang === 'en'
+                ? 'Payment was canceled or expired.'
+                : 'Платёж был отменён или истёк.'
+            );
+          }
+          return false;
+        }
+
+        // Fallback check in case webhook already credited state concurrently
+        const remote = await fetchSavedState();
+        const remoteDonate = (
+          remote?.state as { donate?: { totalStarsSpent?: number; starsBalance?: number } } | undefined
+        )?.donate;
+        const nextSpent = Number(remoteDonate?.totalStarsSpent || 0);
+        const nextStarsBal = Number(remoteDonate?.starsBalance || 0);
+        if (remote?.state && (nextSpent > pending.prevSpent || nextStarsBal > pending.prevBal)) {
+          applyServerMutatedState(remote.state, Number.isFinite(nextStarsBal) ? nextStarsBal : undefined);
+          setPendingPayment(null);
+          setStarsTopUpState({ open: false, forSku: null });
+          void refreshStarsWallet();
+          playSfx('reward');
+          notify(
+            stateRef.current.lang === 'en'
+              ? pending.starsCredit > 0
+                ? `Payment confirmed! +${pending.starsCredit} ⭐ credited.`
+                : 'Payment confirmed! Item credited.'
+              : pending.starsCredit > 0
+                ? `Оплата подтверждена! +${pending.starsCredit} ⭐ начислено на баланс.`
+                : 'Оплата подтверждена! Покупка начислена на аккаунт.'
+          );
+          return true;
+        }
+
+        if (!silent) {
+          notify(
+            stateRef.current.lang === 'en'
+              ? 'Payment is still awaiting confirmation from YooKassa. Try again in a few seconds.'
+              : 'ЮKassa ещё обрабатывает оплату. Попробуй проверить ещё раз через пару секунд.'
+          );
+        }
+        return false;
+      } finally {
+        checkingPendingRef.current = false;
+        setCheckingPendingPayment(false);
+      }
+    },
+    [
+      applyServerMutatedState,
+      notify,
+      playSfx,
+      pollRemotePurchaseDelivery,
+      refreshStarsWallet,
+      sessionReady,
+      setPendingPayment,
+      stateRef,
+    ]
+  );
+
+  const handleRecheckPendingPayment = useCallback(() => {
+    void verifyPendingYooKassaPayment(false);
+  }, [verifyPendingYooKassaPayment]);
+
+  const handleDismissPendingPayment = useCallback(() => {
+    setPendingPayment(null);
+  }, [setPendingPayment]);
+
+  // Clean ?yk_pay=1 return param and verify any pending YooKassa checkout automatically on return/focus
+  useEffect(() => {
+    if (!sessionReady) return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('yk_pay')) {
+        url.searchParams.delete('yk_pay');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        if (readPendingYooKassaPayment()) {
+          void verifyPendingYooKassaPayment(false);
+        }
+      } else if (readPendingYooKassaPayment()) {
+        void verifyPendingYooKassaPayment(true);
+      }
+    } catch {
+      if (readPendingYooKassaPayment()) {
+        void verifyPendingYooKassaPayment(true);
+      }
+    }
+  }, [sessionReady, verifyPendingYooKassaPayment]);
+
+  useEffect(() => {
+    if (!sessionReady || !pendingYookassaPayment) return;
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        void verifyPendingYooKassaPayment(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - pendingYookassaPayment.createdAtMs > 180_000) return;
+      void verifyPendingYooKassaPayment(true);
+    }, 3000);
+    return () => {
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+      window.clearInterval(pollId);
+    };
+  }, [pendingYookassaPayment, sessionReady, verifyPendingYooKassaPayment]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    void refreshStarsWallet();
+  }, [refreshStarsWallet, sessionReady, state.activeTab]);
+
+  useEffect(() => {
+    if (adCooldownSec <= 0) return;
+    const syncRemaining = () => {
+      const rem = Math.max(0, Math.ceil((adCooldownTargetMsRef.current - Date.now()) / 1000));
+      setAdCooldownSec(rem);
+    };
+    syncRemaining();
+    const id = window.setInterval(syncRemaining, 1000);
+    const onWake = () => syncRemaining();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+    };
+  }, [adCooldownSec]);
 
   const handleWatchRewardedAd = useCallback(async () => {
     if (!isRewardedAdsEnabled(storeChannel)) return;
@@ -405,7 +628,7 @@ export function useBillingActions({
       if (rubPaymentsEnabled) {
         setBusyDonateSkuId(sku.id);
         try {
-          const res = await createYooKassaPayment(sku.id);
+          const res = await createYooKassaPayment(sku.id, { returnToApp: isNativeApp() });
           if (!res.ok || !res.confirmationUrl) {
             if (res.error === 'already_owned') {
               notify(stateRef.current.lang === 'en' ? 'You already own this item.' : 'Этот предмет уже куплен.');
@@ -426,25 +649,25 @@ export function useBillingActions({
           }
           const prevSpent = stateRef.current.donate.totalStarsSpent;
           const prevBal = starsWalletBalance;
+          if (res.paymentId) {
+            setPendingPayment({
+              paymentId: res.paymentId,
+              skuId: sku.id,
+              skuTitleRu: sku.ruTitle,
+              skuTitleEn: sku.enTitle,
+              starsCredit: sku.category === 'stars' ? sku.starsCredit ?? sku.stars : 0,
+              prevSpent,
+              prevBal,
+              createdAtMs: Date.now(),
+            });
+          }
           await openExternalUrl(res.confirmationUrl);
           notify(
             stateRef.current.lang === 'en'
-              ? 'Checking payment status and crediting reward...'
-              : 'Проверяем оплату и начисляем покупку...'
+              ? 'Complete payment in the opened window. Reward credits automatically when you return.'
+              : 'Заверши оплату в открывшемся окне — награда начислится автоматически после возврата.'
           );
-          const delivered = await pollRemotePurchaseDelivery(
-            prevSpent,
-            prevBal,
-            sku.category === 'stars'
-              ? `Payment confirmed! +${sku.starsCredit ?? sku.stars} ⭐ credited.`
-              : 'Payment confirmed! Item credited.',
-            sku.category === 'stars'
-              ? `Оплата подтверждена! +${sku.starsCredit ?? sku.stars} ⭐ начислено на баланс.`
-              : 'Оплата подтверждена! Покупка начислена на аккаунт.'
-          );
-          void refreshStarsWallet();
-          if (delivered) setStarsTopUpState({ open: false, forSku: null });
-          return delivered;
+          return true;
         } finally {
           setBusyDonateSkuId(null);
         }
@@ -465,6 +688,7 @@ export function useBillingActions({
       refreshStarsWallet,
       rubPaymentsEnabled,
       sessionReady,
+      setPendingPayment,
       setWebAuthMode,
       setWebAuthOpen,
       starsWalletBalance,
@@ -589,10 +813,14 @@ export function useBillingActions({
     adBusy,
     promoBusy,
     rubPaymentsEnabled,
+    pendingYookassaPayment,
+    checkingPendingPayment,
     starsTopUpState,
     setStarsTopUpState,
     resetAdLimitsUi,
     refreshStarsWallet,
+    handleRecheckPendingPayment,
+    handleDismissPendingPayment,
     handleWatchRewardedAd,
     handleRedeemPromoCode,
     startExternalStarsCheckout,

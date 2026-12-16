@@ -263,7 +263,10 @@ export interface YooKassaCheckoutResponse {
 }
 
 /** Creates a Russian RUB checkout (SBP/MIR/cards) via YooKassa on the RU server (RuStore/Web only). */
-export async function createYooKassaPayment(skuId: string): Promise<YooKassaCheckoutResponse> {
+export async function createYooKassaPayment(
+  skuId: string,
+  opts?: { returnToApp?: boolean }
+): Promise<YooKassaCheckoutResponse> {
   if (!sessionState.token) return { ok: false, error: 'unauthorized' };
   await flushPendingSync();
   try {
@@ -273,13 +276,46 @@ export async function createYooKassaPayment(skuId: string): Promise<YooKassaChec
         'Content-Type': 'application/json',
         Authorization: `Bearer ${sessionState.token}`,
       },
-      body: JSON.stringify({ skuId }),
+      body: JSON.stringify({
+        skuId,
+        returnToApp: Boolean(opts?.returnToApp),
+      }),
     });
     const data = (await res.json().catch(() => null)) as YooKassaCheckoutResponse | null;
     if (res.ok && data?.ok && data.confirmationUrl) return data;
     return { ok: false, error: data?.error || 'yookassa_not_configured' };
   } catch {
     return { ok: false, error: 'yookassa_not_configured' };
+  }
+}
+
+export interface YooKassaCheckResponse {
+  ok: boolean;
+  status?: string;
+  paid?: boolean;
+  credited?: boolean;
+  state?: Record<string, unknown>;
+  starsBalance?: number;
+  error?: string;
+}
+
+/** Verifies a pending YooKassa payment directly via server -> YooKassa API and credits the account idempotently. */
+export async function checkYooKassaPayment(paymentId: string): Promise<YooKassaCheckResponse> {
+  if (!sessionState.token) return { ok: false, error: 'unauthorized' };
+  try {
+    const res = await apiFetch('/yookassa/check-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionState.token}`,
+      },
+      body: JSON.stringify({ paymentId }),
+    });
+    const data = (await res.json().catch(() => null)) as YooKassaCheckResponse | null;
+    if (res.ok && data?.ok) return data;
+    return { ok: false, error: data?.error || 'check_failed' };
+  } catch {
+    return { ok: false, error: 'network_error' };
   }
 }
 

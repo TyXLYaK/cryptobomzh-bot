@@ -22,6 +22,7 @@ export interface ServerRouteContext {
   supportWebhookUrl: string;
   supportWebhookSecret: string;
   runOfflineRetentionSweep: (nowMs?: number) => Promise<unknown>;
+  notifyAdminsError: (routeLabel: string, err: unknown) => Promise<void>;
 }
 
 export const DEV_SUPPORT_COOLDOWN_MS = 180_000;

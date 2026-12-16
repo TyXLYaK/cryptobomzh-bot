@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, ArrowUpRight } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { BALANCE } from '../core/balance';
 import type { Coin, FuturesPosition, Lang } from '../types/game';
 import { formatUsd, formatUsdUnit, getFuturesPnl } from '../utils/gameEngine';
@@ -11,6 +11,7 @@ interface ActiveFuturesStripProps {
   lang: Lang;
   onOpenFutures: () => void;
   onCloseFutures: () => void;
+  onBreakevenFutures?: () => void;
 }
 
 export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
@@ -19,6 +20,7 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
   lang,
   onOpenFutures,
   onCloseFutures,
+  onBreakevenFutures,
 }) => {
   const [minimized, setMinimized] = useState(false);
   const en = lang === 'en';
@@ -36,6 +38,15 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
       : pos.entryPrice * (1 + liqMoveFrac);
   const isDanger = roe <= -65;
   const isProfit = pnl >= 0;
+  const isBreakevenArmed = pos.slPct !== null && pos.slPct !== undefined && pos.slPct <= 0;
+  const canArmBreakeven = Boolean(onBreakevenFutures && roe >= 2 && !isBreakevenArmed);
+
+  const slLabel =
+    pos.slPct !== null && pos.slPct !== undefined
+      ? pos.slPct <= 0
+        ? ` · SL B/E +${Math.abs(pos.slPct)}%`
+        : ` · SL -${pos.slPct}%`
+      : '';
 
   if (minimized) {
     return (
@@ -55,8 +66,13 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
             className="flex items-center gap-1.5 text-left"
           >
             <CoinIcon coinId={pos.coinId} className="w-4 h-4 shrink-0" />
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                pos.side === 'long' ? 'bg-emerald-400' : 'bg-rose-400'
+              }`}
+            />
             <span className="text-[11px] font-extrabold text-white font-mono-num whitespace-nowrap">
-              {pos.side === 'long' ? '🟢' : '🔴'} {pos.coinId} x{pos.leverage}
+              {pos.coinId} x{pos.leverage}
             </span>
             <span
               className={`text-[11px] font-black font-mono-num whitespace-nowrap ${
@@ -124,7 +140,7 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
             <div className="text-[10px] font-mono-num text-slate-400 truncate mt-0.5">
               ${pos.margin} · {en ? 'Liq' : 'Ликв.'} {formatUsdUnit(liqPrice)}
               {pos.tpPct ? ` · TP +${pos.tpPct}%` : ''}
-              {pos.slPct ? ` · SL -${pos.slPct}%` : ''}
+              {slLabel}
             </div>
           </div>
         </button>
@@ -144,6 +160,18 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
               {roe.toFixed(1)}%
             </div>
           </div>
+
+          {canArmBreakeven && (
+            <button
+              type="button"
+              onClick={onBreakevenFutures}
+              title={en ? 'Lock stop-loss at +0.5% net breakeven' : 'Передвинуть SL в безубыток (+0.5% ROE)'}
+              className="h-8 px-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-emerald-100 text-[11px] font-extrabold whitespace-nowrap flex items-center gap-1 transition active:scale-95"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span>B/E</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -166,3 +194,4 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
     </div>
   );
 };
+
