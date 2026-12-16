@@ -15,6 +15,7 @@ import { SEASON_PASS_TIERS } from '../data/gameData';
 import { hasSeasonPassPro } from '../core/donate';
 import type { Coin, DonateBoostId, GameState, SeasonPassReward } from '../types/game';
 import { getNetWorth, getSeasonClockState, getSeasonPoints } from '../utils/gameEngine';
+import { CashHudIcon, EnergyIcon, MedalHudIcon, MentalIcon, StarHudIcon } from './HudIcons';
 
 interface SeasonPassPanelProps {
   state: GameState;
@@ -91,19 +92,19 @@ const RewardDetails: React.FC<RewardChipsProps> = memo(({ reward, cashStr, isPro
             isProTrack ? 'text-amber-200' : 'text-emerald-300'
           }`}
         >
-          <span className="shrink-0">💵</span>
+          <CashHudIcon className="w-3.5 h-3.5 shrink-0" />
           <span>+${cashStr}</span>
         </div>
       )}
       {typeof reward.focus === 'number' && reward.focus > 0 && (
         <div className="font-mono-num font-bold text-amber-300 flex items-center gap-1">
-          <span className="shrink-0">⚡</span>
+          <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
           <span>+{reward.focus}</span>
         </div>
       )}
       {typeof reward.stress === 'number' && reward.stress < 0 && (
         <div className="font-mono-num font-bold text-sky-300 flex items-center gap-1">
-          <span className="shrink-0">🧠</span>
+          <MentalIcon className="w-3.5 h-3.5 shrink-0" />
           <span>+{Math.abs(reward.stress)}</span>
         </div>
       )}
@@ -297,7 +298,7 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
             <div className="sticky left-0 z-20 transform-gpu w-[100px] sm:w-[108px] shrink-0 rounded-xl bg-[#291d07] border border-amber-300/80 shadow-[inset_0_1px_0_rgba(253,224,71,0.4)] px-2 py-2.5 flex items-center justify-center text-center">
               <span className="text-xs font-black tracking-wide text-amber-100 flex items-center gap-1 leading-tight whitespace-nowrap">
                 <span>PRO</span>
-                <span>⭐</span>
+                <StarHudIcon className="w-3.5 h-3.5 shrink-0" />
               </span>
             </div>
 
@@ -488,7 +489,7 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">
-              <span className="text-xl leading-none">🎖️</span>
+              <MedalHudIcon className="w-5 h-5 shrink-0" />
               <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
                 {isEn
                   ? `Season Pass #${seasonClock.seasonNumber}`
@@ -540,13 +541,14 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
                 className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:brightness-105 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg shadow-amber-500/20 transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
               >
                 <Crown className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {busy
-                    ? '...'
-                    : isEn
-                      ? 'Unlock PRO · 300 ⭐'
-                      : 'Открыть PRO · 300 ⭐'}
-                </span>
+                {busy ? (
+                  <span>...</span>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <span>{isEn ? 'Unlock PRO · 300' : 'Открыть PRO · 300'}</span>
+                    <StarHudIcon className="w-3.5 h-3.5 shrink-0" />
+                  </span>
+                )}
               </button>
             )}
           </div>
@@ -598,8 +600,9 @@ export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
 
             <div className="rounded-xl bg-amber-950/30 border border-amber-400/45 px-2.5 py-1.5 flex flex-col justify-between gap-0.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 whitespace-nowrap">
-                  PRO ⭐
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1 whitespace-nowrap">
+                  <span>PRO</span>
+                  <StarHudIcon className="w-3 h-3 shrink-0" />
                 </span>
                 <span className="text-[10px] font-black text-amber-200/90 whitespace-nowrap">
                   +VIP

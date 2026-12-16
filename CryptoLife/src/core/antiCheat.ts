@@ -19,6 +19,7 @@ import {
   WEEKLY_TASKS,
 } from '../data/gameData';
 import type { BoostVaultTicketId, CoinId, DonateBoostId } from '../types/game';
+import { getDailyQuestHousingMult } from './balance';
 import {
   BOOST_ID_TO_TICKET_ID,
   BOOST_VAULT_CAPS,
@@ -736,11 +737,14 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
   const dailyDateChanged =
     Boolean(existing?.dailyQuestDate) &&
     isValidForwardDateAdvance(existing?.dailyQuestDate, nextState.dailyQuestDate, nowMs);
+  const questHousingMult = getDailyQuestHousingMult(
+    typeof nextState.housingId === 'string' ? nextState.housingId : undefined
+  );
   for (const task of DAILY_TASKS) {
     if (incomingDailyClaimed.includes(task.id) && (dailyDateChanged || !existingDailyClaimed.has(task.id))) {
       allowedVaultEnergyGain += task.rewardFocus;
       allowedVaultStressGain += Math.max(0, -task.rewardStress);
-      allowedDailyCash += Math.ceil(task.rewardCash * 2.25);
+      allowedDailyCash += Math.ceil(task.rewardCash * 2.25 * questHousingMult);
     }
   }
   if (DAILY_TASKS.every((dt) => incomingDailyClaimed.includes(dt.id))) {
@@ -748,7 +752,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
     if (!wasAllDaily) {
       allowedVaultEnergyGain += DAILY_ALL_COMPLETE_BONUS.focus;
       allowedVaultStressGain += Math.max(0, -DAILY_ALL_COMPLETE_BONUS.stress);
-      allowedDailyCash += Math.ceil(DAILY_ALL_COMPLETE_BONUS.cash * 2.25);
+      allowedDailyCash += Math.ceil(DAILY_ALL_COMPLETE_BONUS.cash * 2.25 * questHousingMult);
     }
   }
 

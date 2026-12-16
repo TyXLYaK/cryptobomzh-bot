@@ -17,6 +17,7 @@ import {
 } from '../utils/gameEngine';
 import { BoostVaultPanel } from './BoostVaultPanel';
 import { CoinIcon } from './CoinIcon';
+import { EnergyIcon, MedalHudIcon, MentalIcon } from './HudIcons';
 
 interface PortfolioSidebarProps {
   state: GameState;
@@ -144,8 +145,10 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
                 <span className="truncate">
                   {league.current.icon} {en ? league.current.enTitle : league.current.ruTitle}
                 </span>
-                <span className={`font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
-                  {syndicate.tag ? `[${syndicate.tag}]` : en ? 'Solo' : 'Соло'} · 🎖️{state.seasonMedals.length}
+                <span className={`inline-flex items-center gap-1 font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
+                  <span>{syndicate.tag ? `[${syndicate.tag}]` : en ? 'Solo' : 'Соло'} ·</span>
+                  <MedalHudIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{state.seasonMedals.length}</span>
                 </span>
               </div>
             </div>
@@ -269,13 +272,17 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
                   </span>
                 )}
                 {sb.maxFocusBonus > 0 && (
-                  <span className="text-emerald-300 whitespace-nowrap">
-                    +{sb.maxFocusBonus}⚡/max
+                  <span className="inline-flex items-center gap-0.5 text-emerald-300 whitespace-nowrap">
+                    <span>+{sb.maxFocusBonus}</span>
+                    <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>/max</span>
                   </span>
                 )}
                 {sb.maxStressBonus > 0 && (
-                  <span className="text-sky-300 whitespace-nowrap">
-                    +{sb.maxStressBonus}🧠/max
+                  <span className="inline-flex items-center gap-0.5 text-sky-300 whitespace-nowrap">
+                    <span>+{sb.maxStressBonus}</span>
+                    <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>/max</span>
                   </span>
                 )}
               </div>

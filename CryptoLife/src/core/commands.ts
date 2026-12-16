@@ -77,7 +77,7 @@ import type {
   SideJobId,
   SpotSide,
 } from '../types/game';
-import { BALANCE, getNewsAnalysisCost } from './balance';
+import { BALANCE, getDailyQuestHousingMult, getNewsAnalysisCost } from './balance';
 import {
   BOOST_ID_TO_TICKET_ID,
   BOOST_VAULT_CAPS,
@@ -673,7 +673,10 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       const ev = getActiveDailyEvent(undefined, nowMs);
       const weekend = getWeekendSprintInfo(nowMs);
-      const cashMult = (ev.dailyTaskCashMult ?? 1) * weekend.dailyQuestCashMult;
+      const cashMult =
+        (ev.dailyTaskCashMult ?? 1) *
+        weekend.dailyQuestCashMult *
+        getDailyQuestHousingMult(state.housingId);
       const baseCash = Math.round(task.rewardCash * cashMult);
       const nextClaimed = [...state.claimedDailyTaskIds, task.id];
       const allCompleted = DAILY_TASKS.every((dt) => nextClaimed.includes(dt.id));

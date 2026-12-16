@@ -3536,6 +3536,7 @@ export default function App() {
                       nowMs={nowMs}
                       tourSandboxActive={isTourSandbox}
                       onSideJob={handleSideJob}
+                      onGoToExchange={() => handleSwitchTab('market')}
                     />
                   ) : (
                     <MoneyPanel

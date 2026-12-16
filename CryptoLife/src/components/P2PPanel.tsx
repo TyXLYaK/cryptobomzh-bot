@@ -58,6 +58,7 @@ import {
   type RemoteP2PReviewsResponse,
 } from '../utils/api';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../utils/gameEngine';
+import { MentalIcon } from './HudIcons';
 import type { SoundKind } from '../utils/soundFx';
 import { InfoNotePopover } from './InfoNotePopover';
 
@@ -806,14 +807,22 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
             <button
               type="button"
               onClick={() => setHeaderExpanded((v) => !v)}
-              className="p-1.5 rounded-lg bg-[#070a12] border border-slate-800 text-slate-300 hover:text-white"
-              title={headerExpanded ? (en ? 'Collapse panel' : 'Свернуть панель') : en ? 'Expand panel' : 'Развернуть панель'}
+              className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 transition shrink-0 ${
+                headerExpanded || manualOffline
+                  ? 'bg-indigo-500/15 border-indigo-400/45 text-indigo-200'
+                  : 'bg-[#070a12] border-slate-800 text-slate-300 hover:text-white'
+              }`}
+              title={headerExpanded ? (en ? 'Collapse limits & Auto-Sleep' : 'Свернуть лимиты и Авто-сон') : en ? 'Limits & Auto-Sleep' : 'Лимиты и Авто-сон'}
               aria-expanded={headerExpanded}
             >
+              <Moon className="w-3 h-3 text-indigo-300 shrink-0" />
+              <span className="hidden min-[390px]:inline">
+                {manualOffline ? (en ? 'Paused' : 'Пауза') : en ? 'Limits' : 'Лимиты'}
+              </span>
               {headerExpanded ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-3 h-3 shrink-0" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-3 h-3 shrink-0" />
               )}
             </button>
           </div>
@@ -953,9 +962,12 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                   📈 {myProfile.spotFeeMult >= 1 ? '+' : ''}
                   {Math.round((myProfile.spotFeeMult - 1) * 100)}%
                 </span>
-                <span>
-                  🧠 {myProfile.stressGainMult >= 1 ? '+' : ''}
-                  {Math.round((myProfile.stressGainMult - 1) * 100)}%
+                <span className="inline-flex items-center gap-1">
+                  <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {myProfile.stressGainMult >= 1 ? '+' : ''}
+                    {Math.round((myProfile.stressGainMult - 1) * 100)}%
+                  </span>
                 </span>
                 <span>
                   🏦 {myProfile.bankLoanMult >= 1 ? '+' : ''}
@@ -1044,22 +1056,51 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                   className="w-full h-10 pl-8 pr-2.5 rounded-xl bg-[#070a12] border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500/50"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setFiltersOpen((v) => !v)}
-                className={`h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
-                  filtersOpen ||
-                  filterSide !== 'all' ||
-                  filterCoin !== 'ALL' ||
-                  filterMethod !== 'ALL' ||
-                  filterMinTrust !== 'all'
-                    ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
-                    : 'bg-[#070a12] border-slate-800 text-slate-300'
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5 shrink-0" />
-                <span>{en ? 'Filters' : 'Фильтры'}</span>
-              </button>
+              {(() => {
+                const activeFiltersCount =
+                  (filterSide !== 'all' ? 1 : 0) +
+                  (filterCoin !== 'ALL' ? 1 : 0) +
+                  (filterMethod !== 'ALL' ? 1 : 0) +
+                  (filterMinTrust !== 'all' ? 1 : 0) +
+                  (filterQuery.trim() !== '' ? 1 : 0);
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setFiltersOpen((v) => !v)}
+                      className={`h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
+                        filtersOpen || activeFiltersCount > 0
+                          ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+                          : 'bg-[#070a12] border-slate-800 text-slate-300'
+                      }`}
+                    >
+                      <Filter className="w-3.5 h-3.5 shrink-0" />
+                      <span>{en ? 'Filters' : 'Фильтры'}</span>
+                      {activeFiltersCount > 0 && (
+                        <span className="px-1.5 py-[1px] rounded-full bg-sky-400 text-slate-950 text-[10px] font-black font-mono-num leading-none">
+                          {activeFiltersCount}
+                        </span>
+                      )}
+                    </button>
+                    {activeFiltersCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterSide('all');
+                          setFilterCoin('ALL');
+                          setFilterMethod('ALL');
+                          setFilterMinTrust('all');
+                          setFilterQuery('');
+                        }}
+                        title={en ? 'Reset filters' : 'Сбросить фильтры'}
+                        className="h-10 px-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold flex items-center justify-center shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => {

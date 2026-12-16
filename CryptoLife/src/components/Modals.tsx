@@ -48,7 +48,9 @@ import {
   AlertTriangle,
   FileText,
   ImageDown,
+  Flame,
 } from 'lucide-react';
+import { EnergyIcon, MedalHudIcon, MentalIcon } from './HudIcons';
 import { shareOrDownloadProfileCard } from '../utils/shareCard';
 import { getStoreDisplayName, isStoreReviewConfigured } from '../utils/storeReview';
 import {
@@ -70,6 +72,7 @@ import { AvatarDisplay } from './AvatarDisplay';
 import { BoostVaultPanel } from './BoostVaultPanel';
 import { InfoNotePopover } from './InfoNotePopover';
 import { SwipeSheet } from './SwipeSheet';
+import { EquityCurveCard } from './EquityCurveCard';
 import { computeTraderStats } from '../utils/traderStats';
 import { getVaultBadgeCount } from '../core/boostVault';
 import { DONATE_CATALOG, PREMIUM_AVATARS, type DonateSkuDef } from '../core/donate';
@@ -1191,17 +1194,36 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
                     {achDone}/{ACHIEVEMENTS.length}{' '}
                     <span className="text-xs font-semibold text-slate-400">{isEn ? 'ach.' : 'дост.'}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    🎖️ {state.seasonMedals.length} · 🔥 {state.loginStreak}
-                    {isEn ? 'd' : 'д'}
+                  <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono-num">
+                    <span className="inline-flex items-center gap-1">
+                      <MedalHudIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{state.seasonMedals.length}</span>
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                      <span>
+                        {state.loginStreak}
+                        {isEn ? 'd' : 'д'}
+                      </span>
+                    </span>
                   </div>
                 </div>
               </div>
 
+              <EquityCurveCard
+                tradeHistory={state.tradeHistory}
+                netWorth={netWorth}
+                peakNetWorth={state.peakNetWorth}
+                lang={state.lang}
+              />
+
               {/* Compact Visual Asset Cards (Clan, Housing, Car) */}
               <div className="grid grid-cols-3 gap-2">
                 <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5 text-center space-y-1">
-                  <div className="text-lg leading-none">{inClan ? syndicate.icon : '🛡️'}</div>
+                  <div className="h-5 flex items-center justify-center text-lg leading-none">
+                    {inClan ? syndicate.icon : <Shield className="w-4 h-4 text-sky-400" />}
+                  </div>
                   <div className="text-[10px] text-slate-400">{t.navClan}</div>
                   <div className="text-[11px] font-bold text-white truncate">
                     {inClan ? `[${syndicate.tag}]` : isEn ? 'None' : 'Нет'}
@@ -2188,8 +2210,10 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
               <span className="truncate">
                 {league.current.icon} {state.lang === 'en' ? league.current.enTitle : league.current.ruTitle}
               </span>
-              <span className={`font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
-                {syndicate.tag ? `[${syndicate.tag}]` : state.lang === 'en' ? 'Solo' : 'Соло'} · 🎖️{state.seasonMedals.length}
+              <span className={`inline-flex items-center gap-1 font-mono-num font-bold shrink-0 ${cosmetic.accentTextClass}`}>
+                <span>{syndicate.tag ? `[${syndicate.tag}]` : state.lang === 'en' ? 'Solo' : 'Соло'} ·</span>
+                <MedalHudIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{state.seasonMedals.length}</span>
               </span>
             </div>
           </div>
@@ -2274,13 +2298,17 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
                   </span>
                 )}
                 {sb.maxFocusBonus > 0 && (
-                  <span className="text-emerald-300 whitespace-nowrap">
-                    +{sb.maxFocusBonus}⚡/max
+                  <span className="inline-flex items-center gap-0.5 text-emerald-300 whitespace-nowrap">
+                    <span>+{sb.maxFocusBonus}</span>
+                    <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>/max</span>
                   </span>
                 )}
                 {sb.maxStressBonus > 0 && (
-                  <span className="text-sky-300 whitespace-nowrap">
-                    +{sb.maxStressBonus}🧠/max
+                  <span className="inline-flex items-center gap-0.5 text-sky-300 whitespace-nowrap">
+                    <span>+{sb.maxStressBonus}</span>
+                    <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>/max</span>
                   </span>
                 )}
               </div>

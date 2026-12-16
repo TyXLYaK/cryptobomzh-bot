@@ -1,5 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Compass, Flame, Info, Package, Sparkles, Target, X, Zap } from 'lucide-react';
+import {
+  Briefcase,
+  Clock,
+  Compass,
+  DollarSign,
+  Flame,
+  Gamepad2,
+  Handshake,
+  Info,
+  Package,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Trophy,
+  X,
+  Zap,
+} from 'lucide-react';
 import {
   DAILY_ALL_COMPLETE_BONUS,
   DAILY_TASKS,
@@ -18,10 +34,12 @@ import {
   getNextStreakDay,
   getWeekendSprintInfo,
 } from '../../utils/gameEngine';
+import { getDailyQuestHousingMult } from '../../core/balance';
 import { InfoNotePopover } from '../InfoNotePopover';
 import { RoadmapPanel } from '../NextStepCard';
 import type { ShopCategory } from '../ShopPanel';
 import { SwipeSheet } from '../SwipeSheet';
+import { EnergyIcon, MentalIcon, StarHudIcon } from '../HudIcons';
 
 interface DailyTasksModalProps {
   open: boolean;
@@ -32,20 +50,24 @@ interface DailyTasksModalProps {
   onClaimStreak: () => void;
 }
 
-function getTaskCategoryVisual(statKey: string): { icon: string; boxCls: string } {
+function getTaskCategoryVisual(statKey: string): {
+  Icon: React.ComponentType<{ className?: string }>;
+  iconCls: string;
+  boxCls: string;
+} {
   if (statKey.includes('trade')) {
-    return { icon: '📈', boxCls: 'bg-emerald-500/15 border-emerald-400/35' };
+    return { Icon: TrendingUp, iconCls: 'text-emerald-300', boxCls: 'bg-emerald-500/15 border-emerald-400/35' };
   }
   if (statKey.includes('job')) {
-    return { icon: '💼', boxCls: 'bg-amber-500/15 border-amber-400/35' };
+    return { Icon: Briefcase, iconCls: 'text-amber-300', boxCls: 'bg-amber-500/15 border-amber-400/35' };
   }
   if (statKey.includes('p2p')) {
-    return { icon: '🤝', boxCls: 'bg-sky-500/15 border-sky-400/35' };
+    return { Icon: Handshake, iconCls: 'text-sky-300', boxCls: 'bg-sky-500/15 border-sky-400/35' };
   }
   if (statKey.includes('minigame')) {
-    return { icon: '🎮', boxCls: 'bg-fuchsia-500/15 border-fuchsia-400/35' };
+    return { Icon: Gamepad2, iconCls: 'text-fuchsia-300', boxCls: 'bg-fuchsia-500/15 border-fuchsia-400/35' };
   }
-  return { icon: '🎯', boxCls: 'bg-indigo-500/15 border-indigo-400/35' };
+  return { Icon: Target, iconCls: 'text-indigo-300', boxCls: 'bg-indigo-500/15 border-indigo-400/35' };
 }
 
 function getDailyEventStatChips(
@@ -132,7 +154,11 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
   const streakAvailable = canClaimStreakToday(state, nowMs);
   const nextStreakDay = getNextStreakDay(state, nowMs);
   const nextReward = STREAK_REWARDS[nextStreakDay - 1] ?? STREAK_REWARDS[0];
-  const taskCashMult = (dailyEv.dailyTaskCashMult ?? 1) * (weekend.active ? weekend.dailyQuestCashMult : 1);
+  const housingQuestMult = getDailyQuestHousingMult(state.housingId);
+  const taskCashMult =
+    (dailyEv.dailyTaskCashMult ?? 1) *
+    (weekend.active ? weekend.dailyQuestCashMult : 1) *
+    housingQuestMult;
   const claimedCount = DAILY_TASKS.filter((task) => state.claimedDailyTaskIds.includes(task.id)).length;
   const allClaimed = claimedCount >= DAILY_TASKS.length;
   const readyDailyCount =
@@ -163,6 +189,11 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
               <div className="flex items-center gap-2">
                 <Target className="w-4 h-4 text-amber-300 shrink-0" />
                 <span className="font-bold text-sm text-white truncate">{t.tasksTab}</span>
+                {questTab === 'daily' && housingQuestMult > 1 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-mono-num font-bold text-emerald-300 shrink-0">
+                    {en ? `Tier ×${housingQuestMult}` : `Жильё ×${housingQuestMult}`}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono-num mt-0.5">
                 <Clock className="w-3 h-3 text-slate-500 shrink-0" />
@@ -328,9 +359,9 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                     >
                       <div className="flex items-start gap-2.5">
                         <div
-                          className={`w-9 h-9 rounded-xl border flex items-center justify-center text-base shrink-0 ${cat.boxCls}`}
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${cat.boxCls}`}
                         >
-                          {cat.icon}
+                          <cat.Icon className={`w-4 h-4 ${cat.iconCls}`} />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
@@ -342,7 +373,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                                 {prog}/{task.target}
                               </span>
                               <InfoNotePopover
-                                title={`${cat.icon} ${en ? task.enTitle : task.ruTitle}`}
+                                title={en ? task.enTitle : task.ruTitle}
                                 body={en ? task.enDesc : task.ruDesc}
                                 ariaLabel={en ? 'Task details' : 'Подробнее о задании'}
                                 tone="amber"
@@ -364,8 +395,9 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-num font-bold">
-                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-300">
-                          💵 +${effectiveCash}
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-300">
+                          <DollarSign className="w-3 h-3 shrink-0" />
+                          <span>+{effectiveCash}</span>
                         </span>
                         {taskCashMult > 1.01 && (
                           <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300">
@@ -373,13 +405,15 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                           </span>
                         )}
                         {task.rewardFocus > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">
-                            ⚡ +{task.rewardFocus}
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">
+                            <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>+{task.rewardFocus}</span>
                           </span>
                         )}
                         {task.rewardStress < 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/25 text-sky-300">
-                            🧠 +{Math.abs(task.rewardStress)}
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/25 text-sky-300">
+                            <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>+{Math.abs(task.rewardStress)}</span>
                           </span>
                         )}
                       </div>
@@ -413,7 +447,9 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-base shrink-0">🏆</span>
+                    <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+                      <Trophy className="w-4 h-4 text-amber-300" />
+                    </div>
                     <div className="min-w-0">
                       <div className="font-bold truncate">
                         {en
@@ -421,11 +457,17 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                           : `Бонус за все (${claimedCount}/${DAILY_TASKS.length})`}
                       </div>
                       <div className="text-[10.5px] font-mono-num font-bold flex items-center gap-1.5 flex-wrap">
-                        <span className="text-emerald-300 whitespace-nowrap">+${DAILY_ALL_COMPLETE_BONUS.cash}</span>
+                        <span className="text-emerald-300 whitespace-nowrap">+${Math.round(DAILY_ALL_COMPLETE_BONUS.cash * housingQuestMult)}</span>
                         <span className="text-slate-600">·</span>
-                        <span className="text-amber-300 whitespace-nowrap">+{DAILY_ALL_COMPLETE_BONUS.focus}⚡</span>
+                        <span className="inline-flex items-center gap-0.5 text-amber-300 whitespace-nowrap">
+                          <span>+{DAILY_ALL_COMPLETE_BONUS.focus}</span>
+                          <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                        </span>
                         <span className="text-slate-600">·</span>
-                        <span className="text-sky-300 whitespace-nowrap">+{Math.abs(DAILY_ALL_COMPLETE_BONUS.stress)}🧠</span>
+                        <span className="inline-flex items-center gap-0.5 text-sky-300 whitespace-nowrap">
+                          <span>+{Math.abs(DAILY_ALL_COMPLETE_BONUS.stress)}</span>
+                          <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -440,7 +482,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                           : `Авто ${DAILY_TASKS.length}/${DAILY_TASKS.length}`}
                     </span>
                     <InfoNotePopover
-                      title={en ? '🏆 Daily Contract Bonus' : '🏆 Бонус за все задания'}
+                      title={en ? 'Daily Contract Bonus' : 'Бонус за все задания'}
                       body={
                         en
                           ? 'Complete and claim all 4 daily quests before the UTC midnight reset to receive this bonus automatically.'
@@ -591,9 +633,9 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                   >
                     <div className="flex items-start gap-2.5">
                       <div
-                        className={`w-9 h-9 rounded-xl border flex items-center justify-center text-base shrink-0 ${cat.boxCls}`}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${cat.boxCls}`}
                       >
-                        {cat.icon}
+                        <cat.Icon className={`w-4 h-4 ${cat.iconCls}`} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
@@ -605,7 +647,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                               {prog}/{wt.target}
                             </span>
                             <InfoNotePopover
-                              title={`${cat.icon} ${en ? wt.enTitle : wt.ruTitle}`}
+                              title={en ? wt.enTitle : wt.ruTitle}
                               body={en ? wt.enDesc : wt.ruDesc}
                               ariaLabel={en ? 'Task details' : 'Подробнее о задании'}
                               tone="amber"
@@ -627,20 +669,24 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-num font-bold">
-                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-300">
-                        💵 +${wt.rewardCash}
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 text-emerald-300">
+                        <DollarSign className="w-3 h-3 shrink-0" />
+                        <span>+{wt.rewardCash}</span>
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-200">
-                        ⭐ +{wt.rewardSeasonPts} pts
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-200">
+                        <StarHudIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>+{wt.rewardSeasonPts} pts</span>
                       </span>
                       {wt.rewardFocus > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">
-                          ⚡ +{wt.rewardFocus}
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">
+                          <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>+{wt.rewardFocus}</span>
                         </span>
                       )}
                       {wt.rewardStress < 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/25 text-sky-300">
-                          🧠 +{Math.abs(wt.rewardStress)}
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/25 text-sky-300">
+                          <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>+{Math.abs(wt.rewardStress)}</span>
                         </span>
                       )}
                     </div>

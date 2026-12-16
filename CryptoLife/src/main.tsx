@@ -101,7 +101,35 @@ async function loadAppWithRetry() {
   throw lastErr;
 }
 
+function registerWebServiceWorker() {
+  try {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
+    if (w.Capacitor?.isNativePlatform?.() || looksLikeTelegramLaunch()) return;
+    const isSecureOrigin =
+      window.location.protocol === 'https:' ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    if (!isSecureOrigin) return;
+
+    window.addEventListener(
+      'load',
+      () => {
+        navigator.serviceWorker
+          .register('/sw.js', { updateViaCache: 'none' })
+          .catch(() => {
+            // Non-fatal: app runs normally without SW
+          });
+      },
+      { once: true }
+    );
+  } catch {
+    // Ignore unsupported environments
+  }
+}
+
 loadFontsAsync();
+registerWebServiceWorker();
 void ensureTelegramSdkIfMiniApp().then(async () => {
   const rootEl = document.getElementById('root');
   if (!rootEl) return;

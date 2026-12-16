@@ -8,7 +8,6 @@ import {
   Target,
   TrendingUp,
   X,
-  Zap,
 } from 'lucide-react';
 import { CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
@@ -24,6 +23,7 @@ import {
   getWeekendSprintInfo,
 } from '../utils/gameEngine';
 import { HomeScene } from './HomeScene';
+import { EnergyIcon } from './HudIcons';
 import { QuickNextStepStrip, type RoadmapNavigateFn } from './NextStepCard';
 import { ClothingItemArt } from './ShopItemArt';
 import type { ShopCategory } from './ShopPanel';
@@ -52,6 +52,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
 }) => {
   const en = state.lang === 'en';
   const [goalImgFailed, setGoalImgFailed] = useState(false);
+  const [homeThumbFailed, setHomeThumbFailed] = useState(false);
   const [starterDismissed, setStarterDismissed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cryptobomzh_starter_checklist_dismissed_v1') === '1';
@@ -107,6 +108,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
     title: string;
     stepIdx: number;
     stepTotal: number;
+    currentId: string;
     currentName: string;
     currentIcon: string;
     nextItem: { id: string; ruName: string; enName: string; price: number; icon: string } | null;
@@ -117,6 +119,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       title: en ? 'Housing' : 'Жильё',
       stepIdx: homeIdx + 1,
       stepTotal: HOUSING.length,
+      currentId: currentHome.id,
       currentName: en ? currentHome.enName : currentHome.ruName,
       currentIcon: currentHome.icon,
       nextItem: nextHome,
@@ -127,6 +130,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       title: en ? 'Transport' : 'Машина',
       stepIdx: carIdx + 1,
       stepTotal: CARS.length,
+      currentId: currentCar.id,
       currentName: en ? currentCar.enName : currentCar.ruName,
       currentIcon: currentCar.icon,
       nextItem: nextCar,
@@ -137,6 +141,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       title: en ? 'Outfit' : 'Одежда',
       stepIdx: maxClothIdx + 1,
       stepTotal: CLOTHES.length,
+      currentId: currentCloth.id,
       currentName: en ? currentCloth.enName : currentCloth.ruName,
       currentIcon: currentCloth.icon,
       nextItem: nextCloth,
@@ -298,7 +303,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
           className="w-full rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left transition hover:border-amber-300/70 active:scale-[0.99]"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+            <EnergyIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0">
               <div className="text-[11px] sm:text-xs font-extrabold text-amber-200 truncate">
                 {en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}
@@ -314,45 +319,34 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         </button>
       )}
 
-      {/* Primary Action Strip: Exchange + Daily Quests + What's Next */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* Primary Action Strip: Exchange (Hero) + Daily Quests (no duplicate Roadmap button) */}
+      <div className="grid grid-cols-[1.4fr_1fr] gap-2">
         <button
           type="button"
           data-tour="home-cta"
           onClick={onGoToExchange}
-          className="min-h-[54px] px-2 py-2 rounded-xl bg-gradient-to-br from-emerald-500/25 via-emerald-500/15 to-teal-500/20 hover:from-emerald-500/35 hover:to-teal-500/30 border border-emerald-400/60 text-emerald-100 shadow-[0_4px_16px_rgba(16,185,129,0.2)] flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
+          className="min-h-[50px] px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-500/28 via-emerald-500/18 to-teal-500/22 hover:from-emerald-500/38 hover:to-teal-500/32 border border-emerald-400/65 text-emerald-50 shadow-[0_4px_16px_rgba(16,185,129,0.22)] flex items-center justify-center gap-2 transition active:scale-[0.97]"
         >
           <TrendingUp className="w-4 h-4 text-emerald-300 shrink-0" />
-          <span className="text-[11px] sm:text-xs font-extrabold tracking-tight text-center leading-tight">
-            {en ? 'Exchange' : 'На Биржу'}
+          <span className="text-xs sm:text-[13px] font-extrabold tracking-tight leading-tight">
+            {en ? 'Go to Exchange' : 'На Биржу'}
           </span>
         </button>
 
         <button
           type="button"
           onClick={onOpenDaily}
-          className="relative min-h-[54px] px-2 py-2 rounded-xl bg-[#0c101b] hover:bg-slate-900 border border-slate-800 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
+          className="relative min-h-[50px] px-3 py-2 rounded-xl bg-[#0c101b] hover:bg-slate-900 border border-slate-800 text-slate-100 flex items-center justify-center gap-1.5 transition active:scale-[0.97]"
         >
           <Target className="w-4 h-4 text-sky-300 shrink-0" />
-          <span className="text-[11px] sm:text-xs font-bold text-center leading-tight">
-            {en ? 'Daily Quests' : 'Задания'}
+          <span className="text-xs sm:text-[13px] font-bold leading-tight">
+            {en ? 'Quests' : 'Задания'}
           </span>
           {readyTasksCount > 0 && (
-            <span className="pointer-events-none absolute top-1 right-1 px-1 py-0.2 rounded bg-amber-400 text-slate-950 text-[9.5px] font-black font-mono-num leading-tight">
+            <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black font-mono-num leading-none shrink-0">
               !{readyTasksCount}
             </span>
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenRoadmap}
-          className="min-h-[54px] px-2 py-2 rounded-xl bg-[#0c101b] hover:bg-slate-900 border border-slate-800 text-slate-200 flex flex-col items-center justify-center gap-1 transition active:scale-[0.97]"
-        >
-          <Compass className="w-4 h-4 text-amber-300 shrink-0" />
-          <span className="text-[11px] sm:text-xs font-bold text-center leading-tight">
-            {en ? "What's next?" : 'Что дальше?'}
-          </span>
         </button>
       </div>
 
@@ -380,9 +374,15 @@ export const HomePanel: React.FC<HomePanelProps> = ({
               </span>
             </span>
           </div>
-          <span className="text-[11px] font-mono-num font-bold text-slate-400 shrink-0">
-            {totalLadderUnlocked}/{totalLadderSteps}
-          </span>
+          <button
+            type="button"
+            onClick={onOpenRoadmap}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 hover:text-emerald-300 shrink-0 transition"
+          >
+            <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="font-mono-num">{totalLadderUnlocked}/{totalLadderSteps}</span>
+            <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />
+          </button>
         </div>
 
         {/* Visual Next Goal Spotlight (Artwork + Savings Progress Bar) */}
@@ -485,9 +485,32 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                 className="w-full min-h-[54px] px-3.5 py-2 flex items-center justify-between gap-3 text-left hover:bg-slate-900/55 active:bg-slate-900/80 transition"
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div className="w-9 h-9 rounded-xl bg-[#070a12] border border-slate-800/90 flex items-center justify-center text-base shrink-0">
-                    {p.currentIcon}
-                  </div>
+                  {p.id === 'housing' ? (
+                    <div
+                      className={`w-10 h-9 rounded-xl overflow-hidden border border-sky-500/35 bg-gradient-to-br ${getStageArt(p.currentId).fallbackBg} flex items-center justify-center shrink-0`}
+                    >
+                      {!homeThumbFailed ? (
+                        <img
+                          src={getStageArt(p.currentId).src}
+                          alt={p.currentName}
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          onError={() => setHomeThumbFailed(true)}
+                          className="w-full h-full object-cover object-center"
+                        />
+                      ) : (
+                        <span className="text-sm">{p.currentIcon}</span>
+                      )}
+                    </div>
+                  ) : p.id === 'cars' ? (
+                    <div className="w-10 h-9 rounded-xl bg-gradient-to-b from-cyan-500/15 via-slate-900/80 to-[#050811] border border-cyan-500/30 flex items-center justify-center px-0.5 shrink-0 overflow-hidden">
+                      <VehicleCardIcon carId={p.currentId} className="w-full h-full" />
+                    </div>
+                  ) : (
+                    <div className="w-10 h-9 rounded-xl bg-gradient-to-br from-fuchsia-500/18 via-purple-900/25 to-[#070a12] border border-fuchsia-500/30 flex items-center justify-center shrink-0">
+                      <ClothingItemArt itemId={p.currentId} className="w-7 h-7" />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center justify-between gap-2 text-xs leading-none">
                       <span className="font-extrabold text-white truncate">

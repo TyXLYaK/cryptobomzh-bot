@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Landmark } from 'lucide-react';
+import { CheckCircle2, Landmark } from 'lucide-react';
 import { I18N } from '../data/gameData';
 import type { GameState } from '../types/game';
 import {
@@ -150,65 +150,86 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
           </div>
         </div>
 
-        <div
-          data-tour="bank-repay"
-          className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5"
-        >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-slate-300 font-semibold">{t.loanRepayLabel}</span>
-            <span className="text-emerald-300 font-bold font-mono-num">
-              {state.lang === 'en' ? 'Max:' : 'Макс:'} {formatUsd(maxRepay, maxRepay > 0 && maxRepay < 10 ? 2 : 0)}
+        {state.debt <= 0 && !tourSandboxActive ? (
+          <div
+            data-tour="bank-repay"
+            className="rounded-xl bg-emerald-500/8 border border-emerald-500/25 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+          >
+            <span className="inline-flex items-center gap-2 text-emerald-300 font-bold min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {state.lang === 'en' ? 'Debt-free — nothing to repay' : 'Долгов нет — погашать нечего'}
+              </span>
+            </span>
+            <span className="text-[11px] font-mono-num text-emerald-300/80 font-bold shrink-0">
+              $0
             </span>
           </div>
-          <div className="flex items-center gap-2 min-w-0">
-            <input
-              type="number"
-              min={0}
-              max={Number(maxRepay.toFixed(2))}
-              step="any"
-              value={Number(clampedRepay.toFixed(2))}
-              onChange={(e) => setRepayAmt(Math.max(0, Number(e.target.value) || 0))}
-              className="w-[72px] sm:w-20 h-11 shrink-0 rounded-xl bg-slate-900 border border-slate-700 px-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-400 font-mono-num"
-            />
-            <input
-              type="range"
-              min={0}
-              max={Math.max(1, Number(maxRepay.toFixed(2)))}
-              step={maxRepay < 10 ? 0.01 : 1}
-              value={Number(clampedRepay.toFixed(2))}
-              onChange={(e) => setRepayAmt(Number(e.target.value))}
-              className="flex-1 min-w-0 w-full accent-emerald-400 cursor-pointer h-2 rounded-lg bg-slate-800"
-            />
-            <button
-              type="button"
-              onClick={() => onRepay(Number(clampedRepay.toFixed(2)))}
-              className="h-11 w-[92px] px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold shrink-0 whitespace-nowrap flex items-center justify-center transition active:scale-95"
-            >
-              {t.repayBtn}
-            </button>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5 font-mono-num">
-            {[50, 100].map((amt) => (
+        ) : (
+          <div
+            data-tour="bank-repay"
+            className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-300 font-semibold">{t.loanRepayLabel}</span>
+              <span className="text-emerald-300 font-bold font-mono-num">
+                {state.lang === 'en' ? 'Max:' : 'Макс:'} {formatUsd(maxRepay, maxRepay > 0 && maxRepay < 10 ? 2 : 0)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <input
+                type="number"
+                min={0}
+                max={Number(maxRepay.toFixed(2))}
+                step="any"
+                value={Number(clampedRepay.toFixed(2))}
+                onChange={(e) => setRepayAmt(Math.max(0, Number(e.target.value) || 0))}
+                className="w-[72px] sm:w-20 h-11 shrink-0 rounded-xl bg-slate-900 border border-slate-700 px-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-400 font-mono-num"
+              />
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, Number(maxRepay.toFixed(2)))}
+                step={maxRepay < 10 ? 0.01 : 1}
+                value={Number(clampedRepay.toFixed(2))}
+                onChange={(e) => setRepayAmt(Number(e.target.value))}
+                className="flex-1 min-w-0 w-full accent-emerald-400 cursor-pointer h-2 rounded-lg bg-slate-800"
+              />
               <button
-                key={amt}
+                type="button"
+                onClick={() => onRepay(Number(clampedRepay.toFixed(2)))}
+                className="h-11 w-[92px] px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-xs font-bold shrink-0 whitespace-nowrap flex items-center justify-center transition active:scale-95"
+              >
+                {t.repayBtn}
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 font-mono-num">
+              {[50, 100].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  disabled={maxRepay <= 0}
+                  onClick={() => setRepayAmt(Number(Math.min(maxRepay, amt).toFixed(2)))}
+                  className="min-h-[38px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 disabled:opacity-45"
+                >
+                  ${amt}
+                </button>
+              ))}
+              <button
                 type="button"
                 disabled={maxRepay <= 0}
-                onClick={() => setRepayAmt(Number(Math.min(maxRepay, amt).toFixed(2)))}
-                className="min-h-[38px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 disabled:opacity-45"
+                onClick={() => setRepayAmt(Number(maxRepay.toFixed(2)))}
+                className="min-h-[38px] rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 disabled:opacity-45 truncate px-1"
               >
-                ${amt}
+                {state.debt > 0 && state.balance >= state.debt
+                  ? state.lang === 'en'
+                    ? 'Pay All'
+                    : 'Погасить всё'
+                  : 'MAX'}
               </button>
-            ))}
-            <button
-              type="button"
-              disabled={maxRepay <= 0}
-              onClick={() => setRepayAmt(Number(maxRepay.toFixed(2)))}
-              className="min-h-[38px] rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 disabled:opacity-45"
-            >
-              MAX
-            </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

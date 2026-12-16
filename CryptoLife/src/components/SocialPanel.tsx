@@ -863,6 +863,120 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
               )}
             </>
           )}
+
+          {/* Sticky "My Rank" motivation strip with gap to next bracket */}
+          {(topBoardMode === 'players' || topBoardMode === 'all_time') && activePlayerRank > 0 && (() => {
+            const myVal = isAllTimeMode
+              ? Math.round(activeMyTopRow?.netWorth ?? playerNetWorth)
+              : Math.round(activeMyTopRow?.points ?? seasonPoints);
+            const targetIdx =
+              activePlayerRank > 10 ? 9 : activePlayerRank > 3 ? 2 : activePlayerRank > 1 ? 0 : -1;
+            const targetRow = targetIdx >= 0 ? activePlayerRows[targetIdx] : null;
+            const targetRankLabel =
+              targetIdx === 9
+                ? isEn ? 'Top-10' : 'Топ-10'
+                : targetIdx === 2
+                  ? isEn ? 'Top-3' : 'Топ-3'
+                  : '#1';
+            const targetVal = targetRow
+              ? Math.round(isAllTimeMode ? targetRow.netWorth ?? 0 : targetRow.points)
+              : 0;
+            const gap = targetRow ? Math.max(1, targetVal - myVal) : 0;
+
+            return (
+              <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-2 z-20 rounded-2xl bg-[#0d1424]/95 backdrop-blur-md border border-emerald-500/45 shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-black font-mono-num shrink-0 ${getRankBadgeStyle(
+                      activePlayerRank
+                    )}`}
+                  >
+                    #{activePlayerRank}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold text-white truncate">
+                      {isEn ? 'Your rank' : 'Твоё место'}
+                      <span className="text-slate-400 font-mono-num font-semibold ml-1">
+                        / {activeTotalPlayers}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] font-mono-num font-bold text-emerald-300 truncate">
+                      {isAllTimeMode
+                        ? formatUsd(myVal, 0)
+                        : `${myVal.toLocaleString('en-US')} pts`}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  {activePlayerRank === 1 ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[10.5px] font-black">
+                      🏆 {isEn ? 'Leader!' : 'Ты #1!'}
+                    </span>
+                  ) : targetRow ? (
+                    <div className="font-mono-num">
+                      <div className="text-[9.5px] text-slate-400 leading-tight">
+                        {isEn ? `To ${targetRankLabel}` : `До ${targetRankLabel}`}
+                      </div>
+                      <div className="text-[11px] font-extrabold text-amber-300 leading-tight">
+                        +{isAllTimeMode ? formatUsd(gap, 0) : `${gap.toLocaleString('en-US')} pts`}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })()}
+
+          {topBoardMode === 'clans' && playerClanSeasonRank > 0 && myClanRow && (() => {
+            const targetIdx =
+              playerClanSeasonRank > 10 ? 9 : playerClanSeasonRank > 3 ? 2 : playerClanSeasonRank > 1 ? 0 : -1;
+            const targetClan = targetIdx >= 0 ? seasonClanRows[targetIdx] : null;
+            const targetRankLabel =
+              targetIdx === 9
+                ? isEn ? 'Top-10' : 'Топ-10'
+                : targetIdx === 2
+                  ? isEn ? 'Top-3' : 'Топ-3'
+                  : '#1';
+            const gap = targetClan ? Math.max(1, targetClan.totalPoints - myClanRow.totalPoints) : 0;
+
+            return (
+              <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-2 z-20 rounded-2xl bg-[#0d1424]/95 backdrop-blur-md border border-sky-500/45 shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-black font-mono-num shrink-0 ${getRankBadgeStyle(
+                      playerClanSeasonRank
+                    )}`}
+                  >
+                    #{playerClanSeasonRank}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold text-white truncate">
+                      [{myClanRow.tag}] {isEn ? myClanRow.enName : myClanRow.ruName}
+                    </div>
+                    <div className="text-[10.5px] font-mono-num font-bold text-sky-300 truncate">
+                      {myClanRow.totalPoints.toLocaleString('en-US')} pts
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  {playerClanSeasonRank === 1 ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[10.5px] font-black">
+                      🏆 {isEn ? '#1 Clan!' : 'Клан #1!'}
+                    </span>
+                  ) : targetClan ? (
+                    <div className="font-mono-num">
+                      <div className="text-[9.5px] text-slate-400 leading-tight">
+                        {isEn ? `To ${targetRankLabel}` : `До ${targetRankLabel}`}
+                      </div>
+                      <div className="text-[11px] font-extrabold text-amber-300 leading-tight">
+                        +{gap.toLocaleString('en-US')} pts
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

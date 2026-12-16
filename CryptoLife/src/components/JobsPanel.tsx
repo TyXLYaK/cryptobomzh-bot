@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Briefcase, Clock, Lock } from 'lucide-react';
+import { ArrowRight, Briefcase, CheckCircle2, ChevronDown, Clock, Lock } from 'lucide-react';
 import { BALANCE, SIDE_JOB_IDS, SIDE_JOB_META } from '../core/balance';
 import { I18N, SIDE_JOB_MAX_GROSS_ASSETS } from '../data/gameData';
 import type { Coin, GameState, SideJobId } from '../types/game';
 import { canWorkSideJob, formatUsd, getGrossAssets } from '../utils/gameEngine';
 import { SideJobArt } from './ShopItemArt';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 
 interface JobsPanelProps {
   state: GameState;
@@ -12,6 +13,7 @@ interface JobsPanelProps {
   nowMs: number;
   tourSandboxActive?: boolean;
   onSideJob: (type: SideJobId) => void;
+  onGoToExchange?: () => void;
 }
 
 function formatShiftDuration(sec: number, isEn: boolean): string {
@@ -44,9 +46,11 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
   nowMs,
   tourSandboxActive = false,
   onSideJob,
+  onGoToExchange,
 }) => {
   const t = I18N[state.lang];
   const [liveMs, setLiveMs] = useState<number>(nowMs);
+  const [showLockedShifts, setShowLockedShifts] = useState(false);
   const activeJob = state.activeSideJob;
 
   useEffect(() => {
@@ -113,16 +117,49 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
               style={{ width: `${capPct}%` }}
             />
           </div>
-          {!jobsUnlocked && (
-            <div className="text-[11px] text-amber-300/90 font-medium">
-              {isEn
-                ? `Capital > $${SIDE_JOB_MAX_GROSS_ASSETS} — time for the Exchange`
-                : `Капитал выше $${SIDE_JOB_MAX_GROSS_ASSETS} — пора на Биржу`}
+          {!jobsUnlocked && !activeJob && !tourSandboxActive && (
+            <div className="mt-2 rounded-2xl bg-gradient-to-br from-emerald-950/35 via-[#070a12] to-[#070a12] border border-emerald-500/35 p-3.5 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-extrabold text-white leading-tight">
+                    {isEn ? 'Starter shifts completed!' : 'Этап подработок пройден!'}
+                  </div>
+                  <div className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                    {isEn
+                      ? `Your capital is above $${SIDE_JOB_MAX_GROSS_ASSETS}. Trading on the Exchange now pays much more than side shifts.`
+                      : `Твой капитал уже выше $${SIDE_JOB_MAX_GROSS_ASSETS}. Торговля на Бирже теперь приносит в разы больше, чем смены.`}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {onGoToExchange && (
+                  <button
+                    type="button"
+                    onClick={onGoToExchange}
+                    className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+                  >
+                    <span>{isEn ? 'Go to Exchange' : 'Перейти на Биржу'}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowLockedShifts((v) => !v)}
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                >
+                  <span>{showLockedShifts ? (isEn ? 'Hide' : 'Скрыть') : isEn ? 'Shifts' : 'Смены'}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showLockedShifts ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         {/* Visual Infographic Shift Grid */}
+        {(jobsUnlocked || Boolean(activeJob) || tourSandboxActive || showLockedShifts) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {jobCards.map((card, idx) => {
             const isRunningThis = activeJob?.job === card.id;
@@ -194,12 +231,12 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
                           <Clock className="w-3 h-3 text-sky-400 shrink-0" />
                           {formatShiftDuration(card.durationSec, isEn)}
                         </span>
-                        <span className="inline-flex items-center gap-0.5 text-amber-300 font-bold whitespace-nowrap">
-                          <span aria-hidden="true">⚡</span>
+                        <span className="inline-flex items-center gap-1 text-amber-300 font-bold whitespace-nowrap">
+                          <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>-{card.focusCost}</span>
                         </span>
-                        <span className="inline-flex items-center gap-0.5 text-sky-300 font-bold whitespace-nowrap">
-                          <span aria-hidden="true">🧠</span>
+                        <span className="inline-flex items-center gap-1 text-sky-300 font-bold whitespace-nowrap">
+                          <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>-{card.stressGain}</span>
                         </span>
                       </div>
@@ -215,6 +252,7 @@ export const JobsPanel: React.FC<JobsPanelProps> = ({
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );

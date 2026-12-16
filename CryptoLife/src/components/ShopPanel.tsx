@@ -9,6 +9,7 @@ import { formatShopBonusChips, STAT_TEXT_CLASS, type StatChip } from '../utils/s
 import { VehicleCardIcon } from './VehicleArt';
 import { ClothingItemArt, ConsumableItemArt, UpgradeItemArt } from './ShopItemArt';
 import { InfoNotePopover } from './InfoNotePopover';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 
 export type ShopCategory = 'consumables' | 'upgrades' | 'housing' | 'cars' | 'clothes';
 
@@ -83,6 +84,31 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const visibleUpgrades =
     upgradeFilter === 'avail' ? UPGRADES.filter((u) => !state.upgrades[u.id]) : UPGRADES;
 
+  const canBuyByCategory: Partial<Record<ShopCategory, boolean>> = {
+    upgrades: UPGRADES.some((u) => !state.upgrades[u.id] && state.balance >= u.price),
+    housing: HOUSING.some(
+      (h, i) =>
+        i > activeHomeIdx &&
+        h.price > 0 &&
+        state.balance >= h.price &&
+        getStoryPurchaseGate(state, 'housing', h.id).allowed,
+    ),
+    cars: CARS.some(
+      (c, i) =>
+        i > activeCarIdx &&
+        c.price > 0 &&
+        state.balance >= c.price &&
+        getStoryPurchaseGate(state, 'car', c.id).allowed,
+    ),
+    clothes: CLOTHES.some(
+      (cl) =>
+        !ownedClothesSet.has(cl.id) &&
+        cl.price > 0 &&
+        state.balance >= cl.price &&
+        getStoryPurchaseGate(state, 'clothing', cl.id).allowed,
+    ),
+  };
+
   const shopTabs: Array<{
     id: ShopCategory;
     label: string;
@@ -138,6 +164,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
       >
         {shopTabs.map((item) => {
           const active = category === item.id;
+          const canBuyHere = Boolean(canBuyByCategory[item.id]);
           return (
             <button
               key={item.id}
@@ -147,12 +174,18 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                 setCategory(item.id);
               }}
               aria-pressed={active}
-              className={`min-h-[48px] px-1 py-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.97] min-w-0 ${
+              className={`relative min-h-[48px] px-1 py-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.97] min-w-0 ${
                 active
                   ? item.activeCls
                   : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70'
               }`}
             >
+              {canBuyHere && (
+                <span
+                  aria-label={en ? 'Affordable item ready' : 'Хватает на покупку'}
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.85)]"
+                />
+              )}
               {item.icon}
               <span className="text-[10.5px] font-extrabold leading-none truncate max-w-full">
                 {item.label}
@@ -178,12 +211,14 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#070a12] border border-slate-800/80 font-mono-num text-[11px] whitespace-nowrap shrink-0">
-                <span className="text-emerald-300 font-extrabold whitespace-nowrap">
-                  ⚡ {Math.round(state.focus)}/{m.maxFocus}
+                <span className="inline-flex items-center gap-1 text-emerald-300 font-extrabold whitespace-nowrap">
+                  <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{Math.round(state.focus)}/{m.maxFocus}</span>
                 </span>
                 <span className="text-slate-600 font-bold">·</span>
-                <span className="text-sky-300 font-extrabold whitespace-nowrap">
-                  🧠 {Math.max(0, Math.min(m.maxStress, Math.round(state.stress)))}/{m.maxStress}
+                <span className="inline-flex items-center gap-1 text-sky-300 font-extrabold whitespace-nowrap">
+                  <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{Math.max(0, Math.min(m.maxStress, Math.round(state.stress)))}/{m.maxStress}</span>
                 </span>
               </div>
             </div>
@@ -222,10 +257,14 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   <div className="min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-snug">
                     {en ? item.enName : item.ruName}
                   </div>
-                  <div className="mt-auto pt-1 border-t border-slate-800/70 flex items-center justify-center gap-x-4 text-[11px] font-mono-num font-bold">
-                    <span className="text-emerald-300">⚡ +{effFocus}</span>
-                    <span className={displayCalm < 0 ? 'text-rose-400' : 'text-sky-300'}>
-                      🧠 {displayCalm > 0 ? `+${displayCalm}` : displayCalm}
+                  <div className="mt-auto pt-1 border-t border-slate-800/70 flex items-center justify-center gap-x-3 text-[11px] font-mono-num font-bold">
+                    <span className="inline-flex items-center gap-1 text-emerald-300">
+                      <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>+{effFocus}</span>
+                    </span>
+                    <span className={`inline-flex items-center gap-1 ${displayCalm < 0 ? 'text-rose-400' : 'text-sky-300'}`}>
+                      <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{displayCalm > 0 ? `+${displayCalm}` : displayCalm}</span>
                     </span>
                   </div>
                   <button

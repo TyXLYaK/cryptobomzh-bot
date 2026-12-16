@@ -27,6 +27,8 @@ import {
   AlertTriangle,
   X,
   Plus,
+  FlaskConical,
+  Trophy,
 } from 'lucide-react';
 import {
   CLAN_ICONS,
@@ -644,7 +646,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
               }`}
             >
-              <span className="text-sm leading-none">🏛️</span>
+              <Shield className="w-4 h-4 shrink-0" />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'HQ' : 'Штаб'}
               </span>
@@ -664,7 +666,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
               }`}
             >
-              <span className="text-sm leading-none">🧬</span>
+              <FlaskConical className="w-4 h-4 shrink-0" />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Tech' : 'Наука'}
               </span>
@@ -678,7 +680,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
               }`}
             >
-              <span className="text-sm leading-none">👥</span>
+              <Users className="w-4 h-4 shrink-0" />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Roster' : 'Состав'}
               </span>
@@ -692,7 +694,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
               }`}
             >
-              <span className="text-sm leading-none">⚔️</span>
+              <Swords className="w-4 h-4 shrink-0" />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Wars' : 'Битвы'}
               </span>
@@ -706,7 +708,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
               }`}
             >
-              <span className="text-sm leading-none">🏆</span>
+              <Trophy className="w-4 h-4 shrink-0" />
               <span className="text-[10.5px] font-bold leading-none whitespace-nowrap">
                 {isEn ? 'Clans' : 'Кланы'}
               </span>
@@ -723,7 +725,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
               }`}
             >
-              <span>🏆</span>
+              <Trophy className="w-4 h-4 shrink-0 text-amber-300" />
               <span>{isEn ? 'Clan Directory' : 'Каталог кланов'}</span>
             </button>
             <button
@@ -735,7 +737,7 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
               }`}
             >
-              <span>⚔️</span>
+              <Swords className="w-4 h-4 shrink-0 text-rose-300" />
               <span>{isEn ? 'Daily Tournament' : 'Турнир дня'}</span>
             </button>
           </>
@@ -1111,7 +1113,13 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
                   <div className="flex items-center gap-2 min-w-0">
                     <Crown className="w-4 h-4 text-amber-300 shrink-0" />
                     <span className="text-xs font-bold text-white truncate">
-                      {isEn ? 'Clan Roles & Recruitment' : 'Роли, значки и набор'}
+                      {canManageResearch
+                        ? isEn
+                          ? 'Clan Management & Recruitment'
+                          : 'Управление кланом и набор'
+                        : isEn
+                          ? 'Clan Roles & Exit'
+                          : 'Роли в клане и выход'}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

@@ -39,6 +39,7 @@ import {
 } from '../utils/gameEngine';
 import { AvatarDisplay } from './AvatarDisplay';
 import { getDonateBoostChips, STAT_CHIP_CLASS } from '../utils/statChips';
+import { EnergyIcon, StarHudIcon } from './HudIcons';
 
 interface DonatePanelProps {
   state: GameState;
@@ -296,12 +297,13 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
       <div className="rounded-2xl bg-[#0c101b] border border-amber-400/30 p-2.5 sm:p-3 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-base leading-none shrink-0">⭐</span>
+            <StarHudIcon className="w-4 h-4 shrink-0" />
             <h2 className="text-sm font-extrabold text-white tracking-tight truncate">
               {isEn ? 'Premium' : 'Премиум'}
             </h2>
-            <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs font-extrabold font-mono-num text-amber-300 shrink-0 whitespace-nowrap">
-              {starsBalance} ⭐
+            <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs font-extrabold font-mono-num text-amber-300 inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+              <span>{starsBalance}</span>
+              <StarHudIcon className="w-3.5 h-3.5 shrink-0" />
             </span>
           </div>
 
@@ -355,14 +357,19 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
           <div className="rounded-xl bg-[#070a12] border border-amber-400/25 px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap">
             {showRewardedAds && (
               <div className="flex items-center gap-2 text-xs font-mono-num font-extrabold min-w-0">
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[9.5px] font-sans font-extrabold uppercase tracking-wide text-amber-200 shrink-0">
+                  {isEn ? 'Free' : 'Бонус'}
+                </span>
                 <span className="text-slate-400 font-bold">
-                  🎬 {dailyAdsUsed}/{dailyAdsLimit}
+                  {dailyAdsUsed}/{dailyAdsLimit}
                 </span>
-                <span className="text-amber-300 whitespace-nowrap">
-                  +{AD_REWARD_CONFIG.rewardStars}⭐
+                <span className="inline-flex items-center gap-0.5 text-amber-300 whitespace-nowrap">
+                  <span>+{AD_REWARD_CONFIG.rewardStars}</span>
+                  <StarHudIcon className="w-3.5 h-3.5 shrink-0" />
                 </span>
-                <span className="text-emerald-300 whitespace-nowrap">
-                  +{AD_REWARD_CONFIG.rewardFocus}⚡
+                <span className="inline-flex items-center gap-0.5 text-emerald-300 whitespace-nowrap">
+                  <span>+{AD_REWARD_CONFIG.rewardFocus}</span>
+                  <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                 </span>
               </div>
             )}

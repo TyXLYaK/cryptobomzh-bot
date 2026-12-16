@@ -411,4 +411,22 @@ export function getNewsAnalysisCost(netWorthUsd: number): number {
   return BALANCE.news.analysisCost;
 }
 
+/**
+ * Scales daily quest/contract cash rewards by housing tier to smooth
+ * the mid-game progression bridge between early side jobs and high-tier assets.
+ */
+export const DAILY_QUEST_HOUSING_MULT: Record<string, number> = {
+  home_box: 1.0,
+  home_basement: 1.2,
+  home_dorm: 1.45,
+  home_pod: 1.75,
+  home_studio: 2.15,
+  home_loft: 2.6,
+  home_villa: 3.1,
+  home_penthouse: 3.6,
+};
 
+export function getDailyQuestHousingMult(housingId?: string): number {
+  if (!housingId) return 1;
+  return DAILY_QUEST_HOUSING_MULT[housingId] ?? 1;
+}

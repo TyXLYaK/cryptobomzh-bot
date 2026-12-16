@@ -4,6 +4,7 @@ import type { FriendEntry, MinigameCashSync, RaceEconomySnapshot } from '../util
 import { LazyErrorBoundary, lazyRetry } from '../utils/lazyRetry';
 import type { SoundKind } from '../utils/soundFx';
 import { MinigameTabIcon } from './ShopItemArt';
+import { EnergyIcon, MentalIcon } from './HudIcons';
 
 const BattleshipPanel = lazyRetry(() =>
   import('./BattleshipPanel').then((m) => ({ default: m.BattleshipPanel }))
@@ -76,7 +77,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
 
   return (
     <div className="space-y-2.5">
-      {/* Compact 3-game segmented switcher */}
+      {/* Compact 3-game segmented switcher (stacked on mobile so labels never clip) */}
       <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
         <button
           type="button"
@@ -84,18 +85,18 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             if (activeGame !== 'mafia') playSfx('nav');
             onSelectGame('mafia');
           }}
-          className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+          className={`relative min-h-[48px] sm:min-h-[42px] px-1.5 sm:px-2 py-1 rounded-xl border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition active:scale-[0.98] min-w-0 ${
             activeGame === 'mafia'
               ? 'bg-gradient-to-r from-rose-500/20 to-purple-500/20 border-rose-400/55 text-white'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
           }`}
         >
           <MinigameTabIcon game="mafia" className="w-5 h-5 shrink-0" />
-          <span className="text-xs font-extrabold leading-tight text-center truncate">
+          <span className="text-[11px] sm:text-xs font-extrabold leading-tight text-center truncate max-w-full">
             {isEn ? 'Mafia' : 'Мафия'}
           </span>
           {waitingMafiaCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
+            <span className="absolute top-1 right-1 sm:static px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[9.5px] sm:text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
               {waitingMafiaCount}
             </span>
           )}
@@ -107,18 +108,18 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             if (activeGame !== 'battleship') playSfx('nav');
             onSelectGame('battleship');
           }}
-          className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+          className={`relative min-h-[48px] sm:min-h-[42px] px-1.5 sm:px-2 py-1 rounded-xl border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition active:scale-[0.98] min-w-0 ${
             activeGame === 'battleship'
               ? 'bg-gradient-to-r from-sky-500/20 to-indigo-500/20 border-sky-400/55 text-white'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
           }`}
         >
           <MinigameTabIcon game="battleship" className="w-5 h-5 shrink-0" />
-          <span className="text-xs font-extrabold leading-tight text-center truncate">
+          <span className="text-[11px] sm:text-xs font-extrabold leading-tight text-center truncate max-w-full">
             {isEn ? 'Battleship' : 'Морской бой'}
           </span>
           {waitingBattleshipCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
+            <span className="absolute top-1 right-1 sm:static px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[9.5px] sm:text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
               {waitingBattleshipCount}
             </span>
           )}
@@ -130,18 +131,18 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             if (activeGame !== 'race') playSfx('nav');
             onSelectGame('race');
           }}
-          className={`min-h-[42px] px-2 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+          className={`relative min-h-[48px] sm:min-h-[42px] px-1.5 sm:px-2 py-1 rounded-xl border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition active:scale-[0.98] min-w-0 ${
             activeGame === 'race'
               ? 'bg-gradient-to-r from-emerald-500/20 to-amber-500/20 border-emerald-400/55 text-white'
               : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
           }`}
         >
           <MinigameTabIcon game="race" className="w-5 h-5 shrink-0" />
-          <span className="text-xs font-extrabold leading-tight text-center truncate">
+          <span className="text-[11px] sm:text-xs font-extrabold leading-tight text-center truncate max-w-full">
             {isEn ? 'Grand Prix' : 'Гран-При'}
           </span>
           {waitingRaceCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
+            <span className="absolute top-1 right-1 sm:static px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/50 text-[9.5px] sm:text-[10px] font-extrabold font-mono-num text-emerald-200 leading-none shrink-0">
               {waitingRaceCount}
             </span>
           )}
@@ -163,8 +164,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 ? { icon: '🥈', ru: 'Боец', en: 'Contender', cls: 'text-slate-200' }
                 : { icon: '🥉', ru: 'Новичок', en: 'Rookie', cls: 'text-amber-600/90' };
         return (
-          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2.5 text-[11px]">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3 py-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11px]">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
               <span className="font-bold text-slate-200 truncate">
                 {isEn ? 'Hot Hand' : 'Горячая рука'}
               </span>
@@ -183,8 +184,17 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
               <span className="font-mono-num font-extrabold text-amber-300 shrink-0 whitespace-nowrap">
                 🔥{streak}
               </span>
-              <span className="hidden sm:inline text-[10px] text-slate-400 font-mono-num whitespace-nowrap">
-                · 3W = +15⚡ +10🧠 +25pts
+              <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 font-mono-num whitespace-nowrap">
+                <span>· 3W:</span>
+                <span className="inline-flex items-center gap-0.5 text-emerald-300 font-bold">
+                  <EnergyIcon className="w-3 h-3 shrink-0" />
+                  +15
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-sky-300 font-bold">
+                  <MentalIcon className="w-3 h-3 shrink-0" />
+                  +10
+                </span>
+                <span className="hidden sm:inline text-amber-300 font-bold">+25pts</span>
               </span>
             </div>
 

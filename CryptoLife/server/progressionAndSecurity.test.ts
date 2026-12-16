@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { applyCommand } from '../src/core/commands';
-import { BALANCE } from '../src/core/balance';
+import { BALANCE, getDailyQuestHousingMult } from '../src/core/balance';
+import { sanitizeAndVerifySync } from '../src/core/antiCheat';
 import { createCounterRng } from '../src/core/rng';
 import { getUnlockedFeatures } from '../src/core/unlocks';
 import { stepPrices } from '../src/core/world';
-import { BANKRUPTCY_DEBT_LIMIT, CLOTHES, HOUSING } from '../src/data/gameData';
-import { createInitialCoins, createInitialState, getNetWorth } from '../src/utils/gameEngine';
+import { BANKRUPTCY_DEBT_LIMIT, CLOTHES, DAILY_TASKS, HOUSING } from '../src/data/gameData';
+import { createInitialCoins, createInitialState, getFuturesPnl, getNetWorth } from '../src/utils/gameEngine';
+import { getFuturesTriggerPrices, resolveChartYBounds } from '../src/utils/marketChartHelpers';
 import { extractClientIp, MemoryRateLimiter, resolveApiRateLimitRule } from './rateLimit';
 
 describe('API rate limiter & security hygiene', () => {
@@ -204,5 +206,147 @@ describe('economic progression curve simulation', () => {
 
     // Bankruptcy threshold is strictly positive and above initial credit line
     expect(BANKRUPTCY_DEBT_LIMIT).toBeGreaterThanOrEqual(1500);
+  });
+
+  test('chart helpers compute exact futures TP/SL/LIQ lines and snap Y-bounds immediately on 15m/1h/4h & data source switch', () => {
+    const baseCoins = createInitialCoins();
+    const coinId = baseCoins[0].id;
+    const longPos = {
+      coinId,
+      side: 'long' as const,
+      margin: 100,
+      leverage: 10,
+      entryPrice: 50_000,
+      openedAt: 1,
+      tpPct: 50,
+      slPct: 25,
+    };
+    const longTriggers = getFuturesTriggerPrices(longPos);
+    expect(longTriggers.tpPrice).not.toBeNull();
+    expect(longTriggers.slPrice).not.toBeNull();
+    expect(longTriggers.liqPrice).toBeGreaterThan(0);
+    expect(longTriggers.tpPrice!).toBeGreaterThan(longPos.entryPrice);
+    expect(longTriggers.slPrice!).toBeLessThan(longPos.entryPrice);
+    expect(longTriggers.liqPrice).toBeLessThan(longTriggers.slPrice!);
+
+    // Verify exact ROE alignment with getFuturesPnl
+    const roeAt = (pos: typeof longPos | typeof shortPos, price: number) => {
+      const coinsAt = baseCoins.map((c) => (c.id === pos.coinId ? { ...c, price } : c));
+      return (getFuturesPnl(pos, coinsAt) / pos.margin) * 100;
+    };
+    const shortPos = {
+      ...longPos,
+      side: 'short' as const,
+    };
+    expect(roeAt(longPos, longTriggers.tpPrice!)).toBeCloseTo(50, 1);
+    expect(roeAt(longPos, longTriggers.slPrice!)).toBeCloseTo(-25, 1);
+    expect(roeAt(longPos, longTriggers.liqPrice)).toBeCloseTo(-95, 1);
+
+    const shortTriggers = getFuturesTriggerPrices(shortPos);
+    expect(shortTriggers.tpPrice!).toBeLessThan(shortPos.entryPrice);
+    expect(shortTriggers.slPrice!).toBeGreaterThan(shortPos.entryPrice);
+    expect(shortTriggers.liqPrice).toBeGreaterThan(shortTriggers.slPrice!);
+    expect(roeAt(shortPos, shortTriggers.tpPrice!)).toBeCloseTo(50, 1);
+    expect(roeAt(shortPos, shortTriggers.slPrice!)).toBeCloseTo(-25, 1);
+    expect(roeAt(shortPos, shortTriggers.liqPrice)).toBeCloseTo(-95, 1);
+
+    // Non-2m timeframes snap immediately to exact target bounds (no 10-second slow creep)
+    const snapped = resolveChartYBounds({
+      prevScale: { key: `${coinId}:candles:4h:fb`, min: 40_000, max: 60_000 },
+      scaleKey: `${coinId}:candles:4h:srv`,
+      timeframe: '4h',
+      rawMin: 49_200,
+      rawMax: 50_800,
+      targetMin: 49_000,
+      targetMax: 51_000,
+    });
+    expect(snapped.min).toBe(49_000);
+    expect(snapped.max).toBe(51_000);
+
+    // Same key on 15m/1h/4h also snaps immediately instead of lagging across ticks
+    const snappedSameKey = resolveChartYBounds({
+      prevScale: { key: `${coinId}:candles:1h:srv`, min: 45_000, max: 55_000 },
+      scaleKey: `${coinId}:candles:1h:srv`,
+      timeframe: '1h',
+      rawMin: 48_200,
+      rawMax: 51_800,
+      targetMin: 48_000,
+      targetMax: 52_000,
+    });
+    expect(snappedSameKey.min).toBe(48_000);
+    expect(snappedSameKey.max).toBe(52_000);
+
+    // 2m smooths gently on same key when shrinking range, and snaps immediately when expanding
+    const smooth2m = resolveChartYBounds({
+      prevScale: { key: `${coinId}:candles:2m:2m`, min: 49_000, max: 51_000 },
+      scaleKey: `${coinId}:candles:2m:2m`,
+      timeframe: '2m',
+      rawMin: 49_600,
+      rawMax: 50_600,
+      targetMin: 49_500,
+      targetMax: 50_700,
+    });
+    expect(smooth2m.min).toBeGreaterThan(49_000);
+    expect(smooth2m.min).toBeLessThan(49_500);
+    expect(smooth2m.max).toBeLessThan(51_000);
+    expect(smooth2m.max).toBeGreaterThan(50_700);
+  });
+
+  test('daily quests scale monotonically by housing tier and remain 100% aligned with anti-cheat', () => {
+    const housingOrder = HOUSING.map((h) => h.id);
+    let prevMult = 0;
+    for (const hid of housingOrder) {
+      const mult = getDailyQuestHousingMult(hid);
+      expect(mult).toBeGreaterThan(prevMult);
+      prevMult = mult;
+    }
+    expect(getDailyQuestHousingMult('home_box')).toBe(1);
+    expect(getDailyQuestHousingMult('home_penthouse')).toBeGreaterThanOrEqual(3);
+
+    const coins = createInitialCoins();
+    const task = DAILY_TASKS[0];
+    const nowMs = 1_750_000_000_000;
+    const baseState = {
+      ...createInitialState(),
+      housingId: 'home_apt' as const,
+      dailyStats: {
+        tradesToday: task.target,
+        jobsToday: 0,
+        p2pToday: 0,
+        minigamesToday: 0,
+      },
+    };
+    const res = applyCommand(baseState, { type: 'claimTask', taskId: task.id, nowMs }, { coins });
+    expect(res.ok).toBe(true);
+    const expectedGain = Math.round(task.rewardCash * getDailyQuestHousingMult('home_apt'));
+    expect(res.state.balance - baseState.balance).toBeGreaterThanOrEqual(expectedGain);
+
+    // Anti-cheat must accept housing-scaled daily quest reward with zero velocity flags
+    const ac = sanitizeAndVerifySync({
+      existingState: baseState as unknown as Record<string, unknown>,
+      existingCoins: coins,
+      existingUpdatedAtMs: nowMs - 10_000,
+      incomingState: res.state as unknown as Record<string, unknown>,
+      incomingCoins: coins,
+      isInClan: false,
+      nowMs,
+    });
+    expect(ac.ok).toBe(true);
+    expect(ac.reason).toBeUndefined();
+  });
+
+  test('PWA service worker exists, bypasses APIs/downloads, and main.tsx skips registration inside Telegram/Capacitor', async () => {
+    expect(existsSync(new URL('../public/sw.js', import.meta.url))).toBe(true);
+    const [swSrc, mainSrc, vercelSrc] = await Promise.all([
+      readFile(new URL('../public/sw.js', import.meta.url), 'utf8'),
+      readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
+    ]);
+    expect(swSrc.includes("url.pathname.startsWith('/api/')")).toBe(true);
+    expect(swSrc.includes("url.pathname.startsWith('/downloads/')")).toBe(true);
+    expect(swSrc.includes("request.mode === 'navigate'")).toBe(true);
+    expect(mainSrc.includes("register('/sw.js'")).toBe(true);
+    expect(mainSrc.includes('looksLikeTelegramLaunch()')).toBe(true);
+    expect(vercelSrc.includes('"/sw.js"')).toBe(true);
   });
 });
