@@ -924,7 +924,7 @@ export function useSocialSync({
     };
 
     void loadReferrals(true);
-    const id = window.setInterval(() => void loadReferrals(false), 15000);
+    const id = window.setInterval(() => void loadReferrals(false), wsLive ? 45_000 : 25_000);
     const onResume = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void loadReferrals(true);
@@ -938,7 +938,7 @@ export function useSocialSync({
       document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('focus', onResume);
     };
-  }, [state.activeTab, sessionReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.activeTab, sessionReady, wsLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Dedicated 25s presence heartbeat + immediate ping & social refresh when returning to the app
   useEffect(() => {
@@ -946,11 +946,12 @@ export function useSocialSync({
     let cancelled = false;
     void pingPresence(true);
 
+    // Periodic presence keep-alive only (full wake check runs strictly on focus/visibility return)
+    const heartbeatMs = wsLive ? 45_000 : 25_000;
     const heartbeatId = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void pingPresence(false);
-      onAppVisible();
-    }, 15_000);
+    }, heartbeatMs);
 
     const onAppVisible = () => {
       if (cancelled) return;
@@ -1071,7 +1072,7 @@ export function useSocialSync({
       window.removeEventListener('focus', onAppVisible);
       window.removeEventListener('pageshow', onAppVisible);
     };
-  }, [hydratingAuth, sessionReady, stateRef]);
+  }, [hydratingAuth, sessionReady, wsLive, stateRef]);
 
   // Live leaderboard & copy-trading pool
   useEffect(() => {
@@ -1114,12 +1115,12 @@ export function useSocialSync({
       if (!cancelled && traders) setLiveCopyTraders(traders);
     };
     void load(true);
-    const id = window.setInterval(() => void load(false), 15000);
+    const id = window.setInterval(() => void load(false), wsLive ? 35_000 : 20_000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.socialSubtab, state.marketTradeTab, sessionReady]);
+  }, [state.activeTab, state.socialSubtab, state.marketTradeTab, sessionReady, wsLive]);
 
   // Live clans list
   useEffect(() => {
@@ -1133,12 +1134,12 @@ export function useSocialSync({
       if (!cancelled && list) setLiveClans(list);
     };
     void loadClans(true);
-    const id = window.setInterval(() => void loadClans(false), 15000);
+    const id = window.setInterval(() => void loadClans(false), wsLive ? 45_000 : 25_000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.socialSubtab, sessionReady]);
+  }, [state.activeTab, state.socialSubtab, sessionReady, wsLive]);
 
   // Live clan roster, live metadata sync (motto, role, roleLabels) & kick detection
   const myClanTag = state.customSyndicate?.tag || '';
@@ -1289,12 +1290,12 @@ export function useSocialSync({
         cancelled = true;
       };
     }
-    const id = window.setInterval(() => void run(false), 15000);
+    const id = window.setInterval(() => void run(false), wsLive ? 35_000 : 20_000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [state.activeTab, state.syndicateId, myClanTag, sessionReady, syncClanRoster]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.activeTab, state.syndicateId, myClanTag, sessionReady, wsLive, syncClanRoster]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pending clan invites polling when player is not in a clan
   useEffect(() => {
@@ -1309,12 +1310,13 @@ export function useSocialSync({
       if (!cancelled && list) setClanInvites(list);
     };
     void loadInvites();
-    const id = window.setInterval(loadInvites, 20000);
+    const invitesMs = state.activeTab === 'clans' ? (wsLive ? 35_000 : 20_000) : 90_000;
+    const id = window.setInterval(loadInvites, invitesMs);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [sessionReady, state.syndicateId, state.activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessionReady, state.syndicateId, state.activeTab, wsLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live chat polling (global + clan)
   const refreshRemoteChat = useCallback(async (channels: Array<'global' | 'clan'>) => {
@@ -1599,8 +1601,9 @@ export function useSocialSync({
     };
     void loadProfile(true);
     const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void loadProfile(false);
-    }, 15000);
+    }, 30_000);
     return () => {
       cancelled = true;
       window.clearInterval(id);

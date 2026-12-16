@@ -4,7 +4,6 @@ import {
   ServerMarketEngine,
   getGlobalMarketNews,
 } from '../src/core/marketFeed';
-import { sharedServerMarket as denoEdgeMarket } from '../supabase/functions/game-api/marketFeed';
 import { buildCandleBuckets, CANDLE_TICKS, PRICE_TICK_MS } from '../src/core/world';
 import { sanitizeAndVerifySync } from '../src/core/antiCheat';
 import { createInitialState, getFuturesPnl } from '../src/utils/gameEngine';
@@ -22,26 +21,27 @@ import {
 describe('server-authoritative global market feed & anti-hack integrity', () => {
   const TEST_SECRET = 'test-market-secret-key-for-ru-eu-sync-verification-2026';
 
-  test('RU Bun engine and EU Supabase Edge engine produce bit-for-bit identical prices and news', () => {
-    const bunEngine = new ServerMarketEngine();
+  test('RU VPS and EU VPS ServerMarketEngine instances produce bit-for-bit identical prices and news', () => {
+    const ruEngine = new ServerMarketEngine();
+    const euEngine = new ServerMarketEngine();
     const nowMs = Date.UTC(2026, 11, 8, 14, 53, 12); // Inside Whale Wave (:50-:59)
 
-    const bunFull = bunEngine.getSnapshot(nowMs, TEST_SECRET, null);
-    const edgeFull = denoEdgeMarket.getSnapshot(nowMs, TEST_SECRET, null);
+    const ruFull = ruEngine.getSnapshot(nowMs, TEST_SECRET, null);
+    const euFull = euEngine.getSnapshot(nowMs, TEST_SECRET, null);
 
-    expect(bunFull.mode).toBe('full');
-    expect(edgeFull.mode).toBe('full');
-    if (bunFull.mode !== 'full' || edgeFull.mode !== 'full') return;
+    expect(ruFull.mode).toBe('full');
+    expect(euFull.mode).toBe('full');
+    if (ruFull.mode !== 'full' || euFull.mode !== 'full') return;
 
-    expect(bunFull.tickSeq).toBe(edgeFull.tickSeq);
-    expect(bunFull.news).toEqual(edgeFull.news);
-    expect(bunFull.coins.length).toBe(edgeFull.coins.length);
+    expect(ruFull.tickSeq).toBe(euFull.tickSeq);
+    expect(ruFull.news).toEqual(euFull.news);
+    expect(ruFull.coins.length).toBe(euFull.coins.length);
 
-    for (let i = 0; i < bunFull.coins.length; i++) {
-      expect(bunFull.coins[i].id).toBe(edgeFull.coins[i].id);
-      expect(bunFull.coins[i].price).toBe(edgeFull.coins[i].price);
-      expect(bunFull.coins[i].prevPrice).toBe(edgeFull.coins[i].prevPrice);
-      expect(bunFull.coins[i].history).toEqual(edgeFull.coins[i].history);
+    for (let i = 0; i < ruFull.coins.length; i++) {
+      expect(ruFull.coins[i].id).toBe(euFull.coins[i].id);
+      expect(ruFull.coins[i].price).toBe(euFull.coins[i].price);
+      expect(ruFull.coins[i].prevPrice).toBe(euFull.coins[i].prevPrice);
+      expect(ruFull.coins[i].history).toEqual(euFull.coins[i].history);
     }
   });
 
@@ -214,24 +214,25 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
     expect(pnlAtOpen).toBeCloseTo(-5, 2);
   });
 
-  test('RU Bun engine and EU Edge engine match bit-for-bit on 1h/24h stats and 15m/1h/4h candles', () => {
-    const bunEngine = new ServerMarketEngine();
+  test('RU VPS and EU VPS engines match bit-for-bit on 1h/24h stats and 15m/1h/4h candles', () => {
+    const ruEngine = new ServerMarketEngine();
+    const euEngine = new ServerMarketEngine();
     const nowMs = Date.UTC(2026, 11, 12, 10, 34, 18);
 
-    const bunFull = bunEngine.getSnapshot(nowMs, TEST_SECRET, null);
-    const edgeFull = denoEdgeMarket.getSnapshot(nowMs, TEST_SECRET, null);
+    const bunFull = ruEngine.getSnapshot(nowMs, TEST_SECRET, null);
+    const euFull = euEngine.getSnapshot(nowMs, TEST_SECRET, null);
     expect(bunFull.mode).toBe('full');
-    expect(edgeFull.mode).toBe('full');
-    if (bunFull.mode !== 'full' || edgeFull.mode !== 'full') return;
+    expect(euFull.mode).toBe('full');
+    if (bunFull.mode !== 'full' || euFull.mode !== 'full') return;
 
     expect(bunFull.stats).toBeDefined();
-    expect(bunFull.stats).toEqual(edgeFull.stats);
+    expect(bunFull.stats).toEqual(euFull.stats);
     expect(bunFull.stats!.BTC!.high24h).toBeGreaterThanOrEqual(bunFull.stats!.BTC!.low24h);
 
     for (const tf of ['15m', '1h', '4h'] as const) {
-      const bunCandles = bunEngine.getTimeframeCandles('SOL', tf, nowMs, TEST_SECRET);
-      const edgeCandles = denoEdgeMarket.getTimeframeCandles('SOL', tf, nowMs, TEST_SECRET);
-      expect(bunCandles).toEqual(edgeCandles);
+      const bunCandles = ruEngine.getTimeframeCandles('SOL', tf, nowMs, TEST_SECRET);
+      const euCandles = euEngine.getTimeframeCandles('SOL', tf, nowMs, TEST_SECRET);
+      expect(bunCandles).toEqual(euCandles);
       expect(bunCandles.candles.length).toBe(24);
       expect(bunCandles.candles[23].isLive).toBe(true);
       for (const c of bunCandles.candles) {
@@ -242,8 +243,8 @@ describe('server-authoritative global market feed & anti-hack integrity', () => 
 
       // Closed candles 0..22 stay frozen across consecutive ticks inside the same bucket
       const midBucketMs = Date.UTC(2026, 11, 12, 10, 34, 20);
-      const bunMid = bunEngine.getTimeframeCandles('SOL', tf, midBucketMs, TEST_SECRET);
-      const bunNextTick = bunEngine.getTimeframeCandles('SOL', tf, midBucketMs + 800, TEST_SECRET);
+      const bunMid = ruEngine.getTimeframeCandles('SOL', tf, midBucketMs, TEST_SECRET);
+      const bunNextTick = ruEngine.getTimeframeCandles('SOL', tf, midBucketMs + 800, TEST_SECRET);
       expect(bunNextTick.candles.slice(0, 23)).toEqual(bunMid.candles.slice(0, 23));
     }
   });

@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import './utils/uiPrefs';
 import { isChunkLoadError, reloadOnceForChunkError } from './utils/lazyRetry';
 
 // Recover cleanly when Vite serves new chunk hashes after an update or dev restart

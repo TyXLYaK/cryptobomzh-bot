@@ -128,8 +128,8 @@ function translateWebAuthError(
       return en ? 'Server URL is missing in this build.' : 'В этой сборке не задан адрес сервера.';
     case 'eu_server_misrouted':
       return en
-        ? 'Europe server endpoint is misrouted to Moscow. Check VITE_SUPABASE_URL / VITE_SUPABASE_FALLBACK_URL.'
-        : 'Адрес сервера Европа сейчас ведёт на Москву. Проверьте VITE_SUPABASE_URL / VITE_SUPABASE_FALLBACK_URL (или включите VPN).';
+        ? 'Europe server endpoint is misrouted to Moscow. Check VITE_EU_SERVER_URL.'
+        : 'Адрес сервера Европа сейчас ведёт на Москву. Проверьте VITE_EU_SERVER_URL.';
     case 'ru_server_misrouted':
       return en
         ? 'Moscow server endpoint is misrouted. Check VITE_RU_SERVER_URL.'

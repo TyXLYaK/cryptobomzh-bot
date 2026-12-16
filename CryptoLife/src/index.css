@@ -348,6 +348,22 @@ button:active:not(:disabled),
   }
 }
 
+html[data-reduce-motion='1'] .screen-enter,
+html[data-reduce-motion='1'] .tour-pulse,
+html[data-reduce-motion='1'] .float-delta,
+html[data-reduce-motion='1'] .stat-pop,
+html[data-reduce-motion='1'] .unlock-enter,
+html[data-reduce-motion='1'] .screen-shake,
+html[data-reduce-motion='1'] .stress-fade-banner,
+html[data-reduce-motion='1'] .loading-bar-glide,
+html[data-reduce-motion='1'] .sheet-enter,
+html[data-reduce-motion='1'] .toast-enter,
+html[data-reduce-motion='1'] .celebration-spark,
+html[data-reduce-motion='1'] .skeleton-shimmer {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+
 .custom-scroll::-webkit-scrollbar {
   width: 4px;
   height: 4px;

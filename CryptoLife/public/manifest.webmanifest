@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "CryptoHobo: Путь на Туземун",
+  "short_name": "CryptoHobo",
+  "description": "Симулятор уличного криптотрейдера: спот, фьючерсы, опционы, P2P-эскроу, кланы, сезонные рейтинги и выживание на районе.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#070910",
+  "background_color": "#070910",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

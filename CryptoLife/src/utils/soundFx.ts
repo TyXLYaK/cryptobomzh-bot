@@ -92,11 +92,28 @@ const AMBIENT_LOOP: AmbientChord[] = [
 const MUSIC_STEP_MS = 348; // ~86 BPM 8th-note grid
 const MUSIC_TARGET_GAIN = 0.36;
 const AUDIO_OWNER_KEY = 'cryptohobo_audio_owner_v1';
+const SFX_VOL_KEY = 'cryptohobo_sfx_vol_v1';
+const MUSIC_VOL_KEY = 'cryptohobo_music_vol_v1';
+
+function readStoredVolume(key: string, fallback: number): number {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(1, n));
+  } catch {
+    return fallback;
+  }
+}
 
 class SoundSynth {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private readonly gainBoost = 1.4;
+  private sfxVolume = readStoredVolume(SFX_VOL_KEY, 0.85);
+  private musicVolume = readStoredVolume(MUSIC_VOL_KEY, 0.75);
 
   // Ambient music sequencer state
   private musicDesired = false;
@@ -442,7 +459,10 @@ class SoundSynth {
     const now = ac.currentTime;
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
-    gain.gain.linearRampToValueAtTime(MUSIC_TARGET_GAIN, now + 0.65);
+    gain.gain.linearRampToValueAtTime(
+      Math.max(0.0001, MUSIC_TARGET_GAIN * this.musicVolume),
+      now + 0.65
+    );
 
     this.musicRunning = true;
     this.lastStepWallMs = 0;
@@ -482,6 +502,55 @@ class SoundSynth {
         // Ignore suspend errors
       }
     }
+  }
+
+  /** Independent SFX volume (0..1), persisted locally. */
+  getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  setSfxVolume(vol: number): number {
+    const next = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0.85));
+    this.sfxVolume = next;
+    try {
+      localStorage.setItem(SFX_VOL_KEY, next.toFixed(2));
+    } catch {
+      // ignore
+    }
+    return next;
+  }
+
+  /** Independent background music volume (0..1), persisted locally & applied smoothly in real time. */
+  getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  setMusicVolume(vol: number): number {
+    const next = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0.75));
+    this.musicVolume = next;
+    try {
+      localStorage.setItem(MUSIC_VOL_KEY, next.toFixed(2));
+    } catch {
+      // ignore
+    }
+    const ac = this.ctx;
+    if (ac && this.musicMasterGain && this.musicRunning && this.musicDesired) {
+      try {
+        const now = ac.currentTime;
+        this.musicMasterGain.gain.cancelScheduledValues(now);
+        this.musicMasterGain.gain.setValueAtTime(
+          Math.max(0.0001, this.musicMasterGain.gain.value),
+          now
+        );
+        this.musicMasterGain.gain.linearRampToValueAtTime(
+          Math.max(0.0001, MUSIC_TARGET_GAIN * next),
+          now + 0.12
+        );
+      } catch {
+        // ignore
+      }
+    }
+    return next;
   }
 
   /** Syncs the ambient background melody with user preference & autoplay unlock. */
@@ -569,8 +638,9 @@ class SoundSynth {
     }
     filter.Q.setValueAtTime(Math.max(0.2, q), t0);
 
+    if (this.sfxVolume <= 0.001) return;
     const attack = Math.min(0.02, dur * 0.25);
-    const scaledPeak = Math.min(0.24, Math.max(0.0005, peakGain * this.gainBoost));
+    const scaledPeak = Math.min(0.24, Math.max(0.0005, peakGain * this.gainBoost * this.sfxVolume));
     gain.gain.setValueAtTime(0.0001, t0);
     gain.gain.linearRampToValueAtTime(scaledPeak, t0 + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, t1);
@@ -616,7 +686,8 @@ class SoundSynth {
     }
     filter.Q.setValueAtTime(Math.max(0.2, q), t0);
 
-    const scaledPeak = Math.min(0.16, Math.max(0.0005, peakGain * this.gainBoost));
+    if (this.sfxVolume <= 0.001) return;
+    const scaledPeak = Math.min(0.16, Math.max(0.0005, peakGain * this.gainBoost * this.sfxVolume));
     gain.gain.setValueAtTime(0.0001, t0);
     gain.gain.linearRampToValueAtTime(scaledPeak, t0 + Math.min(0.01, dur * 0.3));
     gain.gain.exponentialRampToValueAtTime(0.0001, t1);

@@ -1185,7 +1185,7 @@ export async function handleRaceRoutes(ctx: RaceRouteContext): Promise<Response 
       }
 
       // If in setup and all humans ready, launch immediately!
-      let nextStatus = room.status;
+      let nextStatus: RacePhase = room.status;
       let nextPhaseEnds = room.phase_ends_at;
       let finalGs = gs;
       const humanCount = gs.racers.filter((r) => !r.isBot).length;

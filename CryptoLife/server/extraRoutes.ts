@@ -3203,20 +3203,21 @@ export async function handleExtraRoutes(ctx: ExtraRoutesContext): Promise<Respon
     }
 
     const euBaseUrl = (
+      process.env.EU_SERVER_URL ||
+      process.env.VITE_EU_SERVER_URL ||
       process.env.EU_SUPABASE_URL ||
       process.env.VITE_SUPABASE_URL ||
-      'https://ibmgtjvitdmvgmouuldg.supabase.co'
+      'https://eu.cryptohobo.ru'
     )
       .trim()
       .replace(/\/+$/, '');
 
     let peerSave: { state?: unknown; coins?: unknown } | null = null;
     try {
-      const peerRes = await fetch(`${euBaseUrl}/functions/v1/game-api?action=state`, {
+      const peerRes = await fetch(`${euBaseUrl}/api/state`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${sourceToken}`,
-          ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
         },
         signal: AbortSignal.timeout(8_000),
       });

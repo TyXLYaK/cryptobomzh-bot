@@ -152,18 +152,26 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
 
             <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
               <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
-                <div className="text-[11px] text-slate-400">{t.netWorthLabel}</div>
-                <div className="font-bold text-emerald-400 mt-0.5">{formatUsd(netWorth)}</div>
+                <div className="text-[11px] text-slate-400">{en ? 'Cash' : 'Наличные'}</div>
+                <div className="font-bold text-emerald-400 mt-0.5">{formatUsd(state.balance)}</div>
               </div>
               <div className="rounded-xl bg-[#070a12] border border-slate-800/80 p-2.5">
-                <div className="text-[11px] text-slate-400">{t.grossAssetsLabel}</div>
-                <div className="font-bold text-slate-100 mt-0.5">{formatUsd(grossAssets)}</div>
+                <div className="text-[11px] text-slate-400">
+                  {state.debt > 0 ? (en ? 'Debt' : 'Долг') : t.grossAssetsLabel}
+                </div>
+                <div
+                  className={`font-bold mt-0.5 ${
+                    state.debt > 0 ? 'text-rose-400' : 'text-slate-100'
+                  }`}
+                >
+                  {formatUsd(state.debt > 0 ? state.debt : grossAssets)}
+                </div>
               </div>
             </div>
 
-            <div className="space-y-1.5 pt-1 border-t border-slate-800/80 max-h-56 overflow-y-auto custom-scroll">
-              {hasHoldings ? (
-                coins
+            {hasHoldings ? (
+              <div className="space-y-1.5 pt-1 border-t border-slate-800/80 max-h-56 overflow-y-auto custom-scroll">
+                {coins
                   .filter((c) => Number(state.holdings[c.id] || 0) > 0)
                   .sort(
                     (a, b) =>
@@ -188,14 +196,13 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
                         </span>
                       </div>
                     );
-                  })
-              ) : (
-                <div className="rounded-xl bg-[#070a12] border border-dashed border-slate-700/70 px-3 py-3 text-center space-y-1">
-                  <div className="text-xs font-bold text-slate-300">{t.emptyPortfolio}</div>
-                  <div className="text-[11px] text-slate-400">{t.emptyPortfolioHint}</div>
-                </div>
-              )}
-            </div>
+                  })}
+              </div>
+            ) : (
+              <div className="pt-1 border-t border-slate-800/80 text-[11px] text-slate-400 text-center py-1">
+                {t.emptyPortfolioHint}
+              </div>
+            )}
           </>
         )}
       </div>

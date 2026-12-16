@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, test } from 'bun:test';
-import { DONATE_CATALOG, DONATE_CONFIG } from '../src/core/donate';
+import { DONATE_CATALOG, DONATE_CONFIG, getDonateSku } from '../src/core/donate';
+import { applyCommand } from '../src/core/commands';
+import { createInitialCoins, createInitialState } from '../src/utils/gameEngine';
 import {
   AD_REWARD_CONFIG,
   getSkuRubPrice,
@@ -10,12 +12,6 @@ import {
   normalizePromoCode,
 } from '../src/core/promosAndAds';
 import { applyAdminGrantToSnapshot } from '../src/core/admin';
-import {
-  applyStarPurchaseToSnapshot,
-  getServerStarSku,
-  MAX_CASH_PACKS_PER_UTC_DAY,
-  SERVER_STAR_CATALOG,
-} from '../supabase/functions/game-api/starsCatalog';
 import {
   extractPaddleTransactionCredit,
   generateEmailOtpCode,
@@ -133,7 +129,46 @@ const clanContractsMigrationUrl = new URL(
   import.meta.url
 );
 
-describe('Supabase SQL migrations & Edge Function parity', () => {
+async function readCombinedFiles(relPaths: string[]): Promise<string> {
+  const parts = await Promise.all(
+    relPaths.map((rel) => readFile(new URL(rel, import.meta.url), 'utf8'))
+  );
+  return parts.join('\n\n');
+}
+
+const readAllServerSources = () =>
+  readCombinedFiles([
+    './index.ts',
+    './extraRoutes.ts',
+    './raceRoutes.ts',
+    './routes/shared.ts',
+    './routes/socialRoutes.ts',
+    './routes/clanRoutes.ts',
+    './routes/friendsRoutes.ts',
+    './routes/adminSupportRoutes.ts',
+    './routes/mafiaRoutes.ts',
+    './routes/battleshipRoutes.ts',
+  ]);
+
+const readAllApiSources = () =>
+  readCombinedFiles([
+    '../src/utils/api.ts',
+    '../src/utils/api/transport.ts',
+    '../src/utils/api/authApi.ts',
+    '../src/utils/api/billingMarketApi.ts',
+    '../src/utils/api/socialApi.ts',
+    '../src/utils/api/p2pApi.ts',
+    '../src/utils/api/minigamesApi.ts',
+  ]);
+
+const readAllAppSources = () =>
+  readCombinedFiles([
+    '../src/App.tsx',
+    '../src/hooks/useBillingActions.ts',
+    '../src/hooks/useModerationAndAccount.ts',
+  ]);
+
+describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   test('applies all migrations cleanly with RLS and constraints enforced', async () => {
     const db = new PGlite();
     try {
@@ -531,131 +566,132 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     }
   }, 15_000);
 
-  test('Edge Function Stars catalog stays in 100% parity with client DONATE_CATALOG and index.ts is single-file self-contained', async () => {
-    const indexSource = await readFile(
-      new URL('../supabase/functions/game-api/index.ts', import.meta.url),
-      'utf8'
-    );
-    expect(indexSource.includes('./starsCatalog.ts')).toBe(false);
-    expect(indexSource.includes("from './")).toBe(false);
-    expect(indexSource.includes('sanitizeAndVerifySync')).toBe(true);
-    expect(indexSource.includes('ANTI_CHEAT_BAN_THRESHOLD')).toBe(true);
-    expect(indexSource.includes('integrity_violation')).toBe(true);
-    expect(indexSource.includes("'p2p/board'")).toBe(true);
-    expect(indexSource.includes("'p2p/settings'")).toBe(true);
-    expect(indexSource.includes("'p2p/reviews'")).toBe(true);
-    expect(indexSource.includes("'p2p/orders/take'")).toBe(true);
-    expect(indexSource.includes("'p2p/deals/dispute'")).toBe(true);
-    expect(indexSource.includes("'p2p/reviews/submit'")).toBe(true);
-    expect(indexSource.includes("'support/submit'")).toBe(true);
-    expect(indexSource.includes("'support/my'")).toBe(true);
-    expect(indexSource.includes("'admin/support'")).toBe(true);
-    expect(indexSource.includes("'admin/support/update'")).toBe(true);
-    expect(indexSource.includes("'admin/sources'")).toBe(true);
-    expect(indexSource.includes("action.startsWith('mafia/')")).toBe(true);
-    expect(indexSource.includes("'mafia/rooms/create'")).toBe(true);
-    expect(indexSource.includes("'mafia/rooms/action'")).toBe(true);
-    expect(indexSource.includes("'mafia/rooms/vote'")).toBe(true);
-    expect(indexSource.includes("'mafia/rooms/chat'")).toBe(true);
-    expect(indexSource.includes("action.startsWith('battleship/')")).toBe(true);
-    expect(indexSource.includes("'battleship/rooms/create'")).toBe(true);
-    expect(indexSource.includes("'battleship/rooms/place'")).toBe(true);
-    expect(indexSource.includes("'battleship/rooms/fire'")).toBe(true);
-    expect(indexSource.includes("'battleship/rooms/rematch'")).toBe(true);
-    expect(indexSource.includes("action.startsWith('race/')")).toBe(true);
-    expect(indexSource.includes("'race/rooms/create'")).toBe(true);
-    expect(indexSource.includes("'race/rooms/control'")).toBe(true);
-    expect(indexSource.includes("'race/upgrades/buy'")).toBe(true);
-    expect(indexSource.includes("'race/leaderboard'")).toBe(true);
-    expect(indexSource.includes('efApplyRaceCashMutation(')).toBe(true);
-    expect(indexSource.includes('mutatePlayerSave(')).toBe(false);
-    expect(indexSource.includes('efApplyRaceCashMutation(')).toBe(true);
-    expect(indexSource.includes('mutatePlayerSave(')).toBe(false);
-    expect(indexSource.includes('verifySession(')).toBe(false);
-    expect(indexSource.includes('readJson(')).toBe(false);
-    expect(indexSource.includes('req.method')).toBe(false);
-    expect(indexSource.includes("select('nick")).toBe(false);
-    expect(indexSource.includes('notifyPlayerViaTelegramBot')).toBe(true);
-    expect(indexSource.includes('tg_notifications_enabled')).toBe(true);
-    expect(indexSource.includes("'minigames/summary'")).toBe(true);
-    expect(indexSource.includes("'settings/notifications'")).toBe(true);
-    expect(indexSource.includes("'notifications/inbox'")).toBe(true);
-    expect(indexSource.includes("'notifications/ack'")).toBe(true);
-    expect(indexSource.includes("'notifications/device-token'")).toBe(true);
-    expect(indexSource.includes("'notify/event'")).toBe(true);
-    expect(indexSource.includes("'auth/send-code'")).toBe(true);
-    expect(indexSource.includes("'auth/register'")).toBe(true);
-    expect(indexSource.includes("'auth/login'")).toBe(true);
-    expect(indexSource.includes("'paddle/create-checkout'")).toBe(true);
-    expect(indexSource.includes("'paddle/webhook'")).toBe(true);
-    expect(indexSource.includes("'clans/disband'")).toBe(true);
-    expect(indexSource.includes("'clans/contribute'")).toBe(true);
-    expect(indexSource.includes("'clans/research'")).toBe(true);
-    expect(indexSource.includes('CAPACITOR_APP_ORIGINS')).toBe(true);
-    expect(MAX_CASH_PACKS_PER_UTC_DAY).toBe(DONATE_CONFIG.maxCashPacksPerUtcDay);
-    expect(SERVER_STAR_CATALOG.length).toBe(DONATE_CATALOG.length);
+  test('Unified dual-VPS backend exposes all domain routes, anti-cheat, and shared DONATE_CATALOG', async () => {
+    const [allServerSrc, extraSrc] = await Promise.all([
+      readAllServerSources(),
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+    ]);
 
+    expect(allServerSrc.includes('sanitizeAndVerifySync')).toBe(true);
+    expect(allServerSrc.includes('ANTI_CHEAT_BAN_THRESHOLD')).toBe(true);
+    expect(allServerSrc.includes('integrity_violation')).toBe(true);
+    expect(extraSrc.includes('/api/p2p/board')).toBe(true);
+    expect(extraSrc.includes('/api/p2p/settings')).toBe(true);
+    expect(extraSrc.includes('/api/p2p/reviews')).toBe(true);
+    expect(extraSrc.includes('/api/p2p/orders/take')).toBe(true);
+    expect(extraSrc.includes('/api/p2p/deals/dispute')).toBe(true);
+    expect(extraSrc.includes('/api/p2p/reviews/submit')).toBe(true);
+    expect(allServerSrc.includes('/api/support/submit')).toBe(true);
+    expect(allServerSrc.includes('/api/support/my')).toBe(true);
+    expect(allServerSrc.includes('/api/admin/support')).toBe(true);
+    expect(allServerSrc.includes('/api/admin/support/update')).toBe(true);
+    expect(allServerSrc.includes('/api/admin/sources')).toBe(true);
+    expect(allServerSrc.includes('/api/mafia/rooms/create')).toBe(true);
+    expect(allServerSrc.includes('/api/mafia/rooms/action')).toBe(true);
+    expect(allServerSrc.includes('/api/mafia/rooms/vote')).toBe(true);
+    expect(allServerSrc.includes('/api/mafia/rooms/chat')).toBe(true);
+    expect(allServerSrc.includes('/api/battleship/rooms/create')).toBe(true);
+    expect(allServerSrc.includes('/api/battleship/rooms/place')).toBe(true);
+    expect(allServerSrc.includes('/api/battleship/rooms/fire')).toBe(true);
+    expect(allServerSrc.includes('/api/battleship/rooms/rematch')).toBe(true);
+    expect(allServerSrc.includes('/api/race/rooms/create')).toBe(true);
+    expect(allServerSrc.includes('/api/race/rooms/control')).toBe(true);
+    expect(allServerSrc.includes('/api/race/upgrades/buy')).toBe(true);
+    expect(allServerSrc.includes('/api/race/leaderboard')).toBe(true);
+    expect(allServerSrc.includes('notifyPlayerViaTelegramBot')).toBe(true);
+    expect(allServerSrc.includes('tg_notifications_enabled')).toBe(true);
+    expect(allServerSrc.includes('/api/minigames/summary')).toBe(true);
+    expect(allServerSrc.includes('/api/settings/notifications')).toBe(true);
+    expect(allServerSrc.includes('/api/notifications/inbox')).toBe(true);
+    expect(allServerSrc.includes('/api/notifications/ack')).toBe(true);
+    expect(allServerSrc.includes('/api/notifications/device-token')).toBe(true);
+    expect(allServerSrc.includes('/api/notify/event')).toBe(true);
+    expect(allServerSrc.includes('/api/auth/send-code')).toBe(true);
+    expect(allServerSrc.includes('/api/auth/register')).toBe(true);
+    expect(allServerSrc.includes('/api/auth/login')).toBe(true);
+    expect(allServerSrc.includes('/api/clans/disband')).toBe(true);
+    expect(allServerSrc.includes('/api/clans/contribute')).toBe(true);
+    expect(allServerSrc.includes('/api/clans/research')).toBe(true);
+    expect(allServerSrc.includes('DEFAULT_TRUSTED_ORIGINS')).toBe(true);
+
+    // Server uses the single source-of-truth DONATE_CATALOG directly
+    expect(extraSrc.includes("from '../src/core/donate'")).toBe(true);
+    expect(DONATE_CONFIG.maxCashPacksPerUtcDay).toBe(3);
     for (const clientSku of DONATE_CATALOG) {
-      expect(indexSource.includes(`'${clientSku.id}'`)).toBe(true);
-      const serverSku = getServerStarSku(clientSku.id);
-      expect(serverSku).not.toBeNull();
-      expect(serverSku?.category).toBe(clientSku.category);
-      expect(serverSku?.stars).toBe(clientSku.stars);
-      expect(serverSku?.usdCents).toBe(clientSku.usdCents);
+      expect(getDonateSku(clientSku.id)).toEqual(clientSku);
       expect(clientSku.usdCents).toBeGreaterThanOrEqual(99);
-      expect(serverSku?.avatarId).toBe(clientSku.avatarId);
-      expect(serverSku?.cosmeticId).toBe(clientSku.cosmeticId);
-      expect(serverSku?.messageFrameId).toBe(clientSku.messageFrameId);
-      expect(serverSku?.boostId).toBe(clientSku.boostId);
-      expect(serverSku?.durationHours).toBe(clientSku.durationHours);
-      expect(serverSku?.cashAmount).toBe(clientSku.cashAmount);
     }
   });
 
-  test('Edge Function Stars applier enforces idempotency, ownership, and 3/day cash pack cap', () => {
+  test('Shared Stars purchase command enforces idempotency, ownership, Season Pass PRO, and 3/day cash pack cap', () => {
     const now = Date.UTC(2026, 10, 30, 12, 0, 0);
-    const avatarSku = getServerStarSku('sku_av_star_golden_bull')!;
-    const cashSku = getServerStarSku('sku_cash_small')!;
-    const passSku = getServerStarSku('sku_season_pass')!;
+    const coins = createInitialCoins();
+    const initial = { ...createInitialState(), balance: 100 };
 
-    // 1. Avatar & cosmetic frame purchases write canonical client keys (unlockedAvatars / unlockedCosmetics / equippedCosmeticId)
-    const r1 = applyStarPurchaseToSnapshot({ balance: 100 }, avatarSku, 'chg_1', now);
+    const r1 = applyCommand(
+      initial,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_av_star_golden_bull', chargeId: 'chg_1', nowMs: now },
+      { coins }
+    );
     expect(r1.ok).toBe(true);
-    expect((r1.state.unlockedAvatars as string[]).includes('av_star_golden_bull')).toBe(true);
-    expect((r1.state.ownedAvatars as string[]).includes('av_star_golden_bull')).toBe(true);
+    expect(r1.state.unlockedAvatars.includes('av_star_golden_bull')).toBe(true);
 
-    const cosSku = getServerStarSku('sku_cos_cyber')!;
-    const rCos = applyStarPurchaseToSnapshot(r1.state, cosSku, 'chg_cos_1', now);
+    const rCos = applyCommand(
+      r1.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_cos_cyber', chargeId: 'chg_cos_1', nowMs: now },
+      { coins }
+    );
     expect(rCos.ok).toBe(true);
-    expect((rCos.state.unlockedCosmetics as string[]).includes('cos_star_cyber')).toBe(true);
+    expect(rCos.state.unlockedCosmetics.includes('cos_star_cyber')).toBe(true);
     expect(rCos.state.equippedCosmeticId).toBe('cos_star_cyber');
 
-    const dupCharge = applyStarPurchaseToSnapshot(r1.state, avatarSku, 'chg_1', now);
+    const dupCharge = applyCommand(
+      r1.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_av_star_golden_bull', chargeId: 'chg_1', nowMs: now },
+      { coins }
+    );
     expect(dupCharge.ok).toBe(false);
 
-    const dupAvatar = applyStarPurchaseToSnapshot(r1.state, avatarSku, 'chg_2', now);
+    const dupAvatar = applyCommand(
+      r1.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_av_star_golden_bull', chargeId: 'chg_2', nowMs: now },
+      { coins }
+    );
     expect(dupAvatar.ok).toBe(false);
 
-    // 1b. Season Pass PRO derives season deterministically from server clock and rejects duplicate purchase in same season
-    const rPass = applyStarPurchaseToSnapshot(rCos.state, passSku, 'chg_pass_1', now);
+    // Season Pass PRO
+    const rPass = applyCommand(
+      rCos.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_season_pass', chargeId: 'chg_pass_1', nowMs: now },
+      { coins }
+    );
     expect(rPass.ok).toBe(true);
-    expect((rPass.state.donate as Record<string, unknown>)?.seasonPassProSeason).toBe(1);
-    const dupPass = applyStarPurchaseToSnapshot(rPass.state, passSku, 'chg_pass_2', now);
+    expect(rPass.state.donate?.seasonPassProSeason).toBeGreaterThanOrEqual(1);
+    const dupPass = applyCommand(
+      rPass.state,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_season_pass', chargeId: 'chg_pass_2', nowMs: now },
+      { coins }
+    );
     expect(dupPass.ok).toBe(false);
-    const nextSeasonPass = applyStarPurchaseToSnapshot(rPass.state, passSku, 'chg_pass_s2', now + 21 * 86_400_000);
-    expect(nextSeasonPass.ok).toBe(true);
-    expect((nextSeasonPass.state.donate as Record<string, unknown>)?.seasonPassProSeason).toBe(2);
 
-    // 2. Cash packs allowed 3 times per UTC day, 4th rejected
-    let snap = rCos.state;
+    // Cash packs allowed 3 times per UTC day, 4th rejected
+    let cur = rCos.state;
     for (let i = 1; i <= 3; i++) {
-      const res = applyStarPurchaseToSnapshot(snap, cashSku, `chg_cash_${i}`, now);
+      const res = applyCommand(
+        cur,
+        { type: 'applyVerifiedStarPurchase', skuId: 'sku_cash_small', chargeId: `chg_cash_${i}`, nowMs: now },
+        { coins }
+      );
       expect(res.ok).toBe(true);
-      snap = res.state;
+      cur = res.state;
     }
-    expect(snap.balance).toBe(100 + 150 * 3);
+    expect(cur.balance).toBe(100 + 150 * 3);
 
-    const fourth = applyStarPurchaseToSnapshot(snap, cashSku, 'chg_cash_4', now);
+    const fourth = applyCommand(
+      cur,
+      { type: 'applyVerifiedStarPurchase', skuId: 'sku_cash_small', chargeId: 'chg_cash_4', nowMs: now },
+      { coins }
+    );
     expect(fourth.ok).toBe(false);
   });
 
@@ -670,55 +706,36 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(seen.size).toBe(1000);
   });
 
-  test('Edge Function admin allowlists stay in sync with client admin definitions', async () => {
-    const indexSource = await readFile(
-      new URL('../supabase/functions/game-api/index.ts', import.meta.url),
-      'utf8'
-    );
-    const {
-      ADMIN_ALL_CAR_IDS,
-      ADMIN_ALL_CLOTHING_IDS,
-      ADMIN_ALL_COSMETIC_IDS,
-      ADMIN_ALL_HOUSING_IDS,
-      ADMIN_ALL_MESSAGE_FRAME_IDS,
-      ADMIN_ALL_UPGRADE_IDS,
-      ADMIN_PREMIUM_AVATAR_IDS,
-    } = await import('../src/core/admin');
+  test('Admin route module uses shared client admin allowlists cleanly', async () => {
+    const adminRouteSrc = await readFile(new URL('./routes/adminSupportRoutes.ts', import.meta.url), 'utf8');
+    const adminCore = await import('../src/core/admin');
 
-    for (const id of [
-      ...ADMIN_PREMIUM_AVATAR_IDS,
-      ...ADMIN_ALL_COSMETIC_IDS,
-      ...ADMIN_ALL_MESSAGE_FRAME_IDS,
-      ...ADMIN_ALL_UPGRADE_IDS,
-      ...ADMIN_ALL_HOUSING_IDS,
-      ...ADMIN_ALL_CAR_IDS,
-      ...ADMIN_ALL_CLOTHING_IDS,
-    ]) {
-      expect(indexSource.includes(`'${id}'`)).toBe(true);
-    }
+    expect(adminRouteSrc.includes('applyAdminGrantToSnapshot')).toBe(true);
+    expect(adminCore.ADMIN_PREMIUM_AVATAR_IDS.length).toBeGreaterThan(0);
+    expect(adminCore.ADMIN_ALL_COSMETIC_IDS.length).toBeGreaterThan(0);
+    expect(adminCore.ADMIN_ALL_MESSAGE_FRAME_IDS.length).toBeGreaterThan(0);
+    expect(adminCore.ADMIN_ALL_UPGRADE_IDS.length).toBeGreaterThan(0);
+    expect(adminCore.ADMIN_ALL_HOUSING_IDS.length).toBeGreaterThan(0);
+    expect(adminCore.ADMIN_ALL_CAR_IDS.length).toBeGreaterThan(0);
+    expect(adminCore.ADMIN_ALL_CLOTHING_IDS.length).toBeGreaterThan(0);
   });
 
-  test('leaderboard supports >25 players, all-seasons scope, totalPlayers/myRank, and sync falls back cleanly', async () => {
-    const [indexSource, syncHookSource, serverSource, apiSource] = await Promise.all([
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+  test('leaderboard supports >25 players, all-seasons scope, and totalPlayers/myRank cleanly', async () => {
+    const [syncHookSource, serverSource, apiSource] = await Promise.all([
       readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readAllServerSources(),
+      readAllApiSources(),
     ]);
 
     expect(syncHookSource.includes('fetchLeaderboard(season, 25)')).toBe(false);
     expect(syncHookSource.includes('fetchLeaderboardSnapshot(season, 200)')).toBe(true);
     expect(syncHookSource.includes("fetchLeaderboardSnapshot(season, 200, 'all')")).toBe(true);
     expect(apiSource.includes('scope=${scope}')).toBe(true);
-    expect(indexSource.includes("scope === 'all'")).toBe(true);
     expect(serverSource.includes("scope === 'all'")).toBe(true);
-    expect(indexSource.includes('Math.min(500')).toBe(true);
     expect(serverSource.includes('Math.min(500')).toBe(true);
-    expect(indexSource.includes('totalPlayers')).toBe(true);
-    expect(indexSource.includes('myRank')).toBe(true);
-    expect(indexSource.includes('myEntry')).toBe(true);
-    expect(indexSource.includes('coreProfileUpdate')).toBe(true);
-    expect(indexSource.includes('if (profileUpdErr)')).toBe(true);
+    expect(serverSource.includes('totalPlayers')).toBe(true);
+    expect(serverSource.includes('myRank')).toBe(true);
+    expect(serverSource.includes('myEntry')).toBe(true);
   });
 
   test('Web password hashing and Paddle Billing HMAC-SHA256 webhook verification', async () => {
@@ -790,20 +807,20 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     ).toEqual({ kind: 'ignore' });
   });
 
-  test('Edge Functions implement Telegram deep-link auth and Google OAuth token verification', async () => {
-    const [gameApiSrc, webhookSrc] = await Promise.all([
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
+  test('Dual-VPS backend implements Telegram deep-link auth and Google OAuth token verification', async () => {
+    const [extraSrc, serverSrc] = await Promise.all([
+      readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
+      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
     ]);
-    expect(gameApiSrc.includes("action === 'auth/telegram-link/start'")).toBe(true);
-    expect(gameApiSrc.includes("action === 'auth/telegram-link/poll'")).toBe(true);
-    expect(gameApiSrc.includes("action === 'auth/google'")).toBe(true);
-    expect(gameApiSrc.includes("startArg.startsWith('auth_')")).toBe(true);
-    expect(webhookSrc.includes("startArg.startsWith('auth_')")).toBe(true);
-    expect(webhookSrc.includes("from('telegram_auth_links')")).toBe(true);
+    const combined = `${serverSrc}\n${extraSrc}`;
+    expect(combined.includes('/api/auth/telegram-link/start')).toBe(true);
+    expect(combined.includes('/api/auth/telegram-link/poll')).toBe(true);
+    expect(combined.includes('/api/auth/google')).toBe(true);
+    expect(combined.includes("msgText.startsWith('/start auth_')")).toBe(true);
+    expect(combined.includes('telegram_auth_links')).toBe(true);
   });
 
-  test('Account nickname validator and server/Edge Function 1-time nickname enforcement', async () => {
+  test('Account nickname validator and server 1-time nickname enforcement', async () => {
     expect(validateAndNormalizeAccountNickname('  Крипто_Кит 77  ')).toEqual({
       ok: true,
       nickname: 'Крипто_Кит 77',
@@ -829,38 +846,30 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       error: 'nickname_reserved',
     });
 
-    const [gameApiSrc, serverSrc] = await Promise.all([
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-    ]);
-    expect(gameApiSrc.includes("action === 'profile/nickname'")).toBe(true);
-    expect(gameApiSrc.includes(".eq('nickname_changes', 0)")).toBe(true);
-    expect(gameApiSrc.includes('if (verified.nick) coreProfileUpdate.display_name = verified.nick;')).toBe(false);
+    const serverSrc = await readFile(new URL('./index.ts', import.meta.url), 'utf8');
     expect(serverSrc.includes("path === '/api/profile/nickname'")).toBe(true);
     expect(serverSrc.includes('where user_id = $1 and nickname_changes = 0')).toBe(true);
   });
 
-  test('Client API, vercel.json proxy, and APK build workflow wire optional VITE_SUPABASE_FALLBACK_URL failover', async () => {
-    const [apiSrc, apkWorkflowSrc, vercelCfg] = await Promise.all([
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
-      readFile(
-        new URL('../.github/workflows/build-android-apk.yml', import.meta.url),
-        'utf8'
-      ).catch(() =>
-        readFile(
-          new URL('../../.github/workflows/build-android-apk.yml', import.meta.url),
-          'utf8'
-        )
-      ),
+  test('Client API, vercel.json proxy, and dual-VPS / APK workflows wire clean EU + RU routing without Edge Functions', async () => {
+    const [apiSrc, apkWorkflowSrc, euWorkflowSrc, ruWorkflowSrc, vercelCfg] = await Promise.all([
+      readAllApiSources(),
+      readFile(new URL('../.github/workflows/build-android-apk.yml', import.meta.url), 'utf8'),
+      readFile(new URL('../.github/workflows/deploy-eu-vps.yml', import.meta.url), 'utf8'),
+      readFile(new URL('../.github/workflows/deploy-moscow-vps.yml', import.meta.url), 'utf8'),
       readFile(new URL('../vercel.json', import.meta.url), 'utf8'),
     ]);
-    expect(apiSrc.includes('VITE_SUPABASE_FALLBACK_URL')).toBe(true);
+    expect(apiSrc.includes('VITE_EU_SERVER_URL')).toBe(true);
+    expect(apiSrc.includes('VITE_EU_FALLBACK_URL')).toBe(true);
+    expect(apiSrc.includes('VITE_RU_SERVER_URL')).toBe(true);
     expect(apiSrc.includes('BACKEND_PREF_KEY')).toBe(true);
     expect(apiSrc.includes('apiFetch(')).toBe(true);
-    expect(apiSrc.includes('fetch(endpoint(')).toBe(false);
-    expect(apkWorkflowSrc.includes('VITE_SUPABASE_FALLBACK_URL')).toBe(true);
-    expect(apiSrc.includes('isSupabaseManagedHost')).toBe(true);
-    expect(vercelCfg.includes('/functions/v1/:path*')).toBe(true);
+    expect(apiSrc.includes('isSupabaseManagedHost')).toBe(false);
+    expect(apiSrc.includes('/functions/v1/game-api')).toBe(false);
+    expect(apkWorkflowSrc.includes('VITE_EU_SERVER_URL')).toBe(true);
+    expect(apkWorkflowSrc.includes('VITE_EU_FALLBACK_URL')).toBe(true);
+    expect(euWorkflowSrc.includes('eu.cryptohobo.ru')).toBe(true);
+    expect(ruWorkflowSrc.includes('ru.cryptohobo.ru')).toBe(true);
     expect(vercelCfg.includes('/api/:path*')).toBe(true);
     expect(vercelCfg.includes('https://eu.cryptohobo.ru')).toBe(true);
   });
@@ -890,27 +899,10 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(normalizeLoginIdentifier('bad@email')).toBeNull();
   });
 
-  test('Supabase Edge Functions parse, transpile, and syntax-validate cleanly with zero duplicate declarations', async () => {
-    const transpiler = new Bun.Transpiler({ loader: 'ts' });
-    const [gameApiSrc, webhookSrc] = await Promise.all([
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
-    ]);
-    for (const src of [gameApiSrc, webhookSrc]) {
-      const stripped = src
-        .replace(/^import\s+[^\n]+;?\n/gm, '')
-        .replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|var|class)\b)/gm, '');
-      const js = transpiler.transformSync(stripped);
-      expect(js.length).toBeGreaterThan(200);
-      // Compiling via Function() catches block-scoped duplicate const/let declarations that transpilation alone misses.
-      expect(() => new Function(js)).not.toThrow();
-    }
-  });
-
-  test('Moscow server CORS respects ALLOWED_ORIGINS even without NODE_ENV=production and resetAccount handles clan succession', async () => {
-    const [serverSrc, edgeSrc] = await Promise.all([
+  test('Dual-VPS server CORS respects ALLOWED_ORIGINS even without NODE_ENV=production and resetAccount handles clan succession', async () => {
+    const [serverSrc, allServerSrc] = await Promise.all([
       readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+      readAllServerSources(),
     ]);
     const corsIdx = serverSrc.indexOf('function corsHeaders(');
     expect(corsIdx).toBeGreaterThan(-1);
@@ -920,9 +912,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       corsSnippet.indexOf('!IS_PRODUCTION')
     );
     expect(serverSrc.includes('DEFAULT_TRUSTED_ORIGINS')).toBe(true);
-    expect(serverSrc.includes('clan_joined_at = null')).toBe(true);
-    expect(edgeSrc.includes('legacyClanRow')).toBe(true);
-    expect(edgeSrc.includes('legacyMembers')).toBe(true);
+    expect(allServerSrc.includes('clan_joined_at = null')).toBe(true);
     const apkNotifSrc = await readFile(new URL('../src/utils/apkNotifications.ts', import.meta.url), 'utf8');
     expect(apkNotifSrc.includes("VITE_FCM_PUSH_ENABLED === '1'")).toBe(true);
     expect(apkNotifSrc.includes('if (!FCM_PUSH_ENABLED) return;')).toBe(true);
@@ -946,12 +936,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(getSkuTgStarsPrice(2500)).toBe(2500);
     expect(getSkuTgStarsPrice(5000)).toBe(5000);
 
-    const [mig0022, extraSrc, edgeSrc, donatePanelSrc, appSrc, workflowSrc] = await Promise.all([
+    const [mig0022, extraSrc, donatePanelSrc, appSrc, workflowSrc] = await Promise.all([
       readFile(new URL('../supabase/migrations/202612100022_stars_promos_and_ads.sql', import.meta.url), 'utf8'),
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/DonatePanel.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readAllAppSources(),
       readFile(new URL('../.github/workflows/build-android-apk.yml', import.meta.url), 'utf8'),
     ]);
 
@@ -973,17 +962,6 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(extraSrc.includes(route)).toBe(true);
     }
 
-    for (const action of [
-      "'stars/wallet'",
-      "'stars/spend'",
-      "'ads/reward'",
-      "'promo/redeem'",
-      "'admin/promos'",
-      "'admin/promos/toggle'",
-    ]) {
-      expect(edgeSrc.includes(action)).toBe(true);
-    }
-
     // Paddle UI completely removed from client components
     expect(donatePanelSrc.includes('Paddle')).toBe(false);
     expect(appSrc.includes('openPaddleCheckout')).toBe(false);
@@ -997,55 +975,36 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(workflowSrc.includes('CryptoHobo-GooglePlay.aab')).toBe(true);
   });
 
-  test('Online presence heartbeat, 120s window, and Referral/Chat online status stay synchronized across RU, EU, and Client', async () => {
-    const [serverSrc, extraSrc, edgeSrc, apiSrc, socialSyncSrc, refPanelSrc] = await Promise.all([
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+  test('Online presence heartbeat, 120s window, and Referral/Chat online status stay synchronized across Server and Client', async () => {
+    const [serverSrc, extraSrc, apiSrc, socialSyncSrc, refPanelSrc] = await Promise.all([
+      readAllServerSources(),
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readAllApiSources(),
       readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/ReferralPanel.tsx', import.meta.url), 'utf8'),
     ]);
 
-    expect(serverSrc.includes('const ONLINE_WINDOW_MS = 120_000')).toBe(true);
-    expect(edgeSrc.includes('const ONLINE_WINDOW_MS = 120_000')).toBe(true);
+    expect(serverSrc.includes('ONLINE_WINDOW_MS = 120_000')).toBe(true);
     expect(serverSrc.includes("path === '/api/presence/ping'")).toBe(true);
-    expect(edgeSrc.includes("action === 'presence/ping'")).toBe(true);
     expect(serverSrc.includes('touchPlayerPresence')).toBe(true);
-    expect(edgeSrc.includes('touchPlayerPresence')).toBe(true);
     expect(extraSrc.includes('isOnline')).toBe(true);
     expect(extraSrc.includes('profileHidden')).toBe(true);
-    expect(edgeSrc.includes('isWithinOnlineWindow(prof?.updated_at, nowMs)')).toBe(true);
     expect(apiSrc.includes("apiFetch('/presence/ping'")).toBe(true);
     expect(socialSyncSrc.includes('pingPresence(true)')).toBe(true);
     expect(socialSyncSrc.includes("document.addEventListener('visibilitychange', onAppVisible)")).toBe(true);
     expect(refPanelSrc.includes('inv.isOnline')).toBe(true);
   });
 
-  test('Season Pass PRO webhook, anti-cheat reward allowances, adminRevision bump, and keepalive save flushing stay synchronized', async () => {
-    const [webhookSrc, edgeSrc, extraSrc, passPanelSrc, apiSrc, appSrc] = await Promise.all([
-      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+  test('Season Pass PRO, adminRevision bump, and keepalive save flushing stay synchronized', async () => {
+    const [extraSrc, passPanelSrc, apiSrc, appSrc] = await Promise.all([
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readAllApiSources(),
+      readAllAppSources(),
     ]);
 
-    // Webhook supports sku_season_pass & preserves donate.seasonPassProSeason
-    expect(webhookSrc.includes("id: 'sku_season_pass'")).toBe(true);
-    expect(webhookSrc.includes('...donateRaw')).toBe(true);
-    expect(webhookSrc.includes('donateRaw.seasonPassProSeason = curSeason')).toBe(true);
-
-    // RU extraRoutes & EU Edge stars/spend both bump adminRevision
+    // Server stars/spend bumps adminRevision
     expect(extraSrc.includes('adminRevision: prevRev + 1')).toBe(true);
-    expect(edgeSrc.includes('adminRevision: prevRev + 1')).toBe(true);
-
-    // EU Edge mirrors Season Pass / Career / Weekly anti-cheat payout verification
-    expect(edgeSrc.includes('acAllowedPassCash')).toBe(true);
-    expect(edgeSrc.includes('acAllowedCareerCash')).toBe(true);
-    expect(edgeSrc.includes('acAllowedWeeklySeasonPts')).toBe(true);
-    expect(edgeSrc.includes('acSeasonChangedForPass')).toBe(true);
 
     // SeasonPassPanel prevents scroll-fighting and per-tick matrix re-renders
     expect(passPanelSrc.includes('SeasonPassTierMatrix')).toBe(true);
@@ -1056,7 +1015,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(apiSrc.includes('export async function flushPendingSync')).toBe(true);
     expect(apiSrc.includes('keepalive: true')).toBe(true);
     expect(apiSrc.includes("addEventListener('visibilitychange'")).toBe(true);
-    expect(apiSrc.includes('if (inFlightSyncPromise) return;')).toBe(true);
+    expect(apiSrc.includes('if (sessionState.inFlightSyncPromise) return;')).toBe(true);
     expect(appSrc.includes('persistLocalOnly')).toBe(true);
     expect(appSrc.includes('onSignOutWeb={async () =>')).toBe(true);
 
@@ -1065,14 +1024,13 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(tgSrc.includes('Math.min(12, Math.max(0, Number(meta.n || 0)))')).toBe(true);
   });
 
-  test('Telegram dynamic App boot, Adsgram removal, Telegram ad disablement, saveSeq monotonic sync, and Edge acActivityDelta stay intact', async () => {
-    const [mainSrc, adsSrc, socialSyncSrc, appSrc, edgeSrc, serverSrc] = await Promise.all([
+  test('Telegram dynamic App boot, Adsgram removal, Telegram ad disablement, and saveSeq monotonic sync stay intact', async () => {
+    const [mainSrc, adsSrc, socialSyncSrc, appSrc, serverSrc] = await Promise.all([
       readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/utils/ads.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readAllAppSources(),
+      readAllServerSources(),
     ]);
 
     // main.tsx must dynamically import App.tsx AFTER ensureTelegramSdkIfMiniApp() settles
@@ -1095,16 +1053,13 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(appSrc.includes('authGateBlockedRef.current = showStartupAuthGate || tgServerGateActive || social.hydratingAuth')).toBe(true);
     expect(appSrc.includes('saveSeq: nextSeq')).toBe(true);
 
-    // Server /sync Day-1 overwrite guard and Edge acActivityDelta remain synchronized
+    // Server /sync Day-1 overwrite guard remains intact
     expect(serverSrc.includes('Number(existingStats.p2pDealsCount || 0) >= 1')).toBe(true);
-    expect(edgeSrc.includes('function acActivityDelta(')).toBe(true);
-    expect(edgeSrc.includes('Number(existingStats.p2pDealsCount || 0) >= 1')).toBe(true);
 
     // Admin reset rewarded ads limit parity
     const adminModalSrc = await readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8');
     expect(adminModalSrc.includes('resetAdsLimit: true')).toBe(true);
     expect(serverSrc.includes('body.resetAdsLimit === true')).toBe(true);
-    expect(edgeSrc.includes('body.resetAdsLimit === true')).toBe(true);
 
     const snapshotWithMaxAds = {
       day: 3,
@@ -1125,9 +1080,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       expect(don.dailyAdsDate).toBe('');
     }
 
-    // Cross-platform sync parity: Server & Edge enforce strict monotonic saveSeq rejection on /sync
+    // Cross-platform sync parity: Server enforces strict monotonic saveSeq rejection on /sync
     expect(serverSrc.includes('existingSaveSeq > incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
-    expect(edgeSrc.includes('existingSaveSeq > incomingSaveSeq && existingSaveSeq > 0')).toBe(true);
 
     // useSocialSync wake reconciliation on app resume and login/guest progress adoption
     expect(socialSyncSrc.includes('lastWakeCheckMsRef')).toBe(true);
@@ -1136,14 +1090,13 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
   });
 
   test('Rewarded ads, server mutations saveSeq parity, stale-sync discard, anti-cheat, and season rollover stay hardened', async () => {
-    const [apiSrc, appSrc, socialSyncSrc, extraSrc, edgeSrc, serverSrc, racePanelSrc, simLoopSrc, achSrc] =
+    const [apiSrc, appSrc, socialSyncSrc, extraSrc, serverSrc, racePanelSrc, simLoopSrc, achSrc] =
       await Promise.all([
-        readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
-        readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+        readAllApiSources(),
+        readAllAppSources(),
         readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
         readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
-        readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-        readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+        readAllServerSources(),
         readFile(new URL('../src/components/RacePanel.tsx', import.meta.url), 'utf8'),
         readFile(new URL('../src/hooks/useSimulationLoop.ts', import.meta.url), 'utf8'),
         readFile(new URL('../src/core/achievements.ts', import.meta.url), 'utf8'),
@@ -1168,11 +1121,8 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       false
     );
 
-    // 4. RU and EU server mutations bump saveSeq alongside adminRevision; EU ads/reward uses dateToStore & 150 cap
+    // 4. Server mutations bump saveSeq alongside adminRevision
     expect(extraSrc.includes('saveSeq: nextSaveSeq')).toBe(true);
-    expect(edgeSrc.includes('saveSeq: nextSaveSeq')).toBe(true);
-    expect(edgeSrc.includes('dailyAdsDate: dateToStore')).toBe(true);
-    expect(edgeSrc.includes('Math.min(150, curFocus + AD_REWARD_FOCUS)')).toBe(true);
 
     // 5. Admin snapshot grant bumps saveSeq alongside adminRevision
     const grantRes = applyAdminGrantToSnapshot(
@@ -1188,78 +1138,39 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     // 6. RacePanel never fabricates adminRevision + 1 on client
     expect(racePanelSrc.includes('(state.adminRevision || 0) + 1')).toBe(false);
 
-    // 7. Season rollover helper + RU player seasonMedals + simulation loop seasonRanksRef
+    // 7. Season rollover helper + server player seasonMedals + simulation loop seasonRanksRef
     expect(achSrc.includes('export function checkAndApplySeasonRollover')).toBe(true);
     expect(simLoopSrc.includes('seasonRanksRef')).toBe(true);
     expect(serverSrc.includes('Array.isArray(snap?.seasonMedals)')).toBe(true);
   });
 
-  test('Supabase Edge Function game-api passes TypeScript undefined-symbol and call-signature static check', async () => {
-    const proc = Bun.spawnSync(
-      [
-        'npx',
-        'tsc',
-        '--ignoreConfig',
-        '--noEmit',
-        '--target',
-        'es2022',
-        '--module',
-        'esnext',
-        '--moduleResolution',
-        'bundler',
-        '--skipLibCheck',
-        '--lib',
-        'es2022,dom',
-        'supabase/functions/game-api/index.ts',
-      ],
-      { cwd: new URL('..', import.meta.url).pathname }
-    );
-    const out = `${proc.stdout.toString()}\n${proc.stderr.toString()}`;
-    const criticalErrors = out
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => /error TS(2304|2552|2554|2454|2448|2551|2345|2349|2351):/.test(l))
-      .filter((l) => !l.includes("Cannot find name 'Deno'"))
-      .filter((l) => !l.includes("Cannot find module 'https://"));
-    expect(criticalErrors).toEqual([]);
-  }, 20_000);
-
   test('500-error Telegram alerts, offline retention pushes, LiveOps analytics, DM in-game highlighting, and lazy splits stay in sync', async () => {
-    const [serverSrc, edgeSrc, adminModalSrc, headerSrc, appSrc, socialSyncSrc] = await Promise.all([
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
+    const [serverSrc, adminModalSrc, headerSrc, appSrc, socialSyncSrc] = await Promise.all([
+      readAllServerSources(),
       readFile(new URL('../src/components/AdminPanelModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/HeaderBar.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readAllAppSources(),
       readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
     ]);
 
-    // 1. 500-error Telegram alerts wired on both RU and EU + INITIAL_COINS imported for /api/market/candles
+    // 1. 500-error Telegram alerts wired on dual-VPS server + INITIAL_COINS imported for /api/market/candles
     expect(serverSrc.includes('[${regionTag} 500 ALERT]')).toBe(true);
     expect(serverSrc.includes('import { INITIAL_COINS,')).toBe(true);
     expect(serverSrc.includes('void notifyAdminsServerError(`${req.method} ${path}`, err);')).toBe(true);
-    expect(edgeSrc.includes('[EU 500 ALERT]')).toBe(true);
-    expect(edgeSrc.includes('void notifyAdminsServerError(`${request.method} ${action}`, error);')).toBe(true);
 
-    // 2. Offline retention sweeps (streak / energy / season) on RU cron + EU admin/cron endpoints
+    // 2. Offline retention sweeps (streak / energy / season) on server cron + admin endpoint
     expect(serverSrc.includes('runOfflineRetentionSweep')).toBe(true);
     expect(serverSrc.includes("path === '/api/admin/run-retention-pushes'")).toBe(true);
-    expect(edgeSrc.includes('runEfOfflineRetentionSweep')).toBe(true);
-    expect(edgeSrc.includes("action === 'admin/run-retention-pushes'")).toBe(true);
-    expect(edgeSrc.includes("action === 'cron/retention-pushes'")).toBe(true);
 
-    // 3. Expanded LiveOps analytics (DAU/WAU, D1/D7 retention, ads, Stars, PRO) on RU, EU, and AdminPanel
+    // 3. Expanded LiveOps analytics (DAU/WAU, D1/D7 retention, ads, Stars, PRO) on server and AdminPanel
     expect(serverSrc.includes('retentionD1Pct')).toBe(true);
     expect(serverSrc.includes('starsSpentTotal')).toBe(true);
-    expect(edgeSrc.includes('retentionD1Pct')).toBe(true);
-    expect(edgeSrc.includes('starsSpentTotal')).toBe(true);
     expect(adminModalSrc.includes('liveOps.dau')).toBe(true);
     expect(adminModalSrc.includes('liveOps.retentionD1Pct')).toBe(true);
     expect(adminModalSrc.includes('handleRunRetentionPushes')).toBe(true);
 
     // 4. Intrusive Telegram bot DM pushes removed; prominent in-game DM highlighting active
     expect(serverSrc.includes('💬 Новое сообщение от')).toBe(false);
-    expect(edgeSrc.includes('💬 Новое сообщение от')).toBe(false);
     expect(headerSrc.includes("unreadDmCount > 0 ? (en ? 'DM' : 'ЛС')")).toBe(true);
     expect(appSrc.includes('dmBannerDismissedCount')).toBe(true);
     expect(socialSyncSrc.includes('💌 Новое ЛС от')).toBe(true);
@@ -1317,6 +1228,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     const [
       swipeSheetSrc,
       modalsSrc,
+      settingsModalSrc,
       chatModalSrc,
       playerActionModalSrc,
       tasksRoadmapModalsSrc,
@@ -1326,6 +1238,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     ] = await Promise.all([
       readFile(new URL('../src/components/SwipeSheet.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/PlayerActionModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/TasksRoadmapModals.tsx', import.meta.url), 'utf8'),
@@ -1334,7 +1247,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       readFile(new URL('../src/components/MarketPanel.tsx', import.meta.url), 'utf8'),
     ]);
 
-    const allModalsSrc = `${modalsSrc}\n${chatModalSrc}\n${playerActionModalSrc}\n${tasksRoadmapModalsSrc}`;
+    const allModalsSrc = `${modalsSrc}\n${settingsModalSrc}\n${chatModalSrc}\n${playerActionModalSrc}\n${tasksRoadmapModalsSrc}`;
     expect(swipeSheetSrc.includes('export const SwipeSheet')).toBe(true);
     expect(swipeSheetSrc.includes('canStartDragFromTarget')).toBe(true);
     expect(modalsSrc.includes("import { SwipeSheet } from './SwipeSheet'")).toBe(true);
@@ -1363,11 +1276,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(appSrc.includes('requestedMarketGuide')).toBe(true);
 
     // 9. Premium Shop non-truncated button, Buy Stars + shortage modal (hidden on Google Play), slim compact HUD timers
-    const [donatePanelSrc, extraSrc, edgeSrc, webhookSrc] = await Promise.all([
+    const [donatePanelSrc, extraSrc] = await Promise.all([
       readFile(new URL('../src/components/DonatePanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/telegram-webhook/index.ts', import.meta.url), 'utf8'),
     ]);
 
     expect(navSrc.includes('whitespace-nowrap')).toBe(true);
@@ -1393,9 +1304,6 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
 
     expect(extraSrc.includes("sku.category === 'stars'")).toBe(true);
     expect(extraSrc.includes('sku.starsCredit')).toBe(true);
-    expect(edgeSrc.includes("sku.category === 'stars'")).toBe(true);
-    expect(edgeSrc.includes('sku.starsCredit')).toBe(true);
-    expect(webhookSrc.includes('sku.starsCredit')).toBe(true);
   });
 
   test('Google Play compliance: privacy & deletion pages, /account/delete APIs, UGC block/report moderation, and neutral cosmetic wording', async () => {
@@ -1404,7 +1312,6 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       deleteHtml,
       indexSrc,
       extraSrc,
-      edgeSrc,
       apiSrc,
       moderationSrc,
       gameDataSrc,
@@ -1412,6 +1319,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       playerProfileSrc,
       webAuthSrc,
       modalsSrc,
+      settingsModalSrc,
       chatModalSrc,
       appSrc,
     ] = await Promise.all([
@@ -1419,19 +1327,19 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       readFile(new URL('../public/delete-account.html', import.meta.url), 'utf8'),
       readFile(new URL('./index.ts', import.meta.url), 'utf8'),
       readFile(new URL('./extraRoutes.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readAllApiSources(),
       readFile(new URL('../src/utils/moderation.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/data/gameData.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/PlayerProfileModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/WebAuthModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/Modals.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/components/modals/SettingsModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readAllAppSources(),
     ]);
 
-    // 1. Public Privacy Policy & Account Deletion web pages + RU HTTP routes
+    // 1. Public Privacy Policy & Account Deletion web pages + HTTP routes
     expect(privacyHtml.includes('CryptoHobo')).toBe(true);
     expect(privacyHtml.toLowerCase().includes('virtual')).toBe(true);
     expect(deleteHtml.includes('CryptoHobo')).toBe(true);
@@ -1440,13 +1348,10 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(indexSrc.includes("'/privacy'")).toBe(true);
     expect(indexSrc.includes("'/delete-account'")).toBe(true);
 
-    // 2. RU & EU account/delete endpoints require DELETE confirmation, handle clan ownership, and delete player row
+    // 2. Dual-VPS account/delete endpoint requires DELETE confirmation, handles clan ownership, and deletes player row
     expect(extraSrc.includes("'/api/account/delete'")).toBe(true);
     expect(extraSrc.includes("confirm !== 'DELETE'")).toBe(true);
     expect(extraSrc.includes('delete from players where user_id = $1')).toBe(true);
-    expect(edgeSrc.includes("action === 'account/delete'")).toBe(true);
-    expect(edgeSrc.includes("confirm !== 'DELETE'")).toBe(true);
-    expect(edgeSrc.includes(".from('players').delete().eq('user_id', userId)")).toBe(true);
     expect(apiSrc.includes('export async function deleteMyAccount')).toBe(true);
 
     // 3. UGC Moderation: blocklist utility, PlayerProfileModal, PlayerActionModal, ChatModal, SettingsModal
@@ -1456,7 +1361,7 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(playerProfileSrc.includes('onReportPlayer')).toBe(true);
     expect(chatModalSrc.includes('onToggleBlockUser')).toBe(true);
     expect(chatModalSrc.includes('onReportUser')).toBe(true);
-    expect(modalsSrc.includes('onDeleteAccount')).toBe(true);
+    expect(settingsModalSrc.includes('onDeleteAccount')).toBe(true);
     expect(modalsSrc.includes('export const PrivacyPolicyModal')).toBe(true);
     expect(webAuthSrc.includes('onOpenPrivacy')).toBe(true);
     expect(appSrc.includes('handleToggleBlockUser')).toBe(true);
@@ -1473,13 +1378,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
 
   test('Top countdown, Futures simulator & analytics, Energy rescue, Hot Hand streaks, and Weekly Clan Contracts parity', async () => {
     const [
-      { createInitialCoins, createInitialState, getSeasonClockState },
-      { applyCommand },
+      { getSeasonClockState },
       { checkAndApplySeasonRollover },
       { computeTraderStats },
       serverSrc,
       dbSrc,
-      edgeSrc,
       apiSrc,
       socialSyncSrc,
       clanPanelSrc,
@@ -1490,13 +1393,11 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       antiCheatSrc,
     ] = await Promise.all([
       import('../src/utils/gameEngine'),
-      import('../src/core/commands'),
       import('../src/core/achievements'),
       import('../src/utils/traderStats'),
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
+      readAllServerSources(),
       readFile(new URL('./db.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readAllApiSources(),
       readFile(new URL('../src/hooks/useSocialSync.ts', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/ClanPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
@@ -1563,25 +1464,21 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     expect(nextSeasonState.stats.minigameBestStreak).toBe(3);
     expect(minigamesHubSrc.includes('seasonMinigameWins')).toBe(true);
     expect(antiCheatSrc.includes('verifiedNewStreakRewards')).toBe(true);
-    expect(edgeSrc.includes('acVerifiedNewStreakRewards')).toBe(true);
 
-    // 5. Shared Weekly Clan Contracts RU / EU / Client parity
+    // 5. Shared Weekly Clan Contracts Server / Client parity
     expect(dbSrc.includes('clan_contract_claims')).toBe(true);
     expect(serverSrc.includes("path === '/api/clans/contracts/claim'")).toBe(true);
     expect(serverSrc.includes('weekly_contracts')).toBe(true);
-    expect(edgeSrc.includes("action === 'clans/contracts/claim'")).toBe(true);
-    expect(edgeSrc.includes('weekly_contracts')).toBe(true);
     expect(apiSrc.includes('export async function claimClanContractRemote')).toBe(true);
     expect(socialSyncSrc.includes('handleClaimClanContract')).toBe(true);
     expect(clanPanelSrc.includes('CLAN_WEEKLY_CONTRACTS')).toBe(true);
   });
 
-  test('friends system, multi-friend room invites, and clickable chat/DM room arrows maintain RU/EU/Client parity', async () => {
+  test('friends system, multi-friend room invites, and clickable chat/DM room arrows maintain Server/Client parity', async () => {
     const [
       migrationSql,
       dbSrc,
       serverSrc,
-      edgeSrc,
       apiSrc,
       appSrc,
       navMenusSrc,
@@ -1597,10 +1494,9 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
     ] = await Promise.all([
       readFile(new URL('../supabase/migrations/202612150025_friends.sql', import.meta.url), 'utf8'),
       readFile(new URL('./db.ts', import.meta.url), 'utf8'),
-      readFile(new URL('./index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../supabase/functions/game-api/index.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readAllServerSources(),
+      readAllApiSources(),
+      readAllAppSources(),
       readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/ChatModal.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/modals/PlayerActionModal.tsx', import.meta.url), 'utf8'),
@@ -1613,21 +1509,17 @@ describe('Supabase SQL migrations & Edge Function parity', () => {
       readFile(new URL('../src/components/RacePanel.tsx', import.meta.url), 'utf8'),
     ]);
 
-    // 1. SQL schema parity (Supabase migration + Moscow Postgres)
+    // 1. SQL schema parity (SQL migrations + Postgres bootstrap)
     expect(migrationSql.toLowerCase().includes('create table if not exists public.friendships')).toBe(true);
     expect(migrationSql.includes('friendships_pair_uidx')).toBe(true);
     expect(dbSrc.toLowerCase().includes('create table if not exists friendships')).toBe(true);
     expect(dbSrc.includes('friendships_pair_uidx')).toBe(true);
 
-    // 2. RU + EU API endpoints & client wrappers
+    // 2. Server API endpoints & client wrappers
     for (const path of ['/api/friends', '/api/friends/search', '/api/friends/request', '/api/friends/respond', '/api/friends/remove', '/api/friends/invite-room']) {
       expect(serverSrc.includes(path)).toBe(true);
     }
-    for (const action of ["'friends'", "'friends/search'", "'friends/request'", "'friends/respond'", "'friends/remove'", "'friends/invite-room'"]) {
-      expect(edgeSrc.includes(action)).toBe(true);
-    }
     expect(serverSrc.includes('tagMap')).toBe(true);
-    expect(edgeSrc.includes('authorTagMap')).toBe(true);
     expect(apiSrc.includes('export async function fetchFriends')).toBe(true);
     expect(apiSrc.includes('export async function inviteFriendsToRoomRemote')).toBe(true);
 

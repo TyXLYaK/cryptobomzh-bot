@@ -148,7 +148,7 @@ export default defineConfig(() => {
               },
               {
                 name: 'api-client',
-                test: /src[\\/]utils[\\/](api|wsClient)\.ts$/,
+                test: /src[\\/]utils[\\/](api([\\/].*)?\.ts|wsClient\.ts)$/,
                 priority: 11,
               },
               {

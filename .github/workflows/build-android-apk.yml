@@ -65,9 +65,8 @@ jobs:
         working-directory: ${{ steps.root.outputs.dir }}
         env:
           VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL || 'https://ru.cryptohobo.ru' }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_EU_SERVER_URL || vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL || 'https://eu.cryptohobo.ru' }}
-          VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_EU_SERVER_URL: ${{ vars.VITE_EU_SERVER_URL || 'https://eu.cryptohobo.ru' }}
+          VITE_EU_FALLBACK_URL: ${{ vars.VITE_EU_FALLBACK_URL || '' }}
           VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
           VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
           VITE_STORE_CHANNEL: rustore
@@ -78,8 +77,8 @@ jobs:
           VITE_APK_DOWNLOAD_URL: ${{ steps.meta.outputs.apk_url }}
           VITE_FCM_PUSH_ENABLED: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' && '1' || '0' }}
         run: |
-          if [ -z "$VITE_SUPABASE_URL" ]; then
-            echo "::error::Missing VITE_EU_SERVER_URL / VITE_SUPABASE_URL in GitHub Actions Variables/Secrets!"
+          if [ -z "$VITE_EU_SERVER_URL" ]; then
+            echo "::error::Missing VITE_EU_SERVER_URL in GitHub Actions Variables!"
             exit 1
           fi
           node -e '
@@ -449,9 +448,8 @@ jobs:
         working-directory: ${{ steps.root.outputs.dir }}
         env:
           VITE_RU_SERVER_URL: ${{ vars.VITE_RU_SERVER_URL || secrets.VITE_RU_SERVER_URL || 'https://ru.cryptohobo.ru' }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_EU_SERVER_URL || vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL || 'https://eu.cryptohobo.ru' }}
-          VITE_SUPABASE_FALLBACK_URL: ${{ vars.VITE_SUPABASE_FALLBACK_URL || secrets.VITE_SUPABASE_FALLBACK_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_EU_SERVER_URL: ${{ vars.VITE_EU_SERVER_URL || 'https://eu.cryptohobo.ru' }}
+          VITE_EU_FALLBACK_URL: ${{ vars.VITE_EU_FALLBACK_URL || '' }}
           VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME }}
           VITE_TELEGRAM_CHANNEL_URL: ${{ vars.VITE_TELEGRAM_CHANNEL_URL || secrets.VITE_TELEGRAM_CHANNEL_URL }}
           VITE_STORE_CHANNEL: google_play

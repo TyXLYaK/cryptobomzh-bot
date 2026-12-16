@@ -284,7 +284,7 @@ function mapRaceError(code: string | undefined, isEn: boolean): string {
     case 'create_room_failed':
     case 'upgrade_save_failed':
     case 'save_update_failed':
-      return isEn ? 'Server error while saving race state.' : 'Ошибка сервера при сохранении (проверьте обновление game-api и SQL).';
+      return isEn ? 'Server error while saving race state.' : 'Ошибка сервера при сохранении (проверьте обновление сервера и SQL).';
     default:
       return isEn ? `Race action failed (${code || 'error'}).` : `Не удалось выполнить действие (${code || 'ошибка'}).`;
   }

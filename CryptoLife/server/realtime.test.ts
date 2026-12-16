@@ -247,18 +247,18 @@ describe('WebSocket realtime hub & authorization', () => {
     }
   });
 
-  test('client wsClient uses first-frame auth (never query token) and gracefully skips Supabase hosts', async () => {
-    const [wsClientSrc, apiSrc, viteSrc, indexSrc] = await Promise.all([
+  test('client wsClient uses first-frame auth (never query token) and routes /api/ws for dual-VPS hosts', async () => {
+    const [wsClientSrc, transportSrc, viteSrc, indexSrc] = await Promise.all([
       readFile(new URL('../src/utils/wsClient.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../src/utils/api.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../src/utils/api/transport.ts', import.meta.url), 'utf8'),
       readFile(new URL('../vite.config.ts', import.meta.url), 'utf8'),
       readFile(new URL('./index.ts', import.meta.url), 'utf8'),
     ]);
 
     expect(wsClientSrc.includes("sendFrame({ type: 'auth', token: cfg.token })")).toBe(true);
     expect(wsClientSrc.includes('?token=')).toBe(false);
-    expect(apiSrc.includes('export function getActiveWsConfig')).toBe(true);
-    expect(apiSrc.includes('if (isSupabaseManagedHost(baseUrl))')).toBe(true);
+    expect(transportSrc.includes('export function getActiveWsConfig')).toBe(true);
+    expect(transportSrc.includes('/api/ws')).toBe(true);
     expect(indexSrc.includes("path === '/api/ws'")).toBe(true);
     expect(viteSrc.includes("name: 'copy-unbundled-src-assets'")).toBe(true);
     expect(viteSrc.includes('fs.rmSync(distDownloads')).toBe(true);

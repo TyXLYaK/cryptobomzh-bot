@@ -31,6 +31,18 @@
         {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://eu.cryptohobo.ru wss://eu.cryptohobo.ru https://ru.cryptohobo.ru wss://ru.cryptohobo.ru https://cryptohobo.ru wss://cryptohobo.ru https://accounts.google.com https://oauth2.googleapis.com; frame-src 'self' https://accounts.google.com https://oauth.telegram.org; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; object-src 'none'; base-uri 'self'"
         }
       ]
     }
