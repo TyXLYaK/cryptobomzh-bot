@@ -1,4 +1,4 @@
-import { BALANCE } from './balance';
+import { BALANCE, getHousingStakeCapMult } from './balance';
 import type { ListingRoundPhase, ListingTier } from '../types/game';
 
 export interface ListingTokenDef {
@@ -418,12 +418,13 @@ export function getListingRoundOutcome(roundId: number): {
   return { closeMult, athMult, token };
 }
 
-export function getListingNetWorthCap(netWorth: number): number {
+export function getListingNetWorthCap(netWorth: number, housingId?: string): number {
+  const scaledCap = Math.round(BALANCE.listing.maxStakeCap * getHousingStakeCapMult(housingId));
   const scaled = Math.floor(Math.max(0, netWorth) * BALANCE.listing.maxNetWorthShare);
-  return Math.min(BALANCE.listing.maxStakeCap, Math.max(BALANCE.listing.minStake, scaled));
+  return Math.min(scaledCap, Math.max(BALANCE.listing.minStake, scaled));
 }
 
-export function getListingMaxStake(balance: number, netWorth: number): number {
-  const nwCap = getListingNetWorthCap(netWorth);
+export function getListingMaxStake(balance: number, netWorth: number, housingId?: string): number {
+  const nwCap = getListingNetWorthCap(netWorth, housingId);
   return Math.max(0, Math.floor(Math.min(balance, nwCap) * 100) / 100);
 }

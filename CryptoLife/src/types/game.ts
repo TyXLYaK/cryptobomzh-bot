@@ -304,6 +304,7 @@ export interface SeasonPassReward {
   stress?: number;
   boostId?: DonateBoostId;
   boostHours?: number;
+  liquidationShields?: number;
 }
 
 export interface SeasonPassTierDef {
@@ -374,6 +375,25 @@ export interface SpotLimitOrder {
   lockedUsd: number;
   lockedCoinQty: number;
   createdAtMs: number;
+}
+
+export interface SpotProtectionOrder {
+  tpPct: number | null;
+  slPct: number | null;
+  trailingPct: number | null;
+  peakPrice: number;
+  createdAtMs: number;
+}
+
+export interface TradingChallengeState {
+  slotId: number;
+  coinId: CoinId;
+  startedAtMs: number;
+  startNetWorth: number;
+  targetRoiPct: number;
+  tradesOnCoin: number;
+  bestRoiPct: number;
+  claimed: boolean;
 }
 
 export interface TradeHistoryEntry {
@@ -592,6 +612,7 @@ export interface BoostVaultState {
   energyPool: number;
   antistressPool: number;
   tickets: Partial<Record<BoostVaultTicketId, number>>;
+  liquidationShields?: number;
   dailyUsedDate: string;
   dailyEnergyUsed: number;
   dailyStressUsed: number;
@@ -797,6 +818,8 @@ export interface GameState {
   holdings: Record<CoinId, number>;
   avgEntryPrices: Partial<Record<CoinId, number>>;
   spotLimitOrders: SpotLimitOrder[];
+  spotProtections?: Partial<Record<CoinId, SpotProtectionOrder>>;
+  tradingChallenge?: TradingChallengeState | null;
   tradeHistory: TradeHistoryEntry[];
   futuresPos: FuturesPosition | null;
   upgrades: Record<string, boolean>;

@@ -7,6 +7,7 @@ export const BOOST_VAULT_CAPS = {
   antistressUseStep: 20,
   dailyEnergyLimit: 100,
   dailyStressLimit: 80,
+  liquidationShields: 5,
 } as const;
 
 export interface BoostVaultTicketDef {
@@ -122,6 +123,7 @@ export function createInitialBoostVault(nowMs = Date.now()): BoostVaultState {
     energyPool: 0,
     antistressPool: 0,
     tickets: {},
+    liquidationShields: 0,
     dailyUsedDate: getVaultDateKey(nowMs),
     dailyEnergyUsed: 0,
     dailyStressUsed: 0,
@@ -141,6 +143,10 @@ export function normalizeBoostVault(raw: unknown, nowMs = Date.now()): BoostVaul
   const antistressPool = Math.max(
     0,
     Math.min(BOOST_VAULT_CAPS.antistressPool, Math.floor(Number(obj.antistressPool) || 0))
+  );
+  const liquidationShields = Math.max(
+    0,
+    Math.min(BOOST_VAULT_CAPS.liquidationShields, Math.floor(Number(obj.liquidationShields) || 0))
   );
 
   const tickets: Partial<Record<BoostVaultTicketId, number>> = {};
@@ -168,6 +174,7 @@ export function normalizeBoostVault(raw: unknown, nowMs = Date.now()): BoostVaul
     energyPool,
     antistressPool,
     tickets,
+    liquidationShields,
     dailyUsedDate: today,
     dailyEnergyUsed,
     dailyStressUsed,
@@ -192,12 +199,18 @@ export function getVaultBadgeCount(vault: BoostVaultState | undefined): number {
   let count = getTotalVaultTicketsCount(vault);
   if ((vault.energyPool || 0) > 0) count += 1;
   if ((vault.antistressPool || 0) > 0) count += 1;
+  if ((vault.liquidationShields || 0) > 0) count += 1;
   return count;
 }
 
 export function hasAnyVaultItems(vault: BoostVaultState | undefined): boolean {
   if (!vault) return false;
-  return (vault.energyPool || 0) > 0 || (vault.antistressPool || 0) > 0 || getTotalVaultTicketsCount(vault) > 0;
+  return (
+    (vault.energyPool || 0) > 0 ||
+    (vault.antistressPool || 0) > 0 ||
+    (vault.liquidationShields || 0) > 0 ||
+    getTotalVaultTicketsCount(vault) > 0
+  );
 }
 
 export interface VaultDepositInput {
@@ -205,6 +218,7 @@ export interface VaultDepositInput {
   stress?: number; // negative number (e.g. -10 means 10 anti-stress)
   boostId?: DonateBoostId;
   boostHours?: number;
+  liquidationShields?: number;
 }
 
 export interface VaultDepositResult {
@@ -215,6 +229,7 @@ export interface VaultDepositResult {
   overflowStress: number;
   storedTickets: number;
   overflowBoostHours: number;
+  storedShields: number;
   ticketId?: BoostVaultTicketId;
 }
 
@@ -263,11 +278,16 @@ export function depositRewardToBoostVault(
     }
   }
 
+  const curShields = Math.max(0, Math.floor(Number(vault.liquidationShields) || 0));
+  const shieldsAdd = Math.max(0, Math.floor(Number(reward.liquidationShields) || 0));
+  const storedShields = Math.min(shieldsAdd, Math.max(0, BOOST_VAULT_CAPS.liquidationShields - curShields));
+
   return {
     vault: {
       ...vault,
       energyPool: vault.energyPool + storedEnergy,
       antistressPool: vault.antistressPool + storedStress,
+      liquidationShields: curShields + storedShields,
       tickets: nextTickets,
     },
     storedEnergy,
@@ -276,6 +296,23 @@ export function depositRewardToBoostVault(
     overflowStress,
     storedTickets,
     overflowBoostHours,
+    storedShields,
     ticketId,
+  };
+}
+
+export function consumeLiquidationShield(
+  rawVault: BoostVaultState | undefined,
+  nowMs = Date.now()
+): { used: boolean; vault: BoostVaultState } {
+  const vault = normalizeBoostVault(rawVault, nowMs);
+  const cur = Math.max(0, Math.floor(Number(vault.liquidationShields) || 0));
+  if (cur <= 0) return { used: false, vault };
+  return {
+    used: true,
+    vault: {
+      ...vault,
+      liquidationShields: cur - 1,
+    },
   };
 }

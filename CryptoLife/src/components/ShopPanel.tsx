@@ -25,7 +25,7 @@ interface ShopPanelProps {
   playSfx?: (kind: SoundKind) => void;
 }
 
-export const ShopPanel: React.FC<ShopPanelProps> = ({
+const ShopPanelInner: React.FC<ShopPanelProps> = ({
   state,
   requestedCategory,
   onBuyConsumable,
@@ -911,3 +911,28 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
     </div>
   );
 };
+
+export const ShopPanel = React.memo(ShopPanelInner, (prev, next) => {
+  if (prev.requestedCategory?.seq !== next.requestedCategory?.seq) return false;
+  if (prev.requestedCategory?.category !== next.requestedCategory?.category) return false;
+  const a = prev.state;
+  const b = next.state;
+  if (a === b) return true;
+  return (
+    a.lang === b.lang &&
+    Math.floor(a.balance) === Math.floor(b.balance) &&
+    Math.floor(a.focus) === Math.floor(b.focus) &&
+    Math.floor(a.stress) === Math.floor(b.stress) &&
+    a.housingId === b.housingId &&
+    a.carId === b.carId &&
+    a.clothingId === b.clothingId &&
+    a.upgrades === b.upgrades &&
+    a.ownedClothingIds === b.ownedClothingIds &&
+    a.storySeenIds === b.storySeenIds &&
+    a.donate === b.donate &&
+    a.customSyndicate === b.customSyndicate &&
+    a.syndicateId === b.syndicateId &&
+    a.debt === b.debt &&
+    a.day === b.day
+  );
+});

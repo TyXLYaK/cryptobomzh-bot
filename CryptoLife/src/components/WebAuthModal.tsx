@@ -8,8 +8,10 @@ import {
   Loader2,
   Lock,
   Mail,
+  Play,
   RefreshCw,
   Send,
+  ShieldCheck,
   User,
   X,
 } from 'lucide-react';
@@ -81,7 +83,7 @@ function translateWebAuthError(
     case 'code_required':
       return en
         ? 'Request a verification code to your email first.'
-        : 'Сначала нажми «Отправить код» на свою почту.';
+        : 'Сначала нажми «Получить код» на свою почту.';
     case 'invalid_code':
       return en
         ? 'Incorrect 6-digit verification code.'
@@ -128,12 +130,12 @@ function translateWebAuthError(
       return en ? 'Server URL is missing in this build.' : 'В этой сборке не задан адрес сервера.';
     case 'eu_server_misrouted':
       return en
-        ? 'Europe server endpoint is misrouted to Moscow. Check VITE_EU_SERVER_URL.'
-        : 'Адрес сервера Европа сейчас ведёт на Москву. Проверьте VITE_EU_SERVER_URL.';
+        ? 'Europe server endpoint is misrouted to CIS/Russia. Check VITE_EU_SERVER_URL.'
+        : 'Адрес сервера Европа сейчас ведёт на СНГ/Россия. Проверьте VITE_EU_SERVER_URL.';
     case 'ru_server_misrouted':
       return en
-        ? 'Moscow server endpoint is misrouted. Check VITE_RU_SERVER_URL.'
-        : 'Адрес сервера Москва настроен неверно. Проверьте VITE_RU_SERVER_URL.';
+        ? 'CIS/Russia server endpoint is misrouted. Check VITE_RU_SERVER_URL.'
+        : 'Адрес сервера СНГ/Россия настроен неверно. Проверьте VITE_RU_SERVER_URL.';
     case 'network_error':
       return en ? 'Cannot reach server. Check connection.' : 'Нет связи с сервером. Проверь интернет.';
     default:
@@ -142,7 +144,7 @@ function translateWebAuthError(
 }
 
 const GoogleGlyph: React.FC = () => (
-  <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] shrink-0" aria-hidden="true">
     <path
       fill="#4285F4"
       d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z"
@@ -163,7 +165,7 @@ const GoogleGlyph: React.FC = () => (
 );
 
 const TelegramGlyph: React.FC = () => (
-  <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] shrink-0" aria-hidden="true">
     <path
       fill="#38BDF8"
       d="M21.9 4.5 18.7 19.6c-.24 1.06-.88 1.32-1.78.82l-4.92-3.63-2.37 2.28c-.26.26-.48.48-.99.48l.35-5.01 9.12-8.24c.4-.35-.09-.55-.62-.2L6.22 13.19 1.37 11.67c-1.05-.33-1.07-1.05.22-1.56L20.5 2.82c.88-.32 1.65.21 1.4 1.68Z"
@@ -527,11 +529,10 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   };
 
   const anyBusy = busy !== null || Boolean(externalBusyMessage);
-  const canSendCode =
-    !anyBusy &&
-    !sendingCode &&
-    codeCooldownSec === 0 &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(registerEmail.trim());
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(registerEmail.trim());
+  const canSendCode = !anyBusy && !sendingCode && codeCooldownSec === 0 && emailValid;
+  const codeReadyForCurrentEmail =
+    Boolean(codeSentEmail) && codeSentEmail === registerEmail.trim().toLowerCase();
 
   return (
     <div
@@ -540,36 +541,34 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
       }}
       className={
         isScreen
-          ? 'min-h-screen w-full bg-[#070910] text-slate-100 safe-pt safe-pb-compact flex items-center justify-center p-4 overflow-y-auto'
-          : 'fixed inset-0 z-[125] bg-black/80 backdrop-blur-sm safe-pt flex items-center justify-center p-4 overflow-y-auto'
+          ? 'min-h-[100dvh] w-full bg-[#070910] bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(14,165,233,0.08),transparent_50%)] text-slate-100 safe-pt safe-pb-compact flex items-center justify-center px-3.5 py-4 sm:p-6 overflow-y-auto'
+          : 'fixed inset-0 z-[125] bg-black/80 backdrop-blur-sm safe-pt flex items-center justify-center px-3.5 py-4 overflow-y-auto'
       }
     >
-      <div className="w-full max-w-[376px] rounded-2xl bg-[#0e1320] border border-slate-800/90 shadow-2xl overflow-hidden my-auto">
-        {/* Compact Brand Header */}
-        <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-slate-800/70">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src={heroPortraitImg}
-              alt="CryptoHobo"
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-xl object-cover border border-emerald-400/35 shrink-0"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
-            />
+      <div className="w-full max-w-[404px] rounded-[22px] bg-[#0d121f] border border-slate-800/90 shadow-[0_24px_60px_rgba(0,0,0,0.65)] overflow-hidden my-auto">
+        {/* Compact Hero Brand Bar */}
+        <div className="px-4 pt-4 pb-3.5 bg-gradient-to-b from-slate-900/80 to-transparent border-b border-slate-800/75 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-11 h-11 rounded-2xl overflow-hidden border border-emerald-400/40 bg-slate-900 shadow-md shadow-emerald-950/50 shrink-0">
+              <img
+                src={heroPortraitImg}
+                alt="CryptoHobo"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+            </div>
             <div className="min-w-0">
-              <div className="text-sm font-black text-white leading-tight truncate">
+              <h1 className="text-[16px] font-black text-white tracking-tight leading-tight truncate">
                 CryptoHobo
-              </div>
-              <div className="text-[11px] text-slate-400 leading-tight truncate">
-                {mode === 'register'
-                  ? en
-                    ? 'Create account'
-                    : 'Регистрация аккаунта'
-                  : en
-                    ? 'Sign in to account'
-                    : 'Вход в аккаунт'}
-              </div>
+              </h1>
+              <p className="text-[11.5px] text-slate-400 leading-snug truncate mt-0.5">
+                {en
+                  ? 'Cloud save, clans, P2P & leagues'
+                  : 'Облако, кланы, P2P и рейтинги'}
+              </p>
             </div>
           </div>
 
@@ -578,10 +577,11 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               <button
                 type="button"
                 onClick={onToggleLang}
-                className="h-8 px-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1"
+                aria-label={en ? 'Switch language' : 'Сменить язык'}
+                className="min-h-[38px] px-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] font-bold text-slate-200 hover:text-white hover:border-slate-700 transition flex items-center gap-1.5 whitespace-nowrap"
               >
-                <Globe className="w-3.5 h-3.5 text-sky-400" />
-                {lang.toUpperCase()}
+                <Globe className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>{lang.toUpperCase()}</span>
               </button>
             )}
             {!isScreen && (
@@ -590,7 +590,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                 disabled={anyBusy}
                 onClick={onClose}
                 aria-label={en ? 'Close' : 'Закрыть'}
-                className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center justify-center"
+                className="w-[38px] h-[38px] rounded-xl bg-slate-900/90 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 transition flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -599,35 +599,43 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
         </div>
 
         <div className="p-4 space-y-3">
-          {/* Compact Server Selector */}
+          {/* Server Region Selector (only when both regional servers are available) */}
           {bothServers && (
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800/80">
-              <button
-                type="button"
-                disabled={anyBusy || sendingCode}
-                onClick={() => handleSelectRegion('ru')}
-                className={`h-8 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
-                  activeRegion === 'ru'
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>🇷🇺</span>
-                <span>{en ? 'Moscow' : 'Москва'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={anyBusy || sendingCode}
-                onClick={() => handleSelectRegion('eu')}
-                className={`h-8 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1 ${
-                  activeRegion === 'eu'
-                    ? 'bg-sky-500 text-slate-950 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>🌍</span>
-                <span>{en ? 'EU / USA' : 'Европа / США'}</span>
-              </button>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between px-0.5 text-[11px] text-slate-400">
+                <span className="font-semibold text-slate-300">
+                  {en ? 'Game server' : 'Сервер игры'}
+                </span>
+                <span>{en ? 'Separate saves' : 'Разные аккаунты'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800/90">
+                <button
+                  type="button"
+                  disabled={anyBusy || sendingCode}
+                  onClick={() => handleSelectRegion('ru')}
+                  className={`min-h-[38px] px-2 rounded-lg text-[11.5px] font-extrabold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    activeRegion === 'ru'
+                      ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span aria-hidden="true">🇷🇺</span>
+                  <span>{en ? 'CIS / Russia' : 'СНГ/Россия'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={anyBusy || sendingCode}
+                  onClick={() => handleSelectRegion('eu')}
+                  className={`min-h-[38px] px-2 rounded-lg text-[11.5px] font-extrabold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    activeRegion === 'eu'
+                      ? 'bg-sky-500 text-slate-950 shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span aria-hidden="true">🌍</span>
+                  <span>{en ? 'EU / USA' : 'Европа / США'}</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -635,7 +643,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
           <div
             role="tablist"
             aria-label={en ? 'Authentication mode' : 'Режим авторизации'}
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800"
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800"
           >
             <button
               type="button"
@@ -643,7 +651,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               aria-selected={mode === 'login'}
               disabled={anyBusy || sendingCode}
               onClick={() => handleSwitchMode('login')}
-              className={`h-9 rounded-lg text-xs font-black transition ${
+              className={`min-h-[38px] rounded-lg text-xs font-extrabold transition whitespace-nowrap ${
                 mode === 'login'
                   ? 'bg-slate-800 text-white shadow-sm border border-slate-700/80'
                   : 'text-slate-400 hover:text-slate-200'
@@ -657,7 +665,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               aria-selected={mode === 'register'}
               disabled={anyBusy || sendingCode}
               onClick={() => handleSwitchMode('register')}
-              className={`h-9 rounded-lg text-xs font-black transition ${
+              className={`min-h-[38px] rounded-lg text-xs font-extrabold transition whitespace-nowrap ${
                 mode === 'register'
                   ? 'bg-slate-800 text-white shadow-sm border border-slate-700/80'
                   : 'text-slate-400 hover:text-slate-200'
@@ -674,11 +682,10 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             </div>
           )}
 
-          {/* Auth Form */}
+          {/* Compact Email/Password Form */}
           <form onSubmit={handleFormSubmit} className="space-y-2.5">
             {mode === 'login' ? (
               <>
-                {/* Login Field 1: Email or Login (Nickname) */}
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -691,11 +698,10 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                       if (errorMsg) setErrorMsg(null);
                     }}
                     placeholder={en ? 'Email or login' : 'Почта или логин'}
-                    className="w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                    className="w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[14px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/75 transition"
                   />
                 </div>
 
-                {/* Login Field 2: Password with visibility toggle */}
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -709,14 +715,14 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                       if (errorMsg) setErrorMsg(null);
                     }}
                     placeholder={en ? 'Password' : 'Пароль'}
-                    className="w-full h-11 pl-9 pr-10 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                    className="w-full h-11 pl-9 pr-11 rounded-xl bg-slate-950/90 border border-slate-800 text-[14px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/75 transition"
                   />
                   <button
                     type="button"
                     tabIndex={-1}
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? (en ? 'Hide password' : 'Скрыть пароль') : (en ? 'Show password' : 'Показать пароль')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 transition"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-200 transition"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -724,7 +730,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               </>
             ) : (
               <>
-                {/* Register Field 1: Email + Send Code inline button */}
+                {/* Register Step 1: Email + Send Code inline */}
                 <div className="flex items-stretch gap-1.5">
                   <div className="relative flex-1 min-w-0">
                     <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -738,14 +744,14 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                         if (errorMsg) setErrorMsg(null);
                       }}
                       placeholder={en ? 'Email' : 'Почта (email)'}
-                      className="w-full h-11 pl-9 pr-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
+                      className="w-full h-11 pl-9 pr-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[14px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/75 transition"
                     />
                   </div>
                   <button
                     type="button"
                     disabled={!canSendCode}
                     onClick={() => void handleSendEmailCode()}
-                    className={`h-11 px-3 rounded-xl text-[11px] font-extrabold shrink-0 transition flex items-center justify-center gap-1 border ${
+                    className={`h-11 px-3 rounded-xl text-[11.5px] font-extrabold shrink-0 whitespace-nowrap transition flex items-center justify-center gap-1.5 border ${
                       codeCooldownSec > 0
                         ? 'bg-slate-900 border-slate-800 text-slate-400 cursor-not-allowed'
                         : canSendCode
@@ -756,64 +762,17 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                     {sendingCode ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : codeCooldownSec > 0 ? (
-                      <span>{codeCooldownSec}{en ? 's' : 'с'}</span>
+                      <span className="font-mono-num">{codeCooldownSec}{en ? 's' : 'с'}</span>
                     ) : (
                       <>
-                        <Send className="w-3.5 h-3.5" />
-                        <span>{en ? 'Send code' : 'Отправить код'}</span>
+                        <Send className="w-3.5 h-3.5 shrink-0" />
+                        <span>{en ? 'Code' : 'Код'}</span>
                       </>
                     )}
                   </button>
                 </div>
 
-                {/* Register Field 2: Login (Unique Nickname) */}
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    required
-                    minLength={3}
-                    maxLength={24}
-                    autoComplete="username"
-                    value={displayName}
-                    onChange={(e) => {
-                      setDisplayName(e.target.value);
-                      if (errorMsg) setErrorMsg(null);
-                    }}
-                    placeholder={en ? 'Login (3–24 chars)' : 'Логин (3–24 симв.)'}
-                    className="w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
-                  />
-                </div>
-
-                {/* Register Field 3: Password with show/hide eye toggle */}
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    maxLength={128}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (errorMsg) setErrorMsg(null);
-                    }}
-                    placeholder={en ? 'Password (min 8 chars)' : 'Пароль (от 8 символов)'}
-                    className="w-full h-11 pl-9 pr-10 rounded-xl bg-slate-950/90 border border-slate-800 text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 transition"
-                  />
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? (en ? 'Hide password' : 'Скрыть пароль') : (en ? 'Show password' : 'Показать пароль')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 transition"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-
-                {/* Register Field 4: Email verification code */}
+                {/* Register Step 2: 6-digit OTP code right beneath Email for clear logical flow */}
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -828,25 +787,84 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                       setEmailCode(digits);
                       if (errorMsg) setErrorMsg(null);
                     }}
-                    placeholder={en ? '6-digit code from email' : 'Код с почты (6 цифр)'}
-                    className={`w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border text-[13px] tracking-[0.22em] font-bold text-white placeholder:tracking-normal placeholder:font-normal placeholder-slate-500 focus:outline-none transition ${
-                      codeSentEmail && codeSentEmail === registerEmail.trim().toLowerCase()
-                        ? 'border-emerald-500/50 focus:border-emerald-400'
-                        : 'border-slate-800 focus:border-emerald-500/70'
+                    placeholder={
+                      codeReadyForCurrentEmail
+                        ? en
+                          ? 'Enter 6-digit code from email'
+                          : 'Введи 6 цифр из письма'
+                        : en
+                          ? '6-digit code (tap "Code" above)'
+                          : 'Код из письма (нажми «Код» выше)'
+                    }
+                    className={`w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border text-[14px] font-mono-num tracking-[0.22em] font-bold text-white placeholder:font-sans placeholder:tracking-normal placeholder:font-normal placeholder:text-[13px] placeholder-slate-500 focus:outline-none transition ${
+                      codeReadyForCurrentEmail
+                        ? 'border-emerald-500/60 focus:border-emerald-400'
+                        : 'border-slate-800 focus:border-emerald-500/75'
                     }`}
                   />
+                </div>
+
+                {/* Register Step 3: Nickname & Password */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={24}
+                      autoComplete="username"
+                      value={displayName}
+                      onChange={(e) => {
+                        setDisplayName(e.target.value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      placeholder={en ? 'Nickname (3–24)' : 'Ник (3–24 симв.)'}
+                      className="w-full h-11 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[14px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/75 transition"
+                    />
+                  </div>
+
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      maxLength={128}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      placeholder={en ? 'Password (8+)' : 'Пароль (от 8)'}
+                      className="w-full h-11 pl-9 pr-10 rounded-xl bg-slate-950/90 border border-slate-800 text-[14px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/75 transition"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? (en ? 'Hide password' : 'Скрыть пароль') : (en ? 'Show password' : 'Показать пароль')}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-200 transition"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               </>
             )}
 
             {errorMsg && (
-              <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/35 text-[11.5px] font-semibold text-rose-200 leading-snug">
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/40 text-[11.5px] font-semibold text-rose-200 leading-snug"
+              >
                 {errorMsg}
               </div>
             )}
 
             {infoMsg && (
-              <div className="px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/35 text-[11.5px] font-semibold text-sky-200 leading-snug">
+              <div className="px-3 py-2 rounded-xl bg-sky-500/12 border border-sky-500/40 text-[11.5px] font-semibold text-sky-200 leading-snug">
                 {infoMsg}
               </div>
             )}
@@ -854,28 +872,28 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             <button
               type="submit"
               disabled={anyBusy || sendingCode}
-              className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 text-slate-950 font-black text-xs transition flex items-center justify-center gap-1.5 shadow-sm"
+              className="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 text-slate-950 font-black text-[13px] transition flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-500/20 whitespace-nowrap"
             >
               {busy === 'email' && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
                 {mode === 'login'
                   ? en
                     ? 'Sign In'
-                    : 'Войти'
+                    : 'Войти в аккаунт'
                   : en
                     ? 'Create Account'
-                    : 'Зарегистрироваться'}
+                    : 'Создать аккаунт'}
               </span>
             </button>
           </form>
 
-          {/* Horizontal Divider + Google & Telegram Sign-In */}
+          {/* Horizontal Divider + 1-Tap Social Login Row */}
           <div className="flex items-center gap-2.5 pt-0.5">
-            <div className="h-px flex-1 bg-slate-800" />
-            <span className="text-[11px] font-semibold text-slate-400 shrink-0">
-              {en ? 'Or sign in with' : 'Или войдите через'}
+            <div className="h-px flex-1 bg-slate-800/90" />
+            <span className="text-[11px] font-semibold text-slate-400 shrink-0 whitespace-nowrap">
+              {en ? 'Or continue with' : 'Или войти через'}
             </span>
-            <div className="h-px flex-1 bg-slate-800" />
+            <div className="h-px flex-1 bg-slate-800/90" />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -884,7 +902,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               disabled={anyBusy || sendingCode}
               onClick={() => void handleGoogleLogin()}
               aria-label="Google"
-              className="h-11 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-60 text-slate-900 font-extrabold text-xs transition flex items-center justify-center gap-2 shadow-sm"
+              className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-60 text-slate-900 font-extrabold text-xs transition flex items-center justify-center gap-2 shadow-sm whitespace-nowrap"
             >
               {busy === 'google' ? (
                 <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
@@ -899,7 +917,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               disabled={anyBusy || sendingCode}
               onClick={() => void handleTelegramLogin()}
               aria-label="Telegram"
-              className="h-11 rounded-xl bg-[#0e263c] hover:bg-[#133250] active:scale-[0.99] disabled:opacity-60 border border-sky-400/35 text-sky-100 font-extrabold text-xs transition flex items-center justify-center gap-2"
+              className="min-h-[44px] px-3 rounded-xl bg-[#0e263c] hover:bg-[#133250] active:scale-[0.99] disabled:opacity-60 border border-sky-400/35 text-sky-100 font-extrabold text-xs transition flex items-center justify-center gap-2 whitespace-nowrap"
             >
               {busy === 'tg' ? (
                 <Loader2 className="w-4 h-4 animate-spin text-sky-300" />
@@ -935,7 +953,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void openExternalUrl(tgPending.botUrl)}
-                  className="h-8 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1"
+                  className="min-h-[36px] rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{en ? 'Open Bot' : 'Открыть бота'}</span>
@@ -943,7 +961,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void checkTelegramApproval(tgPending.code, true)}
-                  className="h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center justify-center gap-1"
+                  className="min-h-[36px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{en ? 'Check' : 'Проверить'}</span>
@@ -952,33 +970,64 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
             </div>
           )}
 
-          {/* Subtle Skip / Offline link */}
-          <div className="pt-0.5 text-center space-y-1.5">
+          {/* Guest Play CTA at the bottom of the startup screen */}
+          {isScreen && (
             <button
               type="button"
               disabled={anyBusy || sendingCode}
               onClick={onClose}
-              className="text-[11px] font-semibold text-slate-500 hover:text-slate-300 transition py-1"
+              className="w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800/95 active:scale-[0.99] disabled:opacity-60 border border-slate-700/85 hover:border-emerald-400/45 text-slate-100 transition flex items-center justify-center gap-2.5 text-left"
             >
-              {en ? 'Continue offline without account' : 'Продолжить без входа (офлайн)'}
+              <span className="w-7 h-7 rounded-lg bg-emerald-500/18 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                <Play className="w-3.5 h-3.5 fill-emerald-300 ml-0.5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[12.5px] font-extrabold text-white leading-tight truncate">
+                  {en ? 'Play Now as Guest' : 'Играть без регистрации'}
+                </span>
+                <span className="block text-[10.5px] text-slate-400 leading-tight truncate mt-0.5">
+                  {en
+                    ? 'Saves locally · Link account anytime'
+                    : 'Офлайн-сейв · Аккаунт можно привязать позже'}
+                </span>
+              </span>
             </button>
+          )}
 
-            <div className="pt-1 border-t border-slate-800/70 text-[10px] text-slate-400 leading-snug space-y-1">
-              <div>
+          {/* Compact Trust & Privacy Footer */}
+          <div className="pt-2 border-t border-slate-800/75 text-center space-y-1">
+            <div className="flex items-center justify-center gap-1.5 text-[10.5px] text-slate-400 leading-snug">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0" />
+              <span>
                 {en
-                  ? 'Virtual trading simulator — no real cryptocurrency, trading, or payouts.'
-                  : 'Виртуальный крипто-симулятор — без реальных денег и криптовалюты.'}
-              </div>
+                  ? 'Virtual simulator — no real money or crypto'
+                  : 'Виртуальный симулятор — без реальных денег'}
+              </span>
+            </div>
+            <div className="flex items-center justify-center gap-2 text-[10.5px]">
               <button
                 type="button"
                 onClick={() => {
                   if (onOpenPrivacy) onOpenPrivacy();
                   else void openExternalUrl('/privacy.html');
                 }}
-                className="text-[10.5px] font-bold text-sky-400 hover:text-sky-300 underline underline-offset-2 transition"
+                className="font-bold text-sky-400 hover:text-sky-300 underline underline-offset-2 transition"
               >
-                {en ? 'Privacy Policy & Account Terms' : 'Политика конфиденциальности и правила'}
+                {en ? 'Privacy & Terms' : 'Конфиденциальность и правила'}
               </button>
+              {!isScreen && (
+                <>
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    disabled={anyBusy || sendingCode}
+                    onClick={onClose}
+                    className="font-semibold text-slate-400 hover:text-slate-200 transition"
+                  >
+                    {en ? 'Later' : 'Позже'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

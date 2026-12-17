@@ -439,7 +439,62 @@ function useNavMenuElements(props: NavMenusSharedProps) {
   return { t, mainNavItems, hasClanAlert, hasMoreAlert, moreAlertCount, isMoreActive, moreMenuGrid };
 }
 
-export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
+function areNavPropsEqual(prev: NavMenusSharedProps, next: NavMenusSharedProps): boolean {
+  if (
+    prev.openNavMenu !== next.openNavMenu ||
+    prev.moreMenuOpen !== next.moreMenuOpen ||
+    prev.settingsOpen !== next.settingsOpen ||
+    prev.supportOpen !== next.supportOpen ||
+    prev.hideMobileNav !== next.hideMobileNav ||
+    prev.claimableReferralCount !== next.claimableReferralCount ||
+    prev.pendingClanInvitesCount !== next.pendingClanInvitesCount ||
+    prev.waitingMinigamesCount !== next.waitingMinigamesCount ||
+    prev.incomingFriendsCount !== next.incomingFriendsCount ||
+    prev.starsBalance !== next.starsBalance
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  if (
+    a.activeTab !== b.activeTab ||
+    a.lang !== b.lang ||
+    a.claimedDailyTaskIds !== b.claimedDailyTaskIds ||
+    a.dailyStats !== b.dailyStats ||
+    a.claimedWeeklyTaskIds !== b.claimedWeeklyTaskIds ||
+    a.weeklyStats !== b.weeklyStats ||
+    a.seasonPassClaimedFree !== b.seasonPassClaimedFree ||
+    a.seasonPassClaimedPro !== b.seasonPassClaimedPro ||
+    a.lastStreakClaimDate !== b.lastStreakClaimDate ||
+    a.unreadClanChat !== b.unreadClanChat ||
+    a.customSyndicate !== b.customSyndicate ||
+    a.syndicateId !== b.syndicateId ||
+    hasUnreadClanAnnouncement(a) !== hasUnreadClanAnnouncement(b) ||
+    a.boostVault !== b.boostVault ||
+    a.donate !== b.donate ||
+    Boolean(a.activeListing) !== Boolean(b.activeListing) ||
+    Boolean(a.activeCopy) !== Boolean(b.activeCopy) ||
+    Boolean(a.activeOption) !== Boolean(b.activeOption) ||
+    Boolean(a.activeSideJob) !== Boolean(b.activeSideJob) ||
+    a.userP2pOrders.length !== b.userP2pOrders.length
+  ) {
+    return false;
+  }
+  if (prev.unlockedFeatures !== next.unlockedFeatures) {
+    const keys = Object.keys(prev.unlockedFeatures) as FeatureUnlockId[];
+    for (const k of keys) {
+      if (prev.unlockedFeatures[k] !== next.unlockedFeatures[k]) return false;
+    }
+  }
+  if (next.moreMenuOpen) {
+    const prevPts = getSeasonPoints(a, getNetWorth(a, prev.coins));
+    const nextPts = getSeasonPoints(b, getNetWorth(b, next.coins));
+    if (prevPts !== nextPts) return false;
+  }
+  return true;
+}
+
+const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
   const {
     state,
     unlockedFeatures,
@@ -547,7 +602,9 @@ export const DesktopNavStrip: React.FC<NavMenusSharedProps> = (props) => {
   );
 };
 
-export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
+export const DesktopNavStrip = React.memo(DesktopNavStripInner, areNavPropsEqual);
+
+const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
   const {
     state,
     unlockedFeatures,
@@ -713,3 +770,5 @@ export const MobileNavAndPopouts: React.FC<NavMenusSharedProps> = (props) => {
     </>
   );
 };
+
+export const MobileNavAndPopouts = React.memo(MobileNavAndPopoutsInner, areNavPropsEqual);

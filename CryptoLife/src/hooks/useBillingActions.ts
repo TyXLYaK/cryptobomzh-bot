@@ -3,6 +3,7 @@ import { hydrateState } from '../core/save';
 import type { DonateSkuDef } from '../core/donate';
 import { AD_REWARD_CONFIG, getSkuTgStarsPrice } from '../core/promosAndAds';
 import type { Coin, GameState } from '../types/game';
+import { getMaxStress } from '../utils/gameEngine';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
 import {
@@ -477,6 +478,21 @@ export function useBillingActions({
       }
 
       applyServerMutatedState(claim.state, claim.starsBalance);
+      const grantedStars = claim.starsGranted ?? AD_REWARD_CONFIG.rewardStars;
+      const grantedFocus = claim.focusGranted ?? AD_REWARD_CONFIG.rewardFocus;
+      const grantedStress = claim.stressGranted ?? AD_REWARD_CONFIG.rewardStress;
+      // Backwards-compatible fallback: if backend has not yet rolled out stressGranted,
+      // apply the +10 calm recovery locally on top of the synced state.
+      if (typeof claim.stressGranted !== 'number' && grantedStress > 0) {
+        const cur = stateRef.current;
+        const nextCalm = Math.min(getMaxStress(cur), Math.round(cur.stress + grantedStress));
+        if (nextCalm !== cur.stress) {
+          const patched: GameState = { ...cur, stress: nextCalm };
+          stateRef.current = patched;
+          setState(patched);
+          persistLocalOnly(patched, coinsRef.current);
+        }
+      }
       if (typeof claim.dailyAdsUsed === 'number') setDailyAdsUsed(claim.dailyAdsUsed);
       if (typeof claim.dailyAdsLimit === 'number') setDailyAdsLimit(claim.dailyAdsLimit);
       const cdSec = Math.max(0, Number(claim.cooldownRemainingSec ?? AD_REWARD_CONFIG.cooldownSec) || 0);
@@ -485,8 +501,8 @@ export function useBillingActions({
       playSfx('reward');
       notify(
         stateRef.current.lang === 'en'
-          ? `Reward claimed: +${claim.starsGranted ?? AD_REWARD_CONFIG.rewardStars} ⭐ & +${claim.focusGranted ?? AD_REWARD_CONFIG.rewardFocus} ⚡!`
-          : `Награда начислена: +${claim.starsGranted ?? AD_REWARD_CONFIG.rewardStars} ⭐ и +${claim.focusGranted ?? AD_REWARD_CONFIG.rewardFocus} ⚡!`
+          ? `Reward claimed: +${grantedStars} ⭐, +${grantedFocus} ⚡ & +${grantedStress} 🧠!`
+          : `Награда начислена: +${grantedStars} ⭐, +${grantedFocus} ⚡ и +${grantedStress} 🧠!`
       );
     } finally {
       setAdCountdownSec(0);

@@ -1,17 +1,21 @@
 import React from 'react';
-import { Clock, Gift, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { BarChart3, Clock, Gift, TrendingDown, TrendingUp, X } from 'lucide-react';
 import type { OfflineRecoveryReport } from '../core/save';
+import type { Coin, CoinId } from '../types/game';
 import { formatCompactDurationRuEn, formatUsd } from '../utils/gameEngine';
 import { COMMON_I18N, tr } from '../utils/i18n';
+import { CoinIcon } from './CoinIcon';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 
 interface WelcomeBackModalProps {
   open: boolean;
   lang: 'ru' | 'en';
   report: OfflineRecoveryReport | null;
+  coins?: Coin[];
   currentNetWorth: number;
   readyRewardsCount: number;
   streakReady: boolean;
+  onOpenCoinChart?: (coinId: CoinId) => void;
   onClaimRewards: () => void;
   onContinue: () => void;
 }
@@ -20,9 +24,11 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
   open,
   lang,
   report,
+  coins = [],
   currentNetWorth,
   readyRewardsCount,
   streakReady,
+  onOpenCoinChart,
   onClaimRewards,
   onContinue,
 }) => {
@@ -33,6 +39,22 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
     report.savedNetWorth > 0 ? currentNetWorth - report.savedNetWorth : 0;
   const showDelta = Math.abs(netWorthDelta) >= 1;
   const totalRewards = readyRewardsCount + (streakReady ? 1 : 0);
+
+  // Offline market summary: compare saved coin prices against live prices
+  const savedPrices = report.savedCoinPrices || {};
+  let btcMovePct: number | null = null;
+  let topMover: { id: CoinId; name: string; pct: number } | null = null;
+  for (const c of coins) {
+    const oldPx = Number(savedPrices[c.id] || 0);
+    if (oldPx > 0 && c.price > 0) {
+      const pct = ((c.price - oldPx) / oldPx) * 100;
+      if (c.id === 'BTC') btcMovePct = pct;
+      if (!topMover || Math.abs(pct) > Math.abs(topMover.pct)) {
+        topMover = { id: c.id, name: c.name, pct };
+      }
+    }
+  }
+  const hasMarketSummary = Boolean(topMover && Math.abs(topMover.pct) >= 0.5);
 
   return (
     <div
@@ -122,6 +144,55 @@ export const WelcomeBackModal: React.FC<WelcomeBackModalProps> = ({
               </div>
             )}
           </div>
+
+          {hasMarketSummary && topMover && (
+            <div className="rounded-xl bg-[#070a12] border border-indigo-500/30 px-3 py-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-200">
+                  <BarChart3 className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                  <span className="truncate">
+                    {en ? 'Market moved while away' : 'Пока ты отдыхал, рынок двигался'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono-num">
+                  {btcMovePct !== null && (
+                    <span className="inline-flex items-center gap-1 text-slate-300">
+                      <span>BTC</span>
+                      <span
+                        className={`font-extrabold ${
+                          btcMovePct >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                        }`}
+                      >
+                        {btcMovePct >= 0 ? '+' : ''}
+                        {btcMovePct.toFixed(1)}%
+                      </span>
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-slate-200">
+                    <CoinIcon coinId={topMover.id} className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-bold">{topMover.name}</span>
+                    <span
+                      className={`font-extrabold ${
+                        topMover.pct >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                      }`}
+                    >
+                      {topMover.pct >= 0 ? '+' : ''}
+                      {topMover.pct.toFixed(1)}%
+                    </span>
+                  </span>
+                </div>
+              </div>
+              {onOpenCoinChart && (
+                <button
+                  type="button"
+                  onClick={() => onOpenCoinChart(topMover.id)}
+                  className="min-h-[34px] px-2.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-100 text-[11px] font-extrabold whitespace-nowrap shrink-0 transition active:scale-[0.97]"
+                >
+                  {en ? 'Open Chart' : 'График'}
+                </button>
+              )}
+            </div>
+          )}
 
           {totalRewards > 0 && (
             <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2.5 flex items-center justify-between gap-2">

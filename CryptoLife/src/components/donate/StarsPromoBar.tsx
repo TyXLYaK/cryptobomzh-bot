@@ -3,7 +3,7 @@ import { Gift, LogIn, PlayCircle, RefreshCw, Send, Sparkles, Ticket, X } from 'l
 import type { DonateSkuDef } from '../../core/donate';
 import { AD_REWARD_CONFIG } from '../../core/promosAndAds';
 import type { PendingYooKassaPayment } from '../../hooks/useBillingActions';
-import { EnergyIcon, StarHudIcon } from '../HudIcons';
+import { EnergyIcon, MentalIcon, StarHudIcon } from '../HudIcons';
 
 interface StarsPromoBarProps {
   isEn: boolean;
@@ -136,6 +136,10 @@ export const StarsPromoBar: React.FC<StarsPromoBarProps> = ({
               <span className="inline-flex items-center gap-0.5 text-emerald-300 whitespace-nowrap">
                 <span>+{AD_REWARD_CONFIG.rewardFocus}</span>
                 <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-sky-300 whitespace-nowrap">
+                <span>+{AD_REWARD_CONFIG.rewardStress}</span>
+                <MentalIcon className="w-3.5 h-3.5 shrink-0" />
               </span>
             </div>
           )}

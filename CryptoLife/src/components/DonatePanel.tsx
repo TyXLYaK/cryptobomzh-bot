@@ -86,7 +86,7 @@ const RARITY_BORDER: Record<AvatarRarity, string> = {
   mythic: 'border-rose-400/55',
 };
 
-export const DonatePanel: React.FC<DonatePanelProps> = ({
+const DonatePanelInner: React.FC<DonatePanelProps> = ({
   state,
   playerName,
   nowMs,
@@ -973,3 +973,58 @@ export const DonatePanel: React.FC<DonatePanelProps> = ({
     </div>
   );
 };
+
+function hasAnyActiveDonateTimer(state: GameState, nowMs: number): boolean {
+  if (hasVipActive(state, nowMs)) return true;
+  const boosts = state.donate?.activeBoosts;
+  if (!boosts) return false;
+  for (const exp of Object.values(boosts)) {
+    if (Number(exp) > nowMs) return true;
+  }
+  return false;
+}
+
+export const DonatePanel = React.memo(DonatePanelInner, (prev, next) => {
+  if (
+    prev.playerName !== next.playerName ||
+    prev.busySkuId !== next.busySkuId ||
+    prev.storeChannel !== next.storeChannel ||
+    prev.starsBalance !== next.starsBalance ||
+    prev.dailyAdsUsed !== next.dailyAdsUsed ||
+    prev.dailyAdsLimit !== next.dailyAdsLimit ||
+    prev.adCooldownSec !== next.adCooldownSec ||
+    prev.adCountdownSec !== next.adCountdownSec ||
+    prev.adBusy !== next.adBusy ||
+    prev.promoBusy !== next.promoBusy ||
+    prev.rubPaymentsEnabled !== next.rubPaymentsEnabled ||
+    prev.pendingYookassaPayment !== next.pendingYookassaPayment ||
+    prev.checkingPendingPayment !== next.checkingPendingPayment ||
+    prev.sessionReady !== next.sessionReady ||
+    prev.communityUrl !== next.communityUrl
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  if (
+    a.lang !== b.lang ||
+    a.donate !== b.donate ||
+    a.avatar !== b.avatar ||
+    a.equippedCosmeticId !== b.equippedCosmeticId ||
+    a.equippedMessageFrameId !== b.equippedMessageFrameId ||
+    a.unlockedAvatars !== b.unlockedAvatars ||
+    a.unlockedCosmetics !== b.unlockedCosmetics ||
+    a.unlockedMessageFrames !== b.unlockedMessageFrames ||
+    a.customSyndicate !== b.customSyndicate ||
+    a.syndicateId !== b.syndicateId
+  ) {
+    return false;
+  }
+  if (
+    prev.nowMs !== next.nowMs &&
+    (hasAnyActiveDonateTimer(a, prev.nowMs) || hasAnyActiveDonateTimer(b, next.nowMs))
+  ) {
+    return false;
+  }
+  return true;
+});

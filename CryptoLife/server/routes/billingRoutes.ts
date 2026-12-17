@@ -11,7 +11,7 @@ import {
   normalizePromoCode,
 } from '../../src/core/promosAndAds';
 import type { GameState } from '../../src/types/game';
-import { getMaxFocus } from '../../src/utils/gameEngine';
+import { getMaxFocus, getMaxStress } from '../../src/utils/gameEngine';
 
 export interface BillingRoutesContext {
   req: Request;
@@ -266,6 +266,7 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
       dailyAdsLimit: AD_REWARD_CONFIG.maxPerUtcDay,
       adRewardStars: AD_REWARD_CONFIG.rewardStars,
       adRewardFocus: AD_REWARD_CONFIG.rewardFocus,
+      adRewardStress: AD_REWARD_CONFIG.rewardStress,
       cooldownRemainingSec,
       rubPaymentsEnabled: yookassaEnabled,
     });
@@ -425,11 +426,15 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
       const curFocus = Math.max(0, Math.round(Number(hydrated.state.focus) || 0));
       const maxFocus = getMaxFocus(hydrated.state);
       const nextFocus = Math.max(curFocus, Math.min(maxFocus, curFocus + AD_REWARD_CONFIG.rewardFocus));
+      const curStress = Math.max(0, Math.round(Number(hydrated.state.stress) || 0));
+      const maxStress = getMaxStress(hydrated.state);
+      const nextStress = Math.max(curStress, Math.min(maxStress, curStress + AD_REWARD_CONFIG.rewardStress));
       const nextAdminRev = Math.max(0, Math.floor(Number(hydrated.state.adminRevision) || 0)) + 1;
       const nextSaveSeq = Math.max(0, Math.floor(Number(hydrated.state.saveSeq) || 0)) + 1;
       const nextState: GameState = {
         ...hydrated.state,
         focus: nextFocus,
+        stress: nextStress,
         adminRevision: nextAdminRev,
         saveSeq: nextSaveSeq,
         donate: {
@@ -480,6 +485,7 @@ export async function handleBillingRoutes(ctx: BillingRoutesContext): Promise<Re
       ok: true,
       starsGranted: AD_REWARD_CONFIG.rewardStars,
       focusGranted: AD_REWARD_CONFIG.rewardFocus,
+      stressGranted: AD_REWARD_CONFIG.rewardStress,
       starsBalance: txResult.starsBalance,
       dailyAdsUsed: txResult.dailyAdsUsed,
       dailyAdsLimit: AD_REWARD_CONFIG.maxPerUtcDay,

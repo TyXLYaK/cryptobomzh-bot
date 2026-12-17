@@ -111,8 +111,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
   }, [topTraders, selectedTraderId]);
 
   const netWorth = getNetWorth(state, coins);
-  const hardCap = getCopyHardCap(netWorth);
-  const maxAllowed = getCopyMaxStake(state.balance, netWorth);
+  const hardCap = getCopyHardCap(netWorth, state.housingId);
+  const maxAllowed = getCopyMaxStake(state.balance, netWorth, state.housingId);
   const canAffordMin = maxAllowed >= BALANCE.copy.minStake;
 
   const effectiveStake = canAffordMin

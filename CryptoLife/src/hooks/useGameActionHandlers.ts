@@ -200,6 +200,41 @@ export function useGameActionHandlers({
     }
     return dispatch({ type: 'spotTrade', side, qty, nowMs: Date.now() });
   };
+  const handleSetSpotProtection = (
+    coinId: CoinId,
+    tpPct: number | null,
+    slPct: number | null,
+    trailingPct: number | null
+  ) => {
+    if (isTourSandbox) {
+      notifySandbox(
+        `🎓 Тестовая авто-защита ${coinId} настроена (учебный режим)`,
+        `🎓 Sandbox auto-protection set for ${coinId} (training mode)`
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'setSpotProtection', coinId, tpPct, slPct, trailingPct, nowMs: Date.now() });
+  };
+  const handleStartTradingChallenge = () => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Учебный 15-мин спринт запущен (без влияния на прогресс)',
+        '🎓 Sandbox 15-min sprint started (training mode)'
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'startTradingChallenge', nowMs: Date.now() });
+  };
+  const handleClaimTradingChallenge = () => {
+    if (isTourSandbox) {
+      notifySandbox(
+        '🎓 Награда учебного спринта проверена',
+        '🎓 Sandbox sprint reward previewed'
+      );
+      return { ok: true, state: stateRef.current };
+    }
+    return dispatch({ type: 'claimTradingChallenge', nowMs: Date.now() });
+  };
   const handleQuickFirstBuy = () => {
     const curCoin = coins.find((c) => c.id === state.selectedCoin) || coins[0];
     if (!curCoin || curCoin.price <= 0) return;
@@ -570,6 +605,9 @@ export function useGameActionHandlers({
     handleStopCopyTrade,
     handleAnalyzeNews,
     handleSpotTrade,
+    handleSetSpotProtection,
+    handleStartTradingChallenge,
+    handleClaimTradingChallenge,
     handleQuickFirstBuy,
     handleCreateLimitOrder,
     handleCancelLimitOrder,

@@ -7,6 +7,8 @@ import {
   stepPassiveFocusStress,
   type PassiveTimers,
 } from '../core/balance';
+import { consumeLiquidationShield } from '../core/boostVault';
+import { getTradingChallengeWindow } from '../core/tradingChallenge';
 import { createCounterRng } from '../core/rng';
 import {
   PRICE_HISTORY_LIMIT,
@@ -168,9 +170,19 @@ export function useSimulationLoop({
     ) => {
       simSubTickRef.current = tickSeq;
       coinsRef.current = nextCoins;
-      setCoins(nextCoins);
 
       const prevS = stateRef.current;
+      // Performance: when inside Minigames with no active market positions/limits, update React coin state every 4th tick
+      const canThrottleCoinsRender =
+        prevS.activeTab === 'minigames' &&
+        !prevS.futuresPos &&
+        !prevS.activeOption &&
+        prevS.spotLimitOrders.length === 0 &&
+        Object.keys(prevS.spotProtections || {}).length === 0;
+      if (!canThrottleCoinsRender || tickSeq % 4 === 0) {
+        setCoins(nextCoins);
+      }
+
       if (prevS.gameOverReason) return;
 
       let s: GameState = prevS;
@@ -346,6 +358,143 @@ export function useSimulationLoop({
         }
       }
 
+      // Spot Auto Protection (TP / SL / Trailing Stop — Terminal v3)
+      const activeProtEntries = s.spotProtections ? Object.entries(s.spotProtections) : [];
+      if (activeProtEntries.length > 0) {
+        const nextProtections = { ...(s.spotProtections || {}) };
+        let protChanged = false;
+        let protSoldCount = 0;
+        let protCashDelta = 0;
+        let protTourneyPnl = 0;
+        let protSeasonPts = 0;
+        let protCountedTrades = 0;
+        const nextHoldings = { ...s.holdings };
+        const nextAvg = { ...s.avgEntryPrices };
+        const nextHistory = [...s.tradeHistory];
+        const feeRate = getSpotFeeRate(s);
+        const statusMods = getStatusModifiers(s);
+        let lastProtNote = '';
+        let lastProtWin = false;
+
+        for (const [cidKey, prot] of activeProtEntries) {
+          if (!prot) continue;
+          const cid = cidKey as CoinId;
+          const held = Number(nextHoldings[cid] || 0);
+          if (held <= 0) {
+            delete nextProtections[cid];
+            protChanged = true;
+            continue;
+          }
+          const coin = nextCoins.find((c) => c.id === cid);
+          if (!coin || coin.price <= 0) continue;
+
+          const nextPeak = Math.max(Number(prot.peakPrice) || coin.price, coin.price);
+          if (nextPeak > (Number(prot.peakPrice) || 0)) {
+            nextProtections[cid] = { ...prot, peakPrice: nextPeak };
+            protChanged = true;
+          }
+
+          const avgEntry = Number(nextAvg[cid] || 0);
+          const pnlPct = avgEntry > 0 ? ((coin.price - avgEntry) / avgEntry) * 100 : 0;
+          const dropFromPeakPct = nextPeak > 0 ? ((nextPeak - coin.price) / nextPeak) * 100 : 0;
+
+          let trigReason: 'tp' | 'sl' | 'trailing' | null = null;
+          if (prot.tpPct !== null && avgEntry > 0 && pnlPct >= prot.tpPct) {
+            trigReason = 'tp';
+          } else if (prot.slPct !== null && avgEntry > 0 && pnlPct <= -prot.slPct) {
+            trigReason = 'sl';
+          } else if (prot.trailingPct !== null && dropFromPeakPct >= prot.trailingPct) {
+            trigReason = 'trailing';
+          }
+
+          if (trigReason) {
+            const rawUsd = held * coin.price;
+            const exec = getSpotExecutionPrices(
+              coin.price,
+              statusMods.spotSlipRate + getSpotOrderImpactSlip(s, rawUsd),
+              feeRate
+            );
+            const fillPrice = exec.sellPrice;
+            const proceeds = Number((held * fillPrice).toFixed(2));
+            const costBasis = avgEntry > 0 ? avgEntry : coin.price;
+            const realizedPnl = Number((proceeds - held * costBasis).toFixed(2));
+            nextHoldings[cid] = 0;
+            const hasSellLimit = s.spotLimitOrders.some((o) => o.side === 'sell' && o.coinId === cid);
+            if (!hasSellLimit) delete nextAvg[cid];
+            delete nextProtections[cid];
+            protChanged = true;
+            protSoldCount += 1;
+            protCashDelta += proceeds;
+            if (proceeds >= 10) protCountedTrades += 1;
+            const tInfo = getTournamentBonusMult(s, 'spot', cid, tickNowMs);
+            protTourneyPnl += realizedPnl * tInfo.mult;
+            const ev = getActiveDailyEvent(undefined, tickNowMs);
+            const weekend = getWeekendSprintInfo(tickNowMs);
+            const ptsMult = (ev.seasonPtsMult ?? 1) * weekend.seasonPtsMult;
+            protSeasonPts += Math.round(realizedPnl * 0.25 * (realizedPnl > 0 ? ptsMult : 1));
+            nextHistory.unshift({
+              id: `tp_${tickNowMs}_${protSoldCount}`,
+              kind: 'spot',
+              side: 'sell',
+              coinId: cid,
+              qty: held,
+              price: Number(fillPrice.toFixed(coin.price < 0.01 ? 6 : 4)),
+              pnlUsd: realizedPnl,
+              day: s.day,
+              time: formatShortTime(),
+            });
+            lastProtWin = realizedPnl >= 0;
+            const pnlSign = realizedPnl >= 0 ? '+' : '-';
+            const pnlFormatted = `${pnlSign}${formatUsd(Math.abs(realizedPnl))}`;
+            if (trigReason === 'trailing') {
+              lastProtNote =
+                s.lang === 'en'
+                  ? `🛡️ Trailing Stop sold ${coin.name} (${pnlFormatted})`
+                  : `🛡️ Трейлинг-стоп продал ${coin.name} (${pnlFormatted})`;
+            } else if (trigReason === 'tp') {
+              lastProtNote =
+                s.lang === 'en'
+                  ? `🎯 Spot TP sold ${coin.name} (${pnlFormatted})`
+                  : `🎯 Спот TP продал ${coin.name} (${pnlFormatted})`;
+            } else {
+              lastProtNote =
+                s.lang === 'en'
+                  ? `🛑 Spot SL sold ${coin.name} (${pnlFormatted})`
+                  : `🛑 Спот SL продал ${coin.name} (${pnlFormatted})`;
+            }
+          }
+        }
+
+        if (protSoldCount > 0) {
+          s = {
+            ...s,
+            balance: Number((s.balance + protCashDelta).toFixed(2)),
+            holdings: nextHoldings,
+            avgEntryPrices: nextAvg,
+            spotProtections: nextProtections,
+            tradeHistory: nextHistory.slice(0, 30),
+            dailyTournamentPnl: Number((s.dailyTournamentPnl + protTourneyPnl).toFixed(2)),
+            seasonBonusPoints: Math.max(0, s.seasonBonusPoints + protSeasonPts),
+            dailyStats: { ...s.dailyStats, tradesToday: s.dailyStats.tradesToday + protCountedTrades },
+            weeklyStats: {
+              tradesWeek: (s.weeklyStats?.tradesWeek ?? 0) + protCountedTrades,
+              jobsWeek: s.weeklyStats?.jobsWeek ?? 0,
+              p2pWeek: s.weeklyStats?.p2pWeek ?? 0,
+              minigamesWeek: s.weeklyStats?.minigamesWeek ?? 0,
+            },
+            stats: { ...s.stats, tradesCount: s.stats.tradesCount + protCountedTrades },
+          };
+          shouldPersistNow = true;
+          playSfx(lastProtWin ? 'win' : 'trade');
+          if (lastProtNote) notify(lastProtNote);
+        } else if (protChanged) {
+          s = {
+            ...s,
+            spotProtections: nextProtections,
+          };
+        }
+      }
+
       // Futures TP / SL / Liquidation check (responds live to 800ms price ticks)
       if (s.futuresPos) {
         const pnl = getFuturesPnl(s.futuresPos, nextCoins);
@@ -369,9 +518,25 @@ export function useSimulationLoop({
         if (closeReason) {
           const closedPos = s.futuresPos;
           const coin = nextCoins.find((c) => c.id === closedPos.coinId) || nextCoins[0];
-          const returned = Math.max(0, closedPos.margin + pnl);
+          let returned = Math.max(0, closedPos.margin + pnl);
+          let nextBoostVault = s.boostVault;
+          let calmDelta = closeReasonCode === 'liq' ? -10 : pnl > 0 ? 2 : pnl < 0 ? -5 : 0;
+
+          if (closeReasonCode === 'liq') {
+            const shieldRes = consumeLiquidationShield(s.boostVault, tickNowMs);
+            if (shieldRes.used) {
+              returned = Math.max(returned, Number((closedPos.margin * 0.5).toFixed(2)));
+              calmDelta = -5;
+              nextBoostVault = shieldRes.vault;
+              closeReason =
+                s.lang === 'en'
+                  ? `🛡️ Liquidation Shield saved 50% margin (+${formatUsd(returned, 0)})!`
+                  : `🛡️ Щит ликвидации спас 50% маржи (+${formatUsd(returned, 0)})!`;
+            }
+          }
+
+          const effectivePnl = Number((returned - closedPos.margin).toFixed(2));
           const meaningfulMove = Math.abs(rawPricePnl) >= 0.5;
-          const calmDelta = closeReasonCode === 'liq' ? -10 : pnl > 0 ? 2 : pnl < 0 ? -5 : 0;
           const tInfo = getTournamentBonusMult(s, 'futures', closedPos.coinId, tickNowMs);
           const nextUnlocked = [...s.unlockedCosmetics];
           if (meaningfulMove && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
@@ -379,13 +544,14 @@ export function useSimulationLoop({
             ...s,
             balance: Number((s.balance + returned).toFixed(2)),
             futuresPos: null,
+            boostVault: nextBoostVault,
             stress: Math.max(0, Math.min(curMaxStress, Math.round(s.stress + calmDelta))),
             unlockedCosmetics: nextUnlocked,
-            dailyTournamentPnl: Number((s.dailyTournamentPnl + pnl * tInfo.mult).toFixed(2)),
-            seasonBonusPoints: Math.max(0, s.seasonBonusPoints + Math.round(pnl * 0.25)),
+            dailyTournamentPnl: Number((s.dailyTournamentPnl + effectivePnl * tInfo.mult).toFixed(2)),
+            seasonBonusPoints: Math.max(0, s.seasonBonusPoints + Math.round(effectivePnl * 0.25)),
             clanXp:
               hasClan(s) && meaningfulMove
-                ? s.clanXp + (pnl > 0 ? Math.max(5, Math.min(35, Math.round(pnl * 0.45))) : 3)
+                ? s.clanXp + (effectivePnl > 0 ? Math.max(5, Math.min(35, Math.round(effectivePnl * 0.45))) : 3)
                 : s.clanXp,
             dailyStats: {
               ...s.dailyStats,
@@ -410,7 +576,7 @@ export function useSimulationLoop({
                 qty: closedPos.margin,
                 price: coin.price,
                 leverage: closedPos.leverage,
-                pnlUsd: pnl,
+                pnlUsd: effectivePnl,
                 day: s.day,
                 time: formatShortTime(),
               },
@@ -425,11 +591,11 @@ export function useSimulationLoop({
               eventType: 'futures_closed',
               coinId: closedPos.coinId,
               side: closedPos.side,
-              pnlUsd: pnl,
+              pnlUsd: effectivePnl,
               reason: closeReasonCode,
             });
           }
-          playSfx(pnl >= 0 ? 'win' : 'loss');
+          playSfx(effectivePnl >= 0 ? 'win' : 'loss');
           notify(closeReason);
         }
       }
@@ -457,6 +623,23 @@ export function useSimulationLoop({
       }
 
       const nw = getNetWorth(s, nextCoins);
+      // Track live best ROI for active 15-min Trading Challenge
+      if (s.tradingChallenge && !s.tradingChallenge.claimed) {
+        const win = getTradingChallengeWindow(tickNowMs);
+        if (s.tradingChallenge.slotId === win.slotId) {
+          const baseNw = Math.max(50, Number(s.tradingChallenge.startNetWorth) || 100);
+          const liveRoi = Number((((nw - baseNw) / baseNw) * 100).toFixed(2));
+          if (liveRoi > (Number(s.tradingChallenge.bestRoiPct) || 0)) {
+            s = {
+              ...s,
+              tradingChallenge: {
+                ...s.tradingChallenge,
+                bestRoiPct: liveRoi,
+              },
+            };
+          }
+        }
+      }
       const peakUpdated = nw > s.peakNetWorth;
       const effectiveRngCursor = Math.max(rngCursor, localRngCursorRef.current);
       localRngCursorRef.current = effectiveRngCursor;
@@ -880,7 +1063,7 @@ export function useSimulationLoop({
         };
       }
 
-      // Passive Focus, Stress relief & Open Futures drain (-5⚡, +3🧠 / 20s)
+      // Passive Focus, Stress relief & Leverage-scaled Open Futures drain
       const passiveStep = stepPassiveFocusStress(
         s.focus,
         s.stress,
@@ -888,7 +1071,8 @@ export function useSimulationLoop({
         passiveTimersRef.current,
         curMaxFocus,
         curMaxStress,
-        passiveRates
+        passiveRates,
+        s.futuresPos?.leverage
       );
       passiveTimersRef.current = passiveStep.timers;
       passiveSecLeftRef.current = {

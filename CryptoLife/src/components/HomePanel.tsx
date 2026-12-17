@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import {
   Check,
   ChevronRight,
+  Cloud,
   Compass,
   Lock,
+  Play,
   Rocket,
   Target,
   TrendingUp,
@@ -23,7 +25,7 @@ import {
   getWeekendSprintInfo,
 } from '../utils/gameEngine';
 import { HomeScene } from './HomeScene';
-import { EnergyIcon } from './HudIcons';
+import { EnergyIcon, MentalIcon, StarHudIcon } from './HudIcons';
 import { QuickNextStepStrip, type RoadmapNavigateFn } from './NextStepCard';
 import { ClothingItemArt } from './ShopItemArt';
 import type { ShopCategory } from './ShopPanel';
@@ -38,6 +40,14 @@ interface HomePanelProps {
   onOpenRoadmap: () => void;
   onNavigateRoadmap: RoadmapNavigateFn;
   onOpenStoryDiary: () => void;
+  showRewardedAdCta?: boolean;
+  adsRemaining?: number;
+  adCooldownSec?: number;
+  adBusy?: boolean;
+  onWatchRewardedAd?: () => void;
+  sessionReady?: boolean;
+  isTelegram?: boolean;
+  onRequestAuth?: () => void;
 }
 
 export const HomePanel: React.FC<HomePanelProps> = ({
@@ -49,6 +59,14 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   onOpenRoadmap,
   onNavigateRoadmap,
   onOpenStoryDiary,
+  showRewardedAdCta = false,
+  adsRemaining = 0,
+  adCooldownSec = 0,
+  adBusy = false,
+  onWatchRewardedAd,
+  sessionReady = false,
+  isTelegram = false,
+  onRequestAuth,
 }) => {
   const en = state.lang === 'en';
   const [goalImgFailed, setGoalImgFailed] = useState(false);
@@ -56,6 +74,13 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   const [starterDismissed, setStarterDismissed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cryptobomzh_starter_checklist_dismissed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [guestNudgeDismissed, setGuestNudgeDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cb_guest_cloud_nudge_dismissed_v1') === '1';
     } catch {
       return false;
     }
@@ -357,6 +382,89 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         onNavigate={onNavigateRoadmap}
         onOpenRoadmap={onOpenRoadmap}
       />
+
+      {/* Dynamic Rewarded Ad Bonus Strip (+3⭐ · +10⚡ · +10🧠) */}
+      {showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0 && (
+        <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-[#0c101b] to-sky-500/15 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-extrabold text-amber-100 truncate">
+              {en ? 'Free Refill Video' : 'Бесплатный бонус за видео'}
+            </div>
+            <div className="flex items-center gap-2 text-[10.5px] font-mono-num font-bold mt-0.5 flex-wrap">
+              <span className="inline-flex items-center gap-0.5 text-amber-300">
+                <StarHudIcon className="w-3 h-3 shrink-0" />+3
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                <EnergyIcon className="w-3 h-3 shrink-0" />+10
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-sky-300">
+                <MentalIcon className="w-3 h-3 shrink-0" />+10
+              </span>
+              <span className="text-[10px] text-slate-400 font-normal">
+                ({adsRemaining} {en ? 'left' : 'ост.'})
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={adBusy}
+            onClick={onWatchRewardedAd}
+            className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+          >
+            <Play className="w-3 h-3 fill-current shrink-0" />
+            <span>{en ? 'Watch' : 'Видео'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Soft Dismissible Guest Cloud-Save Nudge */}
+      {!sessionReady &&
+        !isTelegram &&
+        !guestNudgeDismissed &&
+        onRequestAuth &&
+        (state.day >= 2 || state.stats.tradesCount >= 2) && (
+          <div className="rounded-xl bg-[#0c1120] border border-sky-500/35 px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
+                <Cloud className="w-3.5 h-3.5 text-sky-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-extrabold text-white truncate">
+                  {en ? 'Save your progress in the cloud' : 'Сохрани прогресс в облаке'}
+                </div>
+                <div className="text-[10px] text-slate-400 truncate">
+                  {en
+                    ? 'Unlock sync, Clans, P2P & Top-50'
+                    : 'Откроются Кланы, P2P и Топ-50'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onRequestAuth}
+                className="min-h-[32px] px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
+              >
+                {en ? 'Sign In' : 'Войти'}
+              </button>
+              <button
+                type="button"
+                aria-label={en ? 'Dismiss' : 'Скрыть'}
+                onClick={() => {
+                  setGuestNudgeDismissed(true);
+                  try {
+                    localStorage.setItem('cb_guest_cloud_nudge_dismissed_v1', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Visual Next Goal + Social Ladder */}
       <div

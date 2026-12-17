@@ -191,8 +191,8 @@ export const BALANCE = {
     courier: { timeCostSec: 40, focusCost: 13, stressGain: 5, payout: 30 } as SideJobBalance,
     barista: { timeCostSec: 60, focusCost: 18, stressGain: 8, payout: 46 } as SideJobBalance,
     promo: { timeCostSec: 85, focusCost: 24, stressGain: 11, payout: 64 } as SideJobBalance,
-    loader: { timeCostSec: 115, focusCost: 30, stressGain: 15, payout: 90 } as SideJobBalance,
-    qa_test: { timeCostSec: 150, focusCost: 36, stressGain: 19, payout: 122 } as SideJobBalance,
+    loader: { timeCostSec: 115, focusCost: 30, stressGain: 15, payout: 108 } as SideJobBalance,
+    qa_test: { timeCostSec: 150, focusCost: 36, stressGain: 19, payout: 152 } as SideJobBalance,
   },
   listing: {
     roundDurationMs: 150_000,
@@ -249,6 +249,20 @@ export interface PassiveRecoveryRates {
   stressReliefAmount?: number;
 }
 
+/**
+ * Energy & calm drain every 20s while a futures position is open,
+ * scaled by chosen leverage so conservative x2/x5 swings drain gently
+ * while x25/x50 degen plays demand active attention.
+ */
+export function getFuturesDrainByLeverage(leverage?: number): { focus: number; stress: number } {
+  const lev = Math.max(1, Number(leverage) || 10);
+  if (lev <= 2) return { focus: 3, stress: 2 };
+  if (lev <= 5) return { focus: 4, stress: 3 };
+  if (lev <= 10) return { focus: 5, stress: 4 };
+  if (lev <= 25) return { focus: 7, stress: 5 };
+  return { focus: 9, stress: 7 };
+}
+
 export function stepPassiveFocusStress(
   focus: number,
   stress: number,
@@ -256,7 +270,8 @@ export function stepPassiveFocusStress(
   prevTimers: PassiveTimers,
   maxFocus = 100,
   maxStress = 100,
-  rates?: PassiveRecoveryRates
+  rates?: PassiveRecoveryRates,
+  futuresLeverage?: number
 ): PassiveTickResult {
   const cfg = BALANCE.passive;
   const focusRegenIntervalSec = Math.max(60, Math.min(300, Math.round(rates?.focusRegenSec ?? cfg.focusRegenSec)));
@@ -270,14 +285,18 @@ export function stepPassiveFocusStress(
   let nextStress = Math.max(0, Math.min(stressCap, Math.round(stress)));
   let changed = false;
 
-  // Open futures drain: -7⚡ focus & -5🧠 calm every 20s
+  // Open futures drain every 20s, scaled by leverage (x2 -> -3/-2 up to x50 -> -9/-7)
   let futuresDrainSec = 0;
   if (hasFuturesPos) {
     futuresDrainSec = prevTimers.futuresDrainSec + 1;
     if (futuresDrainSec >= cfg.futuresDrainSec) {
       futuresDrainSec = 0;
-      const drainedFocus = Math.max(0, Math.round(nextFocus - cfg.futuresDrainFocus));
-      const drainedStress = Math.max(0, Math.round(nextStress - cfg.futuresDrainStress));
+      const drain =
+        typeof futuresLeverage === 'number' && Number.isFinite(futuresLeverage)
+          ? getFuturesDrainByLeverage(futuresLeverage)
+          : { focus: cfg.futuresDrainFocus, stress: cfg.futuresDrainStress };
+      const drainedFocus = Math.max(0, Math.round(nextFocus - drain.focus));
+      const drainedStress = Math.max(0, Math.round(nextStress - drain.stress));
       if (drainedFocus !== nextFocus || drainedStress !== nextStress) changed = true;
       nextFocus = drainedFocus;
       nextStress = drainedStress;
@@ -429,4 +448,24 @@ export const DAILY_QUEST_HOUSING_MULT: Record<string, number> = {
 export function getDailyQuestHousingMult(housingId?: string): number {
   if (!housingId) return 1;
   return DAILY_QUEST_HOUSING_MULT[housingId] ?? 1;
+}
+
+/**
+ * Scales max stake caps for Options, Launchpad Listings, and Copy Trading
+ * by housing tier so late-game players can deploy meaningful capital.
+ */
+export const HOUSING_STAKE_CAP_MULT: Record<string, number> = {
+  home_box: 1.0,
+  home_basement: 1.25,
+  home_dorm: 1.5,
+  home_pod: 2.0,
+  home_studio: 2.75,
+  home_loft: 4.0,
+  home_villa: 5.5,
+  home_penthouse: 8.0,
+};
+
+export function getHousingStakeCapMult(housingId?: string): number {
+  if (!housingId) return 1;
+  return HOUSING_STAKE_CAP_MULT[housingId] ?? 1;
 }

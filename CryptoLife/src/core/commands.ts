@@ -121,6 +121,38 @@ import {
   normalizeCopyStyle,
   normalizeFavCoins,
 } from './copytrade';
+import {
+  getTradingChallengeProgress,
+  getTradingChallengeReward,
+  getTradingChallengeWindow,
+} from './tradingChallenge';
+
+function updateTradingChallengeOnTrade(
+  challenge: GameState['tradingChallenge'],
+  coinId: CoinId,
+  nextNetWorth: number,
+  nowMs: number,
+  incrementTrade: boolean
+): GameState['tradingChallenge'] {
+  if (!challenge || challenge.claimed) return challenge;
+  const win = getTradingChallengeWindow(nowMs);
+  if (challenge.slotId !== win.slotId) return challenge;
+  const baseNw = Math.max(50, Number(challenge.startNetWorth) || 100);
+  const liveRoi = Number((((nextNetWorth - baseNw) / baseNw) * 100).toFixed(2));
+  const bestRoiPct = Math.max(Number(challenge.bestRoiPct) || 0, liveRoi);
+  const tradesOnCoin =
+    incrementTrade && challenge.coinId === coinId
+      ? (challenge.tradesOnCoin || 0) + 1
+      : challenge.tradesOnCoin || 0;
+  if (bestRoiPct === challenge.bestRoiPct && tradesOnCoin === challenge.tradesOnCoin) {
+    return challenge;
+  }
+  return {
+    ...challenge,
+    tradesOnCoin,
+    bestRoiPct,
+  };
+}
 
 export type GameCommand =
   | { type: 'analyzeNews' }
@@ -145,6 +177,9 @@ export type GameCommand =
   | { type: 'buyRiskyP2P'; offerId: string; amountUsd: number }
   | { type: 'resolveStreetEvent'; choice: 'a' | 'b' }
   | { type: 'spotTrade'; side: SpotSide; qty: number; nowMs: number }
+  | { type: 'setSpotProtection'; coinId: CoinId; tpPct: number | null; slPct: number | null; trailingPct: number | null; nowMs?: number }
+  | { type: 'startTradingChallenge'; nowMs?: number }
+  | { type: 'claimTradingChallenge'; nowMs?: number }
   | { type: 'createLimitOrder'; side: SpotSide; qty: number; targetPrice: number; nowMs: number }
   | { type: 'cancelLimitOrder'; orderId: string }
   | { type: 'setLeverage'; leverage: number }
@@ -850,7 +885,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             : `${reward.boostHours}h boost`
         );
       }
-      const hasVaultStored = dep.storedEnergy > 0 || dep.storedStress > 0 || dep.storedTickets > 0;
+      if (reward.liquidationShields && reward.liquidationShields > 0) {
+        partsRu.push(`🛡️ +${reward.liquidationShields} щит`);
+        partsEn.push(`🛡️ +${reward.liquidationShields} shield`);
+      }
+      const hasVaultStored =
+        dep.storedEnergy > 0 || dep.storedStress > 0 || dep.storedTickets > 0 || dep.storedShields > 0;
       return {
         ok: true,
         sfx: 'reward',
@@ -893,10 +933,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       let overflowStressTotal = 0;
       let totalStoredTickets = 0;
       let totalBoostHours = 0;
+      let totalShields = 0;
       let claimedCount = 0;
       let hasDirectBoost = false;
 
-      const applyReward = (reward: { cash?: number; focus?: number; stress?: number; boostId?: keyof typeof nextBoosts; boostHours?: number }) => {
+      const applyReward = (reward: {
+        cash?: number;
+        focus?: number;
+        stress?: number;
+        boostId?: keyof typeof nextBoosts;
+        boostHours?: number;
+        liquidationShields?: number;
+      }) => {
         totalCash += reward.cash ?? 0;
         totalFocus += reward.focus ?? 0;
         totalStress += reward.stress ?? 0;
@@ -905,6 +953,7 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         overflowEnergyTotal += dep.overflowEnergy;
         overflowStressTotal += dep.overflowStress;
         totalStoredTickets += dep.storedTickets;
+        totalShields += dep.storedShields;
         if (reward.boostId && reward.boostHours) {
           totalBoostHours += reward.boostHours;
           if (dep.overflowBoostHours > 0) {
@@ -967,8 +1016,12 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             : `+${totalBoostHours}h boosts`
         );
       }
+      if (totalShields > 0) {
+        partsRu.push(`🛡️ +${totalShields} щит`);
+        partsEn.push(`🛡️ +${totalShields} shield`);
+      }
 
-      const savedToVault = totalFocus > 0 || totalStress < 0 || totalStoredTickets > 0;
+      const savedToVault = totalFocus > 0 || totalStress < 0 || totalStoredTickets > 0 || totalShields > 0;
       return {
         ok: true,
         sfx: 'reward',
@@ -1188,17 +1241,27 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
           (m.isBurnout ? 2 : m.isDrained ? 1 : m.isTired ? 1 : 0);
         const buyStress = Math.max(1, Math.round(rawBuyStress * getShopBonuses(state, cmd.nowMs).stressMult));
         const qtyText = `${formatCoinQty(boughtQty, coin.id)} ${coin.name}`;
+        const nextBalanceBuy = round2(state.balance - cappedSpend);
+        const nextHoldingsBuy = { ...state.holdings, [coin.id]: Number((prevQty + boughtQty).toFixed(6)) };
+        const nextNwBuy = getNetWorth({ ...state, balance: nextBalanceBuy, holdings: nextHoldingsBuy }, ctx.coins);
         return {
           ok: true,
           sfx: 'trade',
           msg: { ru: `${I18N.ru.p2pBuy} ${qtyText}`, en: `${I18N.en.p2pBuy} ${qtyText}` },
           state: {
             ...state,
-            balance: round2(state.balance - cappedSpend),
+            balance: nextBalanceBuy,
             focus: Math.max(0, state.focus - focusCost),
             lastSpotTradeAtMs: cmd.nowMs,
-            holdings: { ...state.holdings, [coin.id]: Number((prevQty + boughtQty).toFixed(6)) },
+            holdings: nextHoldingsBuy,
             avgEntryPrices: { ...state.avgEntryPrices, [coin.id]: nextAvg },
+            tradingChallenge: updateTradingChallengeOnTrade(
+              state.tradingChallenge,
+              coin.id,
+              nextNwBuy,
+              cmd.nowMs,
+              countsAsTrade
+            ),
             unlockedCosmetics: nextUnlocked,
             tradeHistory: [
               {
@@ -1243,7 +1306,14 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const realizedPnl = round2(proceeds - sellQty * avgCost);
       const remQty = Math.max(0, Number((owned - sellQty).toFixed(6)));
       const nextAvg = { ...state.avgEntryPrices };
-      if (remQty <= 0) delete nextAvg[coin.id];
+      const nextProtections = { ...(state.spotProtections || {}) };
+      if (remQty <= 0) {
+        delete nextAvg[coin.id];
+        delete nextProtections[coin.id];
+      }
+      const nextBalanceSell = round2(state.balance + proceeds);
+      const nextHoldingsSell = { ...state.holdings, [coin.id]: remQty };
+      const nextNwSell = getNetWorth({ ...state, balance: nextBalanceSell, holdings: nextHoldingsSell }, ctx.coins);
       const tInfo = getTournamentBonusMult(state, 'spot', coin.id, cmd.nowMs);
       const nextUnlocked = [...state.unlockedCosmetics];
       if (countsAsTrade && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
@@ -1257,10 +1327,18 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         msg: { ru: `${I18N.ru.p2pSell} ${qtyText}`, en: `${I18N.en.p2pSell} ${qtyText}` },
         state: {
           ...state,
-          holdings: { ...state.holdings, [coin.id]: remQty },
+          holdings: nextHoldingsSell,
           avgEntryPrices: nextAvg,
-          balance: round2(state.balance + proceeds),
+          spotProtections: nextProtections,
+          balance: nextBalanceSell,
           lastSpotTradeAtMs: cmd.nowMs,
+          tradingChallenge: updateTradingChallengeOnTrade(
+            state.tradingChallenge,
+            coin.id,
+            nextNwSell,
+            cmd.nowMs,
+            countsAsTrade
+          ),
           unlockedCosmetics: nextUnlocked,
           dailyTournamentPnl: round2(state.dailyTournamentPnl + realizedPnl * tInfo.mult),
           seasonBonusPoints: Math.max(
@@ -1505,6 +1583,17 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const coin = ctx.coins.find((c) => c.id === state.selectedCoin) || ctx.coins[0];
       const addedStress = m.getFuturesOpenStress(lev);
       const label = `${cmd.side === 'long' ? 'LONG' : 'SHORT'} ${coin.name} x${lev}`;
+      const nextFutBalance = round2(state.balance - margin);
+      const nextFutPos = {
+        coinId: coin.id,
+        side: cmd.side,
+        entryPrice: coin.price,
+        margin,
+        leverage: lev,
+        tpPct: cmd.tpPct,
+        slPct: cmd.slPct,
+      };
+      const nextNwFut = getNetWorth({ ...state, balance: nextFutBalance, futuresPos: nextFutPos }, ctx.coins);
       return {
         ok: true,
         sfx: 'trade',
@@ -1512,18 +1601,17 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           leverage: lev,
-          balance: round2(state.balance - margin),
+          balance: nextFutBalance,
           stress: clampStress(state, state.stress - addedStress),
           focus: Math.max(0, state.focus - focusCost),
-          futuresPos: {
-            coinId: coin.id,
-            side: cmd.side,
-            entryPrice: coin.price,
-            margin,
-            leverage: lev,
-            tpPct: cmd.tpPct,
-            slPct: cmd.slPct,
-          },
+          futuresPos: nextFutPos,
+          tradingChallenge: updateTradingChallengeOnTrade(
+            state.tradingChallenge,
+            coin.id,
+            nextNwFut,
+            Date.now(),
+            true
+          ),
           stats: {
             ...state.stats,
             futuresOpened: state.stats.futuresOpened + 1,
@@ -1630,14 +1718,23 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       const nextUnlocked = [...state.unlockedCosmetics];
       if (meaningfulMove && tInfo.whaleHit && !nextUnlocked.includes('cos_whale')) nextUnlocked.push('cos_whale');
       const pnlMsg = `PnL: ${pnl >= 0 ? '+' : ''}${formatUsd(pnl)}`;
+      const nextCloseBal = round2(state.balance + Math.max(0, pos.margin + pnl));
+      const nextCloseNw = getNetWorth({ ...state, balance: nextCloseBal, futuresPos: null }, ctx.coins);
       return {
         ok: true,
         sfx: pnl >= 0 ? 'win' : 'loss',
         msg: { ru: pnlMsg, en: pnlMsg },
         state: {
           ...state,
-          balance: round2(state.balance + Math.max(0, pos.margin + pnl)),
+          balance: nextCloseBal,
           futuresPos: null,
+          tradingChallenge: updateTradingChallengeOnTrade(
+            state.tradingChallenge,
+            pos.coinId,
+            nextCloseNw,
+            cmd.nowMs,
+            meaningfulMove
+          ),
           stress: clampStress(state, state.stress + calmDelta),
           unlockedCosmetics: nextUnlocked,
           dailyTournamentPnl: round2(state.dailyTournamentPnl + pnl * tInfo.mult),
@@ -2927,11 +3024,11 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         return fail(state, 'noMoney', noMoneyMsg);
       }
       const nw = getNetWorth(state, ctx.coins);
-      const maxAllowed = getListingMaxStake(state.balance, nw);
+      const maxAllowed = getListingMaxStake(state.balance, nw, state.housingId);
       if (rawStake > maxAllowed) {
         return fail(state, 'limit', {
-          ru: `Лимит аллокации на раунд: $${maxAllowed.toFixed(0)} (до 35% капитала, макс. $${BALANCE.listing.maxStakeCap})`,
-          en: `Round cap is $${maxAllowed.toFixed(0)} (up to 35% net worth, max $${BALANCE.listing.maxStakeCap})`,
+          ru: `Лимит аллокации на раунд: $${maxAllowed.toFixed(0)} (улучши жильё для роста лимита)`,
+          en: `Round cap is $${maxAllowed.toFixed(0)} (upgrade housing to raise cap)`,
         });
       }
       const m = getStatusModifiers(state);
@@ -3121,11 +3218,11 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
       }
 
       const nw = getNetWorth(state, ctx.coins);
-      const hardCap = getOptionHardCap(nw);
+      const hardCap = getOptionHardCap(nw, state.housingId);
       if (rawStake > hardCap) {
         return fail(state, 'limit', {
-          ru: `Лимит опциона: $${hardCap} (до 25% капитала, макс. $${BALANCE.options.maxStakeCap})`,
-          en: `Option cap: $${hardCap} (up to 25% net worth, max $${BALANCE.options.maxStakeCap})`,
+          ru: `Лимит опциона: $${hardCap} (до 25% капитала, растёт с жильём)`,
+          en: `Option cap: $${hardCap} (up to 25% net worth, scales with housing)`,
         });
       }
 
@@ -3288,11 +3385,11 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
 
       const nowMs = Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
       const nw = getNetWorth(state, ctx.coins);
-      const hardCap = getCopyHardCap(nw);
+      const hardCap = getCopyHardCap(nw, state.housingId);
       if (rawStake > hardCap) {
         return fail(state, 'limit', {
-          ru: `Лимит копитрейда: $${hardCap} (до 40% капитала, макс. $${BALANCE.copy.maxStakeCap})`,
-          en: `Copy cap: $${hardCap} (up to 40% net worth, max $${BALANCE.copy.maxStakeCap})`,
+          ru: `Лимит копитрейда: $${hardCap} (до 40% капитала, растёт с жильём)`,
+          en: `Copy cap: $${hardCap} (up to 40% net worth, scales with housing)`,
         });
       }
 
@@ -3487,6 +3584,172 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
             minigameStreakRewards: nextRewards,
             seasonMinigameGames: (state.stats.seasonMinigameGames || 0) + (isPvp ? 1 : 0),
             seasonMinigameWins: (state.stats.seasonMinigameWins || 0) + (isPvp && cmd.won ? 1 : 0),
+          },
+        },
+      };
+    }
+
+    case 'setSpotProtection': {
+      const coin = ctx.coins.find((c) => c.id === cmd.coinId);
+      if (!coin) return fail(state, 'invalid');
+      const hasAny = cmd.tpPct !== null || cmd.slPct !== null || cmd.trailingPct !== null;
+      if (!hasAny) {
+        const nextProt = { ...(state.spotProtections || {}) };
+        delete nextProt[coin.id];
+        return {
+          ok: true,
+          sfx: 'cancel',
+          msg: {
+            ru: `Авто-защита ${coin.name} отключена`,
+            en: `${coin.name} auto-protection cleared`,
+          },
+          state: {
+            ...state,
+            spotProtections: nextProt,
+          },
+        };
+      }
+      if (!state.upgrades.terminal_v3) {
+        return fail(state, 'locked', {
+          ru: 'Нужен апгрейд «Терминал v3» в Магазине для спот TP/SL и Трейлинг-стопа',
+          en: 'Unlock "Terminal v3" in Shop for Spot TP/SL & Trailing Stop',
+        });
+      }
+      const held = Number(state.holdings[coin.id] || 0);
+      if (held <= 0) {
+        return fail(state, 'invalid', {
+          ru: `Нет ${coin.name} на балансе для установки защиты`,
+          en: `No ${coin.name} held to protect`,
+        });
+      }
+      if (cmd.tpPct !== null && (!Number.isFinite(cmd.tpPct) || cmd.tpPct < 2 || cmd.tpPct > 500)) {
+        return fail(state, 'invalid', {
+          ru: 'Спот TP должен быть от 2% до 500%',
+          en: 'Spot TP must be between 2% and 500%',
+        });
+      }
+      if (cmd.slPct !== null && (!Number.isFinite(cmd.slPct) || cmd.slPct < 2 || cmd.slPct > 80)) {
+        return fail(state, 'invalid', {
+          ru: 'Спот SL должен быть от 2% до 80%',
+          en: 'Spot SL must be between 2% and 80%',
+        });
+      }
+      if (
+        cmd.trailingPct !== null &&
+        (!Number.isFinite(cmd.trailingPct) || cmd.trailingPct < 1.5 || cmd.trailingPct > 50)
+      ) {
+        return fail(state, 'invalid', {
+          ru: 'Трейлинг-стоп должен быть от 1.5% до 50%',
+          en: 'Trailing stop must be between 1.5% and 50%',
+        });
+      }
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const prevProt = state.spotProtections?.[coin.id];
+      const peakPrice = Math.max(coin.price, Number(prevProt?.peakPrice) || coin.price);
+      const nextProt = {
+        ...(state.spotProtections || {}),
+        [coin.id]: {
+          coinId: coin.id,
+          tpPct: cmd.tpPct,
+          slPct: cmd.slPct,
+          trailingPct: cmd.trailingPct,
+          peakPrice,
+          updatedAtMs: nowMs,
+        },
+      };
+      return {
+        ok: true,
+        sfx: 'toggle',
+        msg: {
+          ru: `🛡️ Защита ${coin.name} активна${cmd.trailingPct ? ` (Трейлинг -${cmd.trailingPct}%)` : ''}`,
+          en: `🛡️ ${coin.name} protection active${cmd.trailingPct ? ` (Trailing -${cmd.trailingPct}%)` : ''}`,
+        },
+        state: {
+          ...state,
+          spotProtections: nextProt,
+        },
+      };
+    }
+
+    case 'startTradingChallenge': {
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const win = getTradingChallengeWindow(nowMs);
+      if (state.tradingChallenge && state.tradingChallenge.slotId === win.slotId) {
+        return fail(state, 'already', {
+          ru: 'Ты уже участвуешь в этом 15-мин спринте',
+          en: 'Already joined this 15-min sprint',
+        });
+      }
+      const nw = getNetWorth(state, ctx.coins);
+      return {
+        ok: true,
+        sfx: 'trade',
+        msg: {
+          ru: `⚡ Спринт 15м запущен! Торгуй ${win.coinId} и сделай +${win.targetRoiPct}% ROI`,
+          en: `⚡ 15m Sprint started! Trade ${win.coinId} and reach +${win.targetRoiPct}% ROI`,
+        },
+        state: {
+          ...state,
+          selectedCoin: win.coinId,
+          tradingChallenge: {
+            slotId: win.slotId,
+            coinId: win.coinId,
+            targetRoiPct: win.targetRoiPct,
+            startNetWorth: Math.max(50, round2(nw)),
+            bestRoiPct: 0,
+            tradesOnCoin: 0,
+            startedAtMs: nowMs,
+            claimed: false,
+          },
+        },
+      };
+    }
+
+    case 'claimTradingChallenge': {
+      const nowMs = typeof cmd.nowMs === 'number' && Number.isFinite(cmd.nowMs) ? cmd.nowMs : Date.now();
+      const nw = getNetWorth(state, ctx.coins);
+      const progress = getTradingChallengeProgress(state.tradingChallenge, nw, nowMs);
+      if (!progress.isJoined || !state.tradingChallenge) {
+        return fail(state, 'invalid', {
+          ru: 'Сначала начни текущий 15-минутный спринт',
+          en: 'Join the current 15-min sprint first',
+        });
+      }
+      if (progress.claimed) {
+        return fail(state, 'already', {
+          ru: 'Награда за этот спринт уже получена',
+          en: 'Sprint reward already claimed',
+        });
+      }
+      if (!progress.canClaim) {
+        return fail(state, 'locked', {
+          ru: `Нужно 1+ сделку по ${state.tradingChallenge.coinId} и ROI ≥ +${state.tradingChallenge.targetRoiPct}%`,
+          en: `Need 1+ trade on ${state.tradingChallenge.coinId} & ROI ≥ +${state.tradingChallenge.targetRoiPct}%`,
+        });
+      }
+      const reward = getTradingChallengeReward(state.housingId);
+      const dep = depositRewardToBoostVault(
+        state.boostVault,
+        { focus: reward.vaultEnergy, liquidationShields: reward.liquidationShields },
+        nowMs
+      );
+      return {
+        ok: true,
+        sfx: 'win',
+        msg: {
+          ru: `🏆 Спринт закрыт! +$${reward.cash} · +${reward.vaultEnergy}⚡ · 🛡️ +${reward.liquidationShields} щит · +${reward.seasonPts} оч.`,
+          en: `🏆 Sprint cleared! +$${reward.cash} · +${reward.vaultEnergy}⚡ · 🛡️ +${reward.liquidationShields} shield · +${reward.seasonPts} pts`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance + reward.cash),
+          focus: dep.overflowEnergy > 0 ? clampFocus(state, state.focus + dep.overflowEnergy) : state.focus,
+          boostVault: dep.vault,
+          seasonBonusPoints: state.seasonBonusPoints + reward.seasonPts,
+          tradingChallenge: {
+            ...state.tradingChallenge,
+            bestRoiPct: Math.max(state.tradingChallenge.bestRoiPct, progress.effectiveRoiPct),
+            claimed: true,
           },
         },
       };

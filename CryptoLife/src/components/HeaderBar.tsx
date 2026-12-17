@@ -65,7 +65,7 @@ function formatCompactClock(sec: number): string {
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
-export const HeaderBar: React.FC<HeaderBarProps> = ({
+const HeaderBarInner: React.FC<HeaderBarProps> = ({
   state,
   coins,
   playerName,
@@ -979,3 +979,55 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     </>
   );
 };
+
+export const HeaderBar = React.memo(HeaderBarInner, (prev, next) => {
+  if (
+    prev.playerName !== next.playerName ||
+    prev.tgActive !== next.tgActive ||
+    prev.forceExpanded !== next.forceExpanded ||
+    prev.hiddenOnMobile !== next.hiddenOnMobile ||
+    prev.unreadDmCount !== next.unreadDmCount ||
+    prev.starsBalance !== next.starsBalance ||
+    prev.focusRegenSecLeft !== next.focusRegenSecLeft ||
+    prev.stressReliefSecLeft !== next.stressReliefSecLeft ||
+    prev.futuresDrainSecLeft !== next.futuresDrainSecLeft
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  if (
+    a.lang !== b.lang ||
+    a.activeTab !== b.activeTab ||
+    a.marketTradeTab !== b.marketTradeTab ||
+    a.citySubtab !== b.citySubtab ||
+    a.socialSubtab !== b.socialSubtab ||
+    a.day !== b.day ||
+    a.daySecLeft !== b.daySecLeft ||
+    a.sleepSecLeft !== b.sleepSecLeft ||
+    a.sleptToday !== b.sleptToday ||
+    Boolean(a.activeSideJob) !== Boolean(b.activeSideJob) ||
+    Boolean(a.futuresPos) !== Boolean(b.futuresPos) ||
+    Math.round(a.focus) !== Math.round(b.focus) ||
+    Math.round(a.stress) !== Math.round(b.stress) ||
+    a.balance !== b.balance ||
+    a.debt !== b.debt ||
+    a.rentDaysLeft !== b.rentDaysLeft ||
+    a.housingId !== b.housingId ||
+    a.avatar !== b.avatar ||
+    a.equippedCosmeticId !== b.equippedCosmeticId ||
+    a.tutorialDone !== b.tutorialDone ||
+    a.unreadChat !== b.unreadChat ||
+    a.unreadClanChat !== b.unreadClanChat ||
+    a.boostVault !== b.boostVault ||
+    a.donate !== b.donate ||
+    a.customSyndicate !== b.customSyndicate ||
+    a.syndicateId !== b.syndicateId ||
+    a.upgrades !== b.upgrades
+  ) {
+    return false;
+  }
+  return (
+    formatUsd(getNetWorth(a, prev.coins)) === formatUsd(getNetWorth(b, next.coins))
+  );
+});

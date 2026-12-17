@@ -50,6 +50,7 @@ export interface OfflineRecoveryReport {
   stressAfter: number;
   maxStress: number;
   savedNetWorth: number;
+  savedCoinPrices?: Partial<Record<CoinId, number>>;
 }
 
 function fnv1aHash(input: string, seed: number): string {
@@ -286,6 +287,54 @@ export function hydrateState(
     holdings: safeHoldings,
     avgEntryPrices: safeAvgEntryPrices,
     spotLimitOrders: Array.isArray(parsed.state.spotLimitOrders) ? parsed.state.spotLimitOrders : [],
+    spotProtections: (() => {
+      const raw = parsed.state.spotProtections;
+      const out: Partial<Record<CoinId, import('../types/game').SpotProtectionOrder>> = {};
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        for (const [k, v] of Object.entries(raw)) {
+          if (!validCoinIds.has(k as CoinId) || !v || typeof v !== 'object') continue;
+          const ord = v as Partial<import('../types/game').SpotProtectionOrder>;
+          const tpPct =
+            ord.tpPct !== null && ord.tpPct !== undefined && Number.isFinite(Number(ord.tpPct)) && Number(ord.tpPct) >= 1 && Number(ord.tpPct) <= 500
+              ? Number(ord.tpPct)
+              : null;
+          const slPct =
+            ord.slPct !== null && ord.slPct !== undefined && Number.isFinite(Number(ord.slPct)) && Number(ord.slPct) >= 1 && Number(ord.slPct) <= 90
+              ? Number(ord.slPct)
+              : null;
+          const trailingPct =
+            ord.trailingPct !== null && ord.trailingPct !== undefined && Number.isFinite(Number(ord.trailingPct)) && Number(ord.trailingPct) >= 1 && Number(ord.trailingPct) <= 50
+              ? Number(ord.trailingPct)
+              : null;
+          if (tpPct === null && slPct === null && trailingPct === null) continue;
+          out[k as CoinId] = {
+            tpPct,
+            slPct,
+            trailingPct,
+            peakPrice: Number.isFinite(Number(ord.peakPrice)) && Number(ord.peakPrice) > 0 ? Number(ord.peakPrice) : 0,
+            createdAtMs: Number.isFinite(Number(ord.createdAtMs)) && Number(ord.createdAtMs) > 0 ? Number(ord.createdAtMs) : nowMs,
+          };
+        }
+      }
+      return out;
+    })(),
+    tradingChallenge: (() => {
+      const raw = parsed.state.tradingChallenge;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      if (!validCoinIds.has(raw.coinId) || !Number.isFinite(Number(raw.slotId)) || Number(raw.slotId) <= 0) {
+        return null;
+      }
+      return {
+        slotId: Math.floor(Number(raw.slotId)),
+        coinId: raw.coinId,
+        startedAtMs: Number.isFinite(Number(raw.startedAtMs)) ? Number(raw.startedAtMs) : nowMs,
+        startNetWorth: Math.max(10, Number(raw.startNetWorth) || 100),
+        targetRoiPct: Math.max(0.5, Math.min(25, Number(raw.targetRoiPct) || 2)),
+        tradesOnCoin: Math.max(0, Math.floor(Number(raw.tradesOnCoin) || 0)),
+        bestRoiPct: Number.isFinite(Number(raw.bestRoiPct)) ? Number(raw.bestRoiPct) : 0,
+        claimed: Boolean(raw.claimed),
+      };
+    })(),
     tradeHistory: Array.isArray(parsed.state.tradeHistory) ? parsed.state.tradeHistory : [],
     upgrades: { ...baseState.upgrades, ...(parsed.state.upgrades || {}) },
     musicEnabled:
@@ -828,6 +877,11 @@ export function hydrateState(
     merged.balance > 150 ||
     merged.housingId !== 'home_box';
 
+  const savedCoinPrices: Partial<Record<CoinId, number>> = {};
+  for (const c of mergedCoins) {
+    savedCoinPrices[c.id] = c.price;
+  }
+
   const offlineReport: OfflineRecoveryReport | undefined =
     offlineSecTotal >= 45 * 60 && hasRealProgress
       ? {
@@ -839,6 +893,7 @@ export function hydrateState(
           stressAfter: merged.stress,
           maxStress,
           savedNetWorth: getNetWorth(merged, mergedCoins),
+          savedCoinPrices,
         }
       : undefined;
 

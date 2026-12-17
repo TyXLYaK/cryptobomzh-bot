@@ -1,17 +1,18 @@
 import type { ActiveOptionPos, CoinId, OptionDurationSec } from '../types/game';
 import { getWhaleWaveState } from '../utils/gameEngine';
-import { BALANCE } from './balance';
+import { BALANCE, getHousingStakeCapMult } from './balance';
 
-export function getOptionHardCap(netWorth: number): number {
+export function getOptionHardCap(netWorth: number, housingId?: string): number {
+  const scaledCap = Math.round(BALANCE.options.maxStakeCap * getHousingStakeCapMult(housingId));
   const byNetWorth = Math.max(
     20,
     Math.floor(Math.max(0, Number(netWorth) || 0) * BALANCE.options.maxNetWorthShare)
   );
-  return Math.min(BALANCE.options.maxStakeCap, byNetWorth);
+  return Math.min(scaledCap, byNetWorth);
 }
 
-export function getOptionMaxStake(balance: number, netWorth: number): number {
-  const cap = getOptionHardCap(netWorth);
+export function getOptionMaxStake(balance: number, netWorth: number, housingId?: string): number {
+  const cap = getOptionHardCap(netWorth, housingId);
   return Math.max(0, Number(Math.min(cap, Math.max(0, Number(balance) || 0)).toFixed(2)));
 }
 

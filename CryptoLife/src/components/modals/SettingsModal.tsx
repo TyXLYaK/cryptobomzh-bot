@@ -269,7 +269,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const regionSummary = `${state.lang.toUpperCase()}${
     serverRegion
-      ? ` · ${serverRegion === 'ru' ? (en ? 'Moscow' : 'Москва') : 'EU/US'}`
+      ? ` · ${serverRegion === 'ru' ? (en ? 'CIS/Russia' : 'СНГ/Россия') : 'EU/US'}`
       : ''
   }`;
 

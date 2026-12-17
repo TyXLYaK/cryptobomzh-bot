@@ -38,6 +38,7 @@
 
 :root {
   --tg-viewport-height: 100vh;
+  --tg-viewport-height: 100dvh;
 }
 
 * {
@@ -53,7 +54,8 @@ body {
   color: #f1f5f9;
   overflow-x: clip;
   overflow-anchor: none;
-  min-height: var(--tg-viewport-height, 100vh);
+  overscroll-behavior-y: contain;
+  min-height: var(--tg-viewport-height, 100dvh);
 }
 
 .font-mono-num {

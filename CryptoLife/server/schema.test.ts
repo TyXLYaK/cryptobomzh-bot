@@ -957,7 +957,8 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
   test('Migration 0022, Stars wallet, rewarded ads, promo codes, Google Play AAB & RuStore APK parity', async () => {
     expect(AD_REWARD_CONFIG.maxPerUtcDay).toBe(5);
     expect(AD_REWARD_CONFIG.cooldownSec).toBe(60);
-    expect(AD_REWARD_CONFIG.rewardStars).toBe(5);
+    expect(AD_REWARD_CONFIG.rewardStars).toBe(3);
+    expect(AD_REWARD_CONFIG.rewardStress).toBe(10);
     expect(normalizePromoCode('  bomzh_2026 ')).toBe('BOMZH_2026');
     expect(isValidPromoCode('BOMZH_2026')).toBe(true);
     expect(isValidPromoCode('AB')).toBe(false);

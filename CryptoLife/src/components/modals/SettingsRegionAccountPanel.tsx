@@ -129,7 +129,7 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
                   }`}
                 >
                   <span>🇷🇺</span>
-                  <span>{en ? 'Moscow' : 'Москва'}</span>
+                  <span className="truncate">{en ? 'CIS/Russia' : 'СНГ/Россия'}</span>
                 </button>
                 <button
                   type="button"
@@ -159,8 +159,8 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
                 <div className="rounded-lg bg-sky-950/40 border border-sky-500/40 p-2 space-y-2">
                   <div className="text-[11px] text-sky-100 leading-snug">
                     {en
-                      ? 'Transfer your legacy Europe Telegram progress to Moscow (1-time)? Europe & Moscow stay separate afterwards.'
-                      : 'Перенести твой старый Telegram-прогресс с Европы на Москву (1 раз)? После переноса серверы останутся разными аккаунтами.'}
+                      ? 'Transfer your legacy Europe Telegram progress to CIS/Russia (1-time)? Europe & CIS/Russia stay separate afterwards.'
+                      : 'Перенести твой старый Telegram-прогресс с Европы на СНГ/Россия (1 раз)? После переноса серверы останутся разными аккаунтами.'}
                   </div>
                   {transferError && (
                     <div className="text-[11px] text-rose-300 font-semibold">
@@ -202,8 +202,8 @@ export const SettingsRegionAccountPanel: React.FC<SettingsRegionAccountPanelProp
                   <ArrowRightLeft className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                   <span>
                     {en
-                      ? 'Transfer legacy save EU → Moscow (1x)'
-                      : 'Перенести прогресс Европа → Москва (1 раз)'}
+                      ? 'Transfer legacy save EU → CIS/Russia (1x)'
+                      : 'Перенести прогресс Европа → СНГ/Россия (1 раз)'}
                   </span>
                 </button>
               ))}

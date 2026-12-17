@@ -188,7 +188,7 @@ export function hasExplicitServerRegionChoice(): boolean {
 
 export function getServerRegionLabel(region: ServerRegion, lang: 'ru' | 'en'): string {
   if (region === 'ru') {
-    return lang === 'en' ? 'Russia / CIS (Moscow)' : 'Россия / СНГ (Москва)';
+    return lang === 'en' ? 'CIS / Russia' : 'СНГ/Россия';
   }
   return lang === 'en' ? 'Europe / USA' : 'Европа / США';
 }

@@ -9,6 +9,7 @@ interface ActiveFuturesStripProps {
   pos: FuturesPosition;
   coins: Coin[];
   lang: Lang;
+  liquidationShields?: number;
   onOpenFutures: () => void;
   onCloseFutures: () => void;
   onBreakevenFutures?: () => void;
@@ -18,6 +19,7 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
   pos,
   coins,
   lang,
+  liquidationShields = 0,
   onOpenFutures,
   onCloseFutures,
   onBreakevenFutures,
@@ -129,6 +131,14 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
               <span className="px-1 py-0.2 rounded bg-indigo-500/20 border border-indigo-400/40 text-[10px] font-mono-num text-indigo-200 shrink-0">
                 x{pos.leverage}
               </span>
+              {liquidationShields > 0 && (
+                <span
+                  title={en ? 'Liquidation Shield armed (saves 50% margin)' : 'Щит ликвидации активен (спасёт 50% маржи)'}
+                  className="px-1 py-0.2 rounded bg-cyan-500/20 border border-cyan-400/40 text-[10px] font-mono-num text-cyan-200 shrink-0"
+                >
+                  🛡️×{liquidationShields}
+                </span>
+              )}
               {isDanger && (
                 <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-rose-300 animate-pulse shrink-0">
                   <AlertTriangle className="w-3 h-3" />

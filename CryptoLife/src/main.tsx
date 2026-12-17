@@ -104,6 +104,7 @@ async function loadAppWithRetry() {
 
 function registerWebServiceWorker() {
   try {
+    if (import.meta.env.DEV) return;
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
     const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
     if (w.Capacitor?.isNativePlatform?.() || looksLikeTelegramLaunch()) return;

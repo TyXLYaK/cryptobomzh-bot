@@ -7,7 +7,7 @@ import type {
   CopyTraderStyle,
 } from '../types/game';
 import type { LeaderRow } from '../utils/api';
-import { BALANCE } from './balance';
+import { BALANCE, getHousingStakeCapMult } from './balance';
 
 export interface CopyStyleParams {
   style: CopyTraderStyle;
@@ -142,18 +142,19 @@ export function getCopyStyleParams(style: CopyTraderStyle): CopyStyleParams {
   return COPY_STYLE_PARAMS[style] || COPY_STYLE_PARAMS.steady;
 }
 
-export function getCopyHardCap(netWorth: number): number {
+export function getCopyHardCap(netWorth: number, housingId?: string): number {
+  const scaledCap = Math.round(BALANCE.copy.maxStakeCap * getHousingStakeCapMult(housingId));
   const byNetWorth = Math.max(
     30,
     Math.floor(Math.max(0, Number(netWorth) || 0) * BALANCE.copy.maxNetWorthShare)
   );
-  return Math.min(BALANCE.copy.maxStakeCap, byNetWorth);
+  return Math.min(scaledCap, byNetWorth);
 }
 
-export function getCopyMaxStake(balance: number, netWorth: number): number {
+export function getCopyMaxStake(balance: number, netWorth: number, housingId?: string): number {
   return Math.max(
     0,
-    Number(Math.min(getCopyHardCap(netWorth), Math.max(0, Number(balance) || 0)).toFixed(2))
+    Number(Math.min(getCopyHardCap(netWorth, housingId), Math.max(0, Number(balance) || 0)).toFixed(2))
   );
 }
 

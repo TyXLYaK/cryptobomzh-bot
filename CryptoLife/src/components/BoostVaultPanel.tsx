@@ -274,6 +274,33 @@ export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Liquidation Shield Reserve */}
+        <div className="rounded-xl bg-[#070a12] border border-cyan-500/30 p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+                <span>🛡️</span>
+                <span className="truncate">
+                  {en ? 'Liquidation Shield' : 'Щит ликвидации'}
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                {en
+                  ? 'Auto-triggers on futures liquidation: saves 50% margin & softens stress. Earned in Pass & 15m Sprint.'
+                  : 'Срабатывает сам при ликвидации фьючерса: спасает 50% маржи и смягчает стресс. Даётся в Пропуске и Спринте 15м.'}
+              </div>
+            </div>
+            <div className="text-right font-mono-num shrink-0">
+              <span className="text-sm font-extrabold text-cyan-200">
+                {vault.liquidationShields ?? 0}
+              </span>
+              <span className="text-[11px] text-slate-500">
+                /{BOOST_VAULT_CAPS.liquidationShields}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Timed Boost & VIP Tickets */}

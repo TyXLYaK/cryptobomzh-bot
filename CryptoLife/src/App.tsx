@@ -1247,8 +1247,8 @@ export default function App() {
       playSfx('reward');
       notify(
         stateRef.current.lang === 'en'
-          ? 'Progress transferred to Moscow server!'
-          : 'Прогресс перенесён на сервер Москва!'
+          ? 'Progress transferred to CIS/Russia server!'
+          : 'Прогресс перенесён на сервер СНГ/Россия!'
       );
       return { ok: true };
     },
@@ -2034,6 +2034,9 @@ export default function App() {
     handleStopCopyTrade,
     handleAnalyzeNews,
     handleSpotTrade,
+    handleSetSpotProtection,
+    handleStartTradingChallenge,
+    handleClaimTradingChallenge,
     handleQuickFirstBuy,
     handleCreateLimitOrder,
     handleCancelLimitOrder,
@@ -2616,6 +2619,7 @@ export default function App() {
                 pos={state.futuresPos}
                 coins={coins}
                 lang={state.lang}
+                liquidationShields={state.boostVault?.liquidationShields ?? 0}
                 onOpenFutures={() => {
                   playSfx('nav');
                   setMoreMenuOpen(false);
@@ -2902,6 +2906,17 @@ export default function App() {
                       updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
                     }
                   }}
+                  showRewardedAdCta={social.sessionReady}
+                  adsRemaining={Math.max(0, dailyAdsLimit - dailyAdsUsed)}
+                  adCooldownSec={adCooldownSec}
+                  adBusy={adBusy}
+                  onWatchRewardedAd={handleWatchRewardedAd}
+                  sessionReady={social.sessionReady}
+                  isTelegram={telegram.isActive()}
+                  onRequestAuth={() => {
+                    setWebAuthMode('register');
+                    setWebAuthOpen(true);
+                  }}
                 />
               )}
 
@@ -3082,6 +3097,17 @@ export default function App() {
                       onCloseFutures={handleCloseFutures}
                       onSetLeverage={handleSetLeverage}
                       onSpotTrade={handleSpotTrade}
+                      onSetSpotProtection={handleSetSpotProtection}
+                      onStartTradingChallenge={handleStartTradingChallenge}
+                      onClaimTradingChallenge={handleClaimTradingChallenge}
+                      onOpenShopUpgrades={() => {
+                        playSfx('nav');
+                        setShopJumpRequest((prev) => ({
+                          category: 'upgrades',
+                          seq: (prev?.seq ?? 0) + 1,
+                        }));
+                        handleSwitchTab('city', 'shop');
+                      }}
                       onCreateLimitOrder={handleCreateLimitOrder}
                       onCancelLimitOrder={handleCancelLimitOrder}
                       onOpenOption={handleOpenOption}
@@ -3962,6 +3988,7 @@ export default function App() {
             open
             lang={state.lang}
             report={welcomeBackReport}
+            coins={coins}
             currentNetWorth={getNetWorth(state, coins)}
             streakReady={canClaimStreakToday(state)}
             readyRewardsCount={
@@ -3976,6 +4003,16 @@ export default function App() {
                   (state.weeklyStats?.[task.statKey] ?? 0) >= task.target
               ).length
             }
+            onOpenCoinChart={(cid) => {
+              playSfx('nav');
+              setWelcomeBackReport(null);
+              updateAndSave((s) => ({
+                ...s,
+                activeTab: 'market',
+                marketTradeTab: 'spot',
+                selectedCoin: cid,
+              }));
+            }}
             onClaimRewards={() => {
               playSfx('nav');
               setWelcomeBackReport(null);

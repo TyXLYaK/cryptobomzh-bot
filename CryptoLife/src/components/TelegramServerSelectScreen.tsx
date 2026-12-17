@@ -173,7 +173,7 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
           >
             <div className="space-y-1 min-w-0">
               <div className="text-sm font-extrabold text-white flex items-center gap-2">
-                <span>🇷🇺 Москва / СНГ</span>
+                <span>🇷🇺 {en ? 'CIS / Russia' : 'СНГ/Россия'}</span>
                 {probes.ru?.hasSave && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300">
                     {en ? 'Active' : 'Твой сейв'}
@@ -226,8 +226,8 @@ export const TelegramServerSelectScreen: React.FC<TelegramServerSelectScreenProp
 
           <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 px-3 py-2.5 text-[11px] text-slate-400 leading-relaxed">
             {en
-              ? 'Moscow and Europe are separate accounts. You can switch servers or transfer your progress once anytime in Settings.'
-              : 'Москва и Европа — разные аккаунты. В Настройках потом можно переключить сервер или 1 раз перенести прогресс.'}
+              ? 'CIS/Russia and Europe are separate accounts. You can switch servers or transfer your progress once anytime in Settings.'
+              : 'СНГ/Россия и Европа — разные аккаунты. В Настройках потом можно переключить сервер или 1 раз перенести прогресс.'}
           </div>
         </div>
       </div>

@@ -1,8 +1,9 @@
 export const AD_REWARD_CONFIG = {
   maxPerUtcDay: 5,
   cooldownSec: 60,
-  rewardStars: 5,
+  rewardStars: 3,
   rewardFocus: 10,
+  rewardStress: 10,
 } as const;
 
 export const PROMO_CODE_PATTERN = /^[A-Z0-9_-]{3,24}$/;

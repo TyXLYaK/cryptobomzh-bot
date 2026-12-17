@@ -47,6 +47,7 @@ export interface StarsWalletResponse {
   dailyAdsLimit: number;
   adRewardStars: number;
   adRewardFocus: number;
+  adRewardStress: number;
   cooldownRemainingSec: number;
   rubPaymentsEnabled: boolean;
   error?: string;
@@ -68,8 +69,9 @@ export async function fetchStarsWallet(): Promise<StarsWalletResponse | null> {
         starsBalance: Math.max(0, Number(data.starsBalance) || 0),
         dailyAdsUsed: Math.max(0, Number(data.dailyAdsUsed) || 0),
         dailyAdsLimit: Math.max(1, Number(data.dailyAdsLimit) || 5),
-        adRewardStars: Math.max(1, Number(data.adRewardStars) || 5),
+        adRewardStars: Math.max(1, Number(data.adRewardStars) || 3),
         adRewardFocus: Math.max(0, Number(data.adRewardFocus) || 10),
+        adRewardStress: Math.max(0, Number(data.adRewardStress) || 10),
         cooldownRemainingSec: Math.max(0, Number(data.cooldownRemainingSec) || 0),
         rubPaymentsEnabled: Boolean(data.rubPaymentsEnabled),
       };
@@ -112,6 +114,7 @@ export interface AdRewardResponse {
   ok: boolean;
   starsGranted?: number;
   focusGranted?: number;
+  stressGranted?: number;
   starsBalance?: number;
   dailyAdsUsed?: number;
   dailyAdsLimit?: number;

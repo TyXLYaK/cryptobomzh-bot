@@ -120,6 +120,12 @@ const RewardDetails: React.FC<RewardChipsProps> = memo(({ reward, cashStr, isPro
           <span>{getBoostLabel(reward.boostId, reward.boostHours, isEn)}</span>
         </div>
       )}
+      {typeof reward.liquidationShields === 'number' && reward.liquidationShields > 0 && (
+        <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold font-mono-num bg-cyan-500/15 border-cyan-400/40 text-cyan-200">
+          <span>🛡️</span>
+          <span>+{reward.liquidationShields} {isEn ? 'Shield' : 'Щит'}</span>
+        </div>
+      )}
     </div>
   );
 });

@@ -33,7 +33,9 @@ import { CoinPickerSheet } from './market/CoinPickerSheet';
 import { PriceAlertPopover } from './market/PriceAlertPopover';
 import { MarketTradeJournal } from './market/MarketTradeJournal';
 import { MarketGuideModal } from './market/MarketGuideModal';
-import { BALANCE, getNewsAnalysisCost } from '../core/balance';
+import { TradingChallengeBar } from './market/TradingChallengeBar';
+import { SpotProtectionBox } from './market/SpotProtectionBox';
+import { BALANCE, getFuturesDrainByLeverage, getNewsAnalysisCost } from '../core/balance';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
 import type { ChartTimeframe, CoinMarketStats } from '../core/marketFeed';
 import { getOptionHardCap, getOptionMaxStake, getOptionPayoutMult } from '../core/options';
@@ -118,6 +120,15 @@ interface MarketPanelProps {
   priceAlerts?: PriceAlert[];
   onAddPriceAlert?: (coinId: CoinId, targetPrice: number) => void;
   onRemovePriceAlert?: (alertId: string) => void;
+  onSetSpotProtection?: (
+    coinId: CoinId,
+    tpPct: number | null,
+    slPct: number | null,
+    trailingPct: number | null
+  ) => void;
+  onStartTradingChallenge?: () => void;
+  onClaimTradingChallenge?: () => void;
+  onOpenShopUpgrades?: () => void;
   playSfx?: (kind: SoundKind) => void;
 }
 
@@ -155,6 +166,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   priceAlerts = [],
   onAddPriceAlert,
   onRemovePriceAlert,
+  onSetSpotProtection,
+  onStartTradingChallenge,
+  onClaimTradingChallenge,
+  onOpenShopUpgrades,
   playSfx,
 }) => {
   const t = I18N[state.lang];
@@ -223,11 +238,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const [editPosTp, setEditPosTp] = useState('');
   const [editPosSl, setEditPosSl] = useState('');
   const [futMargin, setFutMargin] = useState<number>(() => Math.min(50, Math.max(0, state.balance)));
+  const [futMarginDraft, setFutMarginDraft] = useState<string | null>(null);
   const [tpInput, setTpInput] = useState('');
   const [slInput, setSlInput] = useState('');
   const [spotSide, setSpotSide] = useState<SpotSide>('buy');
   const [spotOrderMode, setSpotOrderMode] = useState<SpotOrderMode>('market');
   const [spotQty, setSpotQty] = useState<number>(0);
+  const [spotQtyDraft, setSpotQtyDraft] = useState<string | null>(null);
   const [spotClockMs, setSpotClockMs] = useState<number>(() => nowMs);
   const [confirm, setConfirm] = useState<null | { title: string; body: string; action: () => void }>(
     null
@@ -781,6 +798,18 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         )}
       </div>
+      )}
+
+      {/* 15-Minute Trading ROI Sprint Challenge */}
+      {!isRookieMarket && onStartTradingChallenge && onClaimTradingChallenge && (
+        <TradingChallengeBar
+          state={state}
+          netWorth={netWorth}
+          selectedCoin={activeCoin.id}
+          onSelectCoin={onSelectCoin}
+          onStartChallenge={onStartTradingChallenge}
+          onClaimChallenge={onClaimTradingChallenge}
+        />
       )}
 
       {/* Price Chart + Clickable Coin Selector + Compact Terminal */}
@@ -1729,12 +1758,18 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   $
                 </span>
                 <input
-                  type="number"
-                  min={minFutMargin}
-                  max={maxFutMargin}
-                  step={10}
-                  value={effectiveFutMargin}
-                  onChange={(e) => setFutMargin(Math.max(0, Number(e.target.value) || 0))}
+                  type="text"
+                  inputMode="decimal"
+                  value={futMarginDraft !== null ? futMarginDraft : String(effectiveFutMargin)}
+                  onFocus={() => setFutMarginDraft(String(effectiveFutMargin))}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(',', '.');
+                    if (raw === '' || /^\d*\.?\d*$/.test(raw)) {
+                      setFutMarginDraft(raw);
+                      setFutMargin(Math.max(0, Number(raw) || 0));
+                    }
+                  }}
+                  onBlur={() => setFutMarginDraft(null)}
                   aria-label={t.marginLabel}
                   className="w-full h-8 rounded-lg bg-[#070a12] border border-slate-700/90 pl-5 pr-1.5 text-xs font-bold text-white focus:outline-none focus:border-indigo-400 font-mono-num"
                 />
@@ -2091,6 +2126,25 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                           )}
                         </span>
                       </div>
+
+                      {(() => {
+                        const levDrain = getFuturesDrainByLeverage(state.leverage);
+                        const shieldsCount = state.boostVault?.liquidationShields ?? 0;
+                        return (
+                          <div className="flex items-center justify-between gap-2 text-[10px] pt-0.5 border-t border-slate-800/70">
+                            <span className="text-slate-400 truncate">
+                              {state.lang === 'en'
+                                ? `Hold drain x${state.leverage}: -${levDrain.focus}⚡ / -${levDrain.stress}🧠 per 20s`
+                                : `Удержание x${state.leverage}: -${levDrain.focus}⚡ / -${levDrain.stress}🧠 за 20с`}
+                            </span>
+                            {shieldsCount > 0 && (
+                              <span className="text-cyan-300 font-bold shrink-0 whitespace-nowrap">
+                                🛡️ ×{shieldsCount}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })()}
@@ -2135,8 +2189,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           </div>
         ) : effectiveMarketTab === 'options' ? (
           (() => {
-            const optHardCap = getOptionHardCap(netWorth);
-            const optMaxAllowed = getOptionMaxStake(availBalance, netWorth);
+            const optHardCap = getOptionHardCap(netWorth, state.housingId);
+            const optMaxAllowed = getOptionMaxStake(availBalance, netWorth, state.housingId);
             const dur: OptionDurationSec = state.optionDurationSec === 60 ? 60 : 30;
             const p30 = getOptionPayoutMult(30, activeCoin.id, nowMs, m.optionPayoutPenalty);
             const p60 = getOptionPayoutMult(60, activeCoin.id, nowMs, m.optionPayoutPenalty);
@@ -2602,11 +2656,18 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             {/* Compact Quantity Input with Coin Ticker & Inline Estimated USD */}
             <div className="flex items-center gap-1.5 h-8 rounded-xl bg-[#070a12] border border-slate-700/90 px-2.5 focus-within:border-emerald-400">
               <input
-                type="number"
-                min={0}
-                step="any"
-                value={clampedSpotQty}
-                onChange={(e) => setSpotQty(Math.max(0, Number(e.target.value) || 0))}
+                type="text"
+                inputMode="decimal"
+                value={spotQtyDraft !== null ? spotQtyDraft : String(clampedSpotQty)}
+                onFocus={() => setSpotQtyDraft(clampedSpotQty > 0 ? String(clampedSpotQty) : '')}
+                onChange={(e) => {
+                  const raw = e.target.value.replace(',', '.');
+                  if (raw === '' || /^\d*\.?\d*$/.test(raw)) {
+                    setSpotQtyDraft(raw);
+                    setSpotQty(Math.max(0, Number(raw) || 0));
+                  }
+                }}
+                onBlur={() => setSpotQtyDraft(null)}
                 aria-label={t.spotBuyTab}
                 className="flex-1 min-w-0 bg-transparent text-xs font-bold text-white focus:outline-none font-mono-num"
               />
@@ -2776,6 +2837,16 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     )}
                   </div>
 
+                  {effectiveSpotMode === 'market' && totalMarketSlip > 0 && (
+                    <div className="px-0.5 text-[10px] font-mono-num text-amber-300/90 flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {state.lang === 'en'
+                          ? `Spread/slippage: -${(totalMarketSlip * 100).toFixed(2)}% · lowered by housing & P2P trust`
+                          : `Спред/проскальзывание: -${(totalMarketSlip * 100).toFixed(2)}% · снижается жильём и P2P-доверием`}
+                      </span>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     data-tour="market-confirm"
@@ -2791,6 +2862,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         onSpotTrade(spotSide, submitQty);
                       }
                       setSpotQty(0);
+                      setSpotQtyDraft(null);
                     }}
                     className={`w-full h-10 px-4 rounded-xl border text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap shadow-md active:shadow-inner flex items-center justify-center gap-1.5 font-mono-num ${
                       spotCooldownLeftSec > 0
@@ -2818,6 +2890,19 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </div>
               );
             })()}
+
+            {!isRookieMarket && heldQty > 0 && onSetSpotProtection && (
+              <SpotProtectionBox
+                coin={activeCoin}
+                lang={state.lang}
+                hasTerminalV3={Boolean(state.upgrades.terminal_v3)}
+                heldQty={heldQty}
+                avgEntry={avgEntry}
+                protection={state.spotProtections?.[activeCoin.id]}
+                onSaveProtection={onSetSpotProtection}
+                onOpenShopUpgrades={onOpenShopUpgrades}
+              />
+            )}
 
             {state.spotLimitOrders.length > 0 && (
               <div className="pt-1 border-t border-slate-800/80 space-y-1">

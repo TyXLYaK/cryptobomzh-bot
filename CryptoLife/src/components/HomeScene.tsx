@@ -1030,7 +1030,7 @@ const VehicleGroup: React.FC<{
   );
 };
 
-export const HomeScene: React.FC<HomeSceneProps> = ({
+const HomeSceneInner: React.FC<HomeSceneProps> = ({
   state,
   unseenStoryCount,
   onOpenStoryDiary,
@@ -1200,3 +1200,28 @@ export const HomeScene: React.FC<HomeSceneProps> = ({
     </div>
   );
 };
+
+export const HomeScene = React.memo(HomeSceneInner, (prev, next) => {
+  if (prev.unseenStoryCount !== next.unseenStoryCount) return false;
+  const a = prev.state;
+  const b = next.state;
+  if (a === b) return true;
+  if (
+    a.lang !== b.lang ||
+    a.housingId !== b.housingId ||
+    a.carId !== b.carId ||
+    a.clothingId !== b.clothingId
+  ) {
+    return false;
+  }
+  const aCoffee = Boolean(a.upgrades.upg_coffee_press || a.upgrades.upg_thermal_mug);
+  const bCoffee = Boolean(b.upgrades.upg_coffee_press || b.upgrades.upg_thermal_mug);
+  if (aCoffee !== bCoffee) return false;
+  const aTerm = Boolean(a.upgrades.upg_alert_bot || a.upgrades.upg_quant_script || a.upgrades.upg_pro_desk);
+  const bTerm = Boolean(b.upgrades.upg_alert_bot || b.upgrades.upg_quant_script || b.upgrades.upg_pro_desk);
+  if (aTerm !== bTerm) return false;
+  if (Boolean(a.upgrades.upg_blue_light) !== Boolean(b.upgrades.upg_blue_light)) return false;
+  const am = getStatusModifiers(a);
+  const bm = getStatusModifiers(b);
+  return am.highStress === bm.highStress && am.lowFocus === bm.lowFocus;
+});

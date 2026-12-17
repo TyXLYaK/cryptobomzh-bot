@@ -63,8 +63,8 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
   const [showHistory, setShowHistory] = useState(false);
 
   const netWorth = getNetWorth(state, coins);
-  const netWorthCap = getListingNetWorthCap(netWorth);
-  const maxAllowed = getListingMaxStake(state.balance, netWorth);
+  const netWorthCap = getListingNetWorthCap(netWorth, state.housingId);
+  const maxAllowed = getListingMaxStake(state.balance, netWorth, state.housingId);
   const effectiveStake = Math.max(
     0,
     Math.min(maxAllowed, Number(state.listingStakeAmount || BALANCE.listing.minStake))
