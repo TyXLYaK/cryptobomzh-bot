@@ -747,7 +747,7 @@ describe('3-tier focus & stress mechanics across all markets', () => {
 
   test('rebalanced shop uses integer max energy/stress caps (100..150) with challenging bounds', () => {
     expect(CONSUMABLES.length).toBe(6);
-    expect(UPGRADES.length).toBe(18);
+    expect(UPGRADES.length).toBe(19);
     expect(HOUSING.length).toBe(8);
     expect(CARS.length).toBe(8);
     expect(CLOTHES.length).toBe(10);
