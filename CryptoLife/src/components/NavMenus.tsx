@@ -393,50 +393,62 @@ function useNavMenuElements(props: NavMenusSharedProps) {
           </button>
         </div>
       </div>
-
-      {/* Group 3: System */}
-      <div className="pt-1.5 border-t border-slate-800/80 grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            playSfx('nav');
-            setMoreMenuOpen(false);
-            onOpenSettings();
-          }}
-          className={`min-h-[42px] px-2.5 py-1 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 min-w-0 ${
-            settingsOpen
-              ? 'bg-slate-700/60 border-slate-500/60 text-white'
-              : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
-          }`}
-        >
-          <Settings className="w-4 h-4 text-slate-300 shrink-0" />
-          <span className="text-[11px] font-bold leading-tight truncate">
-            {state.lang === 'en' ? 'Settings' : 'Настройки'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-tour="nav-support"
-          onClick={() => {
-            playSfx('nav');
-            setMoreMenuOpen(false);
-            onOpenSupport();
-          }}
-          className={`min-h-[42px] px-2.5 py-1 rounded-xl border flex items-center justify-center gap-1.5 transition active:scale-95 min-w-0 ${
-            supportOpen
-              ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
-              : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-slate-300'
-          }`}
-        >
-          <LifeBuoy className="w-4 h-4 text-sky-300 shrink-0" />
-          <span className="text-[11px] font-bold leading-tight truncate">{t.supportTab}</span>
-        </button>
-      </div>
     </div>
   );
 
-  return { t, mainNavItems, hasClanAlert, hasMoreAlert, moreAlertCount, isMoreActive, moreMenuGrid };
+  const moreHeaderActions = (
+    <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => {
+          playSfx('nav');
+          setMoreMenuOpen(false);
+          onOpenSettings();
+        }}
+        title={state.lang === 'en' ? 'Settings' : 'Настройки'}
+        aria-label={state.lang === 'en' ? 'Settings' : 'Настройки'}
+        className={`h-8 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+          settingsOpen
+            ? 'bg-slate-700/70 border-slate-500/70 text-white'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-slate-300'
+        }`}
+      >
+        <Settings className="w-3.5 h-3.5 shrink-0" />
+        <span className="hidden sm:inline">{state.lang === 'en' ? 'Settings' : 'Настройки'}</span>
+      </button>
+
+      <button
+        type="button"
+        data-tour="nav-support"
+        onClick={() => {
+          playSfx('nav');
+          setMoreMenuOpen(false);
+          onOpenSupport();
+        }}
+        title={t.supportTab}
+        aria-label={t.supportTab}
+        className={`h-8 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+          supportOpen
+            ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
+            : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-sky-300'
+        }`}
+      >
+        <LifeBuoy className="w-3.5 h-3.5 shrink-0" />
+        <span className="hidden sm:inline">{t.supportTab}</span>
+      </button>
+    </div>
+  );
+
+  return {
+    t,
+    mainNavItems,
+    hasClanAlert,
+    hasMoreAlert,
+    moreAlertCount,
+    isMoreActive,
+    moreMenuGrid,
+    moreHeaderActions,
+  };
 }
 
 function areNavPropsEqual(prev: NavMenusSharedProps, next: NavMenusSharedProps): boolean {
@@ -505,8 +517,16 @@ const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
     onLockedFeature,
     playSfx,
   } = props;
-  const { t, mainNavItems, hasClanAlert, hasMoreAlert, moreAlertCount, isMoreActive, moreMenuGrid } =
-    useNavMenuElements(props);
+  const {
+    t,
+    mainNavItems,
+    hasClanAlert,
+    hasMoreAlert,
+    moreAlertCount,
+    isMoreActive,
+    moreMenuGrid,
+    moreHeaderActions,
+  } = useNavMenuElements(props);
 
   return (
     <nav className="relative z-20 hidden lg:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#0c101b] border border-slate-800/90">
@@ -587,13 +607,16 @@ const DesktopNavStripInner: React.FC<NavMenusSharedProps> = (props) => {
         <div className="hidden lg:block absolute right-0 top-[calc(100%+8px)] w-[356px] z-50 rounded-2xl bg-[#0c101b] border border-slate-700/90 p-2.5 shadow-2xl space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-white">{t.moreMenuTitle}</span>
-            <button
-              type="button"
-              onClick={() => setMoreMenuOpen(false)}
-              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              {moreHeaderActions}
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(false)}
+                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           {moreMenuGrid}
         </div>
@@ -616,8 +639,16 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
     playSfx,
     hideMobileNav = false,
   } = props;
-  const { t, mainNavItems, hasClanAlert, hasMoreAlert, moreAlertCount, isMoreActive, moreMenuGrid } =
-    useNavMenuElements(props);
+  const {
+    t,
+    mainNavItems,
+    hasClanAlert,
+    hasMoreAlert,
+    moreAlertCount,
+    isMoreActive,
+    moreMenuGrid,
+    moreHeaderActions,
+  } = useNavMenuElements(props);
   const sheetDragStartYRef = React.useRef<number | null>(null);
   const [sheetDragY, setSheetDragY] = React.useState(0);
 
@@ -669,14 +700,17 @@ const MobileNavAndPopoutsInner: React.FC<NavMenusSharedProps> = (props) => {
             </div>
             <div className="flex items-center justify-between gap-2 px-0.5">
               <span className="text-xs font-extrabold text-white">{t.moreMenuTitle}</span>
-              <button
-                type="button"
-                onClick={() => setMoreMenuOpen(false)}
-                aria-label={state.lang === 'en' ? 'Close menu' : 'Закрыть меню'}
-                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {moreHeaderActions}
+                <button
+                  type="button"
+                  onClick={() => setMoreMenuOpen(false)}
+                  aria-label={state.lang === 'en' ? 'Close menu' : 'Закрыть меню'}
+                  className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             {moreMenuGrid}
           </div>

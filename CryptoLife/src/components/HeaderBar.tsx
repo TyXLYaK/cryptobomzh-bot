@@ -17,7 +17,7 @@ import {
   hasAnyVaultItems,
   normalizeBoostVault,
 } from '../core/boostVault';
-import { BALANCE } from '../core/balance';
+import { getFuturesDrainByLeverage } from '../core/balance';
 import type { Coin, GameState } from '../types/game';
 import {
   formatUsd,
@@ -227,6 +227,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
   const displayStressReliefSec =
     stressVal < m.maxStress ? (stressReliefSecLeft > 0 ? stressReliefSecLeft : passiveRates.stressReliefSec) : 0;
   const displayFuturesDrainSec = state.futuresPos ? (futuresDrainSecLeft > 0 ? futuresDrainSecLeft : 20) : 0;
+  const activeFutDrain = getFuturesDrainByLeverage(state.futuresPos?.leverage);
 
   const focusBarClass =
     m.focusTier === 'burnout'
@@ -383,12 +384,12 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{focusVal}</span>
                   {displayFuturesDrainSec > 0 ? (
-                    <span className="text-[9px] text-rose-300 font-semibold leading-none">
-                      -{BALANCE.passive.futuresDrainFocus}·{displayFuturesDrainSec}{secSuffix}
+                    <span className="text-[10px] text-rose-300 font-semibold leading-none">
+                      -{activeFutDrain.focus}·{displayFuturesDrainSec}{secSuffix}
                     </span>
                   ) : (
                     displayFocusRegenSec > 0 && (
-                      <span className="text-[9px] text-emerald-400/80 font-semibold leading-none">
+                      <span className="text-[10px] text-emerald-400/85 font-semibold leading-none">
                         +{passiveRates.focusRegenAmount}·{formatCompactClock(displayFocusRegenSec)}
                       </span>
                     )
@@ -413,12 +414,12 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{stressVal}</span>
                   {displayFuturesDrainSec > 0 ? (
-                    <span className="text-[9px] text-rose-300 font-semibold leading-none">
-                      -{BALANCE.passive.futuresDrainStress}·{displayFuturesDrainSec}{secSuffix}
+                    <span className="text-[10px] text-rose-300 font-semibold leading-none">
+                      -{activeFutDrain.stress}·{displayFuturesDrainSec}{secSuffix}
                     </span>
                   ) : (
                     displayStressReliefSec > 0 && (
-                      <span className="text-[9px] text-sky-400/80 font-semibold leading-none">
+                      <span className="text-[10px] text-sky-400/85 font-semibold leading-none">
                         +{passiveRates.stressReliefAmount}·{formatCompactClock(displayStressReliefSec)}
                       </span>
                     )
@@ -565,7 +566,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               }`}
             >
               {unreadDmCount > 0 && (
-                <span className="pointer-events-none absolute -inset-0.5 rounded-lg border border-amber-300/60 animate-pulse" />
+                <span className="pointer-events-none absolute -inset-0.5 rounded-lg border border-amber-300/60" />
               )}
               <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
               <span className="text-[11px] sm:text-xs font-bold">
@@ -573,7 +574,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               </span>
               {unreadDmCount > 0 ? (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white ring-2 ring-amber-300/90 text-[9px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_10px_rgba(244,63,94,0.9)] animate-bounce"
+                  className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white ring-2 ring-amber-300/90 text-[10px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_8px_rgba(244,63,94,0.85)]"
                   aria-label={en ? 'Unread direct messages' : 'Непрочитанные личные сообщения'}
                 >
                   {unreadDmCount > 9 ? '9+' : unreadDmCount}
@@ -606,7 +607,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               aria-label={t.sleepAction}
               className={`h-8 px-1.5 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
                 state.sleepSecLeft > 0
-                  ? 'bg-purple-600/30 border-purple-400/60 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.35)] animate-pulse'
+                  ? 'bg-purple-600/30 border-purple-400/60 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.35)]'
                   : state.sleptToday
                     ? 'bg-slate-800/40 border-slate-700/40 text-slate-400'
                     : 'bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/45 text-purple-200 shadow-[0_0_8px_rgba(168,85,247,0.18)]'
@@ -675,17 +676,18 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 <StarHudIcon className="w-3 h-3 shrink-0" />
                 <span>{starsBalance}</span>
               </button>
-              <span
-                className="inline-flex items-center gap-0.5 text-[9.5px] sm:text-[10px] leading-none font-mono-num text-slate-400 whitespace-nowrap shrink-0"
-                title={en ? 'Days until rent' : 'Дней до аренды'}
-              >
-                <Home className="w-2.5 h-2.5 text-slate-400 sm:hidden shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">{en ? 'Rent ' : 'Аренда '}</span>
-                <strong className="font-bold text-slate-300">
-                  {state.rentDaysLeft}
-                  {en ? 'd' : 'д'}
-                </strong>
-              </span>
+              {state.rentDaysLeft <= 1 && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-[2px] rounded bg-amber-500/15 border border-amber-400/40 text-[10px] leading-none font-mono-num text-amber-200 whitespace-nowrap shrink-0"
+                  title={en ? 'Rent due soon' : 'Скоро оплата аренды'}
+                >
+                  <Home className="w-2.5 h-2.5 text-amber-300 shrink-0" aria-hidden="true" />
+                  <strong className="font-extrabold">
+                    {state.rentDaysLeft}
+                    {en ? 'd' : 'д'}
+                  </strong>
+                </span>
+              )}
             </div>
           </div>
 
@@ -725,7 +727,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 </span>
               </span>
               {vault.energyPool > 0 && (
-                <span className="px-1 py-[1px] rounded bg-amber-400/15 border border-amber-400/40 text-[9px] font-mono-num font-extrabold text-amber-200 shrink-0 leading-none">
+                <span className="px-1 py-[1px] rounded bg-amber-400/15 border border-amber-400/40 text-[10px] font-mono-num font-extrabold text-amber-200 shrink-0 leading-none">
                   +{vault.energyPool}
                 </span>
               )}
@@ -742,7 +744,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               {displayFuturesDrainSec > 0 ? (
                 <>
                   <span className="inline-flex items-center gap-0.5 text-rose-300 font-bold shrink-0">
-                    <span>-{BALANCE.passive.futuresDrainFocus}</span>
+                    <span>-{activeFutDrain.focus}</span>
                     <EnergyIcon className="w-3 h-3 shrink-0" />
                   </span>
                   <span className="text-rose-300/90 font-semibold shrink-0">
@@ -760,7 +762,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   </span>
                 </>
               ) : (
-                <span className="text-[9.5px] text-slate-400 font-medium">
+                <span className="text-[10px] text-slate-400 font-medium">
                   {en ? 'Full' : 'Полная'}
                 </span>
               )}
@@ -803,7 +805,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 </span>
               </span>
               {vault.antistressPool > 0 && (
-                <span className="px-1 py-[1px] rounded bg-sky-400/15 border border-sky-400/40 text-[9px] font-mono-num font-extrabold text-sky-200 shrink-0 leading-none">
+                <span className="px-1 py-[1px] rounded bg-sky-400/15 border border-sky-400/40 text-[10px] font-mono-num font-extrabold text-sky-200 shrink-0 leading-none">
                   +{vault.antistressPool}
                 </span>
               )}
@@ -820,7 +822,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               {displayFuturesDrainSec > 0 ? (
                 <>
                   <span className="inline-flex items-center gap-0.5 text-rose-300 font-bold shrink-0">
-                    <span>-{BALANCE.passive.futuresDrainStress}</span>
+                    <span>-{activeFutDrain.stress}</span>
                     <MentalIcon className="w-3 h-3 shrink-0" />
                   </span>
                   <span className="text-rose-300/90 font-semibold shrink-0">
@@ -838,7 +840,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   </span>
                 </>
               ) : (
-                <span className="text-[9.5px] text-slate-400 font-medium">
+                <span className="text-[10px] text-slate-400 font-medium">
                   {en ? 'Full' : 'Полная'}
                 </span>
               )}
@@ -923,6 +925,10 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                     <span className={`font-bold truncate ${stageArt.accentText}`}>{homeLabel}</span>
                     <span aria-hidden="true" className="text-slate-500">·</span>
                     <span className="truncate text-slate-300">{careerLabel}</span>
+                    <span aria-hidden="true" className="text-slate-500">·</span>
+                    <span className="font-mono-num text-[10.5px] text-slate-400 shrink-0">
+                      {en ? `Rent in ${state.rentDaysLeft}d` : `Аренда через ${state.rentDaysLeft}д`}
+                    </span>
                   </div>
                   {nextHome ? (
                     <div className="space-y-1 max-w-[260px]">
@@ -1008,6 +1014,7 @@ export const HeaderBar = React.memo(HeaderBarInner, (prev, next) => {
     a.sleptToday !== b.sleptToday ||
     Boolean(a.activeSideJob) !== Boolean(b.activeSideJob) ||
     Boolean(a.futuresPos) !== Boolean(b.futuresPos) ||
+    a.futuresPos?.leverage !== b.futuresPos?.leverage ||
     Math.round(a.focus) !== Math.round(b.focus) ||
     Math.round(a.stress) !== Math.round(b.stress) ||
     a.balance !== b.balance ||

@@ -320,31 +320,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         onOpenShopCategory={onOpenShopCategory}
       />
 
-      {/* Active Weekend Sprint Compact Banner */}
-      {weekend.active && (
-        <button
-          type="button"
-          onClick={onOpenDaily}
-          className="w-full rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left transition hover:border-amber-300/70 active:scale-[0.99]"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <EnergyIcon className="w-4 h-4 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-[11px] sm:text-xs font-extrabold text-amber-200 truncate">
-                {en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}
-              </div>
-              <div className="text-[10px] text-slate-300 truncate font-mono-num">
-                {en ? '+25% pts · +20% tasks · +25% P2P' : '+25% очки · +20% задания · +25% P2P'}
-              </div>
-            </div>
-          </div>
-          <span className="text-[10px] font-mono-num font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded-md px-1.5 py-0.5 shrink-0">
-            {formatCompactDurationRuEn(weekend.remainingMs, en)}
-          </span>
-        </button>
-      )}
-
-      {/* Primary Action Strip: Exchange (Hero) + Daily Quests (no duplicate Roadmap button) */}
+      {/* Primary Action Strip: Exchange (Hero) + Daily Quests */}
       <div className="grid grid-cols-[1.4fr_1fr] gap-2">
         <button
           type="button"
@@ -375,96 +351,132 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         </button>
       </div>
 
-      {/* Inline "What's next?" Actionable Next Step Card */}
-      <QuickNextStepStrip
-        state={state}
-        coins={coins}
-        onNavigate={onNavigateRoadmap}
-        onOpenRoadmap={onOpenRoadmap}
-      />
-
-      {/* Dynamic Rewarded Ad Bonus Strip (+3⭐ · +10⚡ · +10🧠) */}
-      {showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0 && (
-        <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-[#0c101b] to-sky-500/15 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-extrabold text-amber-100 truncate">
-              {en ? 'Free Refill Video' : 'Бесплатный бонус за видео'}
-            </div>
-            <div className="flex items-center gap-2 text-[10.5px] font-mono-num font-bold mt-0.5 flex-wrap">
-              <span className="inline-flex items-center gap-0.5 text-amber-300">
-                <StarHudIcon className="w-3 h-3 shrink-0" />+3
-              </span>
-              <span className="inline-flex items-center gap-0.5 text-emerald-300">
-                <EnergyIcon className="w-3 h-3 shrink-0" />+10
-              </span>
-              <span className="inline-flex items-center gap-0.5 text-sky-300">
-                <MentalIcon className="w-3 h-3 shrink-0" />+10
-              </span>
-              <span className="text-[10px] text-slate-400 font-normal">
-                ({adsRemaining} {en ? 'left' : 'ост.'})
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={adBusy}
-            onClick={onWatchRewardedAd}
-            className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
-          >
-            <Play className="w-3 h-3 fill-current shrink-0" />
-            <span>{en ? 'Watch' : 'Видео'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Soft Dismissible Guest Cloud-Save Nudge */}
-      {!sessionReady &&
-        !isTelegram &&
-        !guestNudgeDismissed &&
-        onRequestAuth &&
-        (state.day >= 2 || state.stats.tradesCount >= 2) && (
-          <div className="rounded-xl bg-[#0c1120] border border-sky-500/35 px-3 py-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
-                <Cloud className="w-3.5 h-3.5 text-sky-300" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[11px] font-extrabold text-white truncate">
-                  {en ? 'Save your progress in the cloud' : 'Сохрани прогресс в облаке'}
-                </div>
-                <div className="text-[10px] text-slate-400 truncate">
-                  {en
-                    ? 'Unlock sync, Clans, P2P & Top-50'
-                    : 'Откроются Кланы, P2P и Топ-50'}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+      {/* Single Contextual Banner Slot (strict priority: never stack multiple banners on Home) */}
+      {!showStarterChecklist &&
+        (() => {
+          if (weekend.active) {
+            return (
               <button
                 type="button"
-                onClick={onRequestAuth}
-                className="min-h-[32px] px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
+                onClick={onOpenDaily}
+                className="w-full rounded-xl bg-gradient-to-r from-amber-500/18 via-emerald-500/14 to-sky-500/15 border border-amber-400/50 px-3 py-2 flex items-center justify-between gap-2 text-left transition hover:border-amber-300/70 active:scale-[0.99]"
               >
-                {en ? 'Sign In' : 'Войти'}
+                <div className="flex items-center gap-2 min-w-0">
+                  <EnergyIcon className="w-4 h-4 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] sm:text-xs font-extrabold text-amber-200 truncate">
+                      {en ? 'Weekend Sprint Active!' : 'Рывок выходного дня активен!'}
+                    </div>
+                    <div className="text-[10.5px] text-slate-300 truncate font-mono-num">
+                      {en ? '+25% pts · +20% tasks · +25% P2P' : '+25% очки · +20% задания · +25% P2P'}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[10.5px] font-mono-num font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded-md px-1.5 py-0.5 shrink-0">
+                  {formatCompactDurationRuEn(weekend.remainingMs, en)}
+                </span>
               </button>
-              <button
-                type="button"
-                aria-label={en ? 'Dismiss' : 'Скрыть'}
-                onClick={() => {
-                  setGuestNudgeDismissed(true);
-                  try {
-                    localStorage.setItem('cb_guest_cloud_nudge_dismissed_v1', '1');
-                  } catch {
-                    // ignore
-                  }
-                }}
-                className="w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+            );
+          }
+
+          const showGuestNudge =
+            !sessionReady &&
+            !isTelegram &&
+            !guestNudgeDismissed &&
+            Boolean(onRequestAuth) &&
+            (state.day >= 2 || state.stats.tradesCount >= 2);
+          if (showGuestNudge && onRequestAuth) {
+            return (
+              <div className="rounded-xl bg-[#0c1120] border border-sky-500/35 px-3 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
+                    <Cloud className="w-3.5 h-3.5 text-sky-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold text-white truncate">
+                      {en ? 'Save your progress in the cloud' : 'Сохрани прогресс в облаке'}
+                    </div>
+                    <div className="text-[10.5px] text-slate-400 truncate">
+                      {en ? 'Unlock sync, Clans, P2P & Top-50' : 'Откроются Кланы, P2P и Топ-50'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onRequestAuth}
+                    className="min-h-[32px] px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
+                  >
+                    {en ? 'Sign In' : 'Войти'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={en ? 'Dismiss' : 'Скрыть'}
+                    onClick={() => {
+                      setGuestNudgeDismissed(true);
+                      try {
+                        localStorage.setItem('cb_guest_cloud_nudge_dismissed_v1', '1');
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          if (showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0) {
+            return (
+              <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-[#0c101b] to-sky-500/15 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-extrabold text-amber-100 truncate">
+                    {en ? 'Free Refill Video' : 'Бесплатный бонус за видео'}
+                  </div>
+                  <div className="flex items-center gap-2 text-[10.5px] font-mono-num font-bold mt-0.5 flex-wrap">
+                    <span className="inline-flex items-center gap-0.5 text-amber-300">
+                      <StarHudIcon className="w-3 h-3 shrink-0" />+3
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                      <EnergyIcon className="w-3 h-3 shrink-0" />+10
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-sky-300">
+                      <MentalIcon className="w-3 h-3 shrink-0" />+10
+                    </span>
+                    <span className="text-[10.5px] text-slate-400 font-normal">
+                      ({adsRemaining} {en ? 'left' : 'ост.'})
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={adBusy}
+                  onClick={onWatchRewardedAd}
+                  className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+                >
+                  <Play className="w-3 h-3 fill-current shrink-0" />
+                  <span>{en ? 'Watch' : 'Видео'}</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (!activeGoal?.canBuy) {
+            return (
+              <QuickNextStepStrip
+                state={state}
+                coins={coins}
+                onNavigate={onNavigateRoadmap}
+                onOpenRoadmap={onOpenRoadmap}
+              />
+            );
+          }
+
+          return null;
+        })()}
 
       {/* Visual Next Goal + Social Ladder */}
       <div

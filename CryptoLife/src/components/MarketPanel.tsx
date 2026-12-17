@@ -21,6 +21,8 @@ import {
   Bell,
   BellRing,
   SlidersHorizontal,
+  Flame,
+  Award,
 } from 'lucide-react';
 import type { PriceAlert } from '../utils/priceAlerts';
 import { drawMarketChart, type MarketChartScale } from './market/marketChartDraw';
@@ -36,6 +38,7 @@ import { MarketGuideModal } from './market/MarketGuideModal';
 import { TradingChallengeBar } from './market/TradingChallengeBar';
 import { SpotProtectionBox } from './market/SpotProtectionBox';
 import { BALANCE, getFuturesDrainByLeverage, getNewsAnalysisCost } from '../core/balance';
+import { getTradingChallengeProgress } from '../core/tradingChallenge';
 import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/world';
 import type { ChartTimeframe, CoinMarketStats } from '../core/marketFeed';
 import { getOptionHardCap, getOptionMaxStake, getOptionPayoutMult } from '../core/options';
@@ -95,6 +98,7 @@ interface MarketPanelProps {
   futuresUnlocked: boolean;
   limitOrdersUnlocked: boolean;
   optionsUnlocked: boolean;
+  hideInnerModeTabs?: boolean;
   onLockedFeature: (id: FeatureUnlockId) => void;
   onSelectCoin: (id: CoinId) => void;
   onSetMarketTab: (tab: MarketTradeTab) => void;
@@ -141,6 +145,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   futuresUnlocked,
   limitOrdersUnlocked,
   optionsUnlocked,
+  hideInnerModeTabs = false,
   onLockedFeature,
   onSelectCoin,
   onSetMarketTab,
@@ -183,6 +188,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const [inspectNormX, setInspectNormX] = useState<number | null>(null);
   const [showArchive, setShowArchive] = useState(false);
   const [isNewsExpanded, setIsNewsExpanded] = useState(false);
+  const [sprintOpen, setSprintOpen] = useState(false);
   const [marketGuideOpen, setMarketGuideOpen] = useState(false);
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
   const [alertTargetInput, setAlertTargetInput] = useState('');
@@ -621,12 +627,18 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const activePos = state.futuresPos;
   const activePosPnl = getFuturesPnl(activePos, coins);
   const activePosRoe = activePos ? (activePosPnl / activePos.margin) * 100 : 0;
+  const sprintEligible = !isRookieMarket && Boolean(onStartTradingChallenge && onClaimTradingChallenge);
+  const sprintProgress = sprintEligible
+    ? getTradingChallengeProgress(state.tradingChallenge, netWorth, nowMs)
+    : null;
+  const showTopNewsOrSprint =
+    state.stats.tradesCount > 0 || state.tutorialDone || whale.isActive || sprintEligible;
 
   return (
     <div className="screen-enter space-y-1.5 sm:space-y-2">
-      {/* Ultra-Compact Collapsible News + Whale Strip (shown after 1st trade or during whale waves) */}
-      {(state.stats.tradesCount > 0 || state.tutorialDone || whale.isActive) && (
-      <div className="mt-0.5 mb-1 rounded-xl bg-[#0c101b] border border-slate-800/90 px-2.5 py-1.5 space-y-1">
+      {/* Unified Slim News + 15m Sprint + Whale Strip (saves ~90px above chart) */}
+      {showTopNewsOrSprint && (
+      <div className="mt-0.5 mb-1 rounded-xl bg-[#0c101b] border border-slate-800/90 px-2.5 py-1.5 space-y-1.5">
         <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
@@ -670,19 +682,63 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               }`}
             />
           </button>
-          <button
-            type="button"
-            data-tour="market-analyze"
-            onClick={() => {
-              onAnalyzeNews();
-              setIsNewsExpanded(true);
-            }}
-            title={t.analyzeBtn}
-            className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
-          >
-            <Search className="w-2.5 h-2.5" />
-            {!newsUnlocked ? <span className="font-mono-num">${newsCost}</span> : <span>{t.analyzeBtn}</span>}
-          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {sprintProgress && (
+              sprintProgress.canClaim ? (
+                <button
+                  type="button"
+                  onClick={() => onClaimTradingChallenge?.()}
+                  className="h-6 px-2 rounded-md bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 text-[10px] font-extrabold flex items-center gap-1 shrink-0 transition whitespace-nowrap shadow-sm shadow-emerald-500/30"
+                >
+                  <Award className="w-3 h-3 shrink-0" />
+                  <span>{state.lang === 'en' ? 'Claim' : 'Забрать'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx?.('click');
+                    setSprintOpen((v) => !v);
+                  }}
+                  title={state.lang === 'en' ? '15m ROI Sprint' : 'Спринт 15м'}
+                  className={`h-6 px-2 rounded-md border text-[10px] font-bold font-mono-num flex items-center gap-1 shrink-0 transition whitespace-nowrap ${
+                    sprintOpen
+                      ? 'bg-amber-500/25 border-amber-400/60 text-amber-100'
+                      : sprintProgress.claimed
+                        ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                        : sprintProgress.isJoined
+                          ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                          : 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-amber-200'
+                  }`}
+                >
+                  <Flame className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span>
+                    {sprintProgress.claimed
+                      ? '✓ 15м'
+                      : sprintProgress.isJoined
+                        ? `${sprintProgress.effectiveRoiPct >= 0 ? '+' : ''}${sprintProgress.effectiveRoiPct.toFixed(1)}%`
+                        : state.lang === 'en'
+                          ? 'Sprint'
+                          : 'Спринт'}
+                  </span>
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              data-tour="market-analyze"
+              onClick={() => {
+                onAnalyzeNews();
+                setIsNewsExpanded(true);
+              }}
+              title={t.analyzeBtn}
+              className="h-6 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 transition whitespace-nowrap"
+            >
+              <Search className="w-2.5 h-2.5" />
+              {!newsUnlocked ? <span className="font-mono-num">${newsCost}</span> : <span>{t.analyzeBtn}</span>}
+            </button>
+          </div>
         </div>
 
         {whale.isActive && (
@@ -797,19 +853,19 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             )}
           </div>
         )}
+        {sprintOpen && sprintEligible && onStartTradingChallenge && onClaimTradingChallenge && (
+          <div className="pt-1 border-t border-slate-800/70">
+            <TradingChallengeBar
+              state={state}
+              netWorth={netWorth}
+              selectedCoin={activeCoin.id}
+              onSelectCoin={onSelectCoin}
+              onStartChallenge={onStartTradingChallenge}
+              onClaimChallenge={onClaimTradingChallenge}
+            />
+          </div>
+        )}
       </div>
-      )}
-
-      {/* 15-Minute Trading ROI Sprint Challenge */}
-      {!isRookieMarket && onStartTradingChallenge && onClaimTradingChallenge && (
-        <TradingChallengeBar
-          state={state}
-          netWorth={netWorth}
-          selectedCoin={activeCoin.id}
-          onSelectCoin={onSelectCoin}
-          onStartChallenge={onStartTradingChallenge}
-          onClaimChallenge={onClaimTradingChallenge}
-        />
       )}
 
       {/* Price Chart + Clickable Coin Selector + Compact Terminal */}
@@ -1656,8 +1712,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           );
         })()}
 
-        {/* Full-Width Stable Mode Tabs: Spot / Futures / Options (shown once Futures or Options is unlocked; swipeable on mobile) */}
-        {!isRookieMarket && (futuresUnlocked || optionsUnlocked) && (
+        {/* Full-Width Stable Mode Tabs: Spot / Futures / Options (only when unified outer bar is not shown) */}
+        {!hideInnerModeTabs && !isRookieMarket && (futuresUnlocked || optionsUnlocked) && (
         <div
           data-tour="market-trade-tabs"
           onTouchStart={(e) => {
