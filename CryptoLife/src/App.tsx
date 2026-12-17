@@ -147,6 +147,7 @@ import { HomePanel } from './components/HomePanel';
 import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
 import { LoadingScreen } from './components/LoadingScreen';
 import { FeatureUnlockToast } from './components/FeatureUnlockToast';
+import { TradeProfitToast } from './components/TradeProfitToast';
 import { ALL_STORY_CHAPTER_IDS, getNextUnseenStoryChapterId } from './data/storyTriggers';
 import type { StoryChapter } from './data/storyData';
 import type { ShopCategory } from './components/ShopPanel';
@@ -452,6 +453,19 @@ export default function App() {
   );
   const [welcomePlaqueOpen, setWelcomePlaqueOpen] = useState(false);
   const [nicknameModalOpen, setNicknameModalOpen] = useState(false);
+  const [profitCelebrationEntry, setProfitCelebrationEntry] = useState<
+    import('./types/game').TradeHistoryEntry | null
+  >(null);
+  const lastCelebratedTradeIdRef = useRef<string | null>(
+    state.tradeHistory?.[0]?.id ?? null
+  );
+  const adRecoveryRef = useRef({
+    sessionReady: false,
+    adsRemaining: 0,
+    adCooldownSec: 0,
+    adBusy: false,
+    onWatch: () => {},
+  });
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [apkUpdateDismissed, setApkUpdateDismissed] = useState(false);
   const [tourContext, setTourContext] = useState<TourContextId | null>(null);
@@ -621,43 +635,14 @@ export default function App() {
   const nicknameChangesLeft = getNicknameChangesLeft();
 
   const maybeShowWelcomePlaque = useCallback(() => {
+    // Streamlined first 60 seconds: never block first-time players with an extra
+    // Welcome modal before they make their first trade (profile/nick remain 1 tap away).
     const uid = getAuthUserId() ?? telegram.getUserInfo()?.id ?? null;
     const key = uid ? `cryptobomzh_welcomed_uid_${uid}` : 'cryptobomzh_welcomed_guest';
-    // Skip redundant Welcome modal for guests (they go straight to Story Intro with no modal pile-up)
-    if (!hasSession()) {
-      try {
-        localStorage.setItem(key, '1');
-      } catch {
-        // ignore storage issues
-      }
-      return;
-    }
-    const cur = stateRef.current;
-    const hasExistingProgress =
-      cur.day > 1 ||
-      cur.stats.tradesCount > 0 ||
-      cur.stats.futuresOpened > 0 ||
-      cur.stats.p2pDealsCount > 0 ||
-      cur.dailyStats.jobsToday > 0 ||
-      cur.tutorialDone ||
-      cur.balance > 150;
-    if (hasExistingProgress) {
-      try {
-        localStorage.setItem(key, '1');
-      } catch {
-        // ignore storage issues
-      }
-      return;
-    }
-    let alreadyWelcomed = false;
     try {
-      alreadyWelcomed = localStorage.getItem(key) === '1';
+      localStorage.setItem(key, '1');
     } catch {
-      alreadyWelcomed = false;
-    }
-    if (getAuthIsNewAccount() || !alreadyWelcomed) {
-      activeWelcomeKeyRef.current = key;
-      setWelcomePlaqueOpen(true);
+      // ignore storage issues
     }
   }, []);
 
@@ -859,6 +844,9 @@ export default function App() {
         const vault = normalizeBoostVault(before.boostVault);
         const vaultCapLeft = Math.max(0, BOOST_VAULT_CAPS.dailyEnergyLimit - vault.dailyEnergyUsed);
         const vaultStep = Math.min(BOOST_VAULT_CAPS.energyUseStep, vault.energyPool, vaultCapLeft);
+        const adSnap = adRecoveryRef.current;
+        const canRecoverWithAd =
+          adSnap.sessionReady && adSnap.adsRemaining > 0 && adSnap.adCooldownSec <= 0 && !adSnap.adBusy;
         const recoveryAction =
           vaultStep > 0
             ? {
@@ -876,32 +864,39 @@ export default function App() {
                   }
                 },
               }
-            : !before.sleptToday && !before.activeSideJob && before.balance < 15
+            : canRecoverWithAd
               ? {
-                  label: en ? '😴 Sleep' : '😴 Поспать',
+                  label: en ? '🎬 +10⚡ +10🧠' : '🎬 +10⚡ +10🧠',
                   onAction: () => {
-                    const slept = applyCommand(stateRef.current, { type: 'sleep' }, { coins: coinsRef.current });
-                    if (slept.ok) {
-                      const nextSaved = persist(slept.state, coinsRef.current, false);
-                      stateRef.current = nextSaved;
-                      setState(nextSaved);
-                      if (slept.sfx) playSfx(slept.sfx);
-                      if (slept.msg) notify(en ? slept.msg.en : slept.msg.ru);
-                    } else if (slept.msg) {
-                      notify(en ? slept.msg.en : slept.msg.ru);
-                    }
+                    adSnap.onWatch();
                   },
                 }
-              : {
-                  label: en ? '🍔 Recover' : '🍔 Восстановиться',
-                  onAction: () => {
-                    setShopJumpRequest((prev) => ({
-                      category: 'consumables',
-                      seq: (prev?.seq ?? 0) + 1,
-                    }));
-                    handleSwitchTab('city', 'shop');
-                  },
-                };
+              : !before.sleptToday && !before.activeSideJob && before.balance < 15
+                ? {
+                    label: en ? '😴 Sleep' : '😴 Поспать',
+                    onAction: () => {
+                      const slept = applyCommand(stateRef.current, { type: 'sleep' }, { coins: coinsRef.current });
+                      if (slept.ok) {
+                        const nextSaved = persist(slept.state, coinsRef.current, false);
+                        stateRef.current = nextSaved;
+                        setState(nextSaved);
+                        if (slept.sfx) playSfx(slept.sfx);
+                        if (slept.msg) notify(en ? slept.msg.en : slept.msg.ru);
+                      } else if (slept.msg) {
+                        notify(en ? slept.msg.en : slept.msg.ru);
+                      }
+                    },
+                  }
+                : {
+                    label: en ? '🍔 Recover' : '🍔 Восстановиться',
+                    onAction: () => {
+                      setShopJumpRequest((prev) => ({
+                        category: 'consumables',
+                        seq: (prev?.seq ?? 0) + 1,
+                      }));
+                      handleSwitchTab('city', 'shop');
+                    },
+                  };
         notify(en ? res.msg.en : res.msg.ru, recoveryAction);
       } else if (res.msg) {
         notify(before.lang === 'en' ? res.msg.en : res.msg.ru);
@@ -927,6 +922,7 @@ export default function App() {
           cmd.type === 'claimInviterReward' ||
           cmd.type === 'claimReferralMilestone' ||
           cmd.type === 'buyUpgrade' ||
+          cmd.type === 'buyPrestige' ||
           cmd.type === 'buyHousing' ||
           cmd.type === 'buyCar' ||
           cmd.type === 'buyClothing' ||
@@ -948,6 +944,7 @@ export default function App() {
           cmd.type === 'buyCar' ||
           cmd.type === 'buyClothing' ||
           cmd.type === 'buyUpgrade' ||
+          cmd.type === 'buyPrestige' ||
           ((cmd.type === 'closeFutures' || cmd.type === 'spotTrade') && balanceDelta >= 50);
         if (shouldCelebrate) {
           triggerCelebration();
@@ -1066,6 +1063,28 @@ export default function App() {
     notify,
     playSfx,
   });
+
+  adRecoveryRef.current = {
+    sessionReady: social.sessionReady,
+    adsRemaining: Math.max(0, dailyAdsLimit - dailyAdsUsed),
+    adCooldownSec,
+    adBusy,
+    onWatch: () => {
+      void handleWatchRewardedAd();
+    },
+  };
+
+  useEffect(() => {
+    const latest = state.tradeHistory?.[0];
+    if (!latest) return;
+    if (lastCelebratedTradeIdRef.current === latest.id) return;
+    lastCelebratedTradeIdRef.current = latest.id;
+    const pnl = typeof latest.pnlUsd === 'number' ? latest.pnlUsd : 0;
+    const minThreshold = state.balance < 500 ? 3 : 5;
+    if (pnl >= minThreshold) {
+      setProfitCelebrationEntry(latest);
+    }
+  }, [state.tradeHistory, state.balance]);
 
   useEffect(() => {
     return subscribeNativePaymentReturn(() => {
@@ -1463,6 +1482,12 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (energyWarningSecLeft > 0 && state.focus > 0) {
+      resetEnergyWarning();
+    }
+  }, [energyWarningSecLeft, state.focus, resetEnergyWarning]);
+
+  useEffect(() => {
     const anyModal =
       Boolean(tourContext) ||
       tourHubOpen ||
@@ -1655,7 +1680,7 @@ export default function App() {
         ) ?? null
       : null;
 
-  const pendingStoryId: string | null =
+  const rawPendingStoryId: string | null =
     !tgServerGateActive &&
     !showStartupAuthGate &&
     !welcomePlaqueOpen &&
@@ -1666,6 +1691,15 @@ export default function App() {
     !pendingUnlockId
       ? getNextUnseenStoryChapterId(state)
       : null;
+
+  // Streamlined first 60 seconds: let brand-new players make their very first trade
+  // before popping the opening Story Intro modal (it stays accessible anytime in Diary).
+  const pendingStoryId: string | null =
+    rawPendingStoryId === 'story_intro' &&
+    state.stats.tradesCount === 0 &&
+    state.day <= 1
+      ? null
+      : rawPendingStoryId;
 
   const isTutorialOverlayOpen =
     !tgServerGateActive &&
@@ -3265,6 +3299,7 @@ export default function App() {
                       tourSandboxActive={isTourSandbox}
                       onBorrow={handleBorrow}
                       onRepay={handleRepay}
+                      onBuyPrestige={(id) => dispatch({ type: 'buyPrestige', id })}
                     />
                   )}
                 </div>
@@ -4520,6 +4555,16 @@ export default function App() {
             onShare={handleShareProfile}
           />
         )}
+        {profitCelebrationEntry && !state.gameOverReason && (
+          <TradeProfitToast
+            entry={profitCelebrationEntry}
+            lang={state.lang}
+            hasOnlineSession={social.sessionReady}
+            hasClan={hasClan(state)}
+            onShare={handleShareTrade}
+            onDismiss={() => setProfitCelebrationEntry(null)}
+          />
+        )}
         {energyWarningSecLeft > 0 && state.futuresPos && state.focus <= 0 && !state.gameOverReason && (
           <EnergyDepletionModal
             state={state}
@@ -4532,6 +4577,13 @@ export default function App() {
             onUseVaultEnergy={() => {
               const res = handleUseVaultEnergy();
               if (res.ok && res.state.focus > 0) resetEnergyWarning();
+            }}
+            canWatchRewardedAd={social.sessionReady}
+            adsRemaining={Math.max(0, dailyAdsLimit - dailyAdsUsed)}
+            adCooldownSec={adCooldownSec}
+            adBusy={adBusy}
+            onWatchRewardedAd={() => {
+              void handleWatchRewardedAd();
             }}
             onDeclineClose={() => {
               resetEnergyWarning();

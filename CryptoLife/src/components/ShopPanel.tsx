@@ -125,7 +125,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
     },
     {
       id: 'upgrades',
-      label: en ? 'Upgr.' : 'Апгр.',
+      label: en ? 'Upgrades' : 'Апгрейды',
       meta: `${ownedCount}/${UPGRADES.length}`,
       icon: <Wrench className="w-4 h-4 shrink-0" />,
       activeCls: 'bg-indigo-500/20 border-indigo-400/60 text-indigo-100',
@@ -157,9 +157,9 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
 
   return (
     <div className="screen-enter space-y-2.5">
-      {/* Compact 1-Row 5-Category Segmented Switcher (keeps products visible above the fold) */}
+      {/* Compact 1-Row 5-Category Segmented Switcher (no clipped labels on narrow screens) */}
       <div
-        className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90"
+        className="flex sm:grid sm:grid-cols-5 gap-1 p-1 rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-x-auto no-scrollbar"
         data-tour="shop-tabs"
       >
         {shopTabs.map((item) => {
@@ -174,7 +174,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 setCategory(item.id);
               }}
               aria-pressed={active}
-              className={`relative min-h-[48px] px-1 py-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.97] min-w-0 ${
+              className={`relative min-h-[48px] min-w-[72px] sm:min-w-0 flex-1 shrink-0 px-2 py-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition active:scale-[0.97] ${
                 active
                   ? item.activeCls
                   : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70'
@@ -187,7 +187,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 />
               )}
               {item.icon}
-              <span className="text-[10.5px] font-extrabold leading-none truncate max-w-full">
+              <span className="text-[10.5px] font-extrabold leading-none whitespace-nowrap">
                 {item.label}
               </span>
               <span

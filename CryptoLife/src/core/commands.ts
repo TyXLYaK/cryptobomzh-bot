@@ -126,6 +126,7 @@ import {
   getTradingChallengeReward,
   getTradingChallengeWindow,
 } from './tradingChallenge';
+import { PRESTIGE_TIERS } from './prestige';
 
 function updateTradingChallengeOnTrade(
   challenge: GameState['tradingChallenge'],
@@ -158,6 +159,7 @@ export type GameCommand =
   | { type: 'analyzeNews' }
   | { type: 'buyConsumable'; id: string }
   | { type: 'buyUpgrade'; id: string }
+  | { type: 'buyPrestige'; id: string }
   | { type: 'buyHousing'; id: string }
   | { type: 'buyCar'; id: string }
   | { type: 'buyClothing'; id: string }
@@ -567,6 +569,46 @@ function runCommand(state: GameState, cmd: GameCommand, ctx: CommandContext, rng
         state: {
           ...state,
           storySeenIds: [...seen, sid],
+        },
+      };
+    }
+
+    case 'buyPrestige': {
+      const idx = PRESTIGE_TIERS.findIndex((p) => p.id === cmd.id);
+      if (idx < 0) return fail(state, 'invalid');
+      const tier = PRESTIGE_TIERS[idx];
+      if (state.upgrades?.[tier.id]) {
+        return fail(state, 'already', {
+          ru: 'Этот статус уже открыт',
+          en: 'This prestige tier is already unlocked',
+        });
+      }
+      if (idx > 0 && !state.upgrades?.[PRESTIGE_TIERS[idx - 1].id]) {
+        const prev = PRESTIGE_TIERS[idx - 1];
+        return fail(state, 'locked', {
+          ru: `Сначала открой «${prev.ruTitle}»`,
+          en: `Unlock "${prev.enTitle}" first`,
+        });
+      }
+      if (state.balance < tier.cost) return fail(state, 'noMoney', noMoneyMsg);
+      return {
+        ok: true,
+        sfx: 'home_unlock',
+        msg: {
+          ru: `${tier.icon} ${tier.ruTitle} · +${tier.seasonPtsReward} очк. сезона`,
+          en: `${tier.icon} ${tier.enTitle} · +${tier.seasonPtsReward} season pts`,
+        },
+        state: {
+          ...state,
+          balance: round2(state.balance - tier.cost),
+          upgrades: {
+            ...state.upgrades,
+            [tier.id]: true,
+          },
+          seasonBonusPoints: Math.max(
+            0,
+            Math.round((state.seasonBonusPoints || 0) + tier.seasonPtsReward)
+          ),
         },
       };
     }

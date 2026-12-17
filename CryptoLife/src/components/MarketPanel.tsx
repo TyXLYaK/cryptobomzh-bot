@@ -248,6 +248,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   const [spotPresetFrac, setSpotPresetFrac] = useState<number | null>(0.25);
   const [spotQty, setSpotQty] = useState<number>(0);
   const [spotQtyDraft, setSpotQtyDraft] = useState<string | null>(null);
+  const [spotInputUnit, setSpotInputUnit] = useState<'usd' | 'coin'>('usd');
   const [spotClockMs, setSpotClockMs] = useState<number>(() => nowMs);
   const [confirm, setConfirm] = useState<null | { title: string; body: string; action: () => void }>(
     null
@@ -364,19 +365,29 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     tourSandboxActive && heldQty <= 0 && activeCoin.price > 0
       ? Math.max(0, Number((250 / activeCoin.price).toFixed(6)))
       : heldQty;
+  const baseSellPrice =
+    effectiveSpotMode === 'limit'
+      ? (parsedLimitPrice > 0 ? parsedLimitPrice : activeCoin.price) * (1 - spotFeeRate)
+      : baseExecPrices.sellPrice;
   const maxBuyQty =
     baseBuyPrice > 0 ? Math.max(0, Math.floor((availBalance / baseBuyPrice) * 1e6) / 1e6) : 0;
   const maxSellQty = Math.max(0, sandboxHeldQty);
   const buySpotQty =
     spotPresetFrac !== null
       ? Number((maxBuyQty * spotPresetFrac).toFixed(6))
-      : Math.min(maxBuyQty, Math.max(0, spotQty));
+      : spotInputUnit === 'usd'
+        ? baseBuyPrice > 0
+          ? Math.min(maxBuyQty, Math.max(0, Number((spotQty / baseBuyPrice).toFixed(6))))
+          : 0
+        : Math.min(maxBuyQty, Math.max(0, spotQty));
   const sellSpotQty =
     spotPresetFrac !== null
       ? Number((maxSellQty * spotPresetFrac).toFixed(6))
-      : Math.min(maxSellQty, Math.max(0, spotQty));
-  const displaySpotQty =
-    spotPresetFrac !== null ? (buySpotQty > 0 ? buySpotQty : sellSpotQty) : Math.max(0, spotQty);
+      : spotInputUnit === 'usd'
+        ? baseSellPrice > 0
+          ? Math.min(maxSellQty, Math.max(0, Number((spotQty / baseSellPrice).toFixed(6))))
+          : 0
+        : Math.min(maxSellQty, Math.max(0, spotQty));
   const rawSpotOrderUsd = Math.max(buySpotQty, sellSpotQty) * activeCoin.price;
   const spotImpactSlip =
     effectiveSpotMode === 'market'
@@ -406,6 +417,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     effectiveSpotMode === 'limit'
       ? sellSpotQty * (parsedLimitPrice > 0 ? parsedLimitPrice : activeCoin.price) * (1 - spotFeeRate)
       : sellSpotQty * execPrices.sellPrice;
+  const spotSellEstPnl =
+    sellSpotQty > 0 && avgEntry && avgEntry > 0
+      ? spotSellEstUsd - sellSpotQty * avgEntry
+      : null;
 
   useEffect(() => {
     setSpotPresetFrac(0.25);
@@ -2464,14 +2479,38 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </div>
             )}
 
-            {/* Compact Quantity Input with Coin Ticker & Inline Preset/USD */}
+            {/* Compact Custom Amount Input with 1-Tap $ / Coin Unit Switcher */}
             <div className="flex items-center gap-1">
-              <div className="flex items-center gap-1.5 h-8 flex-1 min-w-0 rounded-xl bg-[#070a12] border border-slate-700/90 px-2.5 focus-within:border-emerald-400">
+              <div className="flex items-center gap-1.5 h-8 flex-1 min-w-0 rounded-xl bg-[#070a12] border border-slate-700/90 pl-2.5 pr-1 focus-within:border-emerald-400">
+                {spotInputUnit === 'usd' && (
+                  <span className="text-[11px] font-bold text-slate-400 shrink-0 pointer-events-none">$</span>
+                )}
                 <input
                   type="text"
                   inputMode="decimal"
-                  value={spotQtyDraft !== null ? spotQtyDraft : String(displaySpotQty)}
-                  onFocus={() => setSpotQtyDraft(displaySpotQty > 0 ? String(displaySpotQty) : '')}
+                  value={
+                    spotQtyDraft !== null
+                      ? spotQtyDraft
+                      : spotPresetFrac !== null
+                        ? ''
+                        : spotQty > 0
+                          ? String(spotQty)
+                          : ''
+                  }
+                  placeholder={
+                    spotPresetFrac !== null
+                      ? state.lang === 'en'
+                        ? `${Math.round(spotPresetFrac * 100)}% preset · or type ${spotInputUnit === 'usd' ? '$' : activeCoin.name}`
+                        : `Пресет ${Math.round(spotPresetFrac * 100)}% · или введи ${spotInputUnit === 'usd' ? '$' : activeCoin.name}`
+                      : '0'
+                  }
+                  onFocus={() => {
+                    if (spotPresetFrac !== null) {
+                      setSpotQtyDraft('');
+                    } else {
+                      setSpotQtyDraft(spotQty > 0 ? String(spotQty) : '');
+                    }
+                  }}
                   onChange={(e) => {
                     const raw = e.target.value.replace(',', '.');
                     if (raw === '' || /^\d*\.?\d*$/.test(raw)) {
@@ -2480,17 +2519,57 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                       setSpotQty(Math.max(0, Number(raw) || 0));
                     }
                   }}
-                  onBlur={() => setSpotQtyDraft(null)}
+                  onBlur={() => {
+                    if (spotQtyDraft === '' && spotPresetFrac === null && spotQty <= 0) {
+                      setSpotPresetFrac(0.25);
+                    }
+                    setSpotQtyDraft(null);
+                  }}
                   aria-label={t.spotBuyTab}
-                  className="flex-1 min-w-0 bg-transparent text-xs font-bold text-white focus:outline-none font-mono-num"
+                  className="flex-1 min-w-0 bg-transparent text-xs font-bold text-white placeholder:text-slate-500 placeholder:font-medium focus:outline-none font-mono-num"
                 />
-                <span className="text-[11px] font-bold text-sky-300 shrink-0">{activeCoin.name}</span>
-                <span className="text-slate-700 shrink-0">·</span>
-                <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
-                  {spotPresetFrac !== null
-                    ? `${Math.round(spotPresetFrac * 100)}%`
-                    : `≈ ${formatUsd(displaySpotQty * activeCoin.price)}`}
-                </span>
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-800 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx?.('click');
+                      if (spotInputUnit !== 'usd') {
+                        if (spotPresetFrac === null && spotQty > 0 && activeCoin.price > 0) {
+                          setSpotQty(Number((spotQty * activeCoin.price).toFixed(2)));
+                        }
+                        setSpotInputUnit('usd');
+                        setSpotQtyDraft(null);
+                      }
+                    }}
+                    className={`h-6 px-1.5 rounded-md text-[10px] font-extrabold font-mono-num transition ${
+                      spotInputUnit === 'usd'
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    $
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx?.('click');
+                      if (spotInputUnit !== 'coin') {
+                        if (spotPresetFrac === null && spotQty > 0 && activeCoin.price > 0) {
+                          setSpotQty(Number((spotQty / activeCoin.price).toFixed(6)));
+                        }
+                        setSpotInputUnit('coin');
+                        setSpotQtyDraft(null);
+                      }
+                    }}
+                    className={`h-6 px-1.5 rounded-md text-[10px] font-extrabold font-mono-num transition ${
+                      spotInputUnit === 'coin'
+                        ? 'bg-sky-500/25 text-sky-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {activeCoin.name}
+                  </button>
+                </div>
               </div>
               {!limitOrdersUnlocked && (
                 <InfoNotePopover
@@ -2573,6 +2652,91 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               })}
             </div>
 
+            {/* Mirrored 2-Column Live Buy / Sell Calculation Preview */}
+            <div className="grid grid-cols-2 gap-1.5 font-mono-num">
+              <div
+                className={`rounded-xl border px-2 py-1.5 min-w-0 ${
+                  buySpotQty > 0
+                    ? 'bg-emerald-950/20 border-emerald-500/25'
+                    : 'bg-[#070a12] border-slate-800/80 opacity-60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
+                  <span className="text-emerald-300/90 font-bold shrink-0">
+                    {state.lang === 'en' ? 'Buy' : 'Купишь'}
+                  </span>
+                  <span className="text-slate-200 font-bold truncate">
+                    {buySpotQty > 0
+                      ? `+${formatCoinQty(buySpotQty, activeCoin.id)} ${activeCoin.name}`
+                      : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400 mt-0.5 leading-tight">
+                  <span className="truncate">
+                    {buySpotQty > 0
+                      ? state.lang === 'en'
+                        ? 'Spend'
+                        : 'Спишется'
+                      : state.lang === 'en'
+                        ? 'No cash'
+                        : 'Нет кэша'}
+                  </span>
+                  {buySpotQty > 0 && (
+                    <span className="text-white font-extrabold shrink-0">
+                      -{formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div
+                className={`rounded-xl border px-2 py-1.5 min-w-0 ${
+                  sellSpotQty > 0
+                    ? 'bg-rose-950/20 border-rose-500/25'
+                    : 'bg-[#070a12] border-slate-800/80 opacity-60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
+                  <span className="text-rose-300/90 font-bold shrink-0">
+                    {state.lang === 'en' ? 'Sell' : 'Продашь'}
+                  </span>
+                  <span className="text-slate-200 font-bold truncate">
+                    {sellSpotQty > 0
+                      ? `${formatCoinQty(sellSpotQty, activeCoin.id)} ${activeCoin.name}`
+                      : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400 mt-0.5 leading-tight">
+                  <span className="truncate">
+                    {sellSpotQty > 0
+                      ? state.lang === 'en'
+                        ? 'Receive'
+                        : 'Получишь'
+                      : state.lang === 'en'
+                        ? `No ${activeCoin.name}`
+                        : `Нет ${activeCoin.name}`}
+                  </span>
+                  {sellSpotQty > 0 && (
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      <span className="text-white font-extrabold">
+                        +{formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}
+                      </span>
+                      {spotSellEstPnl !== null && (
+                        <span
+                          className={`font-extrabold ${
+                            spotSellEstPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          ({spotSellEstPnl >= 0 ? '+' : ''}
+                          {formatUsd(spotSellEstPnl, Math.abs(spotSellEstPnl) >= 100 ? 0 : 2)})
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* Crisp Single-Line Meta + Desktop/Tour Dual Buy/Sell CTAs (mobile uses Sticky Bottom Dock) */}
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-mono-num text-slate-400">
@@ -2604,7 +2768,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   type="button"
                   disabled={spotCooldownLeftSec > 0 || (!tourSandboxActive && buySpotQty <= 0)}
                   onClick={() => submitSpotOrder('buy')}
-                  className={`h-10 px-2 rounded-xl border text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap shadow-md active:shadow-inner flex items-center justify-center gap-1 font-mono-num disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`h-11 px-2 rounded-xl border transition active:scale-[0.98] shadow-md active:shadow-inner flex flex-col items-center justify-center leading-tight font-mono-num disabled:opacity-45 disabled:cursor-not-allowed ${
                     spotCooldownLeftSec > 0
                       ? 'bg-slate-800 border-slate-700 text-slate-300'
                       : effectiveSpotMode === 'limit'
@@ -2612,20 +2776,26 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-emerald-950/40'
                   }`}
                 >
-                  <span>
+                  <span className="text-xs font-extrabold whitespace-nowrap">
                     {spotCooldownLeftSec > 0
                       ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : effectiveSpotMode === 'limit'
-                        ? state.lang === 'en'
-                          ? 'Limit Buy'
-                          : 'Лимит Купить'
-                        : state.lang === 'en'
-                          ? 'Buy'
-                          : 'Купить'}
+                      : `${
+                          effectiveSpotMode === 'limit'
+                            ? state.lang === 'en'
+                              ? 'Limit Buy'
+                              : 'Лимит Купить'
+                            : state.lang === 'en'
+                              ? 'Buy'
+                              : 'Купить'
+                        }${
+                          buySpotQty > 0
+                            ? ` · ${formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}`
+                            : ''
+                        }`}
                   </span>
                   {buySpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[11px] opacity-95 font-bold">
-                      · {formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}
+                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+                      +{formatCoinQty(buySpotQty, activeCoin.id)} {activeCoin.name}
                     </span>
                   )}
                 </button>
@@ -2633,26 +2803,38 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   type="button"
                   disabled={spotCooldownLeftSec > 0 || (!tourSandboxActive && sellSpotQty <= 0)}
                   onClick={() => submitSpotOrder('sell')}
-                  className={`h-10 px-2 rounded-xl border text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap shadow-md active:shadow-inner flex items-center justify-center gap-1 font-mono-num disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`h-11 px-2 rounded-xl border transition active:scale-[0.98] shadow-md active:shadow-inner flex flex-col items-center justify-center leading-tight font-mono-num disabled:opacity-40 disabled:cursor-not-allowed ${
                     spotCooldownLeftSec > 0
                       ? 'bg-slate-800 border-slate-700 text-slate-300'
                       : 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-rose-950/40'
                   }`}
                 >
-                  <span>
+                  <span className="text-xs font-extrabold whitespace-nowrap">
                     {spotCooldownLeftSec > 0
                       ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : effectiveSpotMode === 'limit'
-                        ? state.lang === 'en'
-                          ? 'Limit Sell'
-                          : 'Лимит Продать'
-                        : state.lang === 'en'
-                          ? 'Sell'
-                          : 'Продать'}
+                      : `${
+                          effectiveSpotMode === 'limit'
+                            ? state.lang === 'en'
+                              ? 'Limit Sell'
+                              : 'Лимит Продать'
+                            : state.lang === 'en'
+                              ? 'Sell'
+                              : 'Продать'
+                        }${
+                          sellSpotQty > 0
+                            ? ` · +${formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}`
+                            : ''
+                        }`}
                   </span>
                   {sellSpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[11px] opacity-95 font-bold">
-                      · {formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}
+                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+                      {formatCoinQty(sellSpotQty, activeCoin.id)} {activeCoin.name}
+                      {spotSellEstPnl !== null
+                        ? ` · ${spotSellEstPnl >= 0 ? '+' : ''}${formatUsd(
+                            spotSellEstPnl,
+                            Math.abs(spotSellEstPnl) >= 100 ? 0 : 2
+                          )}`
+                        : ''}
                     </span>
                   )}
                 </button>
@@ -2968,7 +3150,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   type="button"
                   disabled={spotCooldownLeftSec > 0 || buySpotQty <= 0}
                   onClick={() => submitSpotOrder('buy')}
-                  className={`h-11 px-2 rounded-xl border text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap shadow-md active:shadow-inner flex items-center justify-center gap-1 font-mono-num disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`h-12 px-2 rounded-xl border transition active:scale-[0.98] shadow-md active:shadow-inner flex flex-col items-center justify-center leading-tight font-mono-num disabled:opacity-45 disabled:cursor-not-allowed ${
                     spotCooldownLeftSec > 0
                       ? 'bg-slate-800 border-slate-700 text-slate-300'
                       : effectiveSpotMode === 'limit'
@@ -2976,20 +3158,26 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                         : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-emerald-950/40'
                   }`}
                 >
-                  <span>
+                  <span className="text-xs font-extrabold whitespace-nowrap">
                     {spotCooldownLeftSec > 0
                       ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : effectiveSpotMode === 'limit'
-                        ? state.lang === 'en'
-                          ? 'Limit Buy'
-                          : 'Лимит Купить'
-                        : state.lang === 'en'
-                          ? 'Buy'
-                          : 'Купить'}
+                      : `${
+                          effectiveSpotMode === 'limit'
+                            ? state.lang === 'en'
+                              ? 'Limit Buy'
+                              : 'Лимит Купить'
+                            : state.lang === 'en'
+                              ? 'Buy'
+                              : 'Купить'
+                        }${
+                          buySpotQty > 0
+                            ? ` · ${formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}`
+                            : ''
+                        }`}
                   </span>
                   {buySpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[11px] opacity-95 font-bold">
-                      · {formatUsd(spotBuyEstUsd, spotBuyEstUsd >= 100 ? 0 : 2)}
+                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+                      +{formatCoinQty(buySpotQty, activeCoin.id)} {activeCoin.name}
                     </span>
                   )}
                 </button>
@@ -2997,26 +3185,38 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   type="button"
                   disabled={spotCooldownLeftSec > 0 || sellSpotQty <= 0}
                   onClick={() => submitSpotOrder('sell')}
-                  className={`h-11 px-2 rounded-xl border text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap shadow-md active:shadow-inner flex items-center justify-center gap-1 font-mono-num disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`h-12 px-2 rounded-xl border transition active:scale-[0.98] shadow-md active:shadow-inner flex flex-col items-center justify-center leading-tight font-mono-num disabled:opacity-40 disabled:cursor-not-allowed ${
                     spotCooldownLeftSec > 0
                       ? 'bg-slate-800 border-slate-700 text-slate-300'
                       : 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-rose-950/40'
                   }`}
                 >
-                  <span>
+                  <span className="text-xs font-extrabold whitespace-nowrap">
                     {spotCooldownLeftSec > 0
                       ? `⏳ ${spotCooldownLeftSec}${state.lang === 'en' ? 's' : 'с'}`
-                      : effectiveSpotMode === 'limit'
-                        ? state.lang === 'en'
-                          ? 'Limit Sell'
-                          : 'Лимит Продать'
-                        : state.lang === 'en'
-                          ? 'Sell'
-                          : 'Продать'}
+                      : `${
+                          effectiveSpotMode === 'limit'
+                            ? state.lang === 'en'
+                              ? 'Limit Sell'
+                              : 'Лимит Продать'
+                            : state.lang === 'en'
+                              ? 'Sell'
+                              : 'Продать'
+                        }${
+                          sellSpotQty > 0
+                            ? ` · +${formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}`
+                            : ''
+                        }`}
                   </span>
                   {sellSpotQty > 0 && spotCooldownLeftSec <= 0 && (
-                    <span className="text-[11px] opacity-95 font-bold">
-                      · {formatUsd(spotSellEstUsd, spotSellEstUsd >= 100 ? 0 : 2)}
+                    <span className="text-[10px] text-white/85 font-bold truncate max-w-full">
+                      {formatCoinQty(sellSpotQty, activeCoin.id)} {activeCoin.name}
+                      {spotSellEstPnl !== null
+                        ? ` · ${spotSellEstPnl >= 0 ? '+' : ''}${formatUsd(
+                            spotSellEstPnl,
+                            Math.abs(spotSellEstPnl) >= 100 ? 0 : 2
+                          )}`
+                        : ''}
                     </span>
                   )}
                 </button>

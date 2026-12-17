@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Package } from 'lucide-react';
+import { AlertTriangle, Clapperboard, Package } from 'lucide-react';
 import { BALANCE } from '../core/balance';
 import { BOOST_VAULT_CAPS, normalizeBoostVault } from '../core/boostVault';
 import { CONSUMABLES } from '../data/gameData';
@@ -19,6 +19,11 @@ interface EnergyDepletionModalProps {
   secLeft: number;
   onBuyConsumable: (id: string) => void;
   onUseVaultEnergy?: () => void;
+  canWatchRewardedAd?: boolean;
+  adsRemaining?: number;
+  adCooldownSec?: number;
+  adBusy?: boolean;
+  onWatchRewardedAd?: () => void;
   onDeclineClose: () => void;
 }
 
@@ -28,6 +33,11 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
   secLeft,
   onBuyConsumable,
   onUseVaultEnergy,
+  canWatchRewardedAd = false,
+  adsRemaining = 0,
+  adCooldownSec = 0,
+  adBusy = false,
+  onWatchRewardedAd,
   onDeclineClose,
 }) => {
   const pos = state.futuresPos;
@@ -46,6 +56,8 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
   const vaultCapLeft = Math.max(0, BOOST_VAULT_CAPS.dailyEnergyLimit - vault.dailyEnergyUsed);
   const vaultStep = Math.min(BOOST_VAULT_CAPS.energyUseStep, vault.energyPool, vaultCapLeft);
   const canUseVault = Boolean(onUseVaultEnergy && vault.energyPool > 0 && vaultStep > 0);
+  const showRewardedAdRescue = Boolean(onWatchRewardedAd && canWatchRewardedAd && adsRemaining > 0);
+  const adReadyNow = showRewardedAdRescue && adCooldownSec <= 0 && !adBusy;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
@@ -151,6 +163,56 @@ export const EnergyDepletionModal: React.FC<EnergyDepletionModalProps> = ({
             >
               <span>+{vaultStep > 0 ? vaultStep : BOOST_VAULT_CAPS.energyUseStep}</span>
               <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
+        )}
+
+        {/* Free Rewarded Video Instant Rescue */}
+        {showRewardedAdRescue && (
+          <div
+            className={`rounded-xl bg-[#070a12] border px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+              adReadyNow ? 'border-amber-400/50' : 'border-slate-800/90'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+                <Clapperboard className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-100 truncate">
+                  {isEn ? 'Free Video Rescue' : 'Бесплатно за видео'}
+                </div>
+                <div className="text-[10px] font-mono-num text-amber-200/90 flex items-center gap-1.5 flex-wrap">
+                  <span>+3 ⭐</span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-0.5 text-emerald-300 font-bold">
+                    +10
+                    <EnergyIcon className="w-3 h-3 shrink-0" />
+                  </span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-0.5 text-sky-300 font-bold">
+                    +10
+                    <MentalIcon className="w-3 h-3 shrink-0" />
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={!adReadyNow}
+              onClick={() => onWatchRewardedAd?.()}
+              className="min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-400 text-slate-950 text-xs font-black font-mono-num whitespace-nowrap shrink-0 transition active:scale-95"
+            >
+              {adBusy
+                ? isEn
+                  ? 'Watching...'
+                  : 'Идёт...'
+                : adCooldownSec > 0
+                  ? `${adCooldownSec}${isEn ? 's' : 'с'}`
+                  : isEn
+                    ? 'Watch'
+                    : 'Смотреть'}
             </button>
           </div>
         )}

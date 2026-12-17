@@ -35,7 +35,7 @@ import {
   hasClan,
 } from '../utils/gameEngine';
 import { AvatarDisplay } from './AvatarDisplay';
-import { getDonateBoostChips, STAT_CHIP_CLASS } from '../utils/statChips';
+import { getDonateBoostChips } from '../utils/statChips';
 import { EnergyIcon, StarHudIcon } from './HudIcons';
 import { StarsPromoBar } from './donate/StarsPromoBar';
 
@@ -116,7 +116,7 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   onEquipMessageFrame,
   onEquipAvatar,
 }) => {
-  const [tab, setTab] = useState<DonateTab>('avatars');
+  const [tab, setTab] = useState<DonateTab>('boosts');
   const [framesSubtab, setFramesSubtab] = useState<'profile' | 'messages'>('profile');
   const [avatarFilter, setAvatarFilter] = useState<AvatarFilter>('all');
   const [previewAvatarId, setPreviewAvatarId] = useState<string | null>(null);
@@ -202,16 +202,6 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
 
   const tabs: Array<{ id: DonateTab; label: string; icon: React.ReactNode }> = [
     {
-      id: 'avatars',
-      label: isEn ? 'Avatars' : 'Аватарки',
-      icon: <UserCircle2 className="w-3.5 h-3.5 shrink-0" />,
-    },
-    {
-      id: 'cosmetics',
-      label: isEn ? 'Frames' : 'Рамки',
-      icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
-    },
-    {
       id: 'boosts',
       label: isEn ? 'Boosts' : 'Бусты',
       icon: <EnergyIcon className="w-3.5 h-3.5 shrink-0" />,
@@ -220,6 +210,16 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
       id: 'cash',
       label: isEn ? 'Cash' : 'Кэш',
       icon: <Banknote className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'avatars',
+      label: isEn ? 'Avatars' : 'Аватарки',
+      icon: <UserCircle2 className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'cosmetics',
+      label: isEn ? 'Frames' : 'Рамки',
+      icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
     },
   ];
 
@@ -330,29 +330,24 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
 
       {/* One-Time Starter Pack Bundle (Featured until claimed) */}
       {starterPackSku && !state.donate.starterPackClaimed && (
-        <div className="rounded-2xl bg-gradient-to-r from-amber-950/65 via-[#0c101b] to-emerald-950/55 border border-amber-400/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-[0_8px_24px_rgba(245,158,11,0.12)]">
+        <div className="rounded-2xl bg-gradient-to-r from-amber-950/60 via-[#0c101b] to-emerald-950/45 border border-amber-400/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-base leading-none" aria-hidden="true">{starterPackSku.icon}</span>
               <span className="text-xs sm:text-sm font-extrabold text-amber-100">
                 {isEn ? starterPackSku.enTitle : starterPackSku.ruTitle}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-[9.5px] font-extrabold uppercase tracking-wide text-amber-200">
-                {isEn ? starterPackSku.enTag : starterPackSku.ruTag}
+              <span className="text-[10.5px] font-bold text-amber-300/90">
+                · {isEn ? starterPackSku.enTag : starterPackSku.ruTag}
               </span>
             </div>
-            <p className="text-[11px] text-slate-300 leading-snug">
-              {isEn ? starterPackSku.enDesc : starterPackSku.ruDesc}
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-num font-bold">
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-300">
-                +$1,000
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200">
-                24h VIP
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200 inline-flex items-center gap-1">
-                <span>24h</span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
+              <span className="text-emerald-300">+$1,000</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-amber-200">{isEn ? '24h VIP' : '24ч VIP'}</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-sky-200 inline-flex items-center gap-0.5">
+                <span>{isEn ? '24h' : '24ч'}</span>
                 <EnergyIcon className="w-3 h-3 shrink-0" />
               </span>
             </div>
@@ -859,14 +854,26 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono-num font-bold">
-                      {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map((chip) => (
-                        <span
-                          key={chip.text}
-                          className={`px-2 py-0.5 rounded-md border whitespace-nowrap ${STAT_CHIP_CLASS[chip.tone]}`}
-                        >
-                          {chip.text}
-                        </span>
+                    <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold">
+                      {(sku.boostId ? getDonateBoostChips(sku.boostId, state.lang) : []).map((chip, idx) => (
+                        <React.Fragment key={chip.text}>
+                          {idx > 0 && <span className="text-slate-600">·</span>}
+                          <span
+                            className={`whitespace-nowrap ${
+                              chip.tone === 'emerald'
+                                ? 'text-emerald-300'
+                                : chip.tone === 'amber'
+                                  ? 'text-amber-300'
+                                  : chip.tone === 'sky'
+                                    ? 'text-sky-300'
+                                    : chip.tone === 'indigo'
+                                      ? 'text-indigo-300'
+                                      : 'text-slate-300'
+                            }`}
+                          >
+                            {chip.text}
+                          </span>
+                        </React.Fragment>
                       ))}
                     </div>
 

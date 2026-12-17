@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Landmark } from 'lucide-react';
+import { Check, CheckCircle2, Crown, Landmark, Lock } from 'lucide-react';
 import { I18N } from '../data/gameData';
+import {
+  getHighestPrestigeTier,
+  getOwnedPrestigeTiers,
+  PRESTIGE_TIERS,
+} from '../core/prestige';
 import type { GameState } from '../types/game';
 import { tr, COMMON_I18N } from '../utils/i18n';
 import {
@@ -15,6 +20,7 @@ interface MoneyPanelProps {
   tourSandboxActive?: boolean;
   onBorrow: (amount: number) => void;
   onRepay: (amount: number) => void;
+  onBuyPrestige?: (id: string) => void;
 }
 
 export const MoneyPanel: React.FC<MoneyPanelProps> = ({
@@ -22,6 +28,7 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
   tourSandboxActive = false,
   onBorrow,
   onRepay,
+  onBuyPrestige,
 }) => {
   const t = I18N[state.lang];
   const loanCap = getBankLoanLimit(state.housingId, state.p2pTrust);
@@ -230,6 +237,104 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* Endgame Cash Sink: Whale Club / Hall of Prestige */}
+      {(() => {
+        const ownedList = getOwnedPrestigeTiers(state);
+        const highest = getHighestPrestigeTier(state);
+        const en = state.lang === 'en';
+        return (
+          <div className="rounded-2xl bg-[#0c101b] border border-indigo-500/30 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-sm text-indigo-100 flex items-center gap-2">
+                  <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="truncate">
+                    {en ? 'Whale Club · Hall of Prestige' : 'Клуб китов · Зал престижа'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {en
+                    ? 'Invest excess capital into permanent honor titles & Season Points.'
+                    : 'Инвестируй лишний капитал в вечные титулы и очки сезона.'}
+                </p>
+              </div>
+              <span className="text-xs font-mono-num font-bold text-amber-300 shrink-0">
+                {ownedList.length}/{PRESTIGE_TIERS.length}
+              </span>
+            </div>
+
+            {highest && (
+              <div className="rounded-xl bg-[#070a12] border border-amber-400/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-400">{en ? 'Active status' : 'Текущий статус'}</span>
+                <span className={`font-extrabold ${highest.accentClass}`}>
+                  {highest.icon} {en ? highest.enTitle : highest.ruTitle}
+                </span>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              {PRESTIGE_TIERS.map((tier, idx) => {
+                const owned = Boolean(state.upgrades?.[tier.id]);
+                const prevOwned = idx === 0 || Boolean(state.upgrades?.[PRESTIGE_TIERS[idx - 1].id]);
+                const canAfford = state.balance >= tier.cost;
+                const locked = !owned && !prevOwned;
+                return (
+                  <div
+                    key={tier.id}
+                    className={`rounded-xl bg-[#070a12] border px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+                      owned
+                        ? 'border-emerald-500/40'
+                        : prevOwned
+                          ? tier.borderClass
+                          : 'border-slate-800/80 opacity-70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-lg leading-none shrink-0" aria-hidden="true">
+                        {tier.icon}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-white truncate">
+                          {en ? tier.enTitle : tier.ruTitle}
+                        </div>
+                        <div className="text-[10.5px] font-mono-num text-slate-400 truncate">
+                          {en ? tier.enPerk : tier.ruPerk}
+                        </div>
+                      </div>
+                    </div>
+
+                    {owned ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300 shrink-0">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{en ? 'Owned' : 'Открыт'}</span>
+                      </span>
+                    ) : locked ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono-num text-slate-500 shrink-0">
+                        <Lock className="w-3 h-3" />
+                        <span>${tier.cost.toLocaleString('en-US')}</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canAfford || !onBuyPrestige}
+                        onClick={() => onBuyPrestige?.(tier.id)}
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-black font-mono-num shrink-0 whitespace-nowrap transition active:scale-95 ${
+                          canAfford
+                            ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                            : 'bg-slate-900 border border-slate-700/80 text-slate-400'
+                        }`}
+                      >
+                        ${tier.cost.toLocaleString('en-US')}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

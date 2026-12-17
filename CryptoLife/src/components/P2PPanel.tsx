@@ -1407,24 +1407,23 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                            <span className={`px-1.5 py-0.5 leading-none rounded border text-[10px] font-bold ${badge.cls}`}>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap text-[10px]">
+                            <span className={`px-1.5 py-0.5 leading-none rounded border font-bold ${badge.cls}`}>
                               {badge.text}
                             </span>
                             {order.makerAvgResponseSec !== null && order.makerAvgResponseSec !== undefined && (
-                              <span className="text-[10px] text-sky-300 font-mono-num">
+                              <span className="text-sky-300 font-mono-num">
                                 ⏱ {formatP2PResponseTime(order.makerAvgResponseSec, state.lang)}
                               </span>
                             )}
                             <button
                               type="button"
                               onClick={() => void openReviewsForUser(order.makerUserId)}
-                              className="text-[10px] px-1.5 py-0.5 leading-none rounded bg-slate-900 border border-slate-800 hover:border-sky-400/50 text-slate-300 font-bold transition"
+                              className="text-slate-300 hover:text-sky-300 font-mono-num font-bold transition"
                               title={en ? 'View player reviews' : 'Смотреть отзывы'}
                             >
                               👍{order.makerLikes ?? 0} 👎{order.makerDislikes ?? 0}
                             </button>
-                            <span className="text-[10px] text-slate-500">{order.method}</span>
                           </div>
                         </div>
                       </div>
@@ -1462,15 +1461,15 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
                       </div>
                     </div>
 
-                    <div className="space-y-2 pt-0.5">
+                    <div className="space-y-1.5">
                       <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2 px-0.5">
                         <span className="flex items-center gap-1 min-w-0">
                           <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
                           <span className="truncate">
-                            {en ? 'Escrow locked · 2h window' : 'Эскроу заморожен · окно 2 ч'}
+                            {en ? 'Escrow · 2h window' : 'Эскроу · окно 2 ч'}
                           </span>
                         </span>
-                        <span className="text-slate-500 shrink-0 font-mono-num">{order.method}</span>
+                        <span className="text-slate-300 shrink-0 font-semibold">{order.method}</span>
                       </div>
 
                       {order.isOwn ? (

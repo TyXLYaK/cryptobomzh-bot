@@ -28,6 +28,7 @@ import {
 } from './boostVault';
 import { PREMIUM_AVATARS } from './donate';
 import type { AuthoritativeMarketCheck } from './marketFeed';
+import { PRESTIGE_TIERS } from './prestige';
 import { REFERRAL_CONFIG, REFERRAL_MILESTONES } from './referral';
 import { getCoinPriceBounds, PRICE_HISTORY_LIMIT } from './world';
 
@@ -1488,13 +1489,39 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
           Math.round(realizedProfitBase * 0.55 + clanContribDelta * 0.25) +
             (activityDelta > 0 || prevExposed ? 60 : 15)
         );
+    const prevUpgradesForPrestige = asObj(existing.upgrades) || {};
+    const nextUpgradesForPrestige = asObj(nextState.upgrades) || {};
+    let allowedPrestigeSeasonPts = 0;
+    let newlyAddedPrestigeCost = 0;
+    for (let i = 0; i < PRESTIGE_TIERS.length; i++) {
+      const pt = PRESTIGE_TIERS[i];
+      if (Boolean(nextUpgradesForPrestige[pt.id]) && !Boolean(prevUpgradesForPrestige[pt.id])) {
+        const prevRequiredOwned =
+          i === 0 ||
+          Boolean(prevUpgradesForPrestige[PRESTIGE_TIERS[i - 1].id]) ||
+          Boolean(nextUpgradesForPrestige[PRESTIGE_TIERS[i - 1].id]);
+        if (prevRequiredOwned) {
+          newlyAddedPrestigeCost += pt.cost;
+          allowedPrestigeSeasonPts += pt.seasonPtsReward;
+        }
+      }
+    }
     const maxAllowedBonusDelta =
-      allowedWeeklySeasonPts + allowedReferralBonusPts + allowedStreakBonusPts + tradeClanBonusAllowance;
+      allowedWeeklySeasonPts +
+      allowedReferralBonusPts +
+      allowedStreakBonusPts +
+      allowedPrestigeSeasonPts +
+      tradeClanBonusAllowance;
     if (bonusDelta > maxAllowedBonusDelta) {
       if (
         bonusDelta > maxAllowedBonusDelta + (!hasTradeOrExposureActivity ? 5 : 500) ||
         (!hasTradeOrExposureActivity &&
-          bonusDelta - allowedWeeklySeasonPts - allowedReferralBonusPts - allowedStreakBonusPts > 5)
+          bonusDelta -
+            allowedWeeklySeasonPts -
+            allowedReferralBonusPts -
+            allowedStreakBonusPts -
+            allowedPrestigeSeasonPts >
+            5)
       ) {
         flag('invalid_payload_values');
       }
@@ -1594,6 +1621,7 @@ export function sanitizeAndVerifySync(input: VerifySyncInput): VerifySyncResult 
         addedAssetCost += UPGRADE_COST_MAP.get(uid) || 0;
       }
     }
+    addedAssetCost += newlyAddedPrestigeCost;
     const prevHousing = String(existing.housingId || 'home_box');
     const nextHousing = String(nextState.housingId || 'home_box');
     if (nextHousing !== prevHousing) {

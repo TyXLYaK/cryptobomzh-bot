@@ -199,7 +199,9 @@ export const HomePanel: React.FC<HomePanelProps> = ({
     state.housingId !== 'home_box' ||
     state.carId !== 'car_none' ||
     ownedClothes.size > 1 ||
-    Object.entries(state.upgrades || {}).some(([k, v]) => Boolean(v) && !k.startsWith('ach_'));
+    Object.entries(state.upgrades || {}).some(
+      ([k, v]) => Boolean(v) && !k.startsWith('ach_') && !k.startsWith('prestige_')
+    );
 
   const starterSteps = [
     {
