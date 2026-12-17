@@ -99,6 +99,10 @@ button:active:not(:disabled),
   padding-bottom: max(0.85rem, calc(env(safe-area-inset-bottom, 0px) + 0.65rem));
 }
 
+.mobile-sticky-above-nav {
+  bottom: max(62px, calc(59px + env(safe-area-inset-bottom, 0px)));
+}
+
 @keyframes screenFade {
   from {
     opacity: 0;
