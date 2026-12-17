@@ -47,6 +47,7 @@ interface HeaderBarProps {
   stressReliefSecLeft?: number;
   futuresDrainSecLeft?: number;
   onOpenProfile: () => void;
+  onOpenHelp?: () => void;
   onOpenTour: () => void;
   onOpenChat: () => void;
   onOpenDonate: () => void;
@@ -78,6 +79,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
   stressReliefSecLeft = 0,
   futuresDrainSecLeft = 0,
   onOpenProfile,
+  onOpenHelp,
   onOpenTour,
   onOpenChat,
   onOpenDonate,
@@ -119,9 +121,9 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
         0,
         window.scrollY || document.documentElement.scrollTop || 0
       );
-      const headerHeight = headerRef.current?.offsetHeight || 104;
-      const showAt = Math.max(96, headerHeight - 8);
-      const hideAt = Math.max(48, Math.round(showAt * 0.62));
+      const headerHeight = headerRef.current?.offsetHeight || 84;
+      const showAt = Math.max(76, headerHeight - 8);
+      const hideAt = Math.max(40, Math.round(showAt * 0.62));
 
       // Because the compact bar is a fixed GPU overlay and the main header stays
       // static in document flow on mobile, document height NEVER changes on scroll.
@@ -289,51 +291,74 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
       : 'Развернуть верхнюю панель';
 
   const renderQuickVaultStrip = () => (
-    <div className="rounded-xl bg-[#070b16] border border-amber-400/35 px-2 py-1.5 flex items-center justify-between gap-1.5 text-[11px]">
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+    <div className="rounded-xl bg-[#070b16] border border-amber-400/35 px-2 py-1.5 space-y-1.5 text-[11px]">
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onClick={() => onUseVaultEnergy?.()}
+            disabled={quickEnergyStep <= 0}
+            className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
+          >
+            <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {quickEnergyStep > 0
+                ? `+${quickEnergyStep} (${vault.energyPool})`
+                : `${vault.energyPool}/${BOOST_VAULT_CAPS.energyPool}`}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onUseVaultAntistress?.()}
+            disabled={quickStressStep <= 0}
+            className="min-h-[32px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
+          >
+            <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {quickStressStep > 0
+                ? `+${quickStressStep} (${vault.antistressPool})`
+                : `${vault.antistressPool}/${BOOST_VAULT_CAPS.antistressPool}`}
+            </span>
+          </button>
+        </div>
         <button
           type="button"
-          onClick={() => onUseVaultEnergy?.()}
-          disabled={quickEnergyStep <= 0}
-          className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
+          onClick={() => {
+            setQuickVaultOpen(false);
+            onOpenBoostVault?.();
+          }}
+          className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
         >
-          <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {quickEnergyStep > 0
-              ? `+${quickEnergyStep} (${vault.energyPool})`
-              : `${vault.energyPool}/${BOOST_VAULT_CAPS.energyPool}`}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onUseVaultAntistress?.()}
-          disabled={quickStressStep <= 0}
-          className="min-h-[32px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800/90 disabled:text-slate-400 text-slate-950 font-extrabold font-mono-num inline-flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
-        >
-          <MentalIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {quickStressStep > 0
-              ? `+${quickStressStep} (${vault.antistressPool})`
-              : `${vault.antistressPool}/${BOOST_VAULT_CAPS.antistressPool}`}
-          </span>
+          <Package className="w-3.5 h-3.5 shrink-0" />
+          <span>{en ? 'Vault' : 'Склад'}</span>
+          {(vaultTicketsCount > 0 || !vaultHasItems) && vaultTicketsCount > 0 && (
+            <span className="px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold font-mono-num leading-tight">
+              {vaultTicketsCount}
+            </span>
+          )}
         </button>
       </div>
-      <button
-        type="button"
-        onClick={() => {
-          setQuickVaultOpen(false);
-          onOpenBoostVault?.();
-        }}
-        className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1 transition active:scale-95 shrink-0 whitespace-nowrap"
-      >
-        <Package className="w-3.5 h-3.5 shrink-0" />
-        <span>{en ? 'Vault' : 'Склад'}</span>
-        {(vaultTicketsCount > 0 || !vaultHasItems) && vaultTicketsCount > 0 && (
-          <span className="px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold font-mono-num leading-tight">
-            {vaultTicketsCount}
+      <div className="pt-1 border-t border-slate-800/80 text-[10px] leading-snug text-slate-300 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span>
+            <strong className="text-emerald-300">{en ? '⚡ Energy' : '⚡ Энергия'}</strong>
+            {en ? ' — spent on trades (low = wider spread)' : ' — тратится на сделки (низкая = выше спред)'}
           </span>
-        )}
-      </button>
+          <span>
+            <strong className="text-sky-300">{en ? '🧠 Calm' : '🧠 Спокойствие'}</strong>
+            {en ? ' — shields from tilt & extra fees' : ' — защита от тильта и доп. комиссий'}
+          </span>
+        </div>
+        <div className="text-slate-400">
+          {vault.energyPool > 0 || vault.antistressPool > 0
+            ? en
+              ? 'Numbers like +150 up top are stored in your Boost Vault — tap the buttons above to refill.'
+              : 'Числа вида +150 сверху — это запас на Складе бустов. Жми кнопки выше, чтобы перелить в шкалу.'
+            : en
+              ? 'Both bars recover over time, via Sleep (10s), or with food & rests in Shop.'
+              : 'Обе шкалы восстанавливаются со временем, сном (10с) или едой в Магазине.'}
+        </div>
+      </div>
     </div>
   );
 
@@ -475,17 +500,17 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
           hiddenOnMobile ? 'hidden lg:block ' : ''
         }relative lg:sticky lg:top-0 inset-x-0 z-20 lg:z-30 w-full bg-[#090d18]/96 backdrop-blur-md border-b border-sky-400/55 shadow-[0_6px_22px_rgba(0,0,0,0.72),_0_2px_14px_rgba(56,189,248,0.24)] safe-pt after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gradient-to-r after:from-sky-400/25 after:via-sky-300/85 after:to-emerald-400/35`}
       >
-        <div className="max-w-6xl mx-auto px-2 sm:px-4 pt-1.5 pb-2 space-y-1.5">
+        <div className="max-w-6xl mx-auto px-2 sm:px-3 pt-1 pb-1.5 space-y-1">
           {/* Row 1: Character + day/time + quick actions + expand toggle */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={onOpenProfile}
             title={en ? 'Player profile' : 'Профиль игрока'}
             aria-label={en ? 'Player profile' : 'Профиль игрока'}
-            className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 hover:border-amber-400/70 active:scale-95 transition shadow-sm ${cosmetic.ringClass}`}
+            className={`relative w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-900 border border-slate-600/80 overflow-hidden flex items-center justify-center shrink-0 hover:border-amber-400/70 active:scale-95 transition shadow-sm ${cosmetic.ringClass}`}
           >
-            <AvatarDisplay avatar={state.avatar} emojiClassName="text-lg" alt={playerName} />
+            <AvatarDisplay avatar={state.avatar} emojiClassName="text-base" alt={playerName} />
           </button>
 
           <button
@@ -493,28 +518,28 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={isExpanded}
             title={toggleLabel}
-            className="min-w-0 flex-1 overflow-hidden text-left rounded-lg py-0.5 px-1 -mx-0.5 hover:bg-slate-800/40 active:bg-slate-800/60 transition"
+            className="min-w-0 flex-1 overflow-hidden text-left rounded-md px-1 -mx-0.5 hover:bg-slate-800/40 active:bg-slate-800/60 transition"
           >
-            <div className="flex items-center gap-1 min-w-0">
-              <span className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
+            <div className="flex items-center gap-1 min-w-0 leading-tight">
+              <span className="font-bold text-xs sm:text-[13px] tracking-tight text-white truncate leading-tight">
                 {playerName}
               </span>
               {hasVipActive(state) && (
                 <span
-                  className="text-[11px] font-bold text-amber-300 shrink-0"
+                  className="text-[10.5px] font-bold text-amber-300 shrink-0 leading-none"
                   title={en ? 'VIP Comfort active' : 'VIP-комфорт активен'}
                 >
                   ★
                 </span>
               )}
               {syndicate.tag && (
-                <span className={`text-[10px] sm:text-[11px] font-bold font-mono-num shrink-0 ${cosmetic.accentTextClass}`}>
+                <span className={`text-[10px] sm:text-[11px] font-bold font-mono-num shrink-0 leading-none ${cosmetic.accentTextClass}`}>
                   [{syndicate.tag}]
                 </span>
               )}
-              {tgActive && <span className="hidden sm:inline text-[11px] font-medium text-sky-400 shrink-0">· TMA</span>}
+              {tgActive && <span className="hidden sm:inline text-[10.5px] font-medium text-sky-400 shrink-0 leading-none">· TMA</span>}
             </div>
-            <div className="flex items-center gap-1 min-w-0 overflow-hidden text-[10px] sm:text-[11px] text-slate-400 whitespace-nowrap leading-tight tabular-nums">
+            <div className="flex items-center gap-1 min-w-0 overflow-hidden text-[10px] sm:text-[10.5px] text-slate-400 whitespace-nowrap leading-tight tabular-nums">
               <span className="font-mono-num shrink-0">
                 {state.day >= 100 ? (
                   <>
@@ -537,21 +562,17 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
             </div>
           </button>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               data-tour="header-tour"
-              onClick={onOpenTour}
-              title={t.tourBtn}
-              aria-label={t.tourBtn}
-              className={`${state.tutorialDone ? 'hidden sm:flex' : 'flex'} h-8 w-7 sm:w-auto sm:px-2.5 rounded-lg border text-xs font-bold items-center justify-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
-                state.tutorialDone
-                  ? 'bg-slate-900/70 hover:bg-slate-800 border-slate-700/70 text-slate-400 hover:text-slate-200'
-                  : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/35 text-sky-200'
-              }`}
+              onClick={onOpenHelp ?? onOpenTour}
+              title={en ? 'Help & Glossary' : 'Помощь и справочник'}
+              aria-label={en ? 'Help & Glossary' : 'Помощь и справочник'}
+              className="flex h-7 w-7 sm:w-auto sm:px-2 rounded-lg border text-[11px] font-bold items-center justify-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/35 text-sky-200"
             >
               <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">{t.tourBtn}</span>
+              <span className="hidden sm:inline">{en ? 'Help' : 'Помощь'}</span>
             </button>
 
             <button
@@ -559,9 +580,9 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               onClick={onOpenChat}
               title={unreadDmCount > 0 ? (en ? `Direct messages (${unreadDmCount})` : `Личные сообщения (${unreadDmCount})`) : t.chatTitle}
               aria-label={t.chatTitle}
-              className={`relative h-8 px-2 sm:px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap ${
+              className={`relative h-7 px-1.5 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap ${
                 unreadDmCount > 0
-                  ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 hover:from-amber-500/35 hover:to-fuchsia-500/35 border-amber-400/80 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                  ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-fuchsia-500/25 hover:from-amber-500/35 hover:to-fuchsia-500/35 border-amber-400/80 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.45)]'
                   : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/35 text-indigo-200'
               }`}
             >
@@ -569,12 +590,12 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 <span className="pointer-events-none absolute -inset-0.5 rounded-lg border border-amber-300/60" />
               )}
               <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${unreadDmCount > 0 ? 'text-amber-300' : ''}`} />
-              <span className="text-[11px] sm:text-xs font-bold">
+              <span className="text-[11px] font-bold">
                 {unreadDmCount > 0 ? (en ? 'DM' : 'ЛС') : en ? 'Chat' : 'Чат'}
               </span>
               {unreadDmCount > 0 ? (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white ring-2 ring-amber-300/90 text-[10px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_8px_rgba(244,63,94,0.85)]"
+                  className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white ring-2 ring-amber-300/90 text-[9.5px] font-extrabold font-mono-num flex items-center justify-center leading-none shadow-[0_0_8px_rgba(244,63,94,0.85)]"
                   aria-label={en ? 'Unread direct messages' : 'Непрочитанные личные сообщения'}
                 >
                   {unreadDmCount > 9 ? '9+' : unreadDmCount}
@@ -582,7 +603,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               ) : (
                 (state.unreadChat || (hasClan(state) && state.unreadClanChat)) && (
                   <span
-                    className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400"
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400"
                     aria-label={en ? 'Unread messages' : 'Новые сообщения'}
                   />
                 )
@@ -605,7 +626,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                       : t.sleepAction
               }
               aria-label={t.sleepAction}
-              className={`h-8 px-1.5 sm:px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
+              className={`h-7 px-1.5 sm:px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-0.5 sm:gap-1 shrink-0 transition active:scale-95 disabled:opacity-45 whitespace-nowrap ${
                 state.sleepSecLeft > 0
                   ? 'bg-purple-600/30 border-purple-400/60 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.35)]'
                   : state.sleptToday
@@ -613,7 +634,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                     : 'bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/45 text-purple-200 shadow-[0_0_8px_rgba(168,85,247,0.18)]'
               }`}
             >
-              <Moon className={`w-3.5 h-3.5 shrink-0 ${state.sleptToday ? 'text-slate-400' : 'text-amber-300'}`} />
+              <Moon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${state.sleptToday ? 'text-slate-400' : 'text-amber-300'}`} />
               <span className="font-mono-num">
                 {state.sleepSecLeft > 0
                   ? `${state.sleepSecLeft}${secSuffix}`
@@ -631,7 +652,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
               aria-expanded={isExpanded}
               aria-label={toggleLabel}
               title={toggleLabel}
-              className={`h-8 w-7 sm:w-8 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
+              className={`h-7 w-7 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-95 ${
                 !isExpanded && hasWarningState
                   ? 'bg-rose-500/15 border-rose-400/45 text-rose-300 hover:bg-rose-500/25'
                   : !isExpanded && hasCautionState
@@ -652,7 +673,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
           className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-lg bg-[#060912]/90 border border-slate-800/80 overflow-hidden"
         >
           {/* Column 1: Balance, Stars & Rent */}
-          <div className="px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1">
+          <div className="px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5">
             <div
               className={`text-xs sm:text-sm font-extrabold leading-none truncate font-mono-num transition-colors ${
                 balFlash === 'up'
@@ -671,14 +692,14 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 onClick={onOpenDonate}
                 title={en ? 'Stars balance — open Premium Shop' : 'Баланс звёзд — в Премиум-магазин'}
                 aria-label={en ? `Stars balance ${starsBalance}, open Donate Shop` : `Баланс звёзд ${starsBalance}, открыть Донат-магазин`}
-                className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] font-extrabold leading-none font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
+                className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] font-extrabold leading-tight font-mono-num text-amber-200 whitespace-nowrap shrink-0 transition active:scale-95"
               >
-                <StarHudIcon className="w-3 h-3 shrink-0" />
+                <StarHudIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                 <span>{starsBalance}</span>
               </button>
               {state.rentDaysLeft <= 1 && (
                 <span
-                  className="inline-flex items-center gap-0.5 px-1.5 py-[2px] rounded bg-amber-500/15 border border-amber-400/40 text-[10px] leading-none font-mono-num text-amber-200 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-0.5 px-1 py-[1px] rounded bg-amber-500/15 border border-amber-400/40 text-[9.5px] leading-tight font-mono-num text-amber-200 whitespace-nowrap shrink-0"
                   title={en ? 'Rent due soon' : 'Скоро оплата аренды'}
                 >
                   <Home className="w-2.5 h-2.5 text-amber-300 shrink-0" aria-hidden="true" />
@@ -703,15 +724,15 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   : `Энергия · ${vault.energyPool}⚡ на складе бустов (нажми для быстрого доступа)`
                 : focusTierLabel || t.statFocus
             }
-            className={`px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1 text-left transition ${
+            className={`px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5 text-left transition overflow-hidden ${
               quickVaultOpen ? 'bg-emerald-500/10' : 'hover:bg-slate-800/35 active:bg-slate-800/55'
             }`}
           >
-            <div className="flex items-center justify-between gap-1 leading-none w-full">
-              <span className="inline-flex items-center gap-1 min-w-0">
-                <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
+            <div className="flex items-center justify-between gap-0.5 leading-none w-full min-w-0">
+              <span className="inline-flex items-center gap-0.5 sm:gap-1 min-w-0 whitespace-nowrap">
+                <EnergyIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span
-                  className={`inline-flex items-center font-mono-num text-[11px] sm:text-xs font-extrabold leading-none tabular-nums ${
+                  className={`inline-flex items-center font-mono-num text-[10.5px] sm:text-xs font-extrabold leading-none tabular-nums tracking-tighter sm:tracking-normal whitespace-nowrap ${
                     m.focusTier === 'burnout'
                       ? 'text-rose-400'
                       : m.focusTier === 'drained'
@@ -722,30 +743,30 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   }`}
                 >
                   <span>{focusVal}</span>
-                  <span className="px-[1px] text-slate-500 font-semibold">/</span>
+                  <span className="text-slate-500 font-semibold">/</span>
                   <span className="text-slate-300 font-bold">{m.maxFocus}</span>
                 </span>
               </span>
               {vault.energyPool > 0 && (
-                <span className="px-1 py-[1px] rounded bg-amber-400/15 border border-amber-400/40 text-[10px] font-mono-num font-extrabold text-amber-200 shrink-0 leading-none">
+                <span className="text-[9.5px] sm:text-[10px] font-mono-num font-extrabold tracking-tighter sm:tracking-normal text-amber-300 shrink-0 leading-none whitespace-nowrap">
                   +{vault.energyPool}
                 </span>
               )}
             </div>
 
-            <div className="h-1.5 w-full rounded-full bg-slate-800/95 ring-1 ring-inset ring-white/5 overflow-hidden">
+            <div className="h-1 w-full rounded-full bg-slate-800/95 ring-1 ring-inset ring-white/5 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${focusBarClass}`}
                 style={{ width: `${focusBarPct}%` }}
               />
             </div>
 
-            <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
+            <div className="flex items-center justify-between gap-1 text-[9.5px] sm:text-[10px] leading-none font-mono-num min-h-[11px] w-full whitespace-nowrap">
               {displayFuturesDrainSec > 0 ? (
                 <>
                   <span className="inline-flex items-center gap-0.5 text-rose-300 font-bold shrink-0">
                     <span>-{activeFutDrain.focus}</span>
-                    <EnergyIcon className="w-3 h-3 shrink-0" />
+                    <EnergyIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                   </span>
                   <span className="text-rose-300/90 font-semibold shrink-0">
                     {displayFuturesDrainSec}{secSuffix}
@@ -755,14 +776,14 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 <>
                   <span className="inline-flex items-center gap-0.5 text-emerald-300 font-bold shrink-0">
                     <span>+{passiveRates.focusRegenAmount}</span>
-                    <EnergyIcon className="w-3 h-3 shrink-0" />
+                    <EnergyIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                   </span>
                   <span className="text-slate-400 font-semibold shrink-0">
                     {formatCompactClock(displayFocusRegenSec)}
                   </span>
                 </>
               ) : (
-                <span className="text-[10px] text-slate-400 font-medium">
+                <span className="text-[9.5px] sm:text-[10px] text-slate-400 font-medium">
                   {en ? 'Full' : 'Полная'}
                 </span>
               )}
@@ -781,15 +802,15 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   : `Спокойствие · +${vault.antistressPool} на складе бустов (нажми для быстрого доступа)`
                 : stressTierLabel || t.statStress
             }
-            className={`px-2 sm:px-2.5 py-1.5 min-w-0 flex flex-col justify-center gap-1 text-left transition ${
+            className={`px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5 text-left transition overflow-hidden ${
               quickVaultOpen ? 'bg-sky-500/10' : 'hover:bg-slate-800/35 active:bg-slate-800/55'
             }`}
           >
-            <div className="flex items-center justify-between gap-1 leading-none w-full">
-              <span className="inline-flex items-center gap-1 min-w-0">
-                <MentalIcon className="w-3.5 h-3.5 shrink-0" />
+            <div className="flex items-center justify-between gap-0.5 leading-none w-full min-w-0">
+              <span className="inline-flex items-center gap-0.5 sm:gap-1 min-w-0 whitespace-nowrap">
+                <MentalIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span
-                  className={`inline-flex items-center font-mono-num text-[11px] sm:text-xs font-extrabold leading-none tabular-nums ${
+                  className={`inline-flex items-center font-mono-num text-[10.5px] sm:text-xs font-extrabold leading-none tabular-nums tracking-tighter sm:tracking-normal whitespace-nowrap ${
                     m.stressTier === 'tilt'
                       ? 'text-rose-400'
                       : m.stressTier === 'panicked'
@@ -800,30 +821,30 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                   }`}
                 >
                   <span>{stressVal}</span>
-                  <span className="px-[1px] text-slate-500 font-semibold">/</span>
+                  <span className="text-slate-500 font-semibold">/</span>
                   <span className="text-slate-300 font-bold">{m.maxStress}</span>
                 </span>
               </span>
               {vault.antistressPool > 0 && (
-                <span className="px-1 py-[1px] rounded bg-sky-400/15 border border-sky-400/40 text-[10px] font-mono-num font-extrabold text-sky-200 shrink-0 leading-none">
+                <span className="text-[9.5px] sm:text-[10px] font-mono-num font-extrabold tracking-tighter sm:tracking-normal text-sky-300 shrink-0 leading-none whitespace-nowrap">
                   +{vault.antistressPool}
                 </span>
               )}
             </div>
 
-            <div className="h-1.5 w-full rounded-full bg-slate-800/95 ring-1 ring-inset ring-white/5 overflow-hidden">
+            <div className="h-1 w-full rounded-full bg-slate-800/95 ring-1 ring-inset ring-white/5 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${stressBarClass}`}
                 style={{ width: `${stressBarPct}%` }}
               />
             </div>
 
-            <div className="flex items-center justify-between gap-1 text-[10px] leading-none font-mono-num min-h-[13px] w-full">
+            <div className="flex items-center justify-between gap-1 text-[9.5px] sm:text-[10px] leading-none font-mono-num min-h-[11px] w-full whitespace-nowrap">
               {displayFuturesDrainSec > 0 ? (
                 <>
                   <span className="inline-flex items-center gap-0.5 text-rose-300 font-bold shrink-0">
                     <span>-{activeFutDrain.stress}</span>
-                    <MentalIcon className="w-3 h-3 shrink-0" />
+                    <MentalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                   </span>
                   <span className="text-rose-300/90 font-semibold shrink-0">
                     {displayFuturesDrainSec}{secSuffix}
@@ -833,14 +854,14 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 <>
                   <span className="inline-flex items-center gap-0.5 text-sky-300 font-bold shrink-0">
                     <span>+{passiveRates.stressReliefAmount}</span>
-                    <MentalIcon className="w-3 h-3 shrink-0" />
+                    <MentalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                   </span>
                   <span className="text-slate-400 font-semibold shrink-0">
                     {formatCompactClock(displayStressReliefSec)}
                   </span>
                 </>
               ) : (
-                <span className="text-[10px] text-slate-400 font-medium">
+                <span className="text-[9.5px] sm:text-[10px] text-slate-400 font-medium">
                   {en ? 'Full' : 'Полная'}
                 </span>
               )}

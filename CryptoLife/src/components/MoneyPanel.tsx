@@ -98,6 +98,13 @@ export const MoneyPanel: React.FC<MoneyPanelProps> = ({
               style={{ width: `${Math.max(state.debt > 0 ? 4 : 0, Math.max(creditUsagePct, bankruptcyPct))}%` }}
             />
           </div>
+          <p className="text-[10.5px] text-slate-400 leading-snug">
+            {tr(
+              state.lang,
+              'Долг растёт на +5% каждый день (в него же попадает неоплаченная аренда). При $1,800 наступает банкротство.',
+              'Debt grows +5% every game day (unpaid rent adds to debt too). Reaching $1,800 triggers bankruptcy.'
+            )}
+          </p>
         </div>
 
         <div className="rounded-xl bg-[#070a12] border border-slate-800/90 p-3 space-y-2.5">

@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MarketModeBar } from './components/MarketModeBar';
 import { LazyErrorBoundary, lazyRetry } from './utils/lazyRetry';
 import { applyCommand, type CommandResult, type GameCommand } from './core/commands';
 import { logEvent } from './core/eventLog';
@@ -2603,6 +2604,12 @@ export default function App() {
           playSfx('nav');
           setProfileOpen(true);
         }}
+        onOpenHelp={() => {
+          playSfx('nav');
+          setMoreMenuOpen(false);
+          setOpenNavMenu(null);
+          setHelpOpen(true);
+        }}
         onOpenTour={() => {
           playSfx('nav');
           setMoreMenuOpen(false);
@@ -2944,148 +2951,113 @@ export default function App() {
                   (!['futures', 'options', 'p2p', 'listing', 'copy'].includes(state.marketTradeTab));
                 return (
                 <div className="space-y-1.5 sm:space-y-2">
-                  {/* Single Unified 1-Row Scrollable Market Mode Bar (full unclipped labels + subtle scroll fade) */}
+                  {/* Single Unified 1-Row Scrollable Market Mode Bar (full unclipped labels + clickable arrows + live scroll bar) */}
                   {showUnifiedMarketBar && (
-                    <div className="relative rounded-xl sm:rounded-2xl bg-[#0c101b]/95 border border-slate-800/80 overflow-hidden">
-                      <div
-                        data-tour="market-trade-tabs"
-                        className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 pr-5 sm:pr-1 sm:grid sm:grid-cols-6"
-                      >
-                        {(
-                          [
-                            {
-                              key: 'spot' as const,
-                              active: effectiveSpotActive,
-                              unlocked: true,
-                              icon: '📈',
-                              label: state.lang === 'en' ? 'Spot' : 'Спот',
-                              dot: false,
-                              activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
-                              onClick: () => {
-                                if (!effectiveSpotActive) {
-                                  playSfx('nav');
-                                  updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
-                                }
-                              },
-                            },
-                            {
-                              key: 'futures' as const,
-                              active: state.marketTradeTab === 'futures' && unlockedFeatures.futures,
-                              unlocked: unlockedFeatures.futures,
-                              icon: '⚡',
-                              label: state.lang === 'en' ? 'Futures' : 'Фьючерсы',
-                              dot: Boolean(state.futuresPos),
-                              activeCls: 'bg-indigo-500 text-white shadow-sm shadow-indigo-500/30',
-                              onClick: () => {
-                                if (!unlockedFeatures.futures) {
-                                  handleLockedFeature('futures');
-                                  return;
-                                }
-                                if (state.marketTradeTab !== 'futures') playSfx('nav');
-                                updateAndSave((s) => ({ ...s, marketTradeTab: 'futures' }));
-                              },
-                            },
-                            {
-                              key: 'options' as const,
-                              active: state.marketTradeTab === 'options' && unlockedFeatures.options,
-                              unlocked: unlockedFeatures.options,
-                              icon: '⏱️',
-                              label: state.lang === 'en' ? 'Options' : 'Опционы',
-                              dot: Boolean(state.activeOption),
-                              activeCls: 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-500/25',
-                              onClick: () => {
-                                if (!unlockedFeatures.options) {
-                                  handleLockedFeature('options');
-                                  return;
-                                }
-                                if (state.marketTradeTab !== 'options') playSfx('nav');
-                                updateAndSave((s) => ({ ...s, marketTradeTab: 'options' }));
-                              },
-                            },
-                            {
-                              key: 'p2p' as const,
-                              active: state.marketTradeTab === 'p2p' && unlockedFeatures.p2p,
-                              unlocked: unlockedFeatures.p2p,
-                              icon: '🤝',
-                              label: 'P2P',
-                              dot: unlockedFeatures.p2p && state.userP2pOrders.length > 0,
-                              activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
-                              onClick: () => {
-                                if (!unlockedFeatures.p2p) {
-                                  handleLockedFeature('p2p');
-                                  return;
-                                }
-                                if (state.marketTradeTab !== 'p2p') playSfx('nav');
-                                updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
-                              },
-                            },
-                            {
-                              key: 'listing' as const,
-                              active: state.marketTradeTab === 'listing' && unlockedFeatures.listing,
-                              unlocked: unlockedFeatures.listing,
-                              icon: '🚀',
-                              label: state.lang === 'en' ? 'Listing' : 'Листинг',
-                              dot: Boolean(state.activeListing),
-                              activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
-                              onClick: () => {
-                                if (!unlockedFeatures.listing) {
-                                  handleLockedFeature('listing');
-                                  return;
-                                }
-                                if (state.marketTradeTab !== 'listing') playSfx('nav');
-                                updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
-                              },
-                            },
-                            {
-                              key: 'copy' as const,
-                              active: state.marketTradeTab === 'copy' && unlockedFeatures.copy,
-                              unlocked: unlockedFeatures.copy,
-                              icon: '🤖',
-                              label: state.lang === 'en' ? 'Copy Trade' : 'Копитрейд',
-                              dot: Boolean(state.activeCopy),
-                              activeCls: 'bg-sky-400 text-slate-950 shadow-sm shadow-sky-500/25',
-                              onClick: () => {
-                                if (!unlockedFeatures.copy) {
-                                  handleLockedFeature('copy');
-                                  return;
-                                }
-                                if (state.marketTradeTab !== 'copy') playSfx('nav');
-                                updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
-                              },
-                            },
-                          ] as const
-                        ).map((m) => (
-                          <button
-                            key={m.key}
-                            type="button"
-                            onClick={m.onClick}
-                            className={`relative min-h-[34px] shrink-0 px-2.5 sm:px-2 py-1 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-extrabold leading-none flex items-center justify-center gap-1 whitespace-nowrap transition active:scale-95 ${
-                              !m.unlocked
-                                ? 'text-slate-500 hover:text-slate-300'
-                                : m.active
-                                  ? m.activeCls
-                                  : 'text-slate-300 hover:bg-slate-900/75'
-                            }`}
-                          >
-                            <span className="text-xs leading-none shrink-0">{m.icon}</span>
-                            <span>{m.label}</span>
-                            {!m.unlocked ? (
-                              <span className="text-[10px] leading-none opacity-80 shrink-0">🔒</span>
-                            ) : m.dot ? (
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                  m.active ? 'bg-slate-950' : 'bg-amber-400'
-                                }`}
-                              />
-                            ) : null}
-                          </button>
-                        ))}
-                      </div>
-                      <div
-                        aria-hidden="true"
-                        className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-[#0c101b] to-transparent"
-                      />
-                    </div>
+                    <MarketModeBar
+                      lang={state.lang}
+                      items={[
+                        {
+                          key: 'spot',
+                          active: effectiveSpotActive,
+                          unlocked: true,
+                          icon: '📈',
+                          label: state.lang === 'en' ? 'Spot' : 'Спот',
+                          dot: false,
+                          activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
+                          onClick: () => {
+                            if (!effectiveSpotActive) {
+                              playSfx('nav');
+                              updateAndSave((s) => ({ ...s, marketTradeTab: 'spot' }));
+                            }
+                          },
+                        },
+                        {
+                          key: 'futures',
+                          active: state.marketTradeTab === 'futures' && unlockedFeatures.futures,
+                          unlocked: unlockedFeatures.futures,
+                          icon: '⚡',
+                          label: state.lang === 'en' ? 'Futures' : 'Фьючерсы',
+                          dot: Boolean(state.futuresPos),
+                          activeCls: 'bg-indigo-500 text-white shadow-sm shadow-indigo-500/30',
+                          onClick: () => {
+                            if (!unlockedFeatures.futures) {
+                              handleLockedFeature('futures');
+                              return;
+                            }
+                            if (state.marketTradeTab !== 'futures') playSfx('nav');
+                            updateAndSave((s) => ({ ...s, marketTradeTab: 'futures' }));
+                          },
+                        },
+                        {
+                          key: 'options',
+                          active: state.marketTradeTab === 'options' && unlockedFeatures.options,
+                          unlocked: unlockedFeatures.options,
+                          icon: '⏱️',
+                          label: state.lang === 'en' ? 'Options' : 'Опционы',
+                          dot: Boolean(state.activeOption),
+                          activeCls: 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-500/25',
+                          onClick: () => {
+                            if (!unlockedFeatures.options) {
+                              handleLockedFeature('options');
+                              return;
+                            }
+                            if (state.marketTradeTab !== 'options') playSfx('nav');
+                            updateAndSave((s) => ({ ...s, marketTradeTab: 'options' }));
+                          },
+                        },
+                        {
+                          key: 'p2p',
+                          active: state.marketTradeTab === 'p2p' && unlockedFeatures.p2p,
+                          unlocked: unlockedFeatures.p2p,
+                          icon: '🤝',
+                          label: 'P2P',
+                          dot: unlockedFeatures.p2p && state.userP2pOrders.length > 0,
+                          activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
+                          onClick: () => {
+                            if (!unlockedFeatures.p2p) {
+                              handleLockedFeature('p2p');
+                              return;
+                            }
+                            if (state.marketTradeTab !== 'p2p') playSfx('nav');
+                            updateAndSave((s) => ({ ...s, marketTradeTab: 'p2p' }));
+                          },
+                        },
+                        {
+                          key: 'listing',
+                          active: state.marketTradeTab === 'listing' && unlockedFeatures.listing,
+                          unlocked: unlockedFeatures.listing,
+                          icon: '🚀',
+                          label: state.lang === 'en' ? 'Listing' : 'Листинг',
+                          dot: Boolean(state.activeListing),
+                          activeCls: 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/25',
+                          onClick: () => {
+                            if (!unlockedFeatures.listing) {
+                              handleLockedFeature('listing');
+                              return;
+                            }
+                            if (state.marketTradeTab !== 'listing') playSfx('nav');
+                            updateAndSave((s) => ({ ...s, marketTradeTab: 'listing' }));
+                          },
+                        },
+                        {
+                          key: 'copy',
+                          active: state.marketTradeTab === 'copy' && unlockedFeatures.copy,
+                          unlocked: unlockedFeatures.copy,
+                          icon: '🤖',
+                          label: state.lang === 'en' ? 'Copy Trade' : 'Копитрейд',
+                          dot: Boolean(state.activeCopy),
+                          activeCls: 'bg-sky-400 text-slate-950 shadow-sm shadow-sky-500/25',
+                          onClick: () => {
+                            if (!unlockedFeatures.copy) {
+                              handleLockedFeature('copy');
+                              return;
+                            }
+                            if (state.marketTradeTab !== 'copy') playSfx('nav');
+                            updateAndSave((s) => ({ ...s, marketTradeTab: 'copy' }));
+                          },
+                        },
+                      ]}
+                    />
                   )}
 
                   {state.marketTradeTab === 'p2p' && unlockedFeatures.p2p ? (

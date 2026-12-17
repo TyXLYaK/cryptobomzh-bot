@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronRight,
   Cloud,
@@ -11,7 +12,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
+import { BANKRUPTCY_DEBT_LIMIT, CARS, CLOTHES, DAILY_TASKS, HOUSING, WEEKLY_TASKS } from '../data/gameData';
 import { getStageArt } from '../data/stageArt';
 import { getUnlockedStoryChapterIds } from '../data/storyTriggers';
 import type { Coin, GameState } from '../types/game';
@@ -22,6 +23,7 @@ import {
   getCareerProgress,
   getNetWorth,
   getStoryPurchaseGate,
+  getWeeklyUpkeep,
   getWeekendSprintInfo,
 } from '../utils/gameEngine';
 import { HomeScene } from './HomeScene';
@@ -87,6 +89,9 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   const netWorth = getNetWorth(state, coins);
   const career = getCareerProgress(netWorth);
   const weekend = getWeekendSprintInfo();
+  const weeklyUpkeep = getWeeklyUpkeep(state);
+  const showRentWarning = state.rentDaysLeft <= 1 || (state.day <= 5 && state.rentDaysLeft <= 2);
+  const shortOnRent = state.balance < weeklyUpkeep;
 
   const homeIdx = Math.max(0, HOUSING.findIndex((h) => h.id === state.housingId));
   const currentHome = HOUSING[homeIdx] || HOUSING[0];
@@ -351,6 +356,63 @@ export const HomePanel: React.FC<HomePanelProps> = ({
           )}
         </button>
       </div>
+
+      {/* Proactive Survival Reminder: only shown when player has debt or rent is due soon */}
+      {state.debt > 0 ? (
+        <div
+          className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-[11px] leading-snug ${
+            state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65
+              ? 'bg-rose-950/35 border-rose-500/45 text-rose-100'
+              : 'bg-amber-950/25 border-amber-500/35 text-amber-100'
+          }`}
+        >
+          <AlertTriangle
+            className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+              state.debt >= BANKRUPTCY_DEBT_LIMIT * 0.65 ? 'text-rose-400' : 'text-amber-300'
+            }`}
+          />
+          <div className="min-w-0">
+            <span className="font-extrabold font-mono-num">
+              {en ? `Debt ${formatUsd(state.debt, 0)}` : `Долг ${formatUsd(state.debt, 0)}`}
+            </span>
+            <span className="text-slate-300">
+              {en
+                ? ` · grows +5%/day. Repay in Bank before $${BANKRUPTCY_DEBT_LIMIT.toLocaleString('en-US')} to avoid bankruptcy.`
+                : ` · растёт +5%/день. Погаси в Банке до $${BANKRUPTCY_DEBT_LIMIT.toLocaleString('en-US')}, иначе банкротство.`}
+            </span>
+          </div>
+        </div>
+      ) : (
+        showRentWarning && (
+          <div
+            className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-[11px] leading-snug ${
+              shortOnRent
+                ? 'bg-rose-950/30 border-rose-500/40 text-rose-100'
+                : 'bg-amber-950/20 border-amber-500/30 text-amber-100'
+            }`}
+          >
+            <AlertTriangle
+              className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${shortOnRent ? 'text-rose-400' : 'text-amber-300'}`}
+            />
+            <div className="min-w-0">
+              <span className="font-extrabold font-mono-num">
+                {en
+                  ? `Rent ${formatUsd(weeklyUpkeep, 0)} in ${state.rentDaysLeft}d`
+                  : `Аренда ${formatUsd(weeklyUpkeep, 0)} через ${state.rentDaysLeft} д.`}
+              </span>
+              <span className="text-slate-300">
+                {shortOnRent
+                  ? en
+                    ? ` — short ${formatUsd(weeklyUpkeep - state.balance, 0)}, unpaid rent turns into debt (+5%/day).`
+                    : ` — не хватает ${formatUsd(weeklyUpkeep - state.balance, 0)}, нехватка уйдёт в долг (+5%/день).`
+                  : en
+                    ? ' — keep cash free, or unpaid rent turns into debt (+5%/day).'
+                    : ' — держи кэш на балансе, иначе нехватка уйдёт в долг (+5%/день).'}
+              </span>
+            </div>
+          </div>
+        )
+      )}
 
       {/* Always-visible Rewarded Ad Bonus Reminder on Home (+3⭐ · +10⚡ · +10🧠) */}
       {showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0 && (

@@ -2687,6 +2687,20 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     </span>
                   )}
                 </div>
+                {effectiveSpotMode === 'market' && buySpotQty > 0 && (
+                  <div className="flex items-center justify-between gap-1 text-[9.5px] text-slate-400 mt-0.5 leading-tight">
+                    <span className="truncate">
+                      {state.lang === 'en' ? 'Entry' : 'Вход'} ~{formatUsdUnit(effectiveBuyPrice)}
+                    </span>
+                    <span
+                      className={`font-bold shrink-0 ${
+                        m.spotSlipRate > 0 ? 'text-amber-300' : 'text-slate-500'
+                      }`}
+                    >
+                      +{(((effectiveBuyPrice - activeCoin.price) / Math.max(activeCoin.price, 1e-9)) * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div
@@ -2734,6 +2748,20 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                     </span>
                   )}
                 </div>
+                {effectiveSpotMode === 'market' && sellSpotQty > 0 && (
+                  <div className="flex items-center justify-between gap-1 text-[9.5px] text-slate-400 mt-0.5 leading-tight">
+                    <span className="truncate">
+                      {state.lang === 'en' ? 'Fill' : 'Цена'} ~{formatUsdUnit(execPrices.sellPrice)}
+                    </span>
+                    <span
+                      className={`font-bold shrink-0 ${
+                        m.spotSlipRate > 0 ? 'text-amber-300' : 'text-slate-500'
+                      }`}
+                    >
+                      -{(((activeCoin.price - execPrices.sellPrice) / Math.max(activeCoin.price, 1e-9)) * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2743,8 +2771,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <span className="truncate">
                   {state.lang === 'en' ? 'Fee' : 'Ком.'} {(spotFeeRate * 100).toFixed(2)}%
                   {effectiveSpotMode === 'market' && totalMarketSlip > 0
-                    ? ` · ${state.lang === 'en' ? 'slip' : 'слип'} ${(totalMarketSlip * 100).toFixed(1)}%`
+                    ? ` · ${state.lang === 'en' ? 'spread' : 'спред'} ${(totalMarketSlip * 100).toFixed(1)}%`
                     : ''}
+                  {effectiveSpotMode === 'market' && m.spotSlipRate > 0 && (
+                    <span className="text-amber-300 font-bold">
+                      {state.lang === 'en' ? ' (fatigue!)' : ' (усталость!)'}
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap">
                   <span className="text-emerald-300 font-bold inline-flex items-center gap-0.5">
@@ -2759,6 +2792,13 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                   </span>
                 </span>
               </div>
+              {effectiveSpotMode === 'market' && state.stats.tradesCount < 5 && (
+                <div className="px-0.5 text-[10px] text-slate-400/90 leading-snug">
+                  {state.lang === 'en'
+                    ? 'Tip: Entry price is slightly above market due to exchange fee & spread.'
+                    : 'Подсказка: цена входа чуть выше курса из-за комиссии биржи и спреда — это норма.'}
+                </div>
+              )}
 
               <div
                 data-tour="market-confirm"
