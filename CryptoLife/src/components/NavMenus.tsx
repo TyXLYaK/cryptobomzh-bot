@@ -14,7 +14,7 @@ import {
   Link2,
   Lock,
   X,
-  LifeBuoy,
+  Headphones,
   Gamepad2,
   Award,
   Users,
@@ -407,14 +407,13 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         }}
         title={state.lang === 'en' ? 'Settings' : 'Настройки'}
         aria-label={state.lang === 'en' ? 'Settings' : 'Настройки'}
-        className={`h-8 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+        className={`w-8 h-8 rounded-xl border flex items-center justify-center transition active:scale-95 ${
           settingsOpen
             ? 'bg-slate-700/70 border-slate-500/70 text-white'
             : 'bg-[#070a12] hover:bg-slate-800/80 border-slate-800 text-slate-300'
         }`}
       >
-        <Settings className="w-3.5 h-3.5 shrink-0" />
-        <span className="hidden sm:inline">{state.lang === 'en' ? 'Settings' : 'Настройки'}</span>
+        <Settings className="w-4 h-4 shrink-0" />
       </button>
 
       <button
@@ -427,14 +426,13 @@ function useNavMenuElements(props: NavMenusSharedProps) {
         }}
         title={t.supportTab}
         aria-label={t.supportTab}
-        className={`h-8 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+        className={`w-8 h-8 rounded-xl border flex items-center justify-center transition active:scale-95 ${
           supportOpen
-            ? 'bg-sky-500/18 border-sky-400/55 text-sky-200'
-            : 'bg-[#070a12] hover:bg-slate-800/80 border-sky-500/30 text-sky-300'
+            ? 'bg-sky-500/20 border-sky-400/60 text-sky-100'
+            : 'bg-sky-500/10 hover:bg-sky-500/20 border-sky-500/35 text-sky-300'
         }`}
       >
-        <LifeBuoy className="w-3.5 h-3.5 shrink-0" />
-        <span className="hidden sm:inline">{t.supportTab}</span>
+        <Headphones className="w-4 h-4 shrink-0" />
       </button>
     </div>
   );

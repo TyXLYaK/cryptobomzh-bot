@@ -130,38 +130,53 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
     if (isNearPrice(al.targetPrice, 0.2)) refPrices.push(al.targetPrice);
   });
 
-  let rawMin = Number.POSITIVE_INFINITY;
-  let rawMax = Number.NEGATIVE_INFINITY;
+  let priceMin = Number.POSITIVE_INFINITY;
+  let priceMax = Number.NEGATIVE_INFINITY;
   if (chartStyle === 'candles' && candles.length > 0) {
     for (let i = 0; i < candles.length; i++) {
-      if (candles[i].low < rawMin) rawMin = candles[i].low;
-      if (candles[i].high > rawMax) rawMax = candles[i].high;
+      if (candles[i].low < priceMin) priceMin = candles[i].low;
+      if (candles[i].high > priceMax) priceMax = candles[i].high;
     }
   } else {
     for (let i = 0; i < series.length; i++) {
-      if (series[i] < rawMin) rawMin = series[i];
-      if (series[i] > rawMax) rawMax = series[i];
+      if (series[i] < priceMin) priceMin = series[i];
+      if (series[i] > priceMax) priceMax = series[i];
     }
   }
+  if (!Number.isFinite(priceMin) || !Number.isFinite(priceMax)) {
+    priceMin = activeCoin.price * 0.98;
+    priceMax = activeCoin.price * 1.02;
+  }
+
+  let rawMin = priceMin;
+  let rawMax = priceMax;
   for (let i = 0; i < emaPlot.length; i++) {
     if (emaPlot[i] < rawMin) rawMin = emaPlot[i];
     if (emaPlot[i] > rawMax) rawMax = emaPlot[i];
   }
+
+  const priceMid = (priceMax + priceMin) / 2 || activeCoin.price;
+  const minFloorSpan = Math.max(
+    priceMid *
+      (timeframe === '2m'
+        ? Math.max(0.00035, activeCoin.vol * 0.022)
+        : Math.max(0.0008, activeCoin.vol * 0.09)),
+    activeCoin.price < 0.001 ? 0.0000005 : activeCoin.price < 0.01 ? 0.000003 : 0.00003
+  );
+  // Only include nearby reference lines in Y-axis auto-fit so distant avgEntry / TP / SL / limit orders
+  // never blow up the 2m Y-axis and flatten live price action into a horizontal line.
+  const basePriceSpan = Math.max(rawMax - rawMin, minFloorSpan);
+  const refMargin = basePriceSpan * (timeframe === '2m' ? 0.75 : 1.15);
   for (let i = 0; i < refPrices.length; i++) {
-    if (refPrices[i] < rawMin) rawMin = refPrices[i];
-    if (refPrices[i] > rawMax) rawMax = refPrices[i];
+    const rp = refPrices[i];
+    if (rp >= priceMin - refMargin && rp <= priceMax + refMargin) {
+      if (rp < rawMin) rawMin = rp;
+      if (rp > rawMax) rawMax = rp;
+    }
   }
-  if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) {
-    rawMin = activeCoin.price * 0.98;
-    rawMax = activeCoin.price * 1.02;
-  }
+
   const rawSpan = Math.max(0, rawMax - rawMin);
   const mid = (rawMax + rawMin) / 2 || activeCoin.price;
-
-  const minFloorSpan = Math.max(
-    mid * Math.max(0.0008, activeCoin.vol * 0.09),
-    activeCoin.price < 0.001 ? 0.000001 : activeCoin.price < 0.01 ? 0.000005 : 0.00005
-  );
   const paddedSpan = Math.max(rawSpan, minFloorSpan) * 1.16;
   const targetMin = mid - paddedSpan / 2;
   const targetMax = mid + paddedSpan / 2;
@@ -406,8 +421,8 @@ export function drawMarketChart(params: DrawMarketChartParams): MarketChartScale
   // True visible High / Low bounds text + optional EMA7 tag + accurate timeframe span label
   ctx.font = '600 11px "JetBrains Mono", monospace';
   ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
-  ctx.fillText(`H ${formatUsdUnit(rawMax)}`, padX, 13);
-  ctx.fillText(`L ${formatUsdUnit(rawMin)}`, padX, h - 6);
+  ctx.fillText(`H ${formatUsdUnit(priceMax)}`, padX, 13);
+  ctx.fillText(`L ${formatUsdUnit(priceMin)}`, padX, h - 6);
   if (showEma && emaPlot.length > 0) {
     ctx.font = '600 10px "JetBrains Mono", monospace';
     ctx.fillStyle = 'rgba(245, 158, 11, 0.9)';

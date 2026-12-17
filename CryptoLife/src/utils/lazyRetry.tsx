@@ -11,7 +11,7 @@ export function isChunkLoadError(err: unknown): boolean {
       : typeof err === 'string'
         ? err
         : String(err || '');
-  return /Failed to fetch dynamically imported module|Importing a module script failed|Failed to load module script|ChunkLoadError|error loading dynamically imported module|Loading chunk \d+ failed|Unable to preload CSS/i.test(
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Failed to load module script|ChunkLoadError|error loading dynamically imported module|Loading chunk \d+ failed|Unable to preload CSS|Cannot destructure property 'default'/i.test(
     msg
   );
 }
@@ -44,7 +44,11 @@ export function lazyRetry<T extends ComponentType<any>>(
     let lastErr: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        return await factory();
+        const mod = await factory();
+        if (!mod || !mod.default) {
+          throw new Error('Failed to fetch dynamically imported module');
+        }
+        return mod;
       } catch (err) {
         lastErr = err;
         if (!isChunkLoadError(err) || attempt === retries) {

@@ -4,10 +4,16 @@ import './utils/uiPrefs';
 import { isChunkLoadError, reloadOnceForChunkError } from './utils/lazyRetry';
 import { installClientErrorReporter, reportClientError } from './utils/errorReporter';
 
-// Recover cleanly when Vite serves new chunk hashes after an update or dev restart
+let chunkReloadInitiated = false;
+
+// Recover cleanly when Vite serves new chunk hashes after an update or dev restart.
+// Only call preventDefault() when a reload is actually triggered; otherwise let Vite
+// reject so loadAppWithRetry can retry or surface a real ChunkLoadError instead of undefined.
 window.addEventListener('vite:preloadError', (event) => {
-  event.preventDefault();
-  reloadOnceForChunkError();
+  if (reloadOnceForChunkError()) {
+    chunkReloadInitiated = true;
+    event.preventDefault();
+  }
 });
 
 // Load Google Fonts non-blocking so startup never stalls on restricted networks
@@ -89,9 +95,18 @@ async function loadAppWithRetry() {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const { default: App } = await import('./App.tsx');
-      return App;
+      const mod = await import('./App.tsx');
+      if (mod && typeof mod.default === 'function') {
+        return mod.default;
+      }
+      if (chunkReloadInitiated) {
+        return await new Promise<never>(() => {});
+      }
+      throw new Error('Failed to fetch dynamically imported module: App');
     } catch (err) {
+      if (chunkReloadInitiated) {
+        return await new Promise<never>(() => {});
+      }
       lastErr = err;
       if (!isChunkLoadError(err) || attempt === 2) {
         break;

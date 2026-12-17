@@ -42,96 +42,92 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
       progress.isJoined && state.tradingChallenge ? state.tradingChallenge.tradesOnCoin : 0;
     const isSelectedTarget = selectedCoin === targetCoin;
 
-    // Auto-show compact strip; expand details on tap
+    // Ultra-slim single-line always-visible sprint ribbon (expands full rules & rewards on tap)
     return (
       <div
-        className={`rounded-2xl border px-3 py-2 transition ${
+        className={`rounded-xl border px-2.5 py-1.5 transition ${
           progress.canClaim
-            ? 'bg-emerald-950/35 border-emerald-400/55 shadow-[0_0_18px_rgba(16,185,129,0.16)]'
+            ? 'bg-emerald-950/35 border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.16)]'
             : progress.claimed
               ? 'bg-[#0b101d]/80 border-slate-800/80'
-              : 'bg-[#0c1120] border-amber-500/30'
+              : 'bg-[#0c1120] border-amber-500/35'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 min-h-[28px]">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="flex items-center gap-2 min-w-0 flex-1 text-left"
+            className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
           >
-            <div
-              className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 border ${
-                progress.canClaim
-                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                  : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-              }`}
-            >
-              {progress.canClaim ? (
-                <Award className="w-4 h-4" />
+            {progress.canClaim ? (
+              <Award className="w-4 h-4 text-emerald-300 shrink-0" />
+            ) : (
+              <Flame className="w-4 h-4 text-amber-300 shrink-0" />
+            )}
+
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+              <span className="text-[11px] font-extrabold text-white shrink-0 whitespace-nowrap">
+                {en ? 'Sprint' : 'Спринт'}
+              </span>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-[10px] font-bold font-mono-num text-amber-200 shrink-0">
+                <CoinIcon coinId={targetCoin} className="w-3 h-3 shrink-0" />
+                <span>{targetCoin}</span>
+              </span>
+
+              {progress.claimed ? (
+                <span className="text-[10.5px] text-emerald-300 font-bold truncate">
+                  {en ? 'Cleared' : 'Пройден'}
+                </span>
+              ) : progress.isJoined ? (
+                <span
+                  className={`text-[10.5px] font-mono-num font-extrabold truncate ${
+                    progress.effectiveRoiPct >= targetRoi
+                      ? 'text-emerald-300'
+                      : progress.liveRoiPct < 0
+                        ? 'text-rose-400'
+                        : 'text-amber-200'
+                  }`}
+                >
+                  {progress.effectiveRoiPct >= 0 ? '+' : ''}
+                  {progress.effectiveRoiPct.toFixed(1)}%/{targetRoi}%
+                </span>
               ) : (
-                <Flame className="w-4 h-4" />
+                <span className="text-[10.5px] font-mono-num text-slate-300 truncate">
+                  +{targetRoi}%
+                  <span className="hidden min-[360px]:inline">
+                    {' '}
+                    →{' '}
+                    <span className="text-emerald-300 font-bold">
+                      $
+                      {reward.cash >= 1000
+                        ? `${(reward.cash / 1000).toFixed(reward.cash % 1000 === 0 ? 0 : 1)}k`
+                        : reward.cash}
+                    </span>
+                  </span>
+                </span>
               )}
+
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-mono-num text-slate-400 shrink-0">
+                <Timer className="w-3 h-3 shrink-0" />
+                <span>{formatMmSs(progress.window.secLeft)}</span>
+              </span>
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-white leading-tight truncate">
-                <span>{en ? '15m Sprint' : 'Спринт 15м'}</span>
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-[10px] font-mono-num text-amber-200">
-                  <CoinIcon coinId={targetCoin} className="w-3 h-3 shrink-0" />
-                  <span>{targetCoin}</span>
-                </span>
-                <span className="inline-flex items-center gap-0.5 text-[10px] font-mono-num text-slate-400 shrink-0">
-                  <Timer className="w-3 h-3" />
-                  <span>{formatMmSs(progress.window.secLeft)}</span>
-                </span>
-              </div>
-              <div className="text-[10.5px] text-slate-400 font-mono-num truncate mt-0.5">
-                {progress.claimed ? (
-                  <span className="text-emerald-300 font-bold">
-                    {en ? 'Cleared! Next sprint soon' : 'Пройдено! Скоро новый спринт'}
-                  </span>
-                ) : progress.isJoined ? (
-                  <>
-                    <span
-                      className={
-                        progress.effectiveRoiPct >= targetRoi
-                          ? 'text-emerald-300 font-bold'
-                          : progress.liveRoiPct < 0
-                            ? 'text-rose-400 font-bold'
-                            : 'text-amber-200 font-bold'
-                      }
-                    >
-                      ROI {progress.effectiveRoiPct >= 0 ? '+' : ''}
-                      {progress.effectiveRoiPct.toFixed(2)}% / +{targetRoi}%
-                    </span>
-                    <span className="text-slate-500"> · </span>
-                    <span className={tradesDone >= 1 ? 'text-emerald-300' : 'text-slate-300'}>
-                      {en ? `Trades ${tradesDone}/1` : `Сделки ${tradesDone}/1`}
-                    </span>
-                  </>
-                ) : (
-                  <span>
-                    {en
-                      ? `Goal: +${targetRoi}% ROI on ${targetCoin} → +$${reward.cash} · 🛡️+1`
-                      : `Цель: +${targetRoi}% ROI на ${targetCoin} → +$${reward.cash} · 🛡️+1`}
-                  </span>
-                )}
-              </div>
-            </div>
+
             <span className="text-slate-500 shrink-0">
               {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </span>
           </button>
 
-          <div className="shrink-0 flex items-center gap-1.5">
+          <div className="shrink-0 flex items-center gap-1">
             {progress.claimed ? (
-              <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-extrabold text-emerald-300 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-extrabold text-emerald-300 whitespace-nowrap">
                 ✓ {en ? 'Done' : 'Готово'}
               </span>
             ) : progress.canClaim ? (
               <button
                 type="button"
                 onClick={onClaimChallenge}
-                className="min-h-[34px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
+                className="h-7 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? 'Claim' : 'Забрать'}
               </button>
@@ -139,7 +135,7 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               <button
                 type="button"
                 onClick={onStartChallenge}
-                className="min-h-[34px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
+                className="h-7 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? 'Start' : 'Старт'}
               </button>
@@ -147,16 +143,26 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               <button
                 type="button"
                 onClick={() => onSelectCoin(targetCoin)}
-                className="min-h-[34px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[11px] font-extrabold whitespace-nowrap transition"
+                className="h-7 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[10.5px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? `Go ${targetCoin}` : `К ${targetCoin}`}
               </button>
-            ) : null}
+            ) : (
+              <span
+                className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono-num font-bold whitespace-nowrap ${
+                  tradesDone >= 1
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-300'
+                }`}
+              >
+                {tradesDone}/1
+              </span>
+            )}
           </div>
         </div>
 
         {expanded && (
-          <div className="mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-300">
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-300">
             <div className="leading-snug">
               {en
                 ? `Start the 15-min sprint, make at least 1 trade on ${targetCoin} (spot or futures) and grow net worth by +${targetRoi}%.`

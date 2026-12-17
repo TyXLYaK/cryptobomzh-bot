@@ -26,7 +26,7 @@ import {
 } from '../utils/gameEngine';
 import { HomeScene } from './HomeScene';
 import { EnergyIcon, MentalIcon, StarHudIcon } from './HudIcons';
-import { QuickNextStepStrip, type RoadmapNavigateFn } from './NextStepCard';
+import type { RoadmapNavigateFn } from './NextStepCard';
 import { ClothingItemArt } from './ShopItemArt';
 import type { ShopCategory } from './ShopPanel';
 import { VehicleCardIcon } from './VehicleArt';
@@ -57,7 +57,6 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   onOpenShopCategory,
   onOpenDaily,
   onOpenRoadmap,
-  onNavigateRoadmap,
   onOpenStoryDiary,
   showRewardedAdCta = false,
   adsRemaining = 0,
@@ -351,7 +350,41 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         </button>
       </div>
 
-      {/* Single Contextual Banner Slot (strict priority: never stack multiple banners on Home) */}
+      {/* Always-visible Rewarded Ad Bonus Reminder on Home (+3⭐ · +10⚡ · +10🧠) */}
+      {showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0 && (
+        <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-[#0c101b] to-sky-500/15 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-extrabold text-amber-100 truncate">
+              {en ? 'Free Refill Video' : 'Бесплатный бонус за видео'}
+            </div>
+            <div className="flex items-center gap-2 text-[10.5px] font-mono-num font-bold mt-0.5 flex-wrap">
+              <span className="inline-flex items-center gap-0.5 text-amber-300">
+                <StarHudIcon className="w-3 h-3 shrink-0" />+3
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                <EnergyIcon className="w-3 h-3 shrink-0" />+10
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-sky-300">
+                <MentalIcon className="w-3 h-3 shrink-0" />+10
+              </span>
+              <span className="text-[10.5px] text-slate-400 font-normal">
+                ({adsRemaining} {en ? 'left' : 'ост.'})
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={adBusy}
+            onClick={onWatchRewardedAd}
+            className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+          >
+            <Play className="w-3 h-3 fill-current shrink-0" />
+            <span>{en ? 'Watch' : 'Видео'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Single Contextual Banner Slot (Weekend Sprint or Guest Cloud-Save Nudge) */}
       {!showStarterChecklist &&
         (() => {
           if (weekend.active) {
@@ -426,52 +459,6 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                   </button>
                 </div>
               </div>
-            );
-          }
-
-          if (showRewardedAdCta && onWatchRewardedAd && adsRemaining > 0 && adCooldownSec <= 0) {
-            return (
-              <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-[#0c101b] to-sky-500/15 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-extrabold text-amber-100 truncate">
-                    {en ? 'Free Refill Video' : 'Бесплатный бонус за видео'}
-                  </div>
-                  <div className="flex items-center gap-2 text-[10.5px] font-mono-num font-bold mt-0.5 flex-wrap">
-                    <span className="inline-flex items-center gap-0.5 text-amber-300">
-                      <StarHudIcon className="w-3 h-3 shrink-0" />+3
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-emerald-300">
-                      <EnergyIcon className="w-3 h-3 shrink-0" />+10
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-sky-300">
-                      <MentalIcon className="w-3 h-3 shrink-0" />+10
-                    </span>
-                    <span className="text-[10.5px] text-slate-400 font-normal">
-                      ({adsRemaining} {en ? 'left' : 'ост.'})
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={adBusy}
-                  onClick={onWatchRewardedAd}
-                  className="min-h-[34px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
-                >
-                  <Play className="w-3 h-3 fill-current shrink-0" />
-                  <span>{en ? 'Watch' : 'Видео'}</span>
-                </button>
-              </div>
-            );
-          }
-
-          if (!activeGoal?.canBuy) {
-            return (
-              <QuickNextStepStrip
-                state={state}
-                coins={coins}
-                onNavigate={onNavigateRoadmap}
-                onOpenRoadmap={onOpenRoadmap}
-              />
             );
           }
 
