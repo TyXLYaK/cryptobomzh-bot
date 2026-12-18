@@ -475,8 +475,6 @@ export function useGameActionHandlers({
     if (sku) void handleBuyDonateSku(sku);
   };
   const handleClaimStreak = () => dispatch({ type: 'claimStreak', nowMs: Date.now() });
-  const handleResolveStreetEvent = (choiceId: 'a' | 'b') =>
-    dispatch({ type: 'resolveStreetEvent', choice: choiceId });
 
   const handleShareProfile = async () => {
     const nw = getNetWorth(state, coins);
@@ -639,7 +637,6 @@ export function useGameActionHandlers({
     handleOpenBoostVault,
     handleBuySeasonPassPro,
     handleClaimStreak,
-    handleResolveStreetEvent,
     handleShareProfile,
     handleShareTrade,
     handleBindReferralCode,

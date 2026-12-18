@@ -16,6 +16,8 @@ interface JobsPanelProps {
   tourSandboxActive?: boolean;
   onSideJob: (type: SideJobId) => void;
   onGoToExchange?: () => void;
+  onOpenConsumablesShop?: () => void;
+  onSleep?: () => void;
 }
 
 function formatShiftDuration(sec: number, isEn: boolean): string {
@@ -49,6 +51,8 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
   tourSandboxActive = false,
   onSideJob,
   onGoToExchange,
+  onOpenConsumablesShop,
+  onSleep,
 }) => {
   const t = I18N[state.lang];
   const activeJob = state.activeSideJob;
@@ -167,6 +171,39 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
           )}
         </div>
 
+        {/* Quick Recovery Bridge when energy or calm blocks/hurts shifts */}
+        {jobsUnlocked && !activeJob && !tourSandboxActive && (state.focus < 15 || state.stress >= 85) && (onOpenConsumablesShop || onSleep) && (
+          <div className="rounded-xl bg-amber-950/30 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-amber-200 truncate">
+              {state.focus < 15 && state.stress >= 85
+                ? tr(state.lang, '⚡ Мало энергии | 🧠 Стресс', '⚡ Low energy | 🧠 High stress')
+                : state.focus < 15
+                  ? tr(state.lang, '⚡ Не хватает энергии на смену', '⚡ Low energy for a shift')
+                  : tr(state.lang, '🧠 Высокий стресс перед сменой', '🧠 High stress before a shift')}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onSleep && !state.sleptToday && state.sleepSecLeft <= 0 && (
+                <button
+                  type="button"
+                  onClick={onSleep}
+                  className="h-7 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 font-bold whitespace-nowrap transition active:scale-95"
+                >
+                  {tr(state.lang, '😴 Сон', '😴 Sleep')}
+                </button>
+              )}
+              {onOpenConsumablesShop && (
+                <button
+                  type="button"
+                  onClick={onOpenConsumablesShop}
+                  className="h-7 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-100 font-bold whitespace-nowrap transition active:scale-95"
+                >
+                  {tr(state.lang, '🍔 Тонус', '🍔 Recover')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Visual Infographic Shift Grid */}
         {(jobsUnlocked || Boolean(activeJob) || tourSandboxActive || showLockedShifts) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -235,16 +272,18 @@ const JobsPanelInner: React.FC<JobsPanelProps> = ({
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num tabular-nums text-slate-300">
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="inline-flex items-center gap-1 text-slate-200 font-semibold whitespace-nowrap">
                           <Clock className="w-3 h-3 text-sky-400 shrink-0" />
                           {formatShiftDuration(card.durationSec, isEn)}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-amber-300 font-bold whitespace-nowrap">
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                        <span className="inline-flex items-center gap-0.5 text-amber-300 font-bold whitespace-nowrap">
                           <EnergyIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>-{card.focusCost}</span>
                         </span>
-                        <span className="inline-flex items-center gap-1 text-sky-300 font-bold whitespace-nowrap">
+                        <span className="text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                        <span className="inline-flex items-center gap-0.5 text-sky-300 font-bold whitespace-nowrap">
                           <MentalIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>-{card.stressGain}</span>
                         </span>
@@ -282,6 +321,7 @@ export const JobsPanel = React.memo(JobsPanelInner, (prev, next) => {
     a.clothingId === b.clothingId &&
     a.activeSideJob === b.activeSideJob &&
     a.sleepSecLeft === b.sleepSecLeft &&
+    a.sleptToday === b.sleptToday &&
     a.dailyStats === b.dailyStats &&
     a.upgrades === b.upgrades &&
     a.donate === b.donate

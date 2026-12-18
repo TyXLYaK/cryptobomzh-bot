@@ -70,7 +70,7 @@ export const ClanBrowseView: React.FC<ClanBrowseViewProps> = ({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5 pt-0.5">
       {inClan && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0 text-slate-300">
@@ -265,7 +265,7 @@ export const ClanBrowseView: React.FC<ClanBrowseViewProps> = ({
               return (
                 <div
                   key={syn.tag}
-                  className={`px-3.5 py-3 flex items-center justify-between gap-3 ${
+                  className={`px-3.5 py-3.5 flex items-center justify-between gap-3 ${
                     isJoined ? 'bg-emerald-500/[0.06]' : ''
                   }`}
                 >

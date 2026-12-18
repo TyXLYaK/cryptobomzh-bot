@@ -13,7 +13,6 @@ import { createCounterRng } from '../core/rng';
 import {
   PRICE_HISTORY_LIMIT,
   PRICE_TICK_MS,
-  rollStreetEvent,
   stepPrices,
   type MarketMicroStateMap,
 } from '../core/world';
@@ -31,7 +30,6 @@ import {
   I18N,
   NEWS_INTERVAL_SEC,
   NEWS_ITEMS,
-  STREET_EVENT_DURATION_SEC,
 } from '../data/gameData';
 import type { Coin, CoinId, GameState } from '../types/game';
 import {
@@ -1288,34 +1286,9 @@ export function useSimulationLoop({
         }
       }
 
-      // Urgent Street Events scheduler
-      if (s.activeStreetEvent && tickNowMs >= s.activeStreetEvent.expiresAtMs) {
+      // Clear any legacy street event carried over from older saves
+      if (s.activeStreetEvent) {
         s = { ...s, activeStreetEvent: null };
-      } else if (
-        !s.activeStreetEvent &&
-        s.tutorialDone &&
-        s.sleepSecLeft <= 0 &&
-        !s.activeSideJob &&
-        !s.gameOverReason
-      ) {
-        const nextEvSec = s.nextStreetEventInSec - 1;
-        if (nextEvSec <= 0) {
-          const next = rollStreetEvent(tickRng);
-          s = {
-            ...s,
-            activeStreetEvent: {
-              eventId: next.eventId,
-              expiresAtMs: tickNowMs + STREET_EVENT_DURATION_SEC * 1000,
-            },
-            nextStreetEventInSec: next.nextInSec,
-          };
-          playSfx('price_alert');
-          notify(
-            s.lang === 'en' ? '⚡ Street event! Tap the badge' : '⚡ Уличное событие! Жми бейдж'
-          );
-        } else {
-          s = { ...s, nextStreetEventInSec: nextEvSec };
-        }
       }
 
       // Auto-settle expired Launchpad Listing deterministically
@@ -1484,7 +1457,6 @@ export function useSimulationLoop({
         s.stress !== prevS.stress ||
         s.sleepSecLeft !== prevS.sleepSecLeft ||
         s.activeSideJob !== prevS.activeSideJob ||
-        s.activeStreetEvent !== prevS.activeStreetEvent ||
         s.activeListing !== prevS.activeListing ||
         s.activeCopy !== prevS.activeCopy ||
         s.userP2pOrders !== prevS.userP2pOrders ||

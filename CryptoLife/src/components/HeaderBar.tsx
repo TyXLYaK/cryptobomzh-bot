@@ -56,6 +56,7 @@ interface HeaderBarProps {
   onSleep: () => void;
   onOpenRoadmap: () => void;
   onOpenHousingShop: () => void;
+  onOpenConsumablesShop?: () => void;
   onUseVaultEnergy?: () => void;
   onUseVaultAntistress?: () => void;
   onOpenBoostVault?: () => void;
@@ -196,6 +197,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
   onSleep,
   onOpenRoadmap,
   onOpenHousingShop,
+  onOpenConsumablesShop,
   onUseVaultEnergy,
   onUseVaultAntistress,
   onOpenBoostVault,
@@ -460,6 +462,43 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
           </button>
         </div>
       </div>
+      <div className={`pt-1.5 border-t border-slate-800/80 grid gap-1.5 ${onOpenConsumablesShop ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {onOpenConsumablesShop && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuickVaultOpen(false);
+              onOpenConsumablesShop();
+            }}
+            className="min-h-[32px] px-2 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap"
+          >
+            <span>🍔</span>
+            <span>{en ? 'Shop Recovery' : 'Магазин | Тонус'}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={state.sleptToday || state.sleepSecLeft > 0 || Boolean(state.activeSideJob)}
+          onClick={() => {
+            setQuickVaultOpen(false);
+            onSleep();
+          }}
+          className="min-h-[32px] px-2 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 disabled:bg-slate-900 disabled:text-slate-500 disabled:border-slate-800 border border-sky-400/35 text-sky-200 font-bold flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap"
+        >
+          <Moon className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            {state.sleepSecLeft > 0
+              ? `${state.sleepSecLeft}${en ? 's' : 'с'}`
+              : state.sleptToday
+                ? en
+                  ? 'Slept today'
+                  : 'Сон уже был'
+                : en
+                  ? 'Sleep (+⚡ +🧠)'
+                  : 'Сон (+⚡ +🧠)'}
+          </span>
+        </button>
+      </div>
       {vaultInfoOpen && (
         <div className="pt-1.5 border-t border-slate-800/80 text-[11px] leading-snug text-slate-300 space-y-1">
           <div>
@@ -497,7 +536,7 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
           }`}
         >
           <div className="max-w-6xl mx-auto px-2 py-1 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 min-h-[34px]">
+            <div className="flex items-center justify-between gap-2 min-h-[30px]">
               <button
                 type="button"
                 tabIndex={isCompactHud ? 0 : -1}
@@ -918,7 +957,11 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 : focusTierLabel || t.statFocus
             }
             className={`px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5 text-left transition overflow-hidden ${
-              quickVaultOpen ? 'bg-emerald-500/10' : 'hover:bg-slate-800/35 active:bg-slate-800/55'
+              quickVaultOpen
+                ? 'bg-emerald-500/10'
+                : m.focusTier === 'burnout' || m.focusTier === 'drained'
+                  ? 'bg-rose-500/[0.08] hover:bg-rose-500/[0.14]'
+                  : 'hover:bg-slate-800/35 active:bg-slate-800/55'
             }`}
           >
             <div className="flex items-center justify-between gap-0.5 leading-none w-full min-w-0">
@@ -980,7 +1023,11 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                 : stressTierLabel || t.statStress
             }
             className={`px-1.5 sm:px-2 py-1 min-w-0 flex flex-col justify-center gap-0.5 text-left transition overflow-hidden ${
-              quickVaultOpen ? 'bg-sky-500/10' : 'hover:bg-slate-800/35 active:bg-slate-800/55'
+              quickVaultOpen
+                ? 'bg-sky-500/10'
+                : m.stressTier === 'tilt' || m.stressTier === 'panicked'
+                  ? 'bg-rose-500/[0.08] hover:bg-rose-500/[0.14]'
+                  : 'hover:bg-slate-800/35 active:bg-slate-800/55'
             }`}
           >
             <div className="flex items-center justify-between gap-0.5 leading-none w-full min-w-0">
@@ -1053,11 +1100,22 @@ const HeaderBarInner: React.FC<HeaderBarProps> = ({
                     </span>
                   )}
                 </span>
-                <span className="text-slate-300">
-                  {en
-                    ? `Fee ${spotFeePct}% | Slip +${(m.spotSlipRate * 100).toFixed(1)}% | Max x${m.maxLeverage}${m.extraFocusCost > 0 ? ` | +${m.extraFocusCost} EN` : ''}`
-                    : `Ком. ${spotFeePct}% | Спред +${(m.spotSlipRate * 100).toFixed(1)}% | Макс x${m.maxLeverage}${m.extraFocusCost > 0 ? ` | +${m.extraFocusCost} ЭН` : ''}`}
-                </span>
+                <div className="flex items-center gap-2 ml-auto shrink-0">
+                  <span className="text-slate-300">
+                    {en
+                      ? `Fee ${spotFeePct}% | Slip +${(m.spotSlipRate * 100).toFixed(1)}% | Max x${m.maxLeverage}${m.extraFocusCost > 0 ? ` | +${m.extraFocusCost} EN` : ''}`
+                      : `Ком. ${spotFeePct}% | Спред +${(m.spotSlipRate * 100).toFixed(1)}% | Макс x${m.maxLeverage}${m.extraFocusCost > 0 ? ` | +${m.extraFocusCost} ЭН` : ''}`}
+                  </span>
+                  {onOpenConsumablesShop && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenConsumablesShop()}
+                      className="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 font-bold whitespace-nowrap transition active:scale-95"
+                    >
+                      {en ? '🍔 Recover →' : '🍔 Тонус →'}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

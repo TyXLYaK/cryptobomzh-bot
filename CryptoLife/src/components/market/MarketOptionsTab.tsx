@@ -218,24 +218,24 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                 onClick={() => onSetOptionDuration(30)}
                 className={`h-7 rounded-md text-xs font-mono-num flex items-center justify-center gap-1.5 transition ${
                   dur === 30
-                    ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                    ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                 }`}
               >
                 <span>⚡ 30s</span>
-                <span className={dur === 30 ? 'text-amber-300 font-extrabold' : 'text-amber-400/75'}>x{p30.mult.toFixed(2)}</span>
+                <span className={dur === 30 ? 'text-amber-200 font-extrabold' : 'text-amber-400/75'}>x{p30.mult.toFixed(2)}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onSetOptionDuration(60)}
                 className={`h-7 rounded-md text-xs font-mono-num flex items-center justify-center gap-1.5 transition ${
                   dur === 60
-                    ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                    ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                 }`}
               >
                 <span>⏱️ 60s</span>
-                <span className={dur === 60 ? 'text-amber-300 font-extrabold' : 'text-amber-400/75'}>x{p60.mult.toFixed(2)}</span>
+                <span className={dur === 60 ? 'text-amber-200 font-extrabold' : 'text-amber-400/75'}>x{p60.mult.toFixed(2)}</span>
               </button>
             </div>
             <InfoNotePopover
@@ -298,7 +298,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                     onClick={() => onSetOptionStake(Math.min(optMaxAllowed, preset))}
                     className={`h-7 rounded-md text-[11px] font-mono-num transition disabled:opacity-35 ${
                       isSelected
-                        ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                        ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                         : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                     }`}
                   >
@@ -314,7 +314,7 @@ const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
                   optMaxAllowed >= BALANCE.options.minStake &&
                   effectiveOptStake === optMaxAllowed &&
                   ![10, 25, 100].includes(effectiveOptStake)
-                    ? 'bg-amber-500/20 text-amber-50 font-bold ring-1 ring-amber-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(245,158,11,0.16)]'
+                    ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
                 }`}
               >

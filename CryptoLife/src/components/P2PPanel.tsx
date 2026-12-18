@@ -1157,7 +1157,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                     <option value="ALL">{en ? 'All coins' : 'Все монеты'}</option>
                     {coins.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{formatUsdUnit(c.price)}
+                        {`${c.id} | ${formatUsdUnit(c.price)}`}
                       </option>
                     ))}
                   </select>
@@ -1389,10 +1389,10 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                 const exceedsMyLimit = !order.isOwn && order.usdTotal > myProfile.maxDealUsd;
 
                 return (
-                  <div key={order.id} className="p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="relative w-8 h-8 rounded-xl bg-slate-900 flex items-center justify-center text-base shrink-0">
+                  <div key={order.id} className="p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="relative w-9 h-9 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
                           <span>{order.makerAvatar}</span>
                           {order.makerOnline && !order.makerSleeping && (
                             <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0c101b]" />
@@ -1454,7 +1454,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="pt-1.5 border-t border-slate-800/60 flex items-center justify-between gap-2">
                       <div className="min-w-0 text-[11px] text-slate-400 font-mono-num truncate">
                         <span className="text-slate-200 font-bold">
                           {formatCoinQty(order.qty, order.coinId)} {order.coinId}
@@ -1822,7 +1822,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 divide-y divide-slate-800/75 overflow-hidden">
               {openDeals.map((deal) => {
                 const cpBadge = formatTrustBadge(
                   deal.counterpartyRatingPct,
@@ -1836,30 +1836,38 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                     key={deal.id}
                     type="button"
                     onClick={() => setActiveDealId(deal.id)}
-                    className="w-full text-left rounded-2xl bg-[#0c101b] hover:bg-slate-900/90 border border-indigo-500/35 p-3 space-y-1.5 transition"
+                    className="w-full text-left hover:bg-slate-900/70 p-3 space-y-2 transition"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-lg">{deal.counterpartyAvatar}</span>
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
+                          <span>{deal.counterpartyAvatar}</span>
+                        </div>
                         <div className="min-w-0">
                           <div className="text-xs font-extrabold text-white truncate">
-                            #{deal.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{deal.counterpartyNick}
+                            #{deal.id}
+                            <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                            {deal.counterpartyNick}
                           </div>
-                          <span className={`inline-block px-1.5 py-0.5 leading-none rounded border text-[10px] font-bold ${cpBadge.cls}`}>
-                            {cpBadge.text}
-                          </span>
+                          <div className="mt-0.5 text-[11px] font-mono-num text-slate-300 truncate">
+                            <span className="font-bold">{cpBadge.text}</span>
+                            <span className="mx-1.5 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                            <span className="text-slate-400">
+                              {formatCoinQty(deal.qty, deal.coinId)} {deal.coinId}
+                            </span>
+                          </div>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="text-xs font-black font-mono-num text-white">
+                        <div className="text-sm font-black font-mono-num text-white">
                           {formatUsd(deal.usdTotal)}
                         </div>
-                        <div className="text-[10px] text-amber-300 font-mono-num">
+                        <div className="text-[11px] text-amber-300 font-mono-num font-semibold">
                           ⏱ {formatDealCountdown(secLeft)}
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <div className="pt-1.5 border-t border-slate-800/60 flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-indigo-300 font-bold truncate min-w-0">
                         {deal.status === 'paid'
                           ? deal.amIMaker
@@ -1877,7 +1885,7 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                               ? 'Waiting for taker transfer'
                               : 'Ждём перевод контрагента'}
                       </span>
-                      <span className="text-slate-400 shrink-0 whitespace-nowrap">
+                      <span className="text-slate-300 font-semibold shrink-0 whitespace-nowrap">
                         {en ? 'Open chat →' : 'Открыть чат →'}
                       </span>
                     </div>
@@ -2076,59 +2084,75 @@ const P2PPanelInner: React.FC<P2PPanelProps> = ({
                 {finishedDeals.slice(0, 12).map((d) => (
                   <div
                     key={d.id}
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11px]"
+                    className="px-3.5 py-3 flex items-center justify-between gap-2.5 text-[11px]"
                   >
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-200 truncate">
-                        #{d.id}<span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>{d.counterpartyAvatar} {d.counterpartyNick} |{' '}
-                        {formatCoinQty(d.qty, d.coinId)} {d.coinId}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800/90 flex items-center justify-center text-base shrink-0">
+                        <span>{d.counterpartyAvatar}</span>
                       </div>
-                      <div className="text-[10.5px] text-slate-400 font-mono-num mt-0.5">
-                        {formatUsd(d.usdTotal)} |{' '}
-                        <span
-                          className={
-                            d.status === 'completed'
-                              ? 'text-emerald-400'
-                              : d.status === 'disputed_scam_caught'
-                                ? 'text-sky-300'
-                                : d.status === 'completed_scam'
-                                  ? 'text-rose-400'
-                                  : 'text-slate-400'
-                          }
-                        >
-                          {d.status === 'completed'
-                            ? en
-                              ? 'Completed'
-                              : 'Завершена'
-                            : d.status === 'disputed_scam_caught'
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-100 truncate">
+                          #{d.id}
+                          <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          {d.counterpartyNick}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400 font-mono-num mt-0.5 truncate">
+                          <span>
+                            {formatCoinQty(d.qty, d.coinId)} {d.coinId}
+                          </span>
+                          <span className="mx-1 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                          <span
+                            className={
+                              d.status === 'completed'
+                                ? 'text-emerald-400 font-semibold'
+                                : d.status === 'disputed_scam_caught'
+                                  ? 'text-sky-300 font-semibold'
+                                  : d.status === 'completed_scam'
+                                    ? 'text-rose-400 font-semibold'
+                                    : 'text-slate-400'
+                            }
+                          >
+                            {d.status === 'completed'
                               ? en
-                                ? 'Scam caught'
-                                : 'Кидок раскрыт'
-                              : d.status === 'completed_scam'
+                                ? 'Completed'
+                                : 'Завершена'
+                              : d.status === 'disputed_scam_caught'
                                 ? en
-                                  ? 'Scammed'
-                                  : 'Кидок'
-                                : en
-                                  ? 'Expired (refunded)'
-                                  : 'Истекла (возврат)'}
-                        </span>
+                                  ? 'Scam caught'
+                                  : 'Кидок раскрыт'
+                                : d.status === 'completed_scam'
+                                  ? en
+                                    ? 'Scammed'
+                                    : 'Кидок'
+                                  : en
+                                    ? 'Expired (refunded)'
+                                    : 'Истекла (возврат)'}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    {d.canReview && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReviewDeal(d);
-                          setReviewSentiment(
-                            d.allowScamFlag || d.status === 'expired' ? 'dislike' : 'like'
-                          );
-                          setReviewComment('');
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[11px] shrink-0 transition"
-                      >
-                        {en ? 'Review' : 'Отзыв'}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right font-mono-num">
+                        <div className="text-xs font-extrabold text-white">
+                          {formatUsd(d.usdTotal)}
+                        </div>
+                      </div>
+                      {d.canReview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReviewDeal(d);
+                            setReviewSentiment(
+                              d.allowScamFlag || d.status === 'expired' ? 'dislike' : 'like'
+                            );
+                            setReviewComment('');
+                          }}
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[11px] shrink-0 transition"
+                        >
+                          {en ? 'Review' : 'Отзыв'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

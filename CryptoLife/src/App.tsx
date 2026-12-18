@@ -124,7 +124,6 @@ import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useSimulationLoop } from './hooks/useSimulationLoop';
 import { useSocialSync } from './hooks/useSocialSync';
 import { HeaderBar } from './components/HeaderBar';
-import { StreetEventBadge, StreetEventSheet } from './components/StreetEventBanner';
 import { DesktopNavStrip, MobileNavAndPopouts, type NavMenuKey } from './components/NavMenus';
 import { ActiveFuturesStrip } from './components/ActiveFuturesStrip';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -268,7 +267,6 @@ export default function App() {
     tab: 'assets' | 'vault';
     seq: number;
   } | null>(null);
-  const [streetEventOpen, setStreetEventOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [openNavMenu, setOpenNavMenu] = useState<NavMenuKey | null>(null);
   const [p2pSubtab, setP2PSubtab] = useState<P2PSubtab>('deals');
@@ -835,7 +833,6 @@ export default function App() {
     tourOpen: Boolean(tourContext),
     tourHubOpen,
     starsTopUpOpen: false,
-    streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
     webAuthOpen,
@@ -1208,7 +1205,6 @@ export default function App() {
     tourOpen: Boolean(tourContext),
     tourHubOpen,
     starsTopUpOpen: starsTopUpState.open,
-    streetEventOpen,
     moreMenuOpen,
     navMenuOpen: openNavMenu !== null,
     webAuthOpen,
@@ -1365,7 +1361,6 @@ export default function App() {
       roadmapOpen ||
       chatOpen ||
       portfolioOpen ||
-      streetEventOpen ||
       moreMenuOpen;
     telegram.syncBackButton(anyModal || state.activeTab !== 'home');
   }, [
@@ -1387,7 +1382,6 @@ export default function App() {
     roadmapOpen,
     chatOpen,
     portfolioOpen,
-    streetEventOpen,
     moreMenuOpen,
   ]);
 
@@ -1404,7 +1398,6 @@ export default function App() {
       setManualStoryChapter(null);
     } else if (m.navMenuOpen) setOpenNavMenu(null);
     else if (m.moreMenuOpen) setMoreMenuOpen(false);
-    else if (m.streetEventOpen) setStreetEventOpen(false);
     else if (m.starsTopUpOpen) setStarsTopUpState({ open: false, forSku: null });
     else if (m.tourHubOpen) setTourHubOpen(false);
     else if (m.tourOpen) setTourContext(null);
@@ -1505,10 +1498,6 @@ export default function App() {
   }, [social.sessionReady, moreMenuOpen, state.activeTab]);
 
   useEffect(() => {
-    if (!state.activeStreetEvent && streetEventOpen) setStreetEventOpen(false);
-  }, [state.activeStreetEvent, streetEventOpen]);
-
-  useEffect(() => {
     if (!state.activeSideJob) return;
     setMoreMenuOpen(false);
     setProfileOpen(false);
@@ -1517,7 +1506,6 @@ export default function App() {
     setDailyOpen(false);
     setRoadmapOpen(false);
     setPortfolioOpen(false);
-    setStreetEventOpen(false);
     setHelpOpen(false);
     setTourHubOpen(false);
     setStarsTopUpState({ open: false, forSku: null });
@@ -1954,7 +1942,6 @@ export default function App() {
     handleUseVaultAntistress,
     handleUseVaultTicket,
     handleOpenBoostVault,
-    handleResolveStreetEvent,
   } = actions;
 
   const handleRestartGame = () => {
@@ -2064,6 +2051,14 @@ export default function App() {
     playSfx('nav');
     setShopJumpRequest((prev) => ({
       category: 'upgrades',
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    handleSwitchTab('city', 'shop');
+  }, [handleSwitchTab, playSfx]);
+  const handleOpenConsumablesShop = useCallback(() => {
+    playSfx('nav');
+    setShopJumpRequest((prev) => ({
+      category: 'consumables',
       seq: (prev?.seq ?? 0) + 1,
     }));
     handleSwitchTab('city', 'shop');
@@ -2527,6 +2522,7 @@ export default function App() {
         onSleep={handleSleep}
         onOpenRoadmap={handleOpenRoadmapWithSfx}
         onOpenHousingShop={handleOpenHousingShop}
+        onOpenConsumablesShop={handleOpenConsumablesShop}
         onUseVaultEnergy={handleUseVaultEnergy}
         onUseVaultAntistress={handleUseVaultAntistress}
         onOpenBoostVault={handleOpenBoostVault}
@@ -2736,14 +2732,6 @@ export default function App() {
               </div>
             )}
 
-            <StreetEventBadge
-              state={state}
-              onOpen={() => {
-                playSfx('nav');
-                setStreetEventOpen(true);
-              }}
-            />
-
             <AppTabRouter
               state={state}
               coins={coins}
@@ -2824,20 +2812,6 @@ export default function App() {
       </div>
 
       <MobileNavAndPopouts {...navSharedProps} />
-
-      <StreetEventSheet
-        state={state}
-        coins={coins}
-        open={streetEventOpen}
-        onResolve={(choiceId) => {
-          handleResolveStreetEvent(choiceId);
-          setStreetEventOpen(false);
-        }}
-        onDismiss={() => {
-          updateAndSave((s) => ({ ...s, activeStreetEvent: null }));
-          setStreetEventOpen(false);
-        }}
-      />
 
       {/* Lazy on-demand modals & overlays — chunk is only fetched & mounted when a modal/overlay opens */}
       {(isTutorialOverlayOpen ||

@@ -1345,7 +1345,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     expect(marketSrc.includes('getNewsAnalysisCost')).toBe(true);
     expect(marketSrc.includes('ВХОД')).toBe(true);
     expect(marketSrc.includes('Волна китов: что происходит и как понимать')).toBe(true);
-    expect(marketSrc.includes('2м · 6с/св')).toBe(true);
+    expect(marketSrc.includes('2м | 6с/св')).toBe(true);
     expect(gameDataSrc.includes("'market:whales'")).toBe(true);
     expect(tourOverlaySrc.includes('onOpenTourHub')).toBe(true);
     expect(modalsSrc.includes('export const TourHubModal')).toBe(true);

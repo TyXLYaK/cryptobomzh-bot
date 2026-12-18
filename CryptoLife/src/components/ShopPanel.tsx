@@ -294,10 +294,14 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   key={item.id}
                   className="rounded-2xl bg-[#070a12] border border-slate-800/90 p-2 flex flex-col gap-1.5"
                 >
-                  <div className="relative h-14 rounded-xl bg-gradient-to-br from-emerald-500/12 via-slate-900/70 to-[#060911] border border-slate-800/90 flex items-center justify-center">
+                  <div className="relative h-14 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500/12 via-emerald-950/28 to-[#070b14] border border-emerald-500/20 flex items-center justify-center">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute w-11 h-11 rounded-full bg-emerald-400/10 blur-md"
+                    />
                     <ConsumableItemArt
                       itemId={item.id}
-                      className="w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
+                      className="relative w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
                     />
                     <div className="absolute top-1.5 right-1.5 z-10">
                       <InfoNotePopover
@@ -344,13 +348,13 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
       {/* Category 2: Upgrades */}
       {category === 'upgrades' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3 sm:p-3.5 space-y-2.5">
-          <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-emerald-500/[0.06] border-b border-emerald-400/20 rounded-t-2xl flex items-center justify-between gap-2 min-w-0">
+          <div className="-mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 px-3 sm:px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 rounded-t-2xl flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center shrink-0">
                 <Wrench className="w-3.5 h-3.5" />
               </span>
-              <span className="font-bold text-[13px] text-emerald-200 tracking-tight truncate">{t.upgradesTitle}</span>
-              <span className="text-[11px] text-emerald-300/80 font-mono-num font-semibold shrink-0">
+              <span className="font-bold text-[13px] text-indigo-200 tracking-tight truncate">{t.upgradesTitle}</span>
+              <span className="text-[11px] text-indigo-300/80 font-mono-num font-semibold shrink-0">
                 {ownedCount}/{UPGRADES.length}
               </span>
             </div>
@@ -364,7 +368,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   }}
                   className={`h-7 px-2.5 rounded-md text-[11px] transition ${
                     upgradeFilter === 'avail'
-                      ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      ? 'bg-indigo-500/20 text-indigo-50 font-bold ring-1 ring-indigo-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                       : 'text-slate-400 hover:text-slate-100 font-semibold'
                   }`}
                 >
@@ -378,7 +382,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                   }}
                   className={`h-7 px-2.5 rounded-md text-[11px] transition ${
                     upgradeFilter === 'all'
-                      ? 'bg-emerald-500/20 text-emerald-50 font-bold ring-1 ring-emerald-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      ? 'bg-indigo-500/20 text-indigo-50 font-bold ring-1 ring-indigo-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                       : 'text-slate-400 hover:text-slate-100 font-semibold'
                   }`}
                 >
@@ -402,20 +406,28 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 return (
                   <div
                     key={upg.id}
-                    className={`rounded-2xl bg-[#070a12] border p-2 flex flex-col gap-1.5 ${
-                      owned ? 'border-emerald-500/40' : 'border-slate-800/90'
+                    className={`rounded-2xl border p-2 flex flex-col gap-1.5 transition ${
+                      owned
+                        ? 'bg-[#070a12]/80 border-emerald-500/25 opacity-75'
+                        : 'bg-[#070a12] border-slate-800/90'
                     }`}
                   >
                     <div
-                      className={`relative h-14 rounded-xl border flex items-center justify-center ${
+                      className={`relative h-14 rounded-xl overflow-hidden border flex items-center justify-center ${
                         owned
-                          ? 'bg-gradient-to-br from-emerald-500/18 to-slate-900 border-emerald-400/35'
-                          : 'bg-gradient-to-br from-slate-800/75 via-slate-900/80 to-[#060911] border-slate-800/90'
+                          ? 'bg-gradient-to-br from-emerald-500/14 via-emerald-950/25 to-[#070b14] border-emerald-400/30'
+                          : 'bg-gradient-to-br from-indigo-500/12 via-indigo-950/28 to-[#070b14] border-indigo-500/20'
                       }`}
                     >
+                      <div
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute w-11 h-11 rounded-full blur-md ${
+                          owned ? 'bg-emerald-400/10' : 'bg-indigo-400/10'
+                        }`}
+                      />
                       <UpgradeItemArt
                         itemId={upg.id}
-                        className="w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
+                        className="relative w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
                       />
                       <div className="absolute top-1.5 left-1.5 z-10">
                         <InfoNotePopover
@@ -472,14 +484,14 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
       {/* Story Subview: Housing (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'housing' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-          <div className="px-3 sm:px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2 text-xs min-w-0">
-            <span className="inline-flex items-center gap-2 font-bold text-[13px] text-sky-200 tracking-tight truncate min-w-0 shrink-0">
-              <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+          <div className="px-3 sm:px-3.5 py-2.5 bg-amber-500/[0.06] border-b border-amber-400/20 flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="inline-flex items-center gap-2 font-bold text-[13px] text-amber-200 tracking-tight truncate min-w-0 shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
                 <Home className="w-3.5 h-3.5" />
               </span>
               {t.housingTitle}
             </span>
-            <span className="text-sky-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
+            <span className="text-amber-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
               {activeHome.icon} {en ? activeHome.enName : activeHome.ruName}
             </span>
           </div>
@@ -522,21 +534,23 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 <div
                   key={home.id}
                   id={`shop-item-${home.id}`}
-                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 transition ${
+                  className={`rounded-2xl border p-2.5 flex flex-col gap-2 transition ${
                     isHighlighted
-                      ? 'border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                      ? 'bg-[#070a12] border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
                       : isCurrent
-                        ? 'border-sky-400/60'
-                        : gate.allowed
-                          ? 'border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
-                          : isNext
-                            ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                            : 'border-slate-800/90'
+                        ? 'bg-[#070a12] border-sky-400/60'
+                        : isPassed
+                          ? 'bg-[#070a12]/70 border-slate-800/75 opacity-60 saturate-50'
+                          : gate.allowed
+                            ? 'bg-[#070a12] border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
+                            : isNext
+                              ? 'bg-[#070a12] border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
+                              : 'bg-[#070a12] border-slate-800/90'
                   }`}
                 >
                   <div
                     className={`relative h-24 rounded-xl overflow-hidden border bg-gradient-to-br ${getStageArt(home.id).fallbackBg} ${
-                      isCurrent ? 'border-sky-400/50' : 'border-slate-800/80'
+                      isCurrent ? 'border-sky-400/50' : isPassed ? 'border-slate-800/60' : 'border-amber-500/20'
                     }`}
                   >
                     {!failedHomeImgs[home.id] && (
@@ -547,11 +561,13 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                         decoding="async"
                         referrerPolicy="no-referrer"
                         onError={() => setFailedHomeImgs((prev) => ({ ...prev, [home.id]: true }))}
-                        className={`w-full h-full object-cover object-center ${isLockedFuture ? 'opacity-50 grayscale-[35%]' : ''}`}
+                        className={`w-full h-full object-cover object-center ${
+                          isPassed || isLockedFuture ? 'opacity-45 grayscale-[45%]' : ''
+                        }`}
                       />
                     )}
                     <div
-                      className="absolute inset-0 bg-gradient-to-t from-[#070a12]/80 via-transparent to-transparent"
+                      className="absolute inset-0 bg-gradient-to-t from-[#070a12]/80 via-amber-950/15 to-amber-400/[0.08]"
                       aria-hidden="true"
                     />
                     <span className="absolute top-1.5 left-2 text-[10px] font-mono-num font-bold text-slate-200 bg-slate-950/75 px-1.5 py-0.5 rounded">
@@ -580,7 +596,11 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       />
                     </div>
                   </div>
-                  <div className="min-h-[28px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-tight px-0.5">
+                  <div
+                    className={`min-h-[28px] flex items-center justify-center text-center font-extrabold text-xs leading-tight px-0.5 ${
+                      isPassed ? 'text-slate-400' : 'text-white'
+                    }`}
+                  >
                     {en ? home.enName : home.ruName}
                   </div>
                   <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-1 text-[10px] font-mono-num font-bold text-center">
@@ -596,7 +616,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       <span className="truncate">{en ? 'Current Home' : 'Текущее жильё'}</span>
                     </div>
                   ) : isPassed ? (
-                    <div className="w-full min-h-[36px] px-2 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[36px] px-2 rounded-xl bg-slate-900/50 border border-slate-800/75 text-slate-500 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{en ? 'Passed' : 'Пройдено'}</span>
                     </div>
@@ -655,14 +675,14 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
       {/* Story Subview: Cars (Sequential 1..8 — progression hints only on item buttons) */}
       {category === 'cars' && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
-          <div className="px-3 sm:px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2 text-xs min-w-0">
-            <span className="inline-flex items-center gap-2 font-bold text-[13px] text-sky-200 tracking-tight truncate min-w-0 shrink-0">
-              <span className="w-6 h-6 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+          <div className="px-3 sm:px-3.5 py-2.5 bg-cyan-500/[0.06] border-b border-cyan-400/20 flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="inline-flex items-center gap-2 font-bold text-[13px] text-cyan-200 tracking-tight truncate min-w-0 shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-cyan-500/15 text-cyan-300 flex items-center justify-center shrink-0">
                 <Car className="w-3.5 h-3.5" />
               </span>
               {t.carsTitle}
             </span>
-            <span className="text-sky-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
+            <span className="text-cyan-300 font-semibold text-xs truncate max-w-[160px] sm:max-w-none">
               {activeCar.icon} {en ? activeCar.enName : activeCar.ruName}
             </span>
           </div>
@@ -689,33 +709,37 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 <div
                   key={car.id}
                   id={`shop-item-${car.id}`}
-                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 transition ${
+                  className={`rounded-2xl border p-2.5 flex flex-col gap-2 transition ${
                     isHighlighted
-                      ? 'border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                      ? 'bg-[#070a12] border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
                       : isCurrent
-                        ? 'border-emerald-400/60'
-                        : gate.allowed
-                          ? 'border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
-                          : isNext
-                            ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                            : 'border-slate-800/90'
+                        ? 'bg-[#070a12] border-cyan-400/60'
+                        : isPassed
+                          ? 'bg-[#070a12]/70 border-slate-800/75 opacity-60 saturate-50'
+                          : gate.allowed
+                            ? 'bg-[#070a12] border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
+                            : isNext
+                              ? 'bg-[#070a12] border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
+                              : 'bg-[#070a12] border-slate-800/90'
                   }`}
                 >
                   <div
                     className={`relative h-[88px] rounded-xl border overflow-hidden flex items-center justify-center px-2 pt-2.5 pb-1 ${
                       isCurrent
-                        ? 'bg-gradient-to-b from-cyan-500/20 via-sky-900/20 to-[#050811] border-cyan-400/50 shadow-[inset_0_1px_12px_rgba(34,211,238,0.16)]'
-                        : isNext
-                          ? 'bg-gradient-to-b from-amber-500/16 via-slate-900/75 to-[#050811] border-amber-400/35'
-                          : isLockedFuture
-                            ? 'bg-gradient-to-b from-slate-900/80 to-[#05070e] border-slate-800/90 opacity-65'
-                            : 'bg-gradient-to-b from-cyan-500/12 via-slate-900/70 to-[#050811] border-cyan-400/25'
+                        ? 'bg-gradient-to-b from-cyan-500/14 via-cyan-950/28 to-[#060912] border-cyan-400/45 shadow-[inset_0_1px_12px_rgba(34,211,238,0.12)]'
+                        : isPassed
+                          ? 'bg-slate-900/60 border-slate-800/70 opacity-65'
+                          : isNext
+                            ? 'bg-gradient-to-b from-amber-500/12 via-cyan-950/20 to-[#060912] border-amber-400/35'
+                            : isLockedFuture
+                              ? 'bg-gradient-to-b from-cyan-950/25 via-slate-900/75 to-[#05070e] border-slate-800/90 opacity-75'
+                              : 'bg-gradient-to-b from-cyan-500/10 via-cyan-950/25 to-[#060912] border-cyan-500/20'
                     }`}
                   >
                     {/* Subtle showroom floor highlight */}
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-3 bottom-1.5 h-2 rounded-full bg-cyan-400/12 blur-[4px]"
+                      className="pointer-events-none absolute inset-x-3 bottom-1.5 h-2 rounded-full bg-cyan-400/10 blur-[4px]"
                     />
                     <span className="absolute top-1.5 left-2 z-10 text-[10px] font-mono-num font-bold text-slate-300/90">
                       #{idx + 1}
@@ -723,7 +747,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                     <VehicleCardIcon
                       carId={car.id}
                       className={`w-full h-full max-w-[160px] drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)] ${
-                        isLockedFuture ? 'saturate-50' : ''
+                        isPassed || isLockedFuture ? 'opacity-65 saturate-50' : ''
                       }`}
                     />
                     {(isCurrent || isPassed) && (
@@ -746,7 +770,11 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       />
                     </div>
                   </div>
-                  <div className="min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-snug">
+                  <div
+                    className={`min-h-[30px] flex items-center justify-center text-center font-extrabold text-xs leading-snug ${
+                      isPassed ? 'text-slate-400' : 'text-white'
+                    }`}
+                  >
                     {en ? car.enName : car.ruName}
                   </div>
                   <div className="mt-auto pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-mono-num font-bold text-center">
@@ -762,7 +790,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                       <span>{en ? 'In Garage' : 'В гараже'}</span>
                     </div>
                   ) : isPassed ? (
-                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center gap-1">
+                    <div className="w-full min-h-[38px] px-2.5 rounded-xl bg-slate-900/50 border border-slate-800/75 text-slate-500 text-xs font-bold flex items-center justify-center gap-1">
                       <Check className="w-3.5 h-3.5 shrink-0" />
                       <span>{en ? 'Passed Stage' : 'Пройдено'}</span>
                     </div>
@@ -838,6 +866,7 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
             {CLOTHES.map((cloth, idx) => {
               const isOwned = ownedClothesSet.has(cloth.id);
               const isEquipped = state.clothingId === cloth.id;
+              const isPassedOutfit = isOwned && !isEquipped;
               const isNext = idx === maxClothIdx + 1;
               const isLockedFuture = idx > maxClothIdx + 1;
               const gate = getStoryPurchaseGate(state, 'clothing', cloth.id);
@@ -850,33 +879,39 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                 <div
                   key={cloth.id}
                   id={`shop-item-${cloth.id}`}
-                  className={`rounded-2xl bg-[#070a12] border p-2.5 flex flex-col gap-2 transition ${
+                  className={`rounded-2xl border p-2.5 flex flex-col gap-2 transition ${
                     isHighlighted
-                      ? 'border-sky-400 ring-2 ring-sky-400/50 shadow-[0_0_20px_rgba(56,189,248,0.28)]'
+                      ? 'bg-[#070a12] border-sky-400 ring-2 ring-sky-400/50 shadow-[0_0_20px_rgba(56,189,248,0.28)]'
                       : isEquipped
-                        ? 'border-sky-400/60'
-                        : gate.allowed && isNext
-                          ? 'border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
-                          : isNext
-                            ? 'border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                            : 'border-slate-800/90'
+                        ? 'bg-[#070a12] border-sky-400/60'
+                        : isPassedOutfit
+                          ? 'bg-[#070a12]/75 border-slate-800/80 opacity-80'
+                          : gate.allowed && isNext
+                            ? 'bg-[#070a12] border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.14)]'
+                            : isNext
+                              ? 'bg-[#070a12] border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
+                              : 'bg-[#070a12] border-slate-800/90'
                   }`}
                 >
                   <div
-                    className={`relative h-16 rounded-xl border flex items-center justify-center ${
+                    className={`relative h-16 rounded-xl overflow-hidden border flex items-center justify-center ${
                       isEquipped
-                        ? 'bg-gradient-to-br from-sky-500/20 via-slate-900/75 to-[#060911] border-sky-400/45'
+                        ? 'bg-gradient-to-br from-sky-500/16 via-sky-950/30 to-[#070b14] border-sky-400/45'
                         : isLockedFuture
-                          ? 'bg-slate-900/60 border-slate-800 opacity-60'
-                          : 'bg-gradient-to-br from-sky-500/10 via-slate-900/75 to-[#060911] border-slate-800/90'
+                          ? 'bg-gradient-to-br from-sky-950/28 via-slate-900/70 to-[#060911] border-slate-800/90 opacity-70'
+                          : 'bg-gradient-to-br from-sky-500/12 via-sky-950/25 to-[#070b14] border-sky-500/20'
                     }`}
                   >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute w-11 h-11 rounded-full bg-sky-400/10 blur-md"
+                    />
                     <span className="absolute top-1 left-2 text-[10px] font-mono-num font-bold text-slate-400">
                       #{idx + 1}
                     </span>
                     <ClothingItemArt
                       itemId={cloth.id}
-                      className={`w-12 h-12 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)] ${
+                      className={`relative w-12 h-12 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)] ${
                         isLockedFuture ? 'saturate-50' : ''
                       }`}
                     />
@@ -901,7 +936,11 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
                     </div>
                   </div>
 
-                  <div className="min-h-[28px] flex items-center justify-center text-center font-extrabold text-xs text-white leading-tight px-0.5">
+                  <div
+                    className={`min-h-[28px] flex items-center justify-center text-center font-extrabold text-xs leading-tight px-0.5 ${
+                      isPassedOutfit ? 'text-slate-300' : 'text-white'
+                    }`}
+                  >
                     {en ? cloth.enName : cloth.ruName}
                   </div>
 

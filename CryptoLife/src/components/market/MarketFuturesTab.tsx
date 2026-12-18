@@ -111,7 +111,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                 onClick={() => setFutMargin(Math.min(maxFutMargin, preset))}
                 className={`h-7 rounded-md text-[11px] font-mono-num transition disabled:opacity-35 ${
                   isSelected
-                    ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                    ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
                 }`}
               >
@@ -131,7 +131,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
             }}
             className={`h-7 rounded-md text-[11px] font-mono-num whitespace-nowrap transition disabled:opacity-35 ${
               isAllInActive
-                ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/50 font-semibold'
             }`}
           >
@@ -163,7 +163,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                 className={`h-7 rounded-md text-[11px] font-mono-num flex items-center justify-center gap-0.5 transition ${
                   active
                     ? levAvailable
-                      ? 'bg-indigo-500/25 text-indigo-50 font-bold ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_12px_rgba(99,102,241,0.18)]'
+                      ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 font-bold ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_10px_rgba(125,211,252,0.16)]'
                       : 'bg-rose-500/30 text-rose-100 font-bold ring-1 ring-rose-400/70'
                     : levAvailable
                       ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 font-semibold'
@@ -184,7 +184,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
           }}
           className={`h-8 px-2 rounded-lg text-[10.5px] font-bold flex items-center gap-0.5 shrink-0 transition whitespace-nowrap font-mono-num ${
             showTpSl || tpInput || slInput
-              ? 'bg-indigo-500/25 text-indigo-50 ring-1 ring-indigo-400/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+              ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 text-slate-50 ring-1 ring-sky-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_8px_rgba(125,211,252,0.14)]'
               : 'bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white'
           }`}
         >
@@ -315,7 +315,7 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                     title={state.lang === 'en' ? 'Edit TP / SL' : 'Изменить TP / SL'}
                     className={`h-8 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
                       editPosTpSlOpen
-                        ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-100'
+                        ? 'bg-gradient-to-b from-slate-200/20 to-slate-400/10 border-sky-300/75 text-slate-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_8px_rgba(125,211,252,0.14)]'
                         : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
                     }`}
                   >
@@ -400,29 +400,19 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
             const levDrain = getFuturesDrainByLeverage(state.leverage);
             const shieldsCount = state.boostVault?.liquidationShields ?? 0;
             return (
-              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-2 space-y-1 text-[11px] font-mono-num">
-                <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
-                  <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 min-w-0">
+              <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-2.5 py-1.5 space-y-1 text-[11px] font-mono-num">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
                     {effectiveFutMargin > 0 ? (
-                      <>
-                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                          <span className="text-slate-400 font-semibold">
-                            {state.lang === 'en' ? 'Size' : 'Объём'}
-                          </span>
-                          <strong className="text-white font-extrabold">{formatUsd(notional, 0)}</strong>
-                          <span className="text-indigo-300 font-bold">({futPct}%)</span>
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <span className="text-slate-400 font-semibold">
+                          {state.lang === 'en' ? 'Size' : 'Объём'}
                         </span>
-                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                          <span className="text-slate-400 font-semibold">
-                            {state.lang === 'en' ? 'Fee' : 'Комиссия'}
-                          </span>
-                          <strong className="text-amber-300 font-extrabold">
-                            -{formatUsd(roundTripFee, roundTripFee >= 10 ? 0 : 2)}
-                          </strong>
-                        </span>
-                      </>
+                        <strong className="text-white font-extrabold">{formatUsd(notional, 0)}</strong>
+                        <span className="text-indigo-300 font-bold">({futPct}%)</span>
+                      </span>
                     ) : (
-                      <span className="text-slate-300 font-semibold">
+                      <span className="text-slate-300 font-semibold whitespace-nowrap">
                         {state.lang === 'en' ? 'Max' : 'Макс'}:{' '}
                         <strong className="text-white">{formatUsd(maxFutMargin)}</strong>
                       </span>
@@ -443,13 +433,22 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-1 border-t border-slate-800/70 text-[10.5px]">
-                  <span className="truncate text-amber-300 font-bold">
-                    <span className="text-slate-400 font-semibold">
-                      {state.lang === 'en' ? 'Liq.' : 'Ликв.'}{' '}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                  {effectiveFutMargin > 0 ? (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                      <span className="text-slate-400 font-semibold">
+                        {state.lang === 'en' ? 'Fee' : 'Комиссия'}
+                      </span>
+                      <strong className="text-amber-300 font-extrabold">
+                        -{formatUsd(roundTripFee, roundTripFee >= 10 ? 0 : 2)}
+                      </strong>
                     </span>
-                    L {formatUsdUnit(longLiqPrice)} | S {formatUsdUnit(shortLiqPrice)}
-                  </span>
+                  ) : (
+                    <span className="text-slate-400 font-semibold whitespace-nowrap shrink-0">
+                      {state.lang === 'en' ? 'Lev.' : 'Плечо'}{' '}
+                      <strong className="text-indigo-200 font-extrabold">x{state.leverage}</strong>
+                    </span>
+                  )}
                   <span className="shrink-0 flex items-center gap-1.5 whitespace-nowrap text-slate-300 font-semibold">
                     {tpUsd !== null || slUsd !== null ? (
                       <>
@@ -473,10 +472,23 @@ const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
                     </span>
                   </span>
                 </div>
+
+                {effectiveFutMargin > 0 && (
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                    <span className="text-slate-400 font-semibold shrink-0">
+                      {state.lang === 'en' ? 'Liq.' : 'Ликв.'}
+                    </span>
+                    <span className="text-amber-300 font-bold whitespace-nowrap">
+                      L {formatUsdUnit(longLiqPrice)}
+                      <span className="mx-1.5 text-slate-400/90 font-semibold select-none" aria-hidden="true">|</span>
+                      S {formatUsdUnit(shortLiqPrice)}
+                    </span>
+                  </div>
+                )}
               </div>
             );
           })()}
-          <div className={tourSandboxActive ? 'grid grid-cols-2 gap-2 pt-1.5' : 'hidden lg:grid grid-cols-2 gap-2 pt-1.5'}>
+          <div className={tourSandboxActive ? 'grid grid-cols-2 gap-2 pt-0.5' : 'hidden lg:grid grid-cols-2 gap-2 pt-0.5'}>
             <button
               type="button"
               onClick={() =>

@@ -493,7 +493,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
   ).length;
 
   return (
-    <div className="screen-enter space-y-3">
+    <div className="screen-enter space-y-3.5">
       {/* 1. COMPACT CLAN HERO HEADER */}
       <div
         data-tour="social-join"
@@ -819,9 +819,9 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
          ===================================================================== */}
       {clanView === 'hq' && (
         inClan ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start pt-0.5">
             {/* LEFT COLUMN: INFO, DONATE, TECH SHORTCUT & MANAGEMENT */}
-            <div className="lg:col-span-6 space-y-3">
+            <div className="lg:col-span-6 space-y-3.5">
               {/* Card 1: Motto + Announcement (standalone clean surface) */}
               <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
                 <div className="px-3.5 py-2.5 bg-sky-500/[0.06] border-b border-sky-400/20 flex items-center justify-between gap-2">
@@ -1436,17 +1436,36 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                   return (
                     <div
                       key={def.id}
-                      className={`px-3.5 py-3.5 space-y-2.5 ${
+                      className={`px-3.5 py-4 space-y-3 ${
                         completed && !claimed ? 'bg-amber-500/[0.04]' : ''
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2.5">
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-semibold text-white leading-snug">
-                            {isEn ? def.enTitle : def.ruTitle}
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div
+                            className={`relative w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 text-lg leading-none ${
+                              claimed
+                                ? 'bg-emerald-500/12 border-emerald-400/40'
+                                : completed
+                                  ? 'bg-amber-500/15 border-amber-400/45'
+                                  : 'bg-[#070a12] border-slate-800/90'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            <span>{def.icon}</span>
+                            {claimed && (
+                              <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border border-[#0a0e18] text-slate-950 flex items-center justify-center">
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                            {isEn ? def.enDesc : def.ruDesc}
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-semibold text-white leading-snug">
+                              {isEn ? def.enTitle : def.ruTitle}
+                            </div>
+                            <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                              {isEn ? def.enDesc : def.ruDesc}
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1563,7 +1582,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
           SUBVIEW 2: STRATEGIC CLAN RESEARCH TREE (NO PILL WALLS)
          ===================================================================== */}
       {clanView === 'research' && inClan && (
-        <div className="space-y-3">
+        <div className="space-y-3.5 pt-0.5">
           {/* Overview + Expandable Boosts Ledger */}
           <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 overflow-hidden">
             <div className="px-3.5 py-2.5 bg-indigo-500/[0.06] border-b border-indigo-400/20 flex items-center justify-between gap-2">
@@ -1762,7 +1781,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                     )}
                   </div>
 
-                  <div className="flex-1 min-w-0 px-3 sm:px-3.5 py-3 flex items-center justify-between gap-2.5">
+                  <div className="flex-1 min-w-0 px-3 sm:px-3.5 py-3.5 flex items-center justify-between gap-2.5">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[13px] font-semibold text-white leading-snug">
@@ -1848,7 +1867,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
          ===================================================================== */}
       {clanView === 'roster' && (
         inClan ? (
-          <div className="space-y-3">
+          <div className="space-y-3.5 pt-0.5">
             {/* Single-Surface 4-Metric Quota Bar */}
             <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-800/70 text-center text-[11px] font-mono-num overflow-hidden">
               <div className="px-2 py-2.5">
@@ -1940,7 +1959,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                           ...(typeof m.isOnline === 'boolean' ? { isOnline: m.isOnline } : {}),
                         })
                       }
-                      className="w-full min-h-[56px] text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 transition hover:bg-white/[0.02] disabled:cursor-default"
+                      className="w-full min-h-[60px] text-left flex items-center justify-between gap-2.5 px-3.5 py-3 transition hover:bg-white/[0.02] disabled:cursor-default"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="relative w-8 h-8 shrink-0">
@@ -2117,7 +2136,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
           SUBVIEW 4: WAR & DAILY TOURNAMENT
          ===================================================================== */}
       {clanView === 'war' && (
-        <div className="space-y-3">
+        <div className="space-y-3.5 pt-0.5">
           {/* Whale Wave Card */}
           <div
             className={`rounded-2xl border overflow-hidden ${
@@ -2219,7 +2238,7 @@ const ClanPanelInner: React.FC<ClanPanelProps> = ({
                 return (
                   <div
                     key={syn.tag}
-                    className={`flex items-center justify-between px-3.5 py-2.5 ${
+                    className={`flex items-center justify-between px-3.5 py-3 ${
                       isMine ? 'bg-sky-500/[0.08]' : ''
                     }`}
                   >

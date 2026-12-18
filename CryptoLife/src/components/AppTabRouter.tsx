@@ -486,6 +486,8 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                   onStartTradingChallenge={actions.handleStartTradingChallenge}
                   onClaimTradingChallenge={actions.handleClaimTradingChallenge}
                   onOpenShopUpgrades={handleOpenShopUpgrades}
+                  onOpenConsumablesShop={() => handleOpenShopCategory('consumables')}
+                  onSleep={actions.handleSleep}
                   onCreateLimitOrder={actions.handleCreateLimitOrder}
                   onCancelLimitOrder={actions.handleCancelLimitOrder}
                   onOpenOption={actions.handleOpenOption}
@@ -588,6 +590,8 @@ export const AppTabRouter: React.FC<AppTabRouterProps> = ({
                 tourSandboxActive={isTourSandbox}
                 onSideJob={actions.handleSideJob}
                 onGoToExchange={handleOpenMarketFromHome}
+                onOpenConsumablesShop={() => handleOpenShopCategory('consumables')}
+                onSleep={actions.handleSleep}
               />
             ) : (
               <MoneyPanel
