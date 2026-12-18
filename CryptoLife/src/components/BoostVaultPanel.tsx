@@ -8,6 +8,7 @@ import {
 import { getBoostRemainingMs } from '../core/donate';
 import type { BoostVaultTicketId, GameState } from '../types/game';
 import { getMaxFocus, getMaxStress } from '../utils/gameEngine';
+import { useClockMs } from '../utils/clockStore';
 
 interface BoostVaultPanelProps {
   state: GameState;
@@ -65,12 +66,14 @@ const ACCENT_STYLES: Record<
 
 export const BoostVaultPanel: React.FC<BoostVaultPanelProps> = ({
   state,
-  nowMs = Date.now(),
+  nowMs: propNowMs,
   compact = false,
   onUseEnergy,
   onUseAntistress,
   onUseTicket,
 }) => {
+  const clockNowMs = useClockMs(15_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const en = state.lang === 'en';
   const vault = normalizeBoostVault(state.boostVault, nowMs);
   const maxFocus = getMaxFocus(state);

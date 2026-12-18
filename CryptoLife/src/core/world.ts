@@ -437,7 +437,11 @@ export function stepPrices(coins: Coin[], opts: PriceStepOptions, rng: Rng): Coi
     const decimals = getCoinInternalDecimals(clamped);
     const price = Number(clamped.toFixed(decimals));
 
-    return { ...c, prevPrice: c.price, price, history: [...c.history, price].slice(-PRICE_HISTORY_LIMIT) };
+    const nextHistory =
+      c.history.length < PRICE_HISTORY_LIMIT
+        ? [...c.history, price]
+        : [...c.history.slice(c.history.length - (PRICE_HISTORY_LIMIT - 1)), price];
+    return { ...c, prevPrice: c.price, price, history: nextHistory };
   });
 }
 

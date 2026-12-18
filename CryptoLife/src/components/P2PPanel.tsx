@@ -57,6 +57,7 @@ import {
 } from '../utils/api/p2pApi';
 import { syncNow } from '../utils/api/transport';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../utils/gameEngine';
+import { useClockMs } from '../utils/clockStore';
 import { MentalIcon } from './HudIcons';
 import type { SoundKind } from '../utils/soundFx';
 import { InfoNotePopover } from './InfoNotePopover';
@@ -75,7 +76,7 @@ const PAYMENT_METHODS = [
 interface P2PPanelProps {
   state: GameState;
   coins: Coin[];
-  nowMs: number;
+  nowMs?: number;
   sessionReady: boolean;
   subtab: P2PSubtab;
   onSetSubtab: (sub: P2PSubtab) => void;
@@ -205,7 +206,7 @@ function mapP2PError(error: string | undefined, lang: 'ru' | 'en', extra?: P2PMu
 export const P2PPanel: React.FC<P2PPanelProps> = ({
   state,
   coins,
-  nowMs,
+  nowMs: propNowMs,
   sessionReady,
   subtab,
   onSetSubtab,
@@ -214,6 +215,8 @@ export const P2PPanel: React.FC<P2PPanelProps> = ({
   notify,
   playSfx,
 }) => {
+  const clockNowMs = useClockMs(1000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const en = state.lang === 'en';
   const [board, setBoard] = useState<RemoteP2PBoardResponse | null>(null);
   const [loading, setLoading] = useState(false);

@@ -354,23 +354,23 @@ export const TabTour: React.FC<TabTourProps> = ({ state, contextId, onClose, onO
 
 interface WorkShiftOverlayProps {
   state: GameState;
-  nowMs: number;
+  nowMs?: number;
   unreadDmCount?: number;
   onOpenChat: () => void;
 }
 
 export const WorkShiftOverlay: React.FC<WorkShiftOverlayProps> = ({
   state,
-  nowMs,
+  nowMs: propNowMs,
   unreadDmCount = 0,
   onOpenChat,
 }) => {
   const activeJob = state.activeSideJob;
-  const [smoothNowMs, setSmoothNowMs] = useState(nowMs);
+  const [smoothNowMs, setSmoothNowMs] = useState(() => propNowMs ?? Date.now());
 
   useEffect(() => {
-    setSmoothNowMs(nowMs);
-  }, [nowMs]);
+    if (propNowMs !== undefined) setSmoothNowMs(propNowMs);
+  }, [propNowMs]);
 
   useEffect(() => {
     if (!activeJob) return;

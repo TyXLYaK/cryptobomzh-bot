@@ -16,6 +16,7 @@ import {
   getShopBonuses,
 } from '../../utils/gameEngine';
 import { BoostVaultPanel } from '../BoostVaultPanel';
+import { useClockMs } from '../../utils/clockStore';
 import { EnergyIcon, MedalHudIcon, MentalIcon } from '../HudIcons';
 import { SwipeSheet } from '../SwipeSheet';
 
@@ -34,7 +35,7 @@ interface MobilePortfolioModalProps {
 export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
   open,
   initialTab = 'assets',
-  nowMs = Date.now(),
+  nowMs: propNowMs,
   state,
   coins,
   onClose,
@@ -42,6 +43,8 @@ export const MobilePortfolioModal: React.FC<MobilePortfolioModalProps> = ({
   onUseVaultAntistress,
   onUseVaultTicket,
 }) => {
+  const clockNowMs = useClockMs(15_000, open && propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const [tab, setTab] = useState<'assets' | 'vault'>(initialTab);
 
   useEffect(() => {

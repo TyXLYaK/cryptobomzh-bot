@@ -15,12 +15,13 @@ import { SEASON_PASS_TIERS } from '../data/gameData';
 import { hasSeasonPassPro } from '../core/donate';
 import type { Coin, DonateBoostId, GameState, SeasonPassReward } from '../types/game';
 import { getNetWorth, getSeasonClockState, getSeasonPoints } from '../utils/gameEngine';
+import { useClockMs } from '../utils/clockStore';
 import { CashHudIcon, EnergyIcon, MedalHudIcon, MentalIcon, StarHudIcon } from './HudIcons';
 
 interface SeasonPassPanelProps {
   state: GameState;
   coins: Coin[];
-  nowMs: number;
+  nowMs?: number;
   onClaimTier: (tier: number, track: 'free' | 'pro') => void;
   onClaimAll: () => void;
   onBuyPro: () => void;
@@ -377,13 +378,15 @@ const SeasonPassTierMatrix: React.FC<TierMatrixProps> = memo(
 export const SeasonPassPanel: React.FC<SeasonPassPanelProps> = ({
   state,
   coins,
-  nowMs,
+  nowMs: propNowMs,
   onClaimTier,
   onClaimAll,
   onBuyPro,
   onOpenSeasonTab,
   busy = false,
 }) => {
+  const clockNowMs = useClockMs(60_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const isEn = state.lang === 'en';
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const tierRefs = useRef<Record<number, HTMLDivElement | null>>({});

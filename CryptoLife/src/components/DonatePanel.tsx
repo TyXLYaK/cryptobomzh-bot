@@ -37,12 +37,13 @@ import {
 import { AvatarDisplay } from './AvatarDisplay';
 import { getDonateBoostChips } from '../utils/statChips';
 import { EnergyIcon, StarHudIcon } from './HudIcons';
+import { getClockMs, useClockMs } from '../utils/clockStore';
 import { StarsPromoBar } from './donate/StarsPromoBar';
 
 interface DonatePanelProps {
   state: GameState;
   playerName: string;
-  nowMs: number;
+  nowMs?: number;
   busySkuId: string | null;
   storeChannel: StoreChannel;
   starsBalance: number;
@@ -89,7 +90,7 @@ const RARITY_BORDER: Record<AvatarRarity, string> = {
 const DonatePanelInner: React.FC<DonatePanelProps> = ({
   state,
   playerName,
-  nowMs,
+  nowMs: propNowMs,
   busySkuId,
   storeChannel,
   starsBalance,
@@ -116,6 +117,9 @@ const DonatePanelInner: React.FC<DonatePanelProps> = ({
   onEquipMessageFrame,
   onEquipAvatar,
 }) => {
+  const hasLiveTimer = hasAnyActiveDonateTimer(state, propNowMs ?? getClockMs());
+  const clockNowMs = useClockMs(hasLiveTimer ? 1000 : 30_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const [tab, setTab] = useState<DonateTab>('boosts');
   const [framesSubtab, setFramesSubtab] = useState<'profile' | 'messages'>('profile');
   const [avatarFilter, setAvatarFilter] = useState<AvatarFilter>('all');
@@ -1029,7 +1033,7 @@ export const DonatePanel = React.memo(DonatePanelInner, (prev, next) => {
   }
   if (
     prev.nowMs !== next.nowMs &&
-    (hasAnyActiveDonateTimer(a, prev.nowMs) || hasAnyActiveDonateTimer(b, next.nowMs))
+    (hasAnyActiveDonateTimer(a, prev.nowMs ?? getClockMs()) || hasAnyActiveDonateTimer(b, next.nowMs ?? getClockMs()))
   ) {
     return false;
   }

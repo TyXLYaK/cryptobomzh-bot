@@ -31,10 +31,10 @@ interface PortfolioSidebarProps {
   onUseVaultTicket: (ticketId: BoostVaultTicketId) => void;
 }
 
-export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
+const PortfolioSidebarInner: React.FC<PortfolioSidebarProps> = ({
   state,
   coins,
-  nowMs = Date.now(),
+  nowMs: propNowMs,
   unreadDmCount = 0,
   tabRequest = null,
   onOpenChat,
@@ -117,7 +117,7 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
           <div className="max-h-[420px] overflow-y-auto custom-scroll pr-0.5">
             <BoostVaultPanel
               state={state}
-              nowMs={nowMs}
+              nowMs={propNowMs}
               compact
               onUseEnergy={onUseVaultEnergy}
               onUseAntistress={onUseVaultAntistress}
@@ -311,3 +311,58 @@ export const PortfolioSidebar: React.FC<PortfolioSidebarProps> = ({
     </aside>
   );
 };
+
+export const PortfolioSidebar = React.memo(PortfolioSidebarInner, (prev, next) => {
+  if (
+    prev.nowMs !== next.nowMs ||
+    prev.unreadDmCount !== next.unreadDmCount ||
+    prev.tabRequest !== next.tabRequest
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  if (
+    a.lang !== b.lang ||
+    a.balance !== b.balance ||
+    a.debt !== b.debt ||
+    a.housingId !== b.housingId ||
+    a.carId !== b.carId ||
+    a.clothingId !== b.clothingId ||
+    a.ownedClothingIds !== b.ownedClothingIds ||
+    a.upgrades !== b.upgrades ||
+    a.clanUpgrades !== b.clanUpgrades ||
+    a.customSyndicate !== b.customSyndicate ||
+    a.syndicateId !== b.syndicateId ||
+    a.donate !== b.donate ||
+    a.equippedCosmeticId !== b.equippedCosmeticId ||
+    a.seasonMedals !== b.seasonMedals ||
+    a.seasonStartNetWorth !== b.seasonStartNetWorth ||
+    a.seasonBonusPoints !== b.seasonBonusPoints ||
+    a.seasonP2pProfit !== b.seasonP2pProfit ||
+    a.boostVault !== b.boostVault ||
+    a.holdings !== b.holdings ||
+    a.unreadChat !== b.unreadChat ||
+    a.stats !== b.stats ||
+    a.tutorialDone !== b.tutorialDone
+  ) {
+    return false;
+  }
+  if (prev.coins === next.coins) return true;
+  if (formatUsd(getNetWorth(a, prev.coins)) !== formatUsd(getNetWorth(b, next.coins))) {
+    return false;
+  }
+  if (formatUsd(getGrossAssets(a, prev.coins)) !== formatUsd(getGrossAssets(b, next.coins))) {
+    return false;
+  }
+  for (let i = 0; i < prev.coins.length; i += 1) {
+    const pc = prev.coins[i];
+    const nc = next.coins[i];
+    if (!nc || pc.id !== nc.id) return false;
+    const qty = Number(a.holdings[pc.id] || 0);
+    if (qty > 0 && formatUsd(qty * pc.price) !== formatUsd(qty * nc.price)) {
+      return false;
+    }
+  }
+  return true;
+});

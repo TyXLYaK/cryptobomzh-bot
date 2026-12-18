@@ -15,7 +15,7 @@ interface ActiveFuturesStripProps {
   onBreakevenFutures?: () => void;
 }
 
-export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
+const ActiveFuturesStripInner: React.FC<ActiveFuturesStripProps> = ({
   pos,
   coins,
   lang,
@@ -204,4 +204,17 @@ export const ActiveFuturesStrip: React.FC<ActiveFuturesStripProps> = ({
     </div>
   );
 };
+
+export const ActiveFuturesStrip = React.memo(ActiveFuturesStripInner, (prev, next) => {
+  if (
+    prev.pos !== next.pos ||
+    prev.lang !== next.lang ||
+    prev.liquidationShields !== next.liquidationShields
+  ) {
+    return false;
+  }
+  const prevCoin = prev.coins.find((c) => c.id === prev.pos.coinId) || prev.coins[0];
+  const nextCoin = next.coins.find((c) => c.id === next.pos.coinId) || next.coins[0];
+  return prevCoin?.price === nextCoin?.price;
+});
 

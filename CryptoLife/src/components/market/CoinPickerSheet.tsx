@@ -5,6 +5,7 @@ import { I18N } from '../../data/gameData';
 import type { Coin, CoinId, Lang } from '../../types/game';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../../utils/gameEngine';
 import { buildClientCoinStats, computeRangePositionPct } from '../../utils/technicalIndicators';
+import { useClockMs } from '../../utils/clockStore';
 import { CoinIcon } from '../CoinIcon';
 import { SwipeSheet } from '../SwipeSheet';
 
@@ -16,7 +17,7 @@ interface CoinPickerSheetProps {
   holdings: Record<CoinId, number>;
   marketStats?: Record<string, CoinMarketStats>;
   whale: { isActive: boolean; coinId: CoinId };
-  nowMs: number;
+  nowMs?: number;
   onSelectCoin: (coinId: CoinId) => void;
   onClose: () => void;
 }
@@ -29,10 +30,12 @@ export const CoinPickerSheet: React.FC<CoinPickerSheetProps> = ({
   holdings,
   marketStats,
   whale,
-  nowMs,
+  nowMs: propNowMs,
   onSelectCoin,
   onClose,
 }) => {
+  const clockNowMs = useClockMs(15_000, open && propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const [coinSearch, setCoinSearch] = useState('');
   const [coinFilter, setCoinFilter] = useState<'all' | 'held' | 'gainers' | 'losers'>('all');
 

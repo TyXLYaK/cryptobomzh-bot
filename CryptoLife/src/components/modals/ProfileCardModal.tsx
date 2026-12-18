@@ -34,6 +34,7 @@ import {
   hasClan,
 } from '../../utils/gameEngine';
 import { shareOrDownloadProfileCard } from '../../utils/shareCard';
+import { useClockMs } from '../../utils/clockStore';
 import { computeTraderStats } from '../../utils/traderStats';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { EquityCurveCard } from '../EquityCurveCard';
@@ -46,7 +47,7 @@ interface ProfileCardModalProps {
   state: GameState;
   coins: Coin[];
   playerName: string;
-  nowMs: number;
+  nowMs?: number;
   tgActive: boolean;
   hasOnlineSession?: boolean;
   nicknameChangesLeft?: number;
@@ -66,7 +67,7 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   state,
   coins,
   playerName,
-  nowMs,
+  nowMs: propNowMs,
   tgActive,
   hasOnlineSession,
   nicknameChangesLeft = 1,
@@ -80,6 +81,8 @@ export const ProfileCardModal: React.FC<ProfileCardModalProps> = ({
   onOpenDonate,
   onOpenChangeNickname,
 }) => {
+  const clockNowMs = useClockMs(15_000, open && propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const [profileTab, setProfileTab] = useState<'overview' | 'stats' | 'trophies'>('overview');
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [customizeTab, setCustomizeTab] = useState<'avatar' | 'frame' | 'message'>('avatar');

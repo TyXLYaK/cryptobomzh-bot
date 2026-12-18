@@ -1496,7 +1496,30 @@ export function useSocialSync({
         adjustedThreads.map((th) => [th.peerId, th.unreadCount])
       );
 
-      setDmThreads(adjustedThreads);
+      setDmThreads((prev) => {
+        if (prev.length === adjustedThreads.length) {
+          let same = true;
+          for (let i = 0; i < prev.length; i += 1) {
+            const a = prev[i];
+            const b = adjustedThreads[i];
+            if (
+              a.peerId !== b.peerId ||
+              a.unreadCount !== b.unreadCount ||
+              a.lastAt !== b.lastAt ||
+              a.lastText !== b.lastText ||
+              a.isOnline !== b.isOnline ||
+              a.nick !== b.nick ||
+              a.tag !== b.tag ||
+              a.avatar !== b.avatar
+            ) {
+              same = false;
+              break;
+            }
+          }
+          if (same) return prev;
+        }
+        return adjustedThreads;
+      });
       setDmUnreadCount(adjustedUnread);
     };
     loadDmThreadsRef.current = () => {

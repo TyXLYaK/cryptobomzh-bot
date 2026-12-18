@@ -46,6 +46,7 @@ import {
 } from '../utils/gameEngine';
 import type { RemoteClan } from '../utils/api/socialApi';
 import type { LeaderboardSnapshot, LeaderRow } from '../utils/api/transport';
+import { useClockMs } from '../utils/clockStore';
 import { AvatarDisplay } from './AvatarDisplay';
 import { InfoNotePopover } from './InfoNotePopover';
 
@@ -53,7 +54,7 @@ interface SocialPanelProps {
   state: GameState;
   coins: Coin[];
   playerName: string;
-  nowMs: number;
+  nowMs?: number;
   liveTop?: LeaderRow[] | null;
   liveTopMeta?: Omit<LeaderboardSnapshot, 'rows'> | null;
   liveAllTimeTop?: LeaderRow[] | null;
@@ -116,7 +117,7 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   state,
   coins,
   playerName,
-  nowMs,
+  nowMs: propNowMs,
   liveTop,
   liveTopMeta,
   liveAllTimeTop,
@@ -129,6 +130,8 @@ export const SocialPanel: React.FC<SocialPanelProps> = ({
   onInspectPlayer,
   onOpenSeasonPass,
 }) => {
+  const clockNowMs = useClockMs(15_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const t = I18N[state.lang];
   const isEn = state.lang === 'en';
   const [showAchievements, setShowAchievements] = useState(false);

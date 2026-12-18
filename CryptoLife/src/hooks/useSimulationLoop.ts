@@ -62,15 +62,28 @@ import {
   rollWhaleDirection,
 } from '../utils/gameEngine';
 import { fetchAuthoritativeMarket, getMarketStreamUrl } from '../utils/api/billingMarketApi';
+import { syncClockMs } from '../utils/clockStore';
 import type { SoundKind } from '../utils/soundFx';
 import { telegram } from '../utils/telegram';
+
+function appendBoundedPrice(history: number[], nextPrice: number, limit = PRICE_HISTORY_LIMIT): number[] {
+  const len = history.length;
+  if (len < limit) {
+    const out = history.slice();
+    out.push(nextPrice);
+    return out;
+  }
+  const out = history.slice(len - limit + 1);
+  out.push(nextPrice);
+  return out;
+}
 
 interface UseSimulationLoopParams {
   stateRef: React.MutableRefObject<GameState>;
   coinsRef: React.MutableRefObject<Coin[]>;
   setState: React.Dispatch<React.SetStateAction<GameState>>;
   setCoins: React.Dispatch<React.SetStateAction<Coin[]>>;
-  setNowMs: React.Dispatch<React.SetStateAction<number>>;
+  setNowMs?: React.Dispatch<React.SetStateAction<number>>;
   persist: (nextState: GameState, nextCoins: Coin[], immediateSync?: boolean) => GameState;
   notify: (msg: string) => void;
   playSfx: (kind: SoundKind, extra?: { mult?: number }) => void;
@@ -643,8 +656,7 @@ export function useSimulationLoop({
       const peakUpdated = nw > s.peakNetWorth;
       const effectiveRngCursor = Math.max(rngCursor, localRngCursorRef.current);
       localRngCursorRef.current = effectiveRngCursor;
-      const rngChanged = effectiveRngCursor !== prevS.rngCounter;
-      const visibleStateChanged = s !== prevS || peakUpdated || shouldPersistNow || rngChanged;
+      const visibleStateChanged = s !== prevS || peakUpdated || shouldPersistNow;
       s = peakUpdated
         ? { ...s, rngCounter: effectiveRngCursor, peakNetWorth: nw }
         : { ...s, rngCounter: effectiveRngCursor };
@@ -663,6 +675,7 @@ export function useSimulationLoop({
         s = persist(s, nextCoins, true);
       }
       stateRef.current = s;
+      syncClockMs(tickNowMs, s.newsSecLeft);
       if (visibleStateChanged) {
         setState(s);
       }
@@ -738,7 +751,7 @@ export function useSimulationLoop({
             ...c,
             prevPrice: c.price,
             price: nextP,
-            history: [...c.history, nextP].slice(-PRICE_HISTORY_LIMIT),
+            history: appendBoundedPrice(c.history, nextP),
           };
         });
         applyMarketTick(nextCoins, frame.tickSeq, nowMs, stateRef.current.rngCounter, frame.news);
@@ -880,7 +893,7 @@ export function useSimulationLoop({
             ...c,
             prevPrice: c.price,
             price: nextP,
-            history: [...c.history, nextP].slice(-PRICE_HISTORY_LIMIT),
+            history: appendBoundedPrice(c.history, nextP),
           };
         });
         applyMarketTick(nextCoins, frame.tickSeq, tickNowMs, prevS.rngCounter, frame.news);
@@ -991,7 +1004,8 @@ export function useSimulationLoop({
         lastTickMsRef.current = tickNowMs;
         return;
       }
-      setNowMs(tickNowMs);
+      syncClockMs(tickNowMs);
+      setNowMs?.(tickNowMs);
       const prevS = stateRef.current;
       if (prevS.gameOverReason) return;
 
@@ -1447,6 +1461,7 @@ export function useSimulationLoop({
         s = persist(s, nextCoins, shouldPersistNow || Boolean(s.gameOverReason));
       }
       stateRef.current = s;
+      syncClockMs(tickNowMs, s.newsSecLeft);
       setState(s);
     }, 1000);
 

@@ -37,6 +37,7 @@ import { buildCandleBuckets, CANDLE_TICKS, type CandlePoint } from '../core/worl
 import type { ChartTimeframe, CoinMarketStats } from '../core/marketFeed';
 import { getOptionMaxStake } from '../core/options';
 import { fetchMarketCandles } from '../utils/api/billingMarketApi';
+import { useClockMs, useNewsSecLeft } from '../utils/clockStore';
 import { lazyRetry } from '../utils/lazyRetry';
 
 const MarketFuturesTab = lazyRetry(() =>
@@ -70,6 +71,7 @@ import type {
   CoinId,
   FeatureUnlockId,
   GameState,
+  Lang,
   MarketTradeTab,
   OptionDirection,
   OptionDurationSec,
@@ -100,7 +102,7 @@ import {
 interface MarketPanelProps {
   state: GameState;
   coins: Coin[];
-  nowMs: number;
+  nowMs?: number;
   priceTickSeq: number;
   marketStats?: Partial<Record<CoinId, CoinMarketStats>>;
   futuresUnlocked: boolean;
@@ -144,10 +146,58 @@ interface MarketPanelProps {
   playSfx?: (kind: SoundKind) => void;
 }
 
-export const MarketPanel: React.FC<MarketPanelProps> = ({
+const NewsStatusBadge: React.FC<{ fallbackSecLeft: number; lang: Lang }> = React.memo(
+  ({ fallbackSecLeft, lang }) => {
+    const secLeft = useNewsSecLeft(fallbackSecLeft);
+    return (
+      <>
+        <span
+          className={`text-[10px] font-bold shrink-0 whitespace-nowrap ${
+            secLeft >= 29
+              ? 'text-sky-300'
+              : secLeft >= 6
+                ? 'text-emerald-300'
+                : 'text-slate-500'
+          }`}
+        >
+          {secLeft >= 29
+            ? lang === 'en'
+              ? 'Signal'
+              : 'Сигнал'
+            : secLeft >= 6
+              ? lang === 'en'
+                ? '⚡ Wave'
+                : '⚡ Волна'
+              : lang === 'en'
+                ? 'Settling'
+                : 'Отыграно'}
+        </span>
+        <span className="text-[10px] text-slate-500 font-mono-num shrink-0">
+          {Math.max(0, secLeft)}s
+        </span>
+      </>
+    );
+  }
+);
+
+const WhaleCountdownBadge: React.FC<{ propNowMs?: number }> = React.memo(({ propNowMs }) => {
+  const clockNowMs = useClockMs(1000, propNowMs === undefined);
+  const whale = getWhaleWaveState(propNowMs ?? clockNowMs);
+  return <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>;
+});
+
+const ActiveOptionCountdownBadge: React.FC<{ expiresAtMs: number; propNowMs?: number }> = React.memo(
+  ({ expiresAtMs, propNowMs }) => {
+    const clockNowMs = useClockMs(1000, propNowMs === undefined);
+    const secLeft = Math.max(0, Math.ceil((expiresAtMs - (propNowMs ?? clockNowMs)) / 1000));
+    return <span className="text-sm font-extrabold text-amber-300 shrink-0">{secLeft}s</span>;
+  }
+);
+
+const MarketPanelInner: React.FC<MarketPanelProps> = ({
   state,
   coins,
-  nowMs,
+  nowMs: propNowMs,
   priceTickSeq,
   marketStats,
   futuresUnlocked,
@@ -185,6 +235,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   onOpenShopUpgrades,
   playSfx,
 }) => {
+  const clockNowMs = useClockMs(15_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const t = I18N[state.lang];
   const whale = getWhaleWaveState(nowMs);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1680,7 +1732,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               t={t}
               coins={coins}
               activeCoin={activeCoin}
-              nowMs={nowMs}
+              nowMs={propNowMs}
               netWorth={netWorth}
               optDur={optDur}
               optMaxAllowed={optMaxAllowed}
@@ -2234,30 +2286,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <p className="text-[11px] sm:text-xs font-semibold text-slate-100 leading-tight truncate">
               {state.lang === 'en' ? currentNews.en : currentNews.ru}
             </p>
-            <span
-              className={`text-[10px] font-bold shrink-0 whitespace-nowrap ${
-                state.newsSecLeft >= 29
-                  ? 'text-sky-300'
-                  : state.newsSecLeft >= 6
-                    ? 'text-emerald-300'
-                    : 'text-slate-500'
-              }`}
-            >
-              {state.newsSecLeft >= 29
-                ? state.lang === 'en'
-                  ? 'Signal'
-                  : 'Сигнал'
-                : state.newsSecLeft >= 6
-                  ? state.lang === 'en'
-                    ? '⚡ Wave'
-                    : '⚡ Волна'
-                  : state.lang === 'en'
-                    ? 'Settling'
-                    : 'Отыграно'}
-            </span>
-            <span className="text-[10px] text-slate-500 font-mono-num shrink-0">
-              {Math.max(0, state.newsSecLeft)}s
-            </span>
+            <NewsStatusBadge fallbackSecLeft={state.newsSecLeft} lang={state.lang} />
             <ChevronDown
               className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
                 isNewsExpanded ? 'rotate-180' : ''
@@ -2296,7 +2325,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="font-mono-num font-bold text-sky-300">{formatMmSs(whale.secLeft)}</span>
+              <WhaleCountdownBadge propNowMs={propNowMs} />
               {state.selectedCoin !== whale.coinId && (
                 <button
                   type="button"
@@ -2453,7 +2482,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             holdings={state.holdings}
             marketStats={marketStats}
             whale={whale}
-            nowMs={nowMs}
+            nowMs={propNowMs}
             onSelectCoin={onSelectCoin}
             onClose={() => setCoinPickerOpen(false)}
           />
@@ -2630,7 +2659,6 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               (() => {
                 const ao = state.activeOption;
                 const oc = coins.find((c) => c.id === ao.coinId) || activeCoin;
-                const secLeft = Math.max(0, Math.ceil((ao.expiresAtMs - nowMs) / 1000));
                 const winning =
                   ao.direction === 'up' ? oc.price > ao.strikePrice : oc.price < ao.strikePrice;
                 const isTie = oc.price === ao.strikePrice;
@@ -2659,7 +2687,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                             : `-${formatUsd(ao.stake)}`}
                       </span>
                     </div>
-                    <span className="text-sm font-extrabold text-amber-300 shrink-0">{secLeft}s</span>
+                    <ActiveOptionCountdownBadge expiresAtMs={ao.expiresAtMs} propNowMs={propNowMs} />
                   </div>
                 );
               })()
@@ -2697,3 +2725,64 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     </div>
   );
 };
+
+export const MarketPanel = React.memo(MarketPanelInner, (prev, next) => {
+  if (
+    prev.coins !== next.coins ||
+    prev.nowMs !== next.nowMs ||
+    prev.priceTickSeq !== next.priceTickSeq ||
+    prev.marketStats !== next.marketStats ||
+    prev.futuresUnlocked !== next.futuresUnlocked ||
+    prev.limitOrdersUnlocked !== next.limitOrdersUnlocked ||
+    prev.optionsUnlocked !== next.optionsUnlocked ||
+    prev.hideInnerModeTabs !== next.hideInnerModeTabs ||
+    prev.hasClan !== next.hasClan ||
+    prev.tourSandboxActive !== next.tourSandboxActive ||
+    prev.priceAlerts !== next.priceAlerts ||
+    prev.requestedSpotMode !== next.requestedSpotMode ||
+    prev.requestedTpSl !== next.requestedTpSl ||
+    prev.requestedMarketGuide !== next.requestedMarketGuide
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  if (a === b) return true;
+  return (
+    a.lang === b.lang &&
+    a.selectedCoin === b.selectedCoin &&
+    a.marketTradeTab === b.marketTradeTab &&
+    a.chartStyle === b.chartStyle &&
+    a.balance === b.balance &&
+    a.day === b.day &&
+    Math.round(a.focus) === Math.round(b.focus) &&
+    Math.round(a.stress) === Math.round(b.stress) &&
+    a.p2pTrust === b.p2pTrust &&
+    a.leverage === b.leverage &&
+    a.housingId === b.housingId &&
+    a.carId === b.carId &&
+    a.clothingId === b.clothingId &&
+    a.ownedClothingIds === b.ownedClothingIds &&
+    a.upgrades === b.upgrades &&
+    a.clanUpgrades === b.clanUpgrades &&
+    a.customSyndicate === b.customSyndicate &&
+    a.syndicateId === b.syndicateId &&
+    a.donate === b.donate &&
+    a.holdings === b.holdings &&
+    a.avgEntryPrices === b.avgEntryPrices &&
+    a.spotLimitOrders === b.spotLimitOrders &&
+    a.spotProtections === b.spotProtections &&
+    a.futuresPos === b.futuresPos &&
+    a.activeOption === b.activeOption &&
+    a.optionDurationSec === b.optionDurationSec &&
+    a.optionStakeAmount === b.optionStakeAmount &&
+    a.lastSpotTradeAtMs === b.lastSpotTradeAtMs &&
+    a.newsIndex === b.newsIndex &&
+    a.newsAnalyzedIds === b.newsAnalyzedIds &&
+    a.newsHistory === b.newsHistory &&
+    a.tradeHistory === b.tradeHistory &&
+    a.tradingChallenge === b.tradingChallenge &&
+    a.tutorialDone === b.tutorialDone &&
+    a.stats === b.stats
+  );
+});

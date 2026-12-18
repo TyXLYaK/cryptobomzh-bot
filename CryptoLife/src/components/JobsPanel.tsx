@@ -4,6 +4,7 @@ import { BALANCE, SIDE_JOB_IDS, SIDE_JOB_META } from '../core/balance';
 import { I18N, SIDE_JOB_MAX_GROSS_ASSETS } from '../data/gameData';
 import type { Coin, GameState, SideJobId } from '../types/game';
 import { canWorkSideJob, formatUsd, getGrossAssets } from '../utils/gameEngine';
+import { useClockMs } from '../utils/clockStore';
 import { SideJobArt } from './art/SideJobArt';
 import { EnergyIcon, MentalIcon } from './HudIcons';
 import { tr } from '../utils/i18n';
@@ -11,7 +12,7 @@ import { tr } from '../utils/i18n';
 interface JobsPanelProps {
   state: GameState;
   coins: Coin[];
-  nowMs: number;
+  nowMs?: number;
   tourSandboxActive?: boolean;
   onSideJob: (type: SideJobId) => void;
   onGoToExchange?: () => void;
@@ -44,26 +45,26 @@ const JOB_ACCENTS: Record<SideJobId, string> = {
 export const JobsPanel: React.FC<JobsPanelProps> = ({
   state,
   coins,
-  nowMs,
+  nowMs: propNowMs,
   tourSandboxActive = false,
   onSideJob,
   onGoToExchange,
 }) => {
   const t = I18N[state.lang];
-  const [liveMs, setLiveMs] = useState<number>(nowMs);
-  const [showLockedShifts, setShowLockedShifts] = useState(false);
   const activeJob = state.activeSideJob;
-
-  useEffect(() => {
-    setLiveMs(nowMs);
-  }, [nowMs]);
+  const clockNowMs = useClockMs(1000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
+  const [smoothMs, setSmoothMs] = useState<number>(nowMs);
+  const [showLockedShifts, setShowLockedShifts] = useState(false);
 
   useEffect(() => {
     if (!activeJob) return;
-    setLiveMs(Date.now());
-    const id = window.setInterval(() => setLiveMs(Date.now()), 100);
+    setSmoothMs(Date.now());
+    const id = window.setInterval(() => setSmoothMs(Date.now()), 100);
     return () => window.clearInterval(id);
   }, [activeJob]);
+
+  const liveMs = activeJob ? smoothMs : nowMs;
 
   const grossAssets = getGrossAssets(state, coins);
   const jobsUnlocked = canWorkSideJob(state, coins);

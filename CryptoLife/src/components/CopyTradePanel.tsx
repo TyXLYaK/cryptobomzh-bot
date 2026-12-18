@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Coin, CopyTraderProfile, GameState } from '../types/game';
 import type { LeaderRow } from '../utils/api/transport';
+import { useClockMs } from '../utils/clockStore';
 import { BALANCE } from '../core/balance';
 import {
   buildCopyTraderFromLeaderRow,
@@ -35,7 +36,7 @@ import { AvatarDisplay } from './AvatarDisplay';
 interface CopyTradePanelProps {
   state: GameState;
   coins: Coin[];
-  nowMs: number;
+  nowMs?: number;
   liveTop?: LeaderRow[] | null;
   liveCopyTraders?: CopyTraderProfile[] | null;
   onSetStake: (amount: number) => void;
@@ -72,10 +73,10 @@ function getRiskMeta(risk: 'low' | 'medium' | 'high', isEn: boolean) {
   };
 }
 
-export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
+const CopyTradePanelInner: React.FC<CopyTradePanelProps> = ({
   state,
   coins,
-  nowMs,
+  nowMs: propNowMs,
   liveTop,
   liveCopyTraders,
   onSetStake,
@@ -88,6 +89,9 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
   const isEn = state.lang === 'en';
   const [selectedTraderId, setSelectedTraderId] = useState<string>('');
   const [showHistory, setShowHistory] = useState(false);
+  const clockNowMs = useClockMs(state.activeCopy ? 1000 : 15_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
+  const traderRefreshBucket = Math.floor(nowMs / 30_000);
 
   const topTraders: CopyTraderProfile[] = useMemo(() => {
     if (liveCopyTraders && liveCopyTraders.length > 0) {
@@ -103,7 +107,8 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
       return mapped;
     }
     return [];
-  }, [liveCopyTraders, liveTop, nowMs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveCopyTraders, liveTop, traderRefreshBucket]);
 
   const selectedTrader = useMemo(() => {
     if (topTraders.length === 0) return null;
@@ -721,3 +726,41 @@ export const CopyTradePanel: React.FC<CopyTradePanelProps> = ({
     </div>
   );
 };
+
+export const CopyTradePanel = React.memo(CopyTradePanelInner, (prev, next) => {
+  if (
+    prev.nowMs !== next.nowMs ||
+    prev.liveTop !== next.liveTop ||
+    prev.liveCopyTraders !== next.liveCopyTraders
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  if (
+    a.lang !== b.lang ||
+    a.balance !== b.balance ||
+    a.day !== b.day ||
+    Math.round(a.focus) !== Math.round(b.focus) ||
+    Math.round(a.stress) !== Math.round(b.stress) ||
+    a.housingId !== b.housingId ||
+    a.carId !== b.carId ||
+    a.clothingId !== b.clothingId ||
+    a.ownedClothingIds !== b.ownedClothingIds ||
+    a.upgrades !== b.upgrades ||
+    a.clanUpgrades !== b.clanUpgrades ||
+    a.customSyndicate !== b.customSyndicate ||
+    a.syndicateId !== b.syndicateId ||
+    a.donate !== b.donate ||
+    a.activeCopy !== b.activeCopy ||
+    a.copyHistory !== b.copyHistory ||
+    a.copyStakeAmount !== b.copyStakeAmount ||
+    a.copyStopLossPct !== b.copyStopLossPct ||
+    a.holdings !== b.holdings ||
+    a.stats !== b.stats
+  ) {
+    return false;
+  }
+  if (prev.coins === next.coins) return true;
+  return formatUsd(getNetWorth(a, prev.coins)) === formatUsd(getNetWorth(b, next.coins));
+});

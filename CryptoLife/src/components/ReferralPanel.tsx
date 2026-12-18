@@ -19,12 +19,13 @@ import {
   REFERRAL_MILESTONES,
 } from '../core/referral';
 import { formatDurationHhMmSs, formatUsd, getNetWorth } from '../utils/gameEngine';
+import { useClockMs } from '../utils/clockStore';
 import { AvatarDisplay } from './AvatarDisplay';
 
 interface ReferralPanelProps {
   state: GameState;
   coins: Coin[];
-  nowMs: number;
+  nowMs?: number;
   onBindReferralCode: (code: string) => void;
   onClaimInviteeBonus: () => void;
   onClaimInviterReward: (inviteeId: string) => void;
@@ -44,7 +45,7 @@ interface ReferralPanelProps {
 export const ReferralPanel: React.FC<ReferralPanelProps> = ({
   state,
   coins,
-  nowMs,
+  nowMs: propNowMs,
   onBindReferralCode,
   onClaimInviteeBonus,
   onClaimInviterReward,
@@ -54,6 +55,8 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
   onInspectPlayer,
 }) => {
   const [refCodeInput, setRefCodeInput] = useState('');
+  const clockNowMs = useClockMs(5_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const isEn = state.lang === 'en';
 
   const playerNetWorth = getNetWorth(state, coins);

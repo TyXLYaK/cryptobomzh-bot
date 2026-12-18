@@ -26,6 +26,7 @@ import { I18N, MESSAGE_FRAMES } from '../../data/gameData';
 import type { GameState } from '../../types/game';
 import type { DmPeer, DmThread, RemoteDirectMessage } from '../../utils/api/socialApi';
 import { getMessageFrameDef, getPlayerSyndicateInfo, hasClan } from '../../utils/gameEngine';
+import { useClockMs } from '../../utils/clockStore';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { SwipeSheet } from '../SwipeSheet';
 
@@ -95,7 +96,7 @@ interface ChatModalProps {
 export const ChatModal: React.FC<ChatModalProps> = ({
   open,
   state,
-  nowMs = Date.now(),
+  nowMs: propNowMs,
   initialChannel = 'global',
   dmThreads = [],
   dmUnreadCount = 0,
@@ -124,6 +125,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onSend,
   onClose,
 }) => {
+  const clockNowMs = useClockMs(5_000, open && propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const [text, setText] = useState('');
   const [channel, setChannel] = useState<'global' | 'clan' | 'dm'>(initialChannel);
   const [framePickerOpen, setFramePickerOpen] = useState(false);

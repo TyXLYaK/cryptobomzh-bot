@@ -14,7 +14,7 @@ import {
   extractIncomingReferralCode,
   getClaimableReferralCount,
 } from './core/referral';
-import { getListingRoundState } from './core/listing';
+import { useClockMs } from './utils/clockStore';
 import { extractIncomingTrafficSource } from './core/attribution';
 import { buildSyncPayload, evaluateAchievements } from './core/achievements';
 import { BOOST_VAULT_CAPS, normalizeBoostVault } from './core/boostVault';
@@ -366,7 +366,7 @@ export default function App() {
 
   const [state, setState] = useState<GameState>(initialData.current.state);
   const [coins, setCoins] = useState<Coin[]>(initialData.current.coins);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const coarseNowMs = useClockMs(15_000);
   const [toasts, setToasts] = useState<
     Array<{
       id: number;
@@ -1468,7 +1468,6 @@ export default function App() {
     coinsRef,
     setState,
     setCoins,
-    setNowMs,
     persist,
     notify,
     playSfx,
@@ -2225,40 +2224,142 @@ export default function App() {
   };
 
   const t = I18N[state.lang];
-  const listingRound = getListingRoundState(nowMs);
-  const claimableReferralCount = getClaimableReferralCount(state, getNetWorth(state, coins), nowMs);
+  const claimableReferralCount = getClaimableReferralCount(state, getNetWorth(state, coins), coarseNowMs);
   const canInviteToClan =
     social.sessionReady && hasClan(state) && getClanRoleDef(getPlayerClanRoleId(state)).canInvite;
 
-  const navSharedProps = {
-    state,
-    coins,
-    unlockedFeatures,
-    openNavMenu,
-    moreMenuOpen,
-    settingsOpen,
-    supportOpen,
-    hideMobileNav: hideMobileNavForTour,
-    claimableReferralCount,
-    pendingClanInvitesCount: social.clanInvites.length,
-    waitingMinigamesCount: minigamesSummary.totalWaiting,
-    incomingFriendsCount: social.incomingFriendRequests.length,
-    starsBalance: starsWalletBalance,
-    setOpenNavMenu,
-    setMoreMenuOpen,
-    onOpenPortfolio: () => {
-      setPortfolioInitialTab('assets');
-      setPortfolioOpen(true);
+  const handleOpenPortfolioModal = useCallback(() => {
+    setPortfolioInitialTab('assets');
+    setPortfolioOpen(true);
+  }, []);
+  const handleOpenDailyModal = useCallback(() => setDailyOpen(true), []);
+  const handleOpenRoadmapModal = useCallback(() => setRoadmapOpen(true), []);
+  const handleOpenSettingsModal = useCallback(() => setSettingsOpen(true), []);
+  const handleOpenSupportModal = useCallback(() => setSupportOpen(true), []);
+  const handleOpenMarketFromHome = useCallback(() => handleSwitchTab('market'), [handleSwitchTab]);
+  const handleOpenShopCategory = useCallback(
+    (category: ShopCategory) => {
+      playSfx('nav');
+      setShopJumpRequest((prev) => ({
+        category,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      handleSwitchTab('city', 'shop');
     },
-    onOpenDaily: () => setDailyOpen(true),
-    onOpenRoadmap: () => setRoadmapOpen(true),
-    onOpenSettings: () => setSettingsOpen(true),
-    onOpenSupport: () => setSupportOpen(true),
-    onSwitchTab: handleSwitchTab,
-    onLockedFeature: handleLockedFeature,
-    updateAndSave,
-    playSfx,
-  };
+    [handleSwitchTab, playSfx]
+  );
+  const handleOpenShopUpgrades = useCallback(() => {
+    playSfx('nav');
+    setShopJumpRequest((prev) => ({
+      category: 'upgrades',
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    handleSwitchTab('city', 'shop');
+  }, [handleSwitchTab, playSfx]);
+  const handleOpenHousingShop = useCallback(() => {
+    playSfx('nav');
+    setShopJumpRequest((prev) => ({
+      category: 'housing',
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    handleSwitchTab('city', 'shop');
+  }, [handleSwitchTab, playSfx]);
+  const handleOpenProfile = useCallback(() => {
+    playSfx('nav');
+    setProfileOpen(true);
+  }, [playSfx]);
+  const handleOpenHelp = useCallback(() => {
+    playSfx('nav');
+    setMoreMenuOpen(false);
+    setOpenNavMenu(null);
+    setHelpOpen(true);
+  }, [playSfx]);
+  const handleOpenTour = useCallback(() => {
+    playSfx('nav');
+    setMoreMenuOpen(false);
+    setOpenNavMenu(null);
+    launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
+  }, [activeMinigame, launchSmartTour, playSfx]);
+  const handleOpenDonate = useCallback(() => handleSwitchTab('donate'), [handleSwitchTab]);
+  const handleOpenDailyWithSfx = useCallback(() => {
+    playSfx('nav');
+    setDailyOpen(true);
+  }, [playSfx]);
+  const handleOpenRoadmapWithSfx = useCallback(() => {
+    playSfx('nav');
+    setRoadmapOpen(true);
+  }, [playSfx]);
+  const handleRequestRegisterAuth = useCallback(() => {
+    setWebAuthMode('register');
+    setWebAuthOpen(true);
+  }, []);
+  const handleSelectMarketCoin = useCallback(
+    (id: CoinId) => {
+      playSfx('click');
+      updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
+    },
+    [playSfx, updateAndSave]
+  );
+  const handleSetChartStyle = useCallback(
+    (style: ChartStyle) => {
+      playSfx('click');
+      updateAndSave((s) => ({ ...s, chartStyle: style }));
+    },
+    [playSfx, updateAndSave]
+  );
+
+  const navSharedProps = useMemo(
+    () => ({
+      state,
+      coins,
+      unlockedFeatures,
+      openNavMenu,
+      moreMenuOpen,
+      settingsOpen,
+      supportOpen,
+      hideMobileNav: hideMobileNavForTour,
+      claimableReferralCount,
+      pendingClanInvitesCount: social.clanInvites.length,
+      waitingMinigamesCount: minigamesSummary.totalWaiting,
+      incomingFriendsCount: social.incomingFriendRequests.length,
+      starsBalance: starsWalletBalance,
+      setOpenNavMenu,
+      setMoreMenuOpen,
+      onOpenPortfolio: handleOpenPortfolioModal,
+      onOpenDaily: handleOpenDailyModal,
+      onOpenRoadmap: handleOpenRoadmapModal,
+      onOpenSettings: handleOpenSettingsModal,
+      onOpenSupport: handleOpenSupportModal,
+      onSwitchTab: handleSwitchTab,
+      onLockedFeature: handleLockedFeature,
+      updateAndSave,
+      playSfx,
+    }),
+    [
+      claimableReferralCount,
+      coins,
+      handleLockedFeature,
+      handleOpenDailyModal,
+      handleOpenPortfolioModal,
+      handleOpenRoadmapModal,
+      handleOpenSettingsModal,
+      handleOpenSupportModal,
+      handleSwitchTab,
+      hideMobileNavForTour,
+      minigamesSummary.totalWaiting,
+      moreMenuOpen,
+      openNavMenu,
+      playSfx,
+      settingsOpen,
+      social.clanInvites.length,
+      social.incomingFriendRequests.length,
+      starsWalletBalance,
+      state,
+      supportOpen,
+      unlockedFeatures,
+      updateAndSave,
+    ]
+  );
 
   if (tgServerGateActive) {
     if (tgServerPromptState === 'checking') {
@@ -2606,37 +2707,14 @@ export default function App() {
         focusRegenSecLeft={focusRegenSecLeft}
         stressReliefSecLeft={stressReliefSecLeft}
         futuresDrainSecLeft={futuresDrainSecLeft}
-        onOpenProfile={() => {
-          playSfx('nav');
-          setProfileOpen(true);
-        }}
-        onOpenHelp={() => {
-          playSfx('nav');
-          setMoreMenuOpen(false);
-          setOpenNavMenu(null);
-          setHelpOpen(true);
-        }}
-        onOpenTour={() => {
-          playSfx('nav');
-          setMoreMenuOpen(false);
-          setOpenNavMenu(null);
-          launchSmartTour(resolveTourContext(stateRef.current, activeMinigame));
-        }}
+        onOpenProfile={handleOpenProfile}
+        onOpenHelp={handleOpenHelp}
+        onOpenTour={handleOpenTour}
         onOpenChat={() => openChatRouting()}
-        onOpenDonate={() => handleSwitchTab('donate')}
+        onOpenDonate={handleOpenDonate}
         onSleep={handleSleep}
-        onOpenRoadmap={() => {
-          playSfx('nav');
-          setRoadmapOpen(true);
-        }}
-        onOpenHousingShop={() => {
-          playSfx('nav');
-          setShopJumpRequest((prev) => ({
-            category: 'housing',
-            seq: (prev?.seq ?? 0) + 1,
-          }));
-          handleSwitchTab('city', 'shop');
-        }}
+        onOpenRoadmap={handleOpenRoadmapWithSfx}
+        onOpenHousingShop={handleOpenHousingShop}
         onUseVaultEnergy={handleUseVaultEnergy}
         onUseVaultAntistress={handleUseVaultAntistress}
         onOpenBoostVault={handleOpenBoostVault}
@@ -2863,15 +2941,8 @@ export default function App() {
                 <HomePanel
                   state={state}
                   coins={coins}
-                  onGoToExchange={() => handleSwitchTab('market')}
-                  onOpenShopCategory={(category: ShopCategory) => {
-                    playSfx('nav');
-                    setShopJumpRequest((prev) => ({
-                      category,
-                      seq: (prev?.seq ?? 0) + 1,
-                    }));
-                    handleSwitchTab('city', 'shop');
-                  }}
+                  onGoToExchange={handleOpenMarketFromHome}
+                  onOpenShopCategory={handleOpenShopCategory}
                   onOpenStoryDiary={() => {
                     playSfx('nav');
                     void import('./data/storyData').then(({ getNextUnseenStoryChapter }) => {
@@ -2879,14 +2950,8 @@ export default function App() {
                       setStoryModalOpen(true);
                     });
                   }}
-                  onOpenDaily={() => {
-                    playSfx('nav');
-                    setDailyOpen(true);
-                  }}
-                  onOpenRoadmap={() => {
-                    playSfx('nav');
-                    setRoadmapOpen(true);
-                  }}
+                  onOpenDaily={handleOpenDailyWithSfx}
+                  onOpenRoadmap={handleOpenRoadmapWithSfx}
                   onNavigateRoadmap={(tab, citySubtab, socialSubtab, extra) => {
                     if (extra?.shopCategory) {
                       setShopJumpRequest((prev) => ({
@@ -2938,10 +3003,7 @@ export default function App() {
                   onWatchRewardedAd={handleWatchRewardedAd}
                   sessionReady={social.sessionReady}
                   isTelegram={telegram.isActive()}
-                  onRequestAuth={() => {
-                    setWebAuthMode('register');
-                    setWebAuthOpen(true);
-                  }}
+                  onRequestAuth={handleRequestRegisterAuth}
                 />
               )}
 
@@ -3070,7 +3132,6 @@ export default function App() {
                     <P2PPanel
                       state={state}
                       coins={coins}
-                      nowMs={nowMs}
                       sessionReady={social.sessionReady}
                       subtab={p2pSubtab}
                       onSetSubtab={(sub) => {
@@ -3086,7 +3147,6 @@ export default function App() {
                     <ListingPanel
                       state={state}
                       coins={coins}
-                      round={listingRound}
                       onSetStake={handleSetListingStake}
                       onEnterListing={handleEnterListing}
                       onSellListing={handleSellListing}
@@ -3095,7 +3155,6 @@ export default function App() {
                     <CopyTradePanel
                       state={state}
                       coins={coins}
-                      nowMs={nowMs}
                       liveTop={social.liveTop}
                       liveCopyTraders={social.liveCopyTraders}
                       onSetStake={handleSetCopyStake}
@@ -3109,7 +3168,6 @@ export default function App() {
                     <MarketPanel
                       state={state}
                       coins={coins}
-                      nowMs={nowMs}
                       priceTickSeq={priceTickSeq}
                       marketStats={marketStats}
                       futuresUnlocked={unlockedFeatures.futures}
@@ -3117,10 +3175,7 @@ export default function App() {
                       optionsUnlocked={unlockedFeatures.options}
                       hideInnerModeTabs={showUnifiedMarketBar}
                       onLockedFeature={handleLockedFeature}
-                      onSelectCoin={(id) => {
-                        playSfx('click');
-                        updateAndSave((s) => ({ ...s, selectedCoin: id, spotQty: 0 }));
-                      }}
+                      onSelectCoin={handleSelectMarketCoin}
                       onSetMarketTab={(tab: MarketTradeTab) => {
                         if (tab === 'futures' && !unlockedFeatures.futures) {
                           handleLockedFeature('futures');
@@ -3145,10 +3200,7 @@ export default function App() {
                         playSfx('nav');
                         updateAndSave((s) => ({ ...s, marketTradeTab: tab }));
                       }}
-                      onSetChartStyle={(style: ChartStyle) => {
-                        playSfx('click');
-                        updateAndSave((s) => ({ ...s, chartStyle: style }));
-                      }}
+                      onSetChartStyle={handleSetChartStyle}
                       onAnalyzeNews={handleAnalyzeNews}
                       onOpenFutures={handleOpenFutures}
                       onUpdateFuturesTpSl={handleUpdateFuturesTpSl}
@@ -3158,14 +3210,7 @@ export default function App() {
                       onSetSpotProtection={handleSetSpotProtection}
                       onStartTradingChallenge={handleStartTradingChallenge}
                       onClaimTradingChallenge={handleClaimTradingChallenge}
-                      onOpenShopUpgrades={() => {
-                        playSfx('nav');
-                        setShopJumpRequest((prev) => ({
-                          category: 'upgrades',
-                          seq: (prev?.seq ?? 0) + 1,
-                        }));
-                        handleSwitchTab('city', 'shop');
-                      }}
+                      onOpenShopUpgrades={handleOpenShopUpgrades}
                       onCreateLimitOrder={handleCreateLimitOrder}
                       onCancelLimitOrder={handleCancelLimitOrder}
                       onOpenOption={handleOpenOption}
@@ -3266,10 +3311,9 @@ export default function App() {
                     <JobsPanel
                       state={state}
                       coins={coins}
-                      nowMs={nowMs}
                       tourSandboxActive={isTourSandbox}
                       onSideJob={handleSideJob}
-                      onGoToExchange={() => handleSwitchTab('market')}
+                      onGoToExchange={handleOpenMarketFromHome}
                     />
                   ) : (
                     <MoneyPanel
@@ -3287,7 +3331,6 @@ export default function App() {
                 <DonatePanel
                   state={state}
                   playerName={playerName}
-                  nowMs={nowMs}
                   busySkuId={busyDonateSkuId}
                   storeChannel={storeChannel}
                   starsBalance={starsWalletBalance}
@@ -3302,10 +3345,7 @@ export default function App() {
                   checkingPendingPayment={checkingPendingPayment}
                   sessionReady={social.sessionReady}
                   communityUrl={communityChannelUrl}
-                  onRequestAuth={() => {
-                    setWebAuthMode('register');
-                    setWebAuthOpen(true);
-                  }}
+                  onRequestAuth={handleRequestRegisterAuth}
                   onOpenCommunity={
                     communityChannelUrl
                       ? () => void openExternalUrl(communityChannelUrl)
@@ -3331,7 +3371,6 @@ export default function App() {
                 <ReferralPanel
                   state={state}
                   coins={coins}
-                  nowMs={nowMs}
                   onBindReferralCode={handleBindReferralCode}
                   onClaimInviteeBonus={handleClaimInviteeBonus}
                   onClaimInviterReward={handleClaimInviterReward}
@@ -3364,7 +3403,6 @@ export default function App() {
                   state={state}
                   coins={coins}
                   playerName={playerName}
-                  nowMs={nowMs}
                   liveTop={social.liveTop}
                   liveTopMeta={social.liveTopMeta}
                   liveAllTimeTop={social.liveAllTimeTop}
@@ -3386,7 +3424,6 @@ export default function App() {
                 <SeasonPassPanel
                   state={state}
                   coins={coins}
-                  nowMs={nowMs}
                   onClaimTier={handleClaimSeasonPassTier}
                   onClaimAll={handleClaimAllSeasonPass}
                   onBuyPro={handleBuySeasonPassPro}
@@ -3400,7 +3437,6 @@ export default function App() {
                   state={state}
                   coins={coins}
                   playerName={playerName}
-                  nowMs={nowMs}
                   clanView={state.clanSubtab || (hasClan(state) ? 'hq' : 'browse')}
                   onSetClanView={(view) => {
                     playSfx('nav');
@@ -3532,7 +3568,6 @@ export default function App() {
                   <PortfolioSidebar
                     state={state}
                     coins={coins}
-                    nowMs={nowMs}
                     unreadDmCount={social.dmUnreadCount}
                     tabRequest={sidebarPortfolioTabReq}
                     onOpenChat={() => openChatRouting()}
@@ -3731,7 +3766,6 @@ export default function App() {
             state={state}
             coins={coins}
             playerName={playerName}
-            nowMs={nowMs}
             tgActive={telegram.isActive()}
             hasOnlineSession={social.sessionReady}
             nicknameChangesLeft={nicknameChangesLeft}
@@ -4330,7 +4364,6 @@ export default function App() {
           <ChatModal
             open={chatOpen}
             state={state}
-            nowMs={nowMs}
             initialChannel={social.chatChannel}
             dmThreads={social.dmThreads}
             dmUnreadCount={social.dmUnreadCount}
@@ -4504,7 +4537,6 @@ export default function App() {
           <MobilePortfolioModal
             open={portfolioOpen}
             initialTab={portfolioInitialTab}
-            nowMs={nowMs}
             state={state}
             coins={coins}
             onClose={() => setPortfolioOpen(false)}
@@ -4517,7 +4549,6 @@ export default function App() {
         {state.activeSideJob && (
           <WorkShiftOverlay
             state={state}
-            nowMs={nowMs}
             unreadDmCount={social.dmUnreadCount}
             onOpenChat={openChatRouting}
           />

@@ -16,7 +16,7 @@ interface MarketTradeJournalProps {
   playSfx?: (kind: SoundKind) => void;
 }
 
-export const MarketTradeJournal: React.FC<MarketTradeJournalProps> = ({
+const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
   lang,
   isRookieMarket,
   tradeHistory,
@@ -362,3 +362,12 @@ export const MarketTradeJournal: React.FC<MarketTradeJournalProps> = ({
     </div>
   );
 };
+
+export const MarketTradeJournal = React.memo(MarketTradeJournalInner, (prev, next) => {
+  return (
+    prev.lang === next.lang &&
+    prev.isRookieMarket === next.isRookieMarket &&
+    prev.tradeHistory === next.tradeHistory &&
+    prev.hasClan === next.hasClan
+  );
+});

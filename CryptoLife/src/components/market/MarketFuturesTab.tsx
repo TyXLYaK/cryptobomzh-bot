@@ -39,7 +39,7 @@ export interface MarketFuturesTabProps {
   playSfx?: (kind: SoundKind) => void;
 }
 
-export const MarketFuturesTab: React.FC<MarketFuturesTabProps> = ({
+const MarketFuturesTabInner: React.FC<MarketFuturesTabProps> = ({
   state,
   t,
   activeCoin,
@@ -497,3 +497,5 @@ export const MarketFuturesTab: React.FC<MarketFuturesTabProps> = ({
     </div>
   );
 };
+
+export const MarketFuturesTab = React.memo(MarketFuturesTabInner);

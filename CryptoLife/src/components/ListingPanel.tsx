@@ -5,6 +5,7 @@ import { BALANCE } from '../core/balance';
 import {
   getListingMaxStake,
   getListingNetWorthCap,
+  getListingRoundState,
   type ListingRoundState,
 } from '../core/listing';
 import {
@@ -15,11 +16,12 @@ import {
   getShopBonuses,
   getStatusModifiers,
 } from '../utils/gameEngine';
+import { useClockMs } from '../utils/clockStore';
 
 interface ListingPanelProps {
   state: GameState;
   coins: Coin[];
-  round: ListingRoundState;
+  round?: ListingRoundState;
   onSetStake: (amount: number) => void;
   onEnterListing: (amount: number) => void;
   onSellListing: () => void;
@@ -50,14 +52,16 @@ function getTierMeta(tier: 1 | 2 | 3, isEn: boolean) {
   };
 }
 
-export const ListingPanel: React.FC<ListingPanelProps> = ({
+const ListingPanelInner: React.FC<ListingPanelProps> = ({
   state,
   coins,
-  round,
+  round: propRound,
   onSetStake,
   onEnterListing,
   onSellListing,
 }) => {
+  const clockNowMs = useClockMs(1000, propRound === undefined);
+  const round = propRound ?? getListingRoundState(clockNowMs);
   const isEn = state.lang === 'en';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -615,3 +619,5 @@ export const ListingPanel: React.FC<ListingPanelProps> = ({
     </div>
   );
 };
+
+export const ListingPanel = React.memo(ListingPanelInner);

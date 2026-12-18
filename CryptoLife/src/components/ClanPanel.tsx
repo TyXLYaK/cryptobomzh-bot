@@ -82,12 +82,13 @@ import {
   markClanAnnouncementRead,
 } from '../utils/gameEngine';
 import { getClanUpgradeChips, STAT_CHIP_CLASS, STAT_TEXT_CLASS } from '../utils/statChips';
+import { useClockMs } from '../utils/clockStore';
 
 interface ClanPanelProps {
   state: GameState;
   coins: Coin[];
   playerName: string;
-  nowMs: number;
+  nowMs?: number;
   clanView: ClanSubtab;
   onSetClanView: (view: ClanSubtab) => void;
   liveClans?: RemoteClan[] | null;
@@ -131,7 +132,7 @@ const TIER_ROMAN = ['I', 'II', 'III', 'IV', 'V'] as const;
 export const ClanPanel: React.FC<ClanPanelProps> = ({
   state,
   playerName,
-  nowMs,
+  nowMs: propNowMs,
   clanView,
   onSetClanView,
   liveClans,
@@ -161,6 +162,8 @@ export const ClanPanel: React.FC<ClanPanelProps> = ({
   onUpdateClanRoleNames,
   onDisbandClan,
 }) => {
+  const clockNowMs = useClockMs(1000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const t = I18N[state.lang];
   const isEn = state.lang === 'en';
   const inClan = hasClan(state);

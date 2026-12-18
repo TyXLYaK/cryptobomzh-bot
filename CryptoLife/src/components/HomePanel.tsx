@@ -52,7 +52,7 @@ interface HomePanelProps {
   onRequestAuth?: () => void;
 }
 
-export const HomePanel: React.FC<HomePanelProps> = ({
+const HomePanelInner: React.FC<HomePanelProps> = ({
   state,
   coins,
   onGoToExchange,
@@ -728,3 +728,43 @@ export const HomePanel: React.FC<HomePanelProps> = ({
     </div>
   );
 };
+
+export const HomePanel = React.memo(HomePanelInner, (prev, next) => {
+  if (
+    prev.showRewardedAdCta !== next.showRewardedAdCta ||
+    prev.adsRemaining !== next.adsRemaining ||
+    prev.adCooldownSec !== next.adCooldownSec ||
+    prev.adBusy !== next.adBusy ||
+    prev.sessionReady !== next.sessionReady ||
+    prev.isTelegram !== next.isTelegram
+  ) {
+    return false;
+  }
+  const a = prev.state;
+  const b = next.state;
+  if (
+    a.lang !== b.lang ||
+    a.day !== b.day ||
+    a.rentDaysLeft !== b.rentDaysLeft ||
+    a.balance !== b.balance ||
+    a.debt !== b.debt ||
+    a.housingId !== b.housingId ||
+    a.carId !== b.carId ||
+    a.clothingId !== b.clothingId ||
+    a.ownedClothingIds !== b.ownedClothingIds ||
+    a.upgrades !== b.upgrades ||
+    a.storySeenIds !== b.storySeenIds ||
+    a.claimedDailyTaskIds !== b.claimedDailyTaskIds ||
+    a.claimedWeeklyTaskIds !== b.claimedWeeklyTaskIds ||
+    a.dailyStats !== b.dailyStats ||
+    a.weeklyStats !== b.weeklyStats ||
+    a.stats !== b.stats ||
+    a.holdings !== b.holdings ||
+    a.tutorialDone !== b.tutorialDone ||
+    a.donate !== b.donate
+  ) {
+    return false;
+  }
+  if (prev.coins === next.coins) return true;
+  return formatUsd(getNetWorth(a, prev.coins)) === formatUsd(getNetWorth(b, next.coins));
+});

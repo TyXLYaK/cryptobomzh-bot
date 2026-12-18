@@ -12,6 +12,7 @@ import {
   type getStatusModifiers,
 } from '../../utils/gameEngine';
 import { CoinIcon } from '../CoinIcon';
+import { useClockMs } from '../../utils/clockStore';
 import { EnergyIcon, MentalIcon } from '../HudIcons';
 import { InfoNotePopover } from '../InfoNotePopover';
 
@@ -20,7 +21,7 @@ export interface MarketOptionsTabProps {
   t: (typeof I18N)['ru'];
   coins: Coin[];
   activeCoin: Coin;
-  nowMs: number;
+  nowMs?: number;
   netWorth: number;
   optDur: OptionDurationSec;
   optMaxAllowed: number;
@@ -34,12 +35,12 @@ export interface MarketOptionsTabProps {
   onSetOptionDuration: (dur: OptionDurationSec) => void;
 }
 
-export const MarketOptionsTab: React.FC<MarketOptionsTabProps> = ({
+const MarketOptionsTabInner: React.FC<MarketOptionsTabProps> = ({
   state,
   t,
   coins,
   activeCoin,
-  nowMs,
+  nowMs: propNowMs,
   netWorth,
   optDur,
   optMaxAllowed,
@@ -52,6 +53,8 @@ export const MarketOptionsTab: React.FC<MarketOptionsTabProps> = ({
   onSetOptionStake,
   onSetOptionDuration,
 }) => {
+  const clockNowMs = useClockMs(state.activeOption ? 1000 : 15_000, propNowMs === undefined);
+  const nowMs = propNowMs ?? clockNowMs;
   const optHardCap = getOptionHardCap(netWorth, state.housingId);
   const dur = optDur;
   const p30 = getOptionPayoutMult(30, activeCoin.id, nowMs, m.optionPayoutPenalty);
@@ -407,3 +410,5 @@ export const MarketOptionsTab: React.FC<MarketOptionsTabProps> = ({
     </div>
   );
 };
+
+export const MarketOptionsTab = React.memo(MarketOptionsTabInner);
