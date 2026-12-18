@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Lock, ShieldCheck, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, ShieldCheck, Trash2 } from 'lucide-react';
 import type { Coin, CoinId, Lang, SpotProtectionOrder } from '../../types/game';
 import { formatUsdUnit } from '../../utils/gameEngine';
 
@@ -28,7 +28,6 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
     avgEntry,
     protection,
     onSaveProtection,
-    onOpenShopUpgrades,
   }) => {
     const en = lang === 'en';
     const [open, setOpen] = useState(false);
@@ -48,36 +47,7 @@ export const SpotProtectionBox: React.FC<SpotProtectionBoxProps> = memo(
       setTrailInput(protection?.trailingPct ? String(protection.trailingPct) : '');
     }, [coin.id, protection?.tpPct, protection?.slPct, protection?.trailingPct]);
 
-    if (heldQty <= 0) return null;
-
-    if (!hasTerminalV3) {
-      return (
-        <div className="rounded-xl bg-[#070a12] border border-slate-800/90 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold text-slate-200 truncate">
-                {en ? 'Spot TP/SL & Trailing Stop' : 'Спот TP/SL и Трейлинг-стоп'}
-              </div>
-              <div className="text-[10px] text-slate-400 truncate">
-                {en
-                  ? 'Unlocks with Terminal v3 in Shop'
-                  : 'Открывается с «Терминал v3» в Магазине'}
-              </div>
-            </div>
-          </div>
-          {onOpenShopUpgrades && (
-            <button
-              type="button"
-              onClick={onOpenShopUpgrades}
-              className="min-h-[32px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 text-[10.5px] font-extrabold whitespace-nowrap shrink-0 transition"
-            >
-              {en ? 'Shop' : 'В магазин'}
-            </button>
-          )}
-        </div>
-      );
-    }
+    if (heldQty <= 0 || !hasTerminalV3) return null;
 
     const isActive = Boolean(
       protection && (protection.tpPct || protection.slPct || protection.trailingPct)

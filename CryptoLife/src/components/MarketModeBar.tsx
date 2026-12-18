@@ -59,7 +59,7 @@ export const MarketSectionSwitcher: React.FC<MarketSectionSwitcherProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={lang === 'en' ? 'Switch exchange section' : 'Переключить раздел биржи'}
-        className={`h-6 sm:h-7 px-2 sm:px-2.5 rounded-lg border text-[11px] font-extrabold leading-none inline-flex items-center gap-1 whitespace-nowrap transition active:scale-95 ${
+        className={`h-7 px-2.5 rounded-lg border text-[11px] font-extrabold leading-none inline-flex items-center gap-1 whitespace-nowrap transition active:scale-95 ${
           open
             ? 'bg-emerald-500/25 border-emerald-400/70 text-white shadow-sm shadow-emerald-500/20'
             : activeItem.key === 'copy'

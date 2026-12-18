@@ -18,8 +18,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
-          const srcImages = path.resolve(import.meta.dirname, 'src/assets/images');
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcImages = path.resolve(__dirname, 'src/assets/images');
           const distImages = path.resolve(distDir, 'src/assets/images');
           if (fs.existsSync(distDir) && fs.existsSync(srcImages)) {
             fs.mkdirSync(distImages, {recursive: true});
@@ -36,80 +36,48 @@ export default defineConfig(() => {
         },
       },
       {
-        name: 'downloads-utf8-headers',
+        name: 'offline-api-fallback',
         configureServer(server) {
-          server.middlewares.use('/downloads', (req, res, next) => {
-            if (req.method === 'OPTIONS') {
-              res.statusCode = 204;
-              res.setHeader('Access-Control-Allow-Origin', '*');
-              res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-              res.end();
-              return;
-            }
-            if (req.method !== 'GET' && req.method !== 'HEAD') {
+          server.middlewares.use('/download/cryptobomzh-updated.zip', (_req, res, next) => {
+            const zipPath = '/tmp/cryptobomzh-updated.zip';
+            if (!fs.existsSync(zipPath)) {
               next();
               return;
             }
-            const urlPath = (req.url || '').split('?')[0];
-            const downloadsRoot = path.resolve(import.meta.dirname, 'public/downloads');
-            const filePath = path.resolve(downloadsRoot, urlPath.replace(/^\/+/, ''));
-            if (!filePath.startsWith(downloadsRoot + path.sep) && filePath !== downloadsRoot) {
-              next();
-              return;
-            }
-            res.setHeader('Access-Control-Allow-Origin', '*');
-            res.setHeader('Cache-Control', 'no-store');
-            res.setHeader('X-Content-Type-Options', 'nosniff');
-            if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-              const stat = fs.statSync(filePath);
-              if (urlPath.endsWith('.txt') || urlPath.endsWith('.html') || urlPath.endsWith('.sql')) {
-                res.setHeader('Content-Type', urlPath.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8');
-                res.setHeader('Content-Length', String(stat.size));
-                if (req.method === 'HEAD') {
-                  res.end();
-                  return;
-                }
-                res.end(fs.readFileSync(filePath));
-                return;
-              } else if (urlPath.endsWith('.zip')) {
-                const filename = path.basename(filePath);
-                res.setHeader('Content-Type', 'application/zip');
-                res.setHeader('Content-Length', String(stat.size));
-                res.setHeader('Accept-Ranges', 'none');
-                res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-                if (req.method === 'HEAD') {
-                  res.end();
-                  return;
-                }
-                const stream = fs.createReadStream(filePath);
-                stream.on('error', () => {
-                  if (!res.headersSent) res.statusCode = 500;
-                  res.end();
-                });
-                stream.pipe(res);
-                return;
-              } else if (urlPath.endsWith('.xml')) {
-                const filename = path.basename(filePath);
-                res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-                res.setHeader('Content-Length', String(stat.size));
-                res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-                if (req.method === 'HEAD') {
-                  res.end();
-                  return;
-                }
-                res.end(fs.readFileSync(filePath));
-                return;
-              }
-            }
-            next();
+            const stat = fs.statSync(zipPath);
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/zip');
+            res.setHeader('Content-Length', String(stat.size));
+            res.setHeader('Content-Disposition', 'attachment; filename="cryptobomzh-updated.zip"');
+            fs.createReadStream(zipPath).pipe(res);
+          });
+          server.middlewares.use('/api', (_req, res) => {
+            res.statusCode = 503;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ok: false, error: 'offline_preview'}));
           });
         },
       },
     ],
+    // Pre-bundle pre-installed React hook & Capacitor libraries at boot so lazy discovery
+    // with HMR disabled cannot split React across mismatched .vite/deps hashes.
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        '@capacitor/core',
+        '@capacitor/app',
+        '@capacitor/browser',
+        '@capacitor/local-notifications',
+        '@capacitor/push-notifications',
+      ],
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(import.meta.dirname, '.'),
+        '@': path.resolve(__dirname, '.'),
       },
     },
     build: {

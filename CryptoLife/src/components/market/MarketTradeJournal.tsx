@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, ChevronRight, History, MessageSquare, Share2, Shield } from 'lucide-react';
+import { History, MessageSquare, Share2, Shield } from 'lucide-react';
 import { I18N } from '../../data/gameData';
 import type { TradeHistoryEntry } from '../../types/game';
 import { formatCoinQty, formatUsd, formatUsdUnit } from '../../utils/gameEngine';
@@ -11,7 +11,6 @@ interface MarketTradeJournalProps {
   isRookieMarket: boolean;
   tradeHistory: TradeHistoryEntry[];
   hasClan: boolean;
-  onOpenGuide: () => void;
   onShareTrade: (entry: TradeHistoryEntry, target: 'global' | 'clan' | 'external') => void;
   playSfx?: (kind: SoundKind) => void;
 }
@@ -21,7 +20,6 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
   isRookieMarket,
   tradeHistory,
   hasClan,
-  onOpenGuide,
   onShareTrade,
   playSfx,
 }) => {
@@ -31,6 +29,8 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
 
   const t = I18N[lang];
   const canShowHistory = !isRookieMarket || tradeHistory.length > 0;
+  if (!canShowHistory) return null;
+
   const historyCoins = Array.from(new Set(tradeHistory.map((e) => e.coinId)));
   const filteredHistory = tradeHistory.filter((entry) => {
     if (historyCoinFilter !== 'ALL' && entry.coinId !== historyCoinFilter) return false;
@@ -41,74 +41,42 @@ const MarketTradeJournalInner: React.FC<MarketTradeJournalProps> = ({
   const allJournalStats = computeTraderStats(tradeHistory);
 
   return (
-    <div className="space-y-2.5">
-      <div className={`grid ${canShowHistory ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
-        <button
-          type="button"
-          data-tour="market-guide-btn"
-          onClick={() => {
-            playSfx?.('nav');
-            onOpenGuide();
-          }}
-          className="rounded-2xl bg-gradient-to-r from-[#0d1526] to-[#0f1a2d] hover:from-[#111c33] hover:to-[#101c2e] border border-sky-500/35 hover:border-sky-400/55 px-3 py-2.5 flex items-center justify-between gap-2 text-left transition active:scale-[0.99] shadow-sm min-w-0"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 flex items-center justify-center shrink-0">
-              <BookOpen className="w-3.5 h-3.5" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-[11px] sm:text-xs font-extrabold text-white leading-tight truncate">
-                {lang === 'en' ? 'Market Guide' : 'Гайд по рынку'}
-              </div>
-              <div className="text-[10px] text-slate-400 leading-tight truncate">
-                {lang === 'en' ? 'Charts & signals' : 'График и вход'}
-              </div>
-            </div>
-          </div>
-          <ChevronRight className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-        </button>
-
-        {canShowHistory && (
-          <button
-            type="button"
-            onClick={() => {
-              playSfx?.('toggle');
-              setShowTradeHistory((v) => !v);
-            }}
-            className={`rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2 text-left transition active:scale-[0.99] min-w-0 ${
-              showTradeHistory
-                ? 'bg-[#101829] border-sky-400/50 text-white'
-                : 'bg-[#0c101b] border-slate-800/90 hover:border-slate-700 text-white'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-7 h-7 rounded-xl bg-slate-800/80 border border-slate-700/80 text-sky-300 flex items-center justify-center shrink-0">
-                <History className="w-3.5 h-3.5" />
+    <div className="space-y-2">
+      <button
+        type="button"
+        onClick={() => {
+          playSfx?.('toggle');
+          setShowTradeHistory((v) => !v);
+        }}
+        className={`w-full rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-left transition active:scale-[0.99] min-w-0 ${
+          showTradeHistory
+            ? 'bg-[#101829] border-sky-400/50 text-white'
+            : 'bg-[#0c101b] border-slate-800/90 hover:border-slate-700 text-white'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <History className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+          <span className="text-[11px] sm:text-xs font-extrabold text-white truncate">
+            {t.tradeHistoryTitle}
+          </span>
+          <span className="text-[10.5px] font-mono-num text-slate-400 truncate">
+            ({tradeHistory.length}
+            {histStats.closedCount > 0 ? (
+              <span
+                className={`font-bold ${
+                  histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {' '}| WR {histStats.winRatePct}%
               </span>
-              <div className="min-w-0">
-                <div className="text-[11px] sm:text-xs font-extrabold text-white leading-tight truncate">
-                  {t.tradeHistoryTitle}
-                </div>
-                <div className="text-[10px] font-mono-num text-slate-400 leading-tight truncate">
-                  {tradeHistory.length}
-                  {histStats.closedCount > 0 ? (
-                    <span
-                      className={`ml-1 font-bold ${
-                        histStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      | WR {histStats.winRatePct}%
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-            <span className="text-xs text-slate-400 shrink-0">{showTradeHistory ? '▾' : '▸'}</span>
-          </button>
-        )}
-      </div>
+            ) : null}
+            )
+          </span>
+        </div>
+        <span className="text-xs text-slate-400 shrink-0">{showTradeHistory ? '▾' : '▸'}</span>
+      </button>
 
-      {canShowHistory && showTradeHistory && (
+      {showTradeHistory && (
         <div className="rounded-2xl bg-[#0c101b] border border-slate-800/90 p-3.5 space-y-2.5">
           {tradeHistory.length > 0 && (
             <>

@@ -45,31 +45,32 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
     // Ultra-slim single-line always-visible sprint ribbon (expands full rules & rewards on tap)
     return (
       <div
-        className={`rounded-xl border px-2.5 py-1.5 transition ${
+        className={`rounded-xl border px-2.5 py-1 transition ${
           progress.canClaim
             ? 'bg-emerald-950/35 border-emerald-400/55 shadow-[0_0_16px_rgba(16,185,129,0.16)]'
             : progress.claimed
               ? 'bg-[#0b101d]/80 border-slate-800/80'
-              : 'bg-[#0c1120] border-amber-500/35'
+              : 'bg-[#0c101b] border-slate-800/90'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 min-h-[28px]">
+        <div className="flex items-center justify-between gap-2 min-h-[24px]">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
           >
             {progress.canClaim ? (
-              <Award className="w-4 h-4 text-emerald-300 shrink-0" />
+              <Award className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
             ) : (
-              <Flame className="w-4 h-4 text-amber-300 shrink-0" />
+              <Flame className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             )}
 
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-              <span className="text-[11px] font-extrabold text-white shrink-0 whitespace-nowrap">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden text-[11px]">
+              <span className="font-bold text-slate-200 shrink-0 whitespace-nowrap">
                 {en ? 'Sprint' : 'Спринт'}
               </span>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-[10px] font-bold font-mono-num text-amber-200 shrink-0">
+              <span className="text-slate-500 font-semibold shrink-0" aria-hidden="true">|</span>
+              <span className="inline-flex items-center gap-1 font-bold font-mono-num text-amber-200 shrink-0">
                 <CoinIcon coinId={targetCoin} className="w-3 h-3 shrink-0" />
                 <span>{targetCoin}</span>
               </span>
@@ -107,6 +108,7 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
                 </span>
               )}
 
+              <span className="text-slate-500 font-semibold shrink-0" aria-hidden="true">|</span>
               <span className="inline-flex items-center gap-0.5 text-[10px] font-mono-num text-slate-400 shrink-0">
                 <Timer className="w-3 h-3 shrink-0" />
                 <span>{formatMmSs(progress.window.secLeft)}</span>
@@ -114,20 +116,20 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
             </div>
 
             <span className="text-slate-500 shrink-0">
-              {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </span>
           </button>
 
           <div className="shrink-0 flex items-center gap-1">
             {progress.claimed ? (
-              <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-extrabold text-emerald-300 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-extrabold text-emerald-300 whitespace-nowrap">
                 ✓ {en ? 'Done' : 'Готово'}
               </span>
             ) : progress.canClaim ? (
               <button
                 type="button"
                 onClick={onClaimChallenge}
-                className="h-7 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
+                className="h-6 px-2 rounded-md bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] text-slate-950 text-[10.5px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? 'Claim' : 'Забрать'}
               </button>
@@ -135,7 +137,7 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               <button
                 type="button"
                 onClick={onStartChallenge}
-                className="h-7 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-[0.97] text-slate-950 text-[11px] font-extrabold whitespace-nowrap transition"
+                className="h-6 px-2 rounded-md bg-amber-400/90 hover:bg-amber-300 active:scale-[0.97] text-slate-950 text-[10.5px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? 'Start' : 'Старт'}
               </button>
@@ -143,13 +145,13 @@ export const TradingChallengeBar: React.FC<TradingChallengeBarProps> = memo(
               <button
                 type="button"
                 onClick={() => onSelectCoin(targetCoin)}
-                className="h-7 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[10.5px] font-extrabold whitespace-nowrap transition"
+                className="h-6 px-2 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-[10px] font-extrabold whitespace-nowrap transition"
               >
                 {en ? `Go ${targetCoin}` : `К ${targetCoin}`}
               </button>
             ) : (
               <span
-                className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono-num font-bold whitespace-nowrap ${
+                className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono-num font-bold whitespace-nowrap ${
                   tradesDone >= 1
                     ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
                     : 'bg-slate-900 border-slate-700 text-slate-300'

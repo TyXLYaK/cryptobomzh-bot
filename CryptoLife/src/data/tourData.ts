@@ -90,8 +90,8 @@ export const TUTORIAL_CONTENT: TutorialContentItem[] = [
       'Веди пальцем по графику для прицела, читай строку-подсказку под ним, а в кнопке «Как анализировать рынок» собраны 6 ориентиров: EMA, RSI, новости ($3–$15) и Волна китов 🐋.',
     enBody:
       'Drag your finger across the chart for a live crosshair, read the 1-line verdict below, and tap "How to analyze the market" for 6 visual clues: EMA, RSI, news ($3–$15), and Whale Waves 🐋.',
-    ruWhat: 'Кнопка «Как анализировать рынок» под биржей',
-    enWhat: '"How to analyze the market" button below the terminal',
+    ruWhat: 'Кнопка «Гайд по рынку» над терминалом',
+    enWhat: '"Guide" button above the terminal',
     ruWhy: 'Помогает входить по тренду и отскокам и не попадаться в ложные шипы китов.',
     enWhy: 'Helps you ride trends/bounces and dodge whale stop-hunt spikes.',
     ruAction: 'Шпаргалка всегда под рукой — жми «Далее».',
@@ -340,8 +340,8 @@ export const CONTEXT_TOURS: Record<TourContextId, TourStep[]> = {
         'Под терминалом собраны 6 понятных ориентиров: таймфреймы с прицелом, EMA, RSI/L—H, новости, проскальзывание и полный разбор Волны китов (:50–:59).',
       enBody:
         'Below the terminal you have 6 plain-English clues: timeframes & crosshair, EMA, RSI/L—H, news, slippage, and a full Whale Wave (:50–:59) playbook.',
-      ruWhat: 'Кнопка «Как анализировать рынок» под панелью биржи',
-      enWhat: '"How to analyze the market" button below the terminal',
+      ruWhat: 'Кнопка «Гайд по рынку» над терминалом',
+      enWhat: '"Guide" button above the terminal',
       ruWhy: 'Открывай в любой момент — и выбирай разделы обучения через кнопку «Разделы» сверху.',
       enWhy: 'Open anytime — or jump to any lesson via the Sections button up top.',
       tour: 'market-guide-btn',

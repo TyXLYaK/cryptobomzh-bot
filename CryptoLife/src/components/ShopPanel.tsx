@@ -401,7 +401,12 @@ const ShopPanelInner: React.FC<ShopPanelProps> = ({
               {visibleUpgrades.map((upg) => {
                 const owned = Boolean(state.upgrades[upg.id]);
                 const canAfford = state.balance >= upg.price;
-                const bonusChips = formatShopBonusChips(upg.bonus, state.lang);
+                const bonusChips: StatChip[] = [
+                  ...formatShopBonusChips(upg.bonus, state.lang),
+                  ...(upg.id === 'terminal_v3'
+                    ? [{ text: en ? '🛡️ Spot TP/SL' : '🛡️ Спот TP/SL', tone: 'emerald' as const }]
+                    : []),
+                ];
 
                 return (
                   <div
