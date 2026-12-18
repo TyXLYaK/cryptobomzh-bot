@@ -1263,7 +1263,7 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
     const [headerSrc, navSrc, appSrc, passSrc, nextStepSrc, socialSrc, cssSrc] = await Promise.all([
       readFile(new URL('../src/components/HeaderBar.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/NavMenus.tsx', import.meta.url), 'utf8'),
-      readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+      readAllAppSources(),
       readFile(new URL('../src/components/SeasonPassPanel.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/NextStepCard.tsx', import.meta.url), 'utf8'),
       readFile(new URL('../src/components/SocialPanel.tsx', import.meta.url), 'utf8'),
@@ -1365,8 +1365,8 @@ describe('PostgreSQL SQL migrations & unified dual-VPS backend parity', () => {
 
     expect(headerSrc.includes('min-h-[30px]')).toBe(true);
     expect(headerSrc.includes('displayFuturesDrainSec')).toBe(true);
-    expect(headerSrc.includes('displayFocusRegenSec')).toBe(true);
-    expect(headerSrc.includes('displayStressReliefSec')).toBe(true);
+    expect(headerSrc.includes('timers.focusRegenSecLeft')).toBe(true);
+    expect(headerSrc.includes('timers.stressReliefSecLeft')).toBe(true);
     expect(headerSrc.includes('lg:hidden fixed top-0 inset-x-0')).toBe(true);
     expect(headerSrc.includes('will-change-transform')).toBe(true);
     expect(swipeSheetSrc.includes('translate3d(0,')).toBe(true);
