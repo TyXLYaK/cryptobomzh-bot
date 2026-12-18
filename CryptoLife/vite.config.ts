@@ -133,6 +133,11 @@ export default defineConfig(() => {
                 test: /node_modules[\\/]@capacitor[\\/]/,
                 priority: 30,
               },
+              {
+                name: 'story-data',
+                test: /[\\/]src[\\/]data[\\/]storyData\.ts/,
+                priority: 25,
+              },
             ],
           },
         },

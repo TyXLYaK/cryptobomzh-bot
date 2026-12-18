@@ -3011,9 +3011,7 @@ export default function App() {
                 const showUnifiedMarketBar =
                   unlockedFeatures.futures ||
                   unlockedFeatures.options ||
-                  unlockedFeatures.p2p ||
-                  unlockedFeatures.listing ||
-                  unlockedFeatures.copy;
+                  unlockedFeatures.p2p || unlockedFeatures.listing || unlockedFeatures.copy;
                 const effectiveSpotActive =
                   state.marketTradeTab === 'spot' ||
                   (!['futures', 'options', 'p2p', 'listing', 'copy'].includes(state.marketTradeTab));
